@@ -1,0 +1,29 @@
+# M1: Core
+
+- **Status:** ⚪ Planned
+- **Goal:** Events wake agents, bursts merge, an agent never runs twice at once, the gate is asked every time, and nothing is lost when the process dies.
+
+## Scope
+
+In: the public package, `Wake` (with and without the caller's transaction), merging, the partitioned queue and the cap, claiming wakes, the gate, the executor, outcomes `done` and `failed`, the records, `MigrationSQL`, Postgres.
+
+Out: waits, schedules, pause, cancel, SQLite.
+
+## Exit criteria
+
+- [ ] A wake written in a transaction that rolls back leaves no wake and no shift
+- [ ] Ten wakes for one agent within the merge window produce one shift, which sees all ten reasons
+- [ ] Twelve wakes for four agents never run two shifts for one agent, and never more than the cap
+- [ ] A refusal from the gate is recorded with its reason, and the executor is not called
+- [ ] Killing the process during a shift: on restart the shift resumes, the executor is called again with the same key, and the outcome is recorded once
+- [ ] Rebuilding the binary with an unchanged version, then restarting, resumes pending shifts
+- [ ] The runtime role has no right to create or alter anything, and every test passes under it
+
+## Work items
+
+| Item | Package | Governing doc |
+|---|---|---|
+| Public API and configuration | `shift` | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) |
+| Engine wrapper | `internal/engine` | [ADR 0004](../decisions/0004-built-on-dbos.md) |
+| Records and schema | `internal/store` | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) |
+| Crash and rebuild tests | `internal/engine` | [ADR 0004](../decisions/0004-built-on-dbos.md) |
