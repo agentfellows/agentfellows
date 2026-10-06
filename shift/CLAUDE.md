@@ -34,3 +34,16 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 - Go, module `github.com/kannandreams/agent-shift`. The public API is the root package `shift`; internals under `internal/`, with every DBOS call in `internal/engine`.
 - Before finishing code work: `gofmt -l .`, `go vet ./...`, `go test ./...`. Tests that need Postgres skip when it is not reachable.
 - License: Apache 2.0, provisional until the repository is made public.
+
+## Commit messages
+
+[Conventional Commits](https://www.conventionalcommits.org), checked by a `commit-msg` hook in `.githooks/`. Enable it once per clone: `git config core.hooksPath .githooks`. Commits made before 2026-10-06 used an older style and stay as they are.
+
+- **Form:** `type(scope): description`. Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`, `style`. The scope is optional, lowercase, and names the part changed. A `!` before the colon marks a breaking change.
+- **Description:** imperative, lowercase unless it starts with a name, no full stop. The whole subject is at most 72 characters.
+- **Examples:** `feat: merge wakes per agent before queueing shifts`, `fix(engine): pin the application version`, `docs: accept RFC 0001 for the M1 scope`.
+- **Name the governing record** in the description when there is one.
+- **Body,** after a blank line, wrapped at 72: why the change was made, and what the diff does not show (a decision, a finding, a check that was run). Leave it out only when the subject says everything.
+- **One topic per commit.** Split mixed work into separate commits, and keep them separate when merging (rebase, not squash).
+- **No attribution lines:** no `Co-Authored-By`, no "Generated with" footers. Commits are authored by the owner alone. The hook refuses them.
+- **Never name the private applications that use this project.** List them, one per line, in `.git/forbidden-names`, a local file that is not committed, and the hook refuses any message that names them.
