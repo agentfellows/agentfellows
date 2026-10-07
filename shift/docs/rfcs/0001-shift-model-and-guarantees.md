@@ -46,7 +46,7 @@ sequenceDiagram
         Note over AS: shift recorded as refused,<br/>its wakes answered
     else later
         Gate-->>AS: try again at T
-        Note over AS: durable sleep until T, then ask again
+        Note over AS: shift recorded as deferred and ended;<br/>a new shift for the agent waits until T,<br/>holding no slot, and claims its wakes
     else run
         Gate-->>AS: run
         AS->>Ex: Run(shift), with the shift's key
@@ -60,8 +60,8 @@ sequenceDiagram
 3. **Queue.** The merged nudge enqueues a shift on a queue partitioned by agent with a limit of one, under a cap on all shifts.
 4. **Claim.** When the shift starts, it claims every unanswered wake for its agent in one transaction. Wakes that arrive after the claim start a new round, which waits for this shift to end.
 5. **Pause check.** If the agent is paused, the shift ends at once and its wakes are returned unanswered. Resuming nudges the agent.
-6. **Gate.** The gate decides. Its answer is recorded with the shift.
-7. **Run.** The executor runs the agent and returns an outcome. The call is a step: after a crash it runs again with the same shift key.
+6. **Gate.** The gate decides. Its answer is recorded with the shift. A deferred shift ends at once rather than sleeping, so that agents put off (a spent budget, a rate limit) never fill the cap and block the others: a new shift for the agent waits, holding no slot, until the time given, and claims the deferred shift's wakes with any that arrived meanwhile. A wake that arrives meanwhile starts a shift of its own, which asks the gate again. An error from the gate fails the shift, with the error recorded.
+7. **Run.** The executor runs the agent and returns an outcome. The call is a step: after a crash it runs again with the same shift key. An error from the executor fails the shift, with the error recorded.
 8. **Record.** The outcome is written exactly once, in the same transaction as the engine's checkpoint.
 
 ### Outcomes and waits
@@ -69,7 +69,9 @@ sequenceDiagram
 | Outcome | Meaning | What happens next |
 |---|---|---|
 | `done` | The shift finished its work | Nothing, until the next wake |
-| `failed` | The shift could not finish | Recorded. Retrying is the application's choice: it wakes the agent again |
+| `failed` | The shift could not finish, or the gate or the executor returned an error | Recorded. Retrying is the application's choice: it wakes the agent again |
+| `refused` | The gate refused it | Recorded with the gate's reason. Its wakes count as answered |
+| `deferred` | The gate said to try again at a time | A new shift for the agent waits until then and takes over the wakes |
 | `waiting` with a signal | The agent asked for something, such as an approval | A wait starts, named by a key the executor chooses (`approval:post-42`). `Signal(key, payload)` ends it and wakes the agent with the payload as the reason. An optional timeout wakes the agent with source `timeout` |
 | `waiting` until a time | "Wake me in two hours" | A durable sleep, then a wake with source `timer` |
 | `cancelled` | Cancelled by the application | See control, below |

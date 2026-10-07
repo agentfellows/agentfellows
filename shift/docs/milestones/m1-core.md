@@ -13,8 +13,8 @@ Out: waits, schedules, pause, cancel, SQLite.
 
 - [x] A wake written in a transaction that rolls back leaves no wake and no shift
 - [x] Ten wakes for one agent within the merge window produce one shift, which sees all ten reasons
-- [ ] Twelve wakes for four agents never run two shifts for one agent, and never more than the cap
-- [ ] A refusal from the gate is recorded with its reason, and the executor is not called
+- [x] Twelve wakes for four agents never run two shifts for one agent, and never more than the cap
+- [x] A refusal from the gate is recorded with its reason, and the executor is not called
 - [ ] Killing the process during a shift: on restart the shift resumes, the executor is called again with the same key, and the outcome is recorded once
 - [ ] Rebuilding the binary with an unchanged version, then restarting, resumes pending shifts
 - [ ] Postgres restarted in the middle of a shift: the shift finishes exactly once, its executor sees the same key, and a `Wake` made while the database was down returns an error and leaves nothing behind
