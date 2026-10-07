@@ -27,6 +27,8 @@ func started(t *testing.T, window time.Duration) (*testdb.DB, *pgxpool.Pool, *Ru
 		Version:     "test",
 		MergeWindow: window,
 		MergeLimit:  10 * window,
+		Gate:        AllowAll,
+		Executor:    ExecutorFunc(func(context.Context, Shift) (Outcome, error) { return Done(nil), nil }),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -210,12 +212,12 @@ func TestWakeRefusesBadInput(t *testing.T) {
 func TestNewRefusesAMissingSchemaOrVersion(t *testing.T) {
 	ctx := context.Background()
 	empty := testdb.New(t)
-	_, err := New(ctx, Config{Pool: empty.RuntimePool(t), Version: "v1"})
+	_, err := New(ctx, Config{Pool: empty.RuntimePool(t), Version: "v1", Gate: AllowAll, Executor: ExecutorFunc(nil)})
 	if !errors.Is(err, ErrSchema) {
 		t.Fatalf("on an empty database: %v", err)
 	}
 	d := migrated(t, DefaultSchema)
-	_, err = New(ctx, Config{Pool: d.RuntimePool(t)})
+	_, err = New(ctx, Config{Pool: d.RuntimePool(t), Gate: AllowAll, Executor: ExecutorFunc(nil)})
 	if err == nil || !strings.Contains(err.Error(), "Version") {
 		t.Fatalf("without a version: %v", err)
 	}

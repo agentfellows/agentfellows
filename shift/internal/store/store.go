@@ -74,13 +74,16 @@ func (st Store) RecordWake(ctx context.Context, q Querier, w Wake) (bool, error)
 }
 
 // ClaimWakes starts a shift for agent, answering every wake the agent has
-// that no shift has answered yet. It returns how many wakes were claimed. When
-// there are none, no shift is recorded.
+// that no shift has answered yet, and every wake held by a shift the gate
+// deferred. It returns how many wakes were claimed. When there are none, no
+// shift is recorded.
 func (st Store) ClaimWakes(ctx context.Context, q Querier, agent, shiftID string) (int64, error) {
 	if _, err := q.Exec(ctx, `INSERT INTO `+st.s+`.shifts (id, agent, status, started_at) VALUES ($1, $2, 'running', now())`, shiftID, agent); err != nil {
 		return 0, err
 	}
-	n, err := q.Exec(ctx, `UPDATE `+st.s+`.wakes SET shift_id = $2 WHERE agent = $1 AND shift_id IS NULL`, agent, shiftID)
+	n, err := q.Exec(ctx, `UPDATE `+st.s+`.wakes SET shift_id = $2
+		WHERE agent = $1 AND (shift_id IS NULL
+			OR shift_id IN (SELECT id FROM `+st.s+`.shifts WHERE agent = $1 AND status = 'deferred'))`, agent, shiftID)
 	if err != nil {
 		return 0, err
 	}
@@ -90,12 +93,30 @@ func (st Store) ClaimWakes(ctx context.Context, q Querier, agent, shiftID string
 	return n, err
 }
 
-// FinishShift records how a shift ended.
-func (st Store) FinishShift(ctx context.Context, q Querier, shiftID, status string, outcome json.RawMessage) error {
-	if len(outcome) == 0 {
-		outcome = json.RawMessage("null")
+// Update is a change to a shift's record. Empty fields are left as they are.
+type Update struct {
+	Status       string
+	GateDecision string
+	GateReason   string
+	Outcome      json.RawMessage
+	Ended        bool
+}
+
+// UpdateShift records a step in a shift's life: the gate's decision, then
+// how it ended.
+func (st Store) UpdateShift(ctx context.Context, q Querier, shiftID string, u Update) error {
+	var outcome *string
+	if len(u.Outcome) > 0 {
+		s := string(u.Outcome)
+		outcome = &s
 	}
-	n, err := q.Exec(ctx, `UPDATE `+st.s+`.shifts SET status = $2, outcome = $3, ended_at = now() WHERE id = $1`, shiftID, status, string(outcome))
+	n, err := q.Exec(ctx, `UPDATE `+st.s+`.shifts SET
+			status        = coalesce(nullif($2, ''), status),
+			gate_decision = coalesce(nullif($3, ''), gate_decision),
+			gate_reason   = coalesce(nullif($4, ''), gate_reason),
+			outcome       = coalesce($5::jsonb, outcome),
+			ended_at      = CASE WHEN $6 THEN now() ELSE ended_at END
+		WHERE id = $1`, shiftID, u.Status, u.GateDecision, u.GateReason, outcome, u.Ended)
 	if err == nil && n != 1 {
 		err = errors.New("store: no shift " + shiftID)
 	}

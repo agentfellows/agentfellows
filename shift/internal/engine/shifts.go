@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -25,14 +26,32 @@ const (
 )
 
 // Hooks are agent-shift's own steps, called by the shift workflow. Claim and
-// Finish run inside a transaction that commits with the engine's checkpoint,
-// so each takes effect exactly once.
+// Record run inside a transaction that commits with the engine's checkpoint,
+// so each takes effect exactly once. Gate and Run are steps: each result is
+// checkpointed, and a step cut off by a crash runs again.
 type Hooks struct {
 	// Claim starts a shift answering every unanswered wake for agent, and
 	// returns how many it claimed. Zero means there is nothing to answer.
 	Claim func(ctx context.Context, q store.Querier, agent, shiftID string) (int64, error)
-	// Finish records how the shift ended.
-	Finish func(ctx context.Context, q store.Querier, shiftID, status string) error
+	// Gate asks the application whether the shift may run.
+	Gate func(ctx context.Context, agent, shiftID string) (Decision, error)
+	// Run runs the shift through the application's executor.
+	Run func(ctx context.Context, agent, shiftID string) (Result, error)
+	// Record writes a change to the shift's record.
+	Record func(ctx context.Context, q store.Querier, shiftID string, u store.Update) error
+}
+
+// Decision is the gate's answer. A zero RetryAt with Allow false refuses.
+type Decision struct {
+	Allow   bool
+	Reason  string
+	RetryAt time.Time
+}
+
+// Result is how the executor's run ended.
+type Result struct {
+	Failed  bool
+	Outcome json.RawMessage
 }
 
 // Options shape merging and running.
@@ -67,8 +86,8 @@ func (e *Engine) Setup(h Hooks, o Options) error {
 	if e.sh != nil {
 		return errors.New("engine: Setup called twice")
 	}
-	if h.Claim == nil || h.Finish == nil {
-		return errors.New("engine: Claim and Finish hooks are required")
+	if h.Claim == nil || h.Gate == nil || h.Run == nil || h.Record == nil {
+		return errors.New("engine: every hook is required")
 	}
 	if o.MergeWindow <= 0 || o.MergeLimit < o.MergeWindow || o.MaxShifts < 1 {
 		return fmt.Errorf("engine: invalid options %+v", o)
@@ -165,10 +184,53 @@ func (sh *shifts) shift(ctx dbos.Context, agent string) (string, error) {
 		// An earlier shift answered these wakes already.
 		return "", nil
 	}
-	_, err = dbos.RunAsTransaction(ctx, sh.ds, func(c context.Context, tx dbos.Tx) (struct{}, error) {
-		return struct{}{}, sh.hooks.Finish(c, dbosTx{tx}, id, "done")
-	}, dbos.WithStepName("finish"))
-	return id, err
+
+	d, err := dbos.RunAsStep(ctx, func(c context.Context) (Decision, error) {
+		return sh.hooks.Gate(c, agent, id)
+	}, dbos.WithStepName("gate"))
+	switch {
+	case err != nil:
+		return id, sh.record(ctx, "gate-error", id, store.Update{Status: "failed", GateDecision: "error", GateReason: err.Error(), Ended: true})
+	case !d.Allow && d.RetryAt.IsZero():
+		return id, sh.record(ctx, "refused", id, store.Update{Status: "refused", GateDecision: "refuse", GateReason: d.Reason, Ended: true})
+	case !d.Allow:
+		// Deferred: this shift ends, keeping a slot for no one, and a new
+		// shift for the agent waits, holding no slot, until the time comes.
+		// It claims the wakes this shift held.
+		at, _ := json.Marshal(map[string]time.Time{"retry_at": d.RetryAt.UTC()})
+		if err := sh.record(ctx, "deferred", id, store.Update{Status: "deferred", GateDecision: "retry", GateReason: d.Reason, Outcome: at, Ended: true}); err != nil {
+			return "", err
+		}
+		_, err := dbos.RunWorkflow(ctx, sh.shift, agent,
+			dbos.WithQueue(sh.queue), dbos.WithQueuePartitionKey(agent),
+			dbos.WithDelay(max(time.Until(d.RetryAt), 0)))
+		return id, err
+	}
+	if err := sh.record(ctx, "allowed", id, store.Update{GateDecision: "allow", GateReason: d.Reason}); err != nil {
+		return "", err
+	}
+
+	r, err := dbos.RunAsStep(ctx, func(c context.Context) (Result, error) {
+		return sh.hooks.Run(c, agent, id)
+	}, dbos.WithStepName("run"))
+	if err != nil {
+		reason, _ := json.Marshal(map[string]string{"error": err.Error()})
+		return id, sh.record(ctx, "failed", id, store.Update{Status: "failed", Outcome: reason, Ended: true})
+	}
+	status := "done"
+	if r.Failed {
+		status = "failed"
+	}
+	return id, sh.record(ctx, "finished", id, store.Update{Status: status, Outcome: r.Outcome, Ended: true})
+}
+
+// record writes u to the shift's record as a step of its own, committing with
+// the engine's checkpoint.
+func (sh *shifts) record(ctx dbos.Context, step, id string, u store.Update) error {
+	_, err := dbos.RunAsTransaction(ctx, sh.ds, func(c context.Context, tx dbos.Tx) (struct{}, error) {
+		return struct{}{}, sh.hooks.Record(c, dbosTx{tx}, id, u)
+	}, dbos.WithStepName("record-"+step))
+	return err
 }
 
 // dbosTx adapts the engine's transaction to the store's Querier.

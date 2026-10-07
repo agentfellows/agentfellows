@@ -41,6 +41,13 @@ type Config struct {
 	// MaxShifts caps how many shifts run at once across all agents. Default 10.
 	MaxShifts int
 
+	// Gate is asked before every shift. Required: use AllowAll to let every
+	// shift run.
+	Gate Gate
+
+	// Executor runs the agents. Required.
+	Executor Executor
+
 	// Logger receives agent-shift's logs. Nil means warnings and errors to
 	// standard error.
 	Logger *slog.Logger
@@ -58,6 +65,12 @@ type Runtime struct {
 func New(ctx context.Context, cfg Config) (*Runtime, error) {
 	if cfg.Pool == nil {
 		return nil, errors.New("shift: Config.Pool is required")
+	}
+	if cfg.Gate == nil {
+		return nil, errors.New("shift: Config.Gate is required; use shift.AllowAll to let every shift run")
+	}
+	if cfg.Executor == nil {
+		return nil, errors.New("shift: Config.Executor is required")
 	}
 	if cfg.Version == "" {
 		return nil, errors.New("shift: Config.Version is required; set it explicitly and change it only on purpose")
@@ -90,10 +103,10 @@ func New(ctx context.Context, cfg Config) (*Runtime, error) {
 	}
 	r := &Runtime{cfg: cfg, store: store.New(cfg.Schema.Records), engine: e}
 	err = e.Setup(engine.Hooks{
-		Claim: r.store.ClaimWakes,
-		Finish: func(ctx context.Context, q store.Querier, shiftID, status string) error {
-			return r.store.FinishShift(ctx, q, shiftID, status, nil)
-		},
+		Claim:  r.store.ClaimWakes,
+		Gate:   r.gate,
+		Run:    r.run,
+		Record: r.store.UpdateShift,
 	}, engine.Options{
 		MergeWindow: cfg.MergeWindow,
 		MergeLimit:  cfg.MergeLimit,
@@ -179,4 +192,41 @@ func (r *Runtime) Wake(ctx context.Context, w Wake, opts ...WakeOption) error {
 		return write(o.tx)
 	}
 	return pgx.BeginFunc(ctx, r.engine.Pool(), write)
+}
+
+// shift loads a shift with the wakes it answers.
+func (r *Runtime) shift(ctx context.Context, agent, key string) (Shift, error) {
+	ws, err := r.store.ShiftWakes(ctx, store.Pgx(r.engine.Pool()), key)
+	if err != nil {
+		return Shift{}, err
+	}
+	s := Shift{Key: key, Agent: agent, Wakes: make([]ReceivedWake, len(ws))}
+	for i, w := range ws {
+		s.Wakes[i] = ReceivedWake{Source: w.Source, Reason: w.Reason, Key: w.Key}
+	}
+	return s, nil
+}
+
+func (r *Runtime) gate(ctx context.Context, agent, key string) (engine.Decision, error) {
+	s, err := r.shift(ctx, agent, key)
+	if err != nil {
+		return engine.Decision{}, err
+	}
+	d, err := r.cfg.Gate(ctx, s)
+	if err != nil {
+		return engine.Decision{}, err
+	}
+	return engine.Decision{Allow: d.allow, Reason: d.reason, RetryAt: d.retryAt}, nil
+}
+
+func (r *Runtime) run(ctx context.Context, agent, key string) (engine.Result, error) {
+	s, err := r.shift(ctx, agent, key)
+	if err != nil {
+		return engine.Result{}, err
+	}
+	o, err := r.cfg.Executor.Run(ctx, s)
+	if err != nil {
+		return engine.Result{}, err
+	}
+	return engine.Result{Failed: o.failed, Outcome: o.data}, nil
 }

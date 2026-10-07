@@ -41,8 +41,8 @@ var migrations = [][]string{
 		`CREATE TABLE %[1]s.shifts (
 			id            text PRIMARY KEY,
 			agent         text NOT NULL REFERENCES %[1]s.agents (id),
-			status        text NOT NULL CHECK (status IN ('pending', 'running', 'done', 'failed', 'refused', 'cancelled', 'waiting')),
-			gate_decision text,
+			status        text NOT NULL CHECK (status IN ('pending', 'running', 'done', 'failed', 'refused', 'deferred', 'cancelled', 'waiting')),
+			gate_decision text CHECK (gate_decision IN ('allow', 'refuse', 'retry', 'error')),
 			gate_reason   text,
 			attempt       integer NOT NULL DEFAULT 0,
 			outcome       jsonb,
