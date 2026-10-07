@@ -166,7 +166,12 @@ type Executor interface {
 }
 ```
 
-The schema is offered as SQL, `shift.MigrationSQL(schema)`, for the application's own migrations. It must run outside a transaction. The runtime does not migrate. Its role needs select, insert, update and delete on both schemas, and nothing more.
+The runtime never changes the schema. The application installs it in its own migration step, as the role that owns the schema, in one of two ways:
+
+- `shift.Migrate(ctx, conn, schema)` applies whatever is missing, for both agent-shift's tables and the engine's, and is safe to run again. agent-shift's tables carry their own version in `schema_version`.
+- `shift.MigrationSQL(schema)` returns the SQL for an empty database, for migration tools that apply plain SQL. The statements run one at a time, outside a transaction, because some engine statements create indexes concurrently.
+
+`shift.GrantSQL(schema, role)` then gives the application's runtime role select, insert, update and delete on both schemas, including tables a later migration adds, and nothing more. On start, the runtime checks that the schema is at the version it expects, and refuses to start with an error that says what to run if not.
 
 ## Alternatives considered
 
