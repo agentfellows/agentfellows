@@ -121,7 +121,11 @@ A request over a limit is refused with a reason the application can pass back to
 | Records are written once | Always |
 | The executor is called at least once per shift that passes the gate | It may be called again after a crash, with the same key |
 | An agent's self-set schedule with a count of N wakes it exactly N times, and never after its end | Always |
+| A database restart loses nothing that committed | Always. Work cut off by the restart resumes when the database is back, and the executor is called again with the same key |
+| After the database is restored from a backup, a shift replayed from the restored records reaches the executor with its original key | Always: keys are stored with the shift when it is created, never made up when the executor is called |
 | Waits and schedules survive restarts and deploys | The configured version is unchanged, or the old version's work has drained ([ADR 0004](../decisions/0004-built-on-dbos.md)) |
+
+A restore from a backup is the application's operation, not agent-shift's: its records are in the application's database, so they are backed up and restored with it, to the same moment. Whatever agents did between that moment and the loss still happened in the world, but the restored records show it as not done, so those shifts run again. The executor's key is what makes that harmless, if the systems it calls remember keys. Losing less needs point-in-time recovery or a synchronous replica, which are Postgres features, not agent-shift's.
 
 agent-shift does not guarantee the order of shifts between different agents, or that shifts between agents are fair (see open questions).
 

@@ -17,6 +17,7 @@ Out: waits, schedules, pause, cancel, SQLite.
 - [ ] A refusal from the gate is recorded with its reason, and the executor is not called
 - [ ] Killing the process during a shift: on restart the shift resumes, the executor is called again with the same key, and the outcome is recorded once
 - [ ] Rebuilding the binary with an unchanged version, then restarting, resumes pending shifts
+- [ ] Postgres restarted in the middle of a shift: the shift finishes exactly once, its executor sees the same key, and a `Wake` made while the database was down returns an error and leaves nothing behind
 - [ ] The runtime role has no right to create or alter anything, and every test passes under it
 - [ ] Stopping agent-shift leaves the application's pool open ([ADR 0006](../decisions/0006-the-engine-owns-its-pool.md))
 
