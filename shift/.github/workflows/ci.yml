@@ -40,3 +40,8 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test -race -count=1 ./...
+      # Restarts the Postgres service, so it runs alone, after everything else.
+      - name: go test, with Postgres restarted in the middle of a shift
+        env:
+          AGENT_SHIFT_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: go test -count=1 -v -run '^TestPostgresRestartedMidShift$' .

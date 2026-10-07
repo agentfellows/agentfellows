@@ -224,3 +224,13 @@ func TestNewRefusesAMissingSchemaOrVersion(t *testing.T) {
 }
 
 func storePgx(p *pgxpool.Pool) store.Querier { return store.Pgx(p) }
+
+func TestStopLeavesTheApplicationsPoolOpen(t *testing.T) {
+	_, app, r := started(t, 200*time.Millisecond)
+	if err := r.Stop(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, app, `SELECT 1`); n != 1 {
+		t.Fatal("the application's pool does not work after Stop")
+	}
+}

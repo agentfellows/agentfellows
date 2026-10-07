@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -70,6 +71,14 @@ func Start(t testing.TB, name string, env ...string) *Worker {
 	if err != nil {
 		t.Fatalf("crashtest: %v", err)
 	}
+	return StartBinary(t, exe, name, env...)
+}
+
+// StartBinary is Start with another test binary of the same package, such as
+// one built with different flags to stand for a rebuilt application. Build it
+// with Build.
+func StartBinary(t testing.TB, exe, name string, env ...string) *Worker {
+	t.Helper()
 	cmd := exec.Command(exe, "-test.run=^$")
 	cmd.Env = append(append(os.Environ(), envWorker+"="+name), env...)
 	out, err := cmd.StdoutPipe()
@@ -200,4 +209,18 @@ func (w *Worker) Output() string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// Build compiles the test binary of the package in dir into a temporary file
+// and returns its path. ldflags are passed to the linker, for example
+// "-X pkg.var=value" to make two builds differ.
+func Build(t testing.TB, dir, ldflags string) string {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "worker.test")
+	cmd := exec.Command("go", "test", "-c", "-o", out, "-ldflags", ldflags, ".")
+	cmd.Dir = dir
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("crashtest: build: %v\n%s", err, b)
+	}
+	return out
 }
