@@ -9,3 +9,4 @@ Each ADR records one decision and why. Accepted ADRs are not edited; a new one s
 | [0003](0003-library-first.md) | A library first, on the application's own database | Accepted |
 | [0004](0004-built-on-dbos.md) | Built on DBOS Transact, behind one package | Accepted |
 | [0005](0005-no-application-concepts.md) | No application concepts in the core; the gate and executor are the application's | Accepted |
+| [0006](0006-the-engine-owns-its-pool.md) | The engine owns its connection pool | Accepted |

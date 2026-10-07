@@ -1,6 +1,6 @@
 # RFC 0001: Shift model and guarantees
 
-- **Status:** Draft
+- **Status:** Accepted for M1 (2026-10-06). The parts for M2 and M3 (waits, schedules, self-scheduling, control) remain Draft
 - **Created:** 2026-10-06
 - **Component:** the root package `shift`, `internal/engine`, `internal/store`
 - **Related:** [ADR 0003](../decisions/0003-library-first.md), [ADR 0004](../decisions/0004-built-on-dbos.md), [ADR 0005](../decisions/0005-no-application-concepts.md)
@@ -131,7 +131,7 @@ agent-shift does not guarantee the order of shifts between different agents, or 
 import shift "github.com/kannandreams/agent-shift"
 
 rt, err := shift.New(ctx, shift.Config{
-    Pool:        pool,          // the application's *pgxpool.Pool
+    Pool:        pool,          // the application's *pgxpool.Pool; its settings are copied
     Version:     "2026-10-06",  // required; change it only on purpose
     Gate:        gate,
     Executor:    executor,
@@ -184,16 +184,25 @@ The schema is offered as SQL, `shift.MigrationSQL(schema)`, for the application'
 - **The executor runs with whatever rights the application gives it.** agent-shift gives it a key and nothing else.
 - **The runtime role** cannot change the schema. A compromised application process can still write any shift record; the record is the application's, not an audit log.
 
+## Decisions for M1
+
+Settled on 2026-10-06, each checked against DBOS v1.5.0 on Postgres 18 with an owner role and a runtime role that cannot create anything.
+
+| Question | Decision | Evidence |
+|---|---|---|
+| How does a wake in the caller's transaction reach the debouncer? | The transaction writes the wake row and enqueues one plain nudge workflow per wake, with no deduplication. The nudge calls the debouncer from inside its workflow. Deduplicating inside the caller's transaction is not used: a refused enqueue would abort the caller's transaction | Five wakes, one rolled back: the rolled-back wake left nothing, and one merged run saw the other four reasons |
+| Which pool does the engine use? | Its own, opened from a copy of the application pool's settings: the same database and role. See [ADR 0006](../decisions/0006-the-engine-owns-its-pool.md) | Shutting the engine down closed the pool it was given. With its own pool, the application's pool stayed open, and wakes in the application's transactions still merged |
+| Schema names | `agent_shift` for agent-shift's records, `agent_shift_engine` for the engine's tables. Both configurable. Kept apart so that an engine upgrade touches only its own schema | DBOS ran with its tables in a schema of our choosing |
+| Can an application that uses DBOS itself embed agent-shift? | Yes. Two engines in one process, in separate schemas, both launched and ran workflows | Tested |
+| Where does the executor run? | In the application's process only, for v0.1. Handing shifts to remote workers is for later | A decision of scope |
+
 ## Open questions
 
-- Can the nudge's debounce be enqueued inside the caller's transaction, or must the transaction write only the wake row and a plain workflow that then debounces? The engine refuses one deduplication policy inside a caller's transaction.
-- A signal sent before its wait has started: queue it, or refuse it?
-- Fairness between agents. The engine's partitioned queue is not fair. Priority by waiting time, or round robin by agent?
-- Does the executor run only in process, or may a shift be handed to a remote worker with a heartbeat?
-- The default schema names, and whether the engine's tables can share agent-shift's schema.
-- SQLite: which guarantees hold, with one process.
-- Should an agent be able to see and cancel schedules the application set for it, or only its own?
+- **For M2:** a signal sent before its wait exists. The engine refuses a message to a workflow that does not exist yet, so agent-shift will store signals in its own table, and a wait reads any stored signal for its key before waiting.
+- **For M2:** should an agent be able to see and cancel schedules the application set for it, or only its own?
+- **For v0.2:** fairness between agents. The engine's partitioned queue is not fair. Priority by waiting time, or round robin by agent?
+- **For v0.2:** SQLite, and which guarantees hold with one process.
 
 ## Implementation status
 
-Nothing is built. M1 implements wakes, merging, the queue, the gate, the executor and the records on Postgres. M2 implements waits, schedules and self-scheduling. M3 implements control.
+Nothing is built. M1 implements wakes, merging, the queue, the gate, the executor and the records on Postgres. M2 implements waits, schedules and self-scheduling. M3 implements pause, resume, cancel and queries. Fairness, caps per group and SQLite follow in v0.2.
