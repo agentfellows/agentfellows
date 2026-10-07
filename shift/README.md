@@ -95,4 +95,4 @@ Other projects work on nearby problems. This list describes them from their own 
 
 ## License
 
-[Apache License 2.0](LICENSE), provisionally. The license will be confirmed before the repository is made public.
+[Apache License 2.0](LICENSE).

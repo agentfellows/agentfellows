@@ -35,7 +35,7 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 - Go, module `github.com/kannandreams/agent-shift`. The public API is the root package `shift`; internals under `internal/`, with every DBOS call in `internal/engine`.
 - Before finishing code work: `gofmt -l .`, `go vet ./...`, `go test ./...`. Tests that need Postgres skip when it is not reachable.
 - Tests: `docker compose up -d --wait` starts Postgres on 127.0.0.1:5434. `internal/testdb` gives each test its own database, with an owner role that applies the schema and a runtime role that can only read and write rows. `internal/crashtest` runs a worker as a separate process so a test can kill it with SIGKILL and start it again. CI (`.github/workflows/ci.yml`) sets `AGENT_SHIFT_REQUIRE_DB`, so a test that cannot reach Postgres fails there instead of skipping.
-- License: Apache 2.0, provisional until the repository is made public.
+- License: Apache 2.0 (confirmed 2026-10-07).
 
 ## Commit messages
 
