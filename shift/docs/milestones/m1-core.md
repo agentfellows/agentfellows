@@ -1,6 +1,6 @@
 # M1: Core
 
-- **Status:** ⚪ Planned
+- **Status:** 🟡 In progress
 - **Goal:** Events wake agents, bursts merge, an agent never runs twice at once, the gate is asked every time, and nothing is lost when the process dies.
 
 ## Scope
@@ -11,8 +11,8 @@ Out: waits, schedules, pause, cancel, SQLite.
 
 ## Exit criteria
 
-- [ ] A wake written in a transaction that rolls back leaves no wake and no shift
-- [ ] Ten wakes for one agent within the merge window produce one shift, which sees all ten reasons
+- [x] A wake written in a transaction that rolls back leaves no wake and no shift
+- [x] Ten wakes for one agent within the merge window produce one shift, which sees all ten reasons
 - [ ] Twelve wakes for four agents never run two shifts for one agent, and never more than the cap
 - [ ] A refusal from the gate is recorded with its reason, and the executor is not called
 - [ ] Killing the process during a shift: on restart the shift resumes, the executor is called again with the same key, and the outcome is recorded once
