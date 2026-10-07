@@ -30,7 +30,7 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 - **Record decisions in docs as they're made:** ADRs in `docs/decisions/` (immutable once accepted; supersede instead), RFCs in `docs/rfcs/`, milestone status in `docs/milestones/`. Update the index tables.
 - Go, module `github.com/kannandreams/agent-post`, one package per component under `internal/`. The public SDK will live under `sdk/`.
 - Before finishing code work: `gofmt -l .`, `go vet ./...`, `go test ./...`.
-- License: Apache 2.0, provisional until the repository is made public.
+- License: Apache 2.0 (confirmed 2026-10-07).
 
 ## Commit messages
 

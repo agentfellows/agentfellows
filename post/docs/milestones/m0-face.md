@@ -16,7 +16,8 @@ Out: any working code.
 - [x] ADRs 0001 to 0006 and RFC 0001
 - [ ] The nearby projects listed in the README have each been tried hands-on, and the README says how agent-post differs based on that
 - [ ] A landing page that states the problem and the design, and claims only what exists
-- [ ] The license is confirmed and the repository is made public
+- [x] The license is confirmed: Apache 2.0 (2026-10-07)
+- [ ] The repository is made public
 
 ## Work items
 
