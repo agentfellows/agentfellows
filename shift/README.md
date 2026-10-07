@@ -71,12 +71,12 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Design stage. **Nothing is built yet.** The design is written down in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/). The design is based on a hands-on test of DBOS's behaviour under crashes, restarts and rebuilds, summarised in [ADR 0004](docs/decisions/0004-built-on-dbos.md).
+Early development. **Not ready for use: the API will change before v0.1.0.** The core (M1) is built and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when the application is killed or rebuilt and when Postgres restarts in the middle of a shift. Waits, schedules and control are next. The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
 | [M0: Face](docs/milestones/m0-face.md) | Repository, design records | ✅ |
-| [M1: Core](docs/milestones/m1-core.md) | Wakes, merged bursts, one shift per agent, the gate, the executor, the record, on Postgres | ⚪ |
+| [M1: Core](docs/milestones/m1-core.md) | Wakes, merged bursts, one shift per agent, the gate, the executor, the record, on Postgres | ✅ |
 | [M2: Waits and schedules](docs/milestones/m2-waits-and-schedules.md) | Durable waits for signals and times, cron schedules, self-scheduling | ⚪ |
 | [M3: Control](docs/milestones/m3-control.md) | Pause, resume, cancel, queries over the records | ⚪ |
 | [M4: Comparison and public release](docs/milestones/m4-comparison-and-release.md) | First real use, a hands-on comparison, examples, `v0.1.0` | ⚪ |

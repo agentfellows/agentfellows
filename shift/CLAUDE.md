@@ -23,7 +23,7 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 | Milestone | Goal | Status |
 |---|---|---|
 | M0 Face | Repository, design records | Done |
-| M1 Core | Wakes, merged bursts, one shift per agent, gate, executor, record, on Postgres | Planned |
+| M1 Core | Wakes, merged bursts, one shift per agent, gate, executor, record, on Postgres | Done |
 | M2 Waits and schedules | Durable waits for signals and times, cron schedules, self-scheduling | Planned |
 | M3 Control | Pause, resume, cancel, queries over the records | Planned |
 | M4 Comparison and public release | First real use, hands-on comparison, examples, v0.1.0, public | Planned |
