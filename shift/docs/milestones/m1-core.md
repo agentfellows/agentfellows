@@ -18,6 +18,7 @@ Out: waits, schedules, pause, cancel, SQLite.
 - [ ] Killing the process during a shift: on restart the shift resumes, the executor is called again with the same key, and the outcome is recorded once
 - [ ] Rebuilding the binary with an unchanged version, then restarting, resumes pending shifts
 - [ ] The runtime role has no right to create or alter anything, and every test passes under it
+- [ ] Stopping agent-shift leaves the application's pool open ([ADR 0006](../decisions/0006-the-engine-owns-its-pool.md))
 
 ## Work items
 
@@ -27,3 +28,4 @@ Out: waits, schedules, pause, cancel, SQLite.
 | Engine wrapper | `internal/engine` | [ADR 0004](../decisions/0004-built-on-dbos.md) |
 | Records and schema | `internal/store` | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) |
 | Crash and rebuild tests | `internal/engine` | [ADR 0004](../decisions/0004-built-on-dbos.md) |
+| CI with Postgres, an owner role and a restricted runtime role | `.github/workflows` | [ADR 0003](../decisions/0003-library-first.md) |

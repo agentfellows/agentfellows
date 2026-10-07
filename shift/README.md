@@ -75,11 +75,12 @@ Design stage. **Nothing is built yet.** The design is written down in [docs/](do
 
 | Milestone | Delivers | Status |
 |---|---|---|
-| [M0: Face](docs/milestones/m0-face.md) | Repository, design records | 🟡 In progress |
+| [M0: Face](docs/milestones/m0-face.md) | Repository, design records | ✅ |
 | [M1: Core](docs/milestones/m1-core.md) | Wakes, merged bursts, one shift per agent, the gate, the executor, the record, on Postgres | ⚪ |
 | [M2: Waits and schedules](docs/milestones/m2-waits-and-schedules.md) | Durable waits for signals and times, cron schedules, self-scheduling | ⚪ |
-| [M3: Control](docs/milestones/m3-control.md) | Pause, resume, cancel, caps, fairness between agents | ⚪ |
-| [M4: First release](docs/milestones/m4-first-release.md) | SQLite, examples, documentation, a tagged release | ⚪ |
+| [M3: Control](docs/milestones/m3-control.md) | Pause, resume, cancel, queries over the records | ⚪ |
+| [M4: Comparison and public release](docs/milestones/m4-comparison-and-release.md) | First real use, a hands-on comparison, examples, `v0.1.0` | ⚪ |
+| [M5: SQLite and fairness](docs/milestones/m5-sqlite-and-fairness.md) | SQLite for one process, fairness between agents, `v0.2.0` | ⚪ |
 
 ## Related projects
 

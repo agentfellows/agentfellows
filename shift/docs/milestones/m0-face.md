@@ -1,6 +1,6 @@
 # M0: Face
 
-- **Status:** 🟡 In progress
+- **Status:** ✅ Done (2026-10-06)
 - **Goal:** Someone who has never heard of agent-shift can find it, understand what problem it solves, and see how it will be built.
 
 ## Scope
@@ -14,8 +14,8 @@ Out: any working code.
 - [x] README states the problem before the features, lists use cases, and says plainly that nothing is built yet
 - [x] Architecture overview with vocabulary, parts, guarantees and trust
 - [x] ADRs 0001 to 0005 and RFC 0001
-- [ ] The related projects listed in the README have each been tried hands-on, and the README says how agent-shift differs based on that
-- [ ] The license is confirmed and the repository is made public
+
+The hands-on comparison and making the repository public moved to [M4](m4-comparison-and-release.md), so that the comparison is made with working code.
 
 ## Work items
 
@@ -25,4 +25,4 @@ Out: any working code.
 | README and architecture overview | [architecture](../architecture.md) | ✅ |
 | Decision records | [ADRs](../decisions/) | ✅ |
 | Shift model | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) | ✅ Draft |
-| Hands-on comparison with related projects | — | ⚪ |
+| Hands-on comparison with related projects | Moved to [M4](m4-comparison-and-release.md) | ➡️ |
