@@ -46,6 +46,7 @@ const appName = "agent-shift"
 type Engine struct {
 	ctx  dbos.Context
 	pool *pgxpool.Pool
+	sh   *shifts
 
 	stopOnce sync.Once
 	stopErr  error
