@@ -160,7 +160,7 @@ As in RFC 0001: reasons and payloads are stored and passed on, never interpreted
 ## Open questions
 
 - **TLS to Postgres.** Managed Postgres requires it. `tokio-postgres` needs a TLS crate for it (`rustls` or `native-tls`); which one, behind a feature or always on.
-- **Configurable schema name**, as the Go version allowed, or the fixed `agent_shift` for v0.1.
+- ~~Configurable schema name.~~ Decided on 2026-10-09: the schema is always `agent_shift` for v0.1, which keeps the SQL plain. A configurable name can be added if someone needs two installations in one database.
 - **The cron and time-zone crate for M2**, chosen when M2 starts.
 - **The claim lock's throughput** with many workers and very short shifts. Measured in the stress test; not expected to matter for agents.
 
@@ -170,4 +170,6 @@ Built in `rust/` as of 2026-10-09: T1 (wake), T3 (claim), T4 (renew), T5 (take o
 
 Also built: when a renewal finds the shift no longer this attempt's, or renewals have failed for a whole lease, the worker drops the executor's run and calls `Executor::stop` (the mechanism M3's cancel will use); and `LISTEN/NOTIFY`, with idle workers sleeping until the next agent is due, a notification, or the poll interval. Tested: a shift moved on while its executor runs is stopped and its result never recorded; a wake is picked up with a 30-second poll interval; the listener survives a Postgres restart. Mutation-checked: removing the notification and removing the stop each fail their test.
 
-Next: the differential tests against the Go version.
+Differential tests built: five scenarios in `testdata/scenarios` (bursts, keys, the gate's refusals and errors with the executor's failures and errors, deferral, and a sequence of shifts), run by a Go harness that wrote the expected results and by a Rust harness that must match them. Both match. Every Go test now has a Rust counterpart, or does not apply to the Rust design: rebuilding with the same version (no code is replayed), the runtime leaving the application's pool open (the Rust runtime owns its pool), and custom schema names (see below).
+
+**Parity with the Go version is reached for M1's scope.** Next: the Rust version replaces the Go one.
