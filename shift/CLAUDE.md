@@ -32,8 +32,8 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 ## Conventions
 
 - **Record decisions in docs as they're made:** ADRs in `docs/decisions/` (immutable once accepted; supersede instead), RFCs in `docs/rfcs/`, milestone status in `docs/milestones/`. Update the index tables.
-- Go, module `github.com/kannandreams/agent-shift`. The public API is the root package `shift`; internals under `internal/`, with every DBOS call in `internal/engine`.
-- Before finishing code work: `gofmt -l .`, `go vet ./...`, `go test ./...`. Tests that need Postgres skip when it is not reachable.
+- **Rust** (ADR 0007). The core is a state machine on the application's Postgres, with no workflow engine (ADR 0009), and agent-shift is a scheduler, not a workflow engine (ADR 0008). The Go version (root package `shift`, `internal/`, on DBOS) is the reference until the Rust version passes the same tests and differential tests against it; then it is removed. Only the Rust version is released.
+- Go, while it remains: `gofmt -l .`, `go vet ./...`, `go test ./...`. Tests that need Postgres skip when it is not reachable.
 - Tests: `docker compose up -d --wait` starts Postgres on 127.0.0.1:5434. `internal/testdb` gives each test its own database, with an owner role that applies the schema and a runtime role that can only read and write rows. `internal/crashtest` runs a worker as a separate process so a test can kill it with SIGKILL and start it again. CI (`.github/workflows/ci.yml`) sets `AGENT_SHIFT_REQUIRE_DB`, so a test that cannot reach Postgres fails there instead of skipping.
 - License: Apache 2.0 (confirmed 2026-10-07).
 
@@ -49,3 +49,13 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 - **One topic per commit.** Split mixed work into separate commits, and keep them separate when merging (rebase, not squash).
 - **No attribution lines:** no `Co-Authored-By`, no "Generated with" footers. Commits are authored by the owner alone. The hook refuses them.
 - **Never name the private applications that use this project.** List them, one per line, in `.git/forbidden-names`, a local file that is not committed, and the hook refuses any message that names them.
+
+## Plain Rust
+
+The maintainer reads this code to learn Rust:
+
+- Concrete types and plain functions. Generics, trait hierarchies and macros only where they remove real repetition.
+- Explicit types at public boundaries and wherever inference would hide what something is. Small modules. No `unsafe`.
+- Comments say why, and explain a construct a newcomer may not know the first time a file uses it.
+- Few dependencies with minimal features: `tokio`, `tokio-postgres`, `deadpool-postgres`, `serde_json`. No compile-time-checked SQL macros.
+- Before finishing: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. While working: `cargo check`. Builds are capped at 4 parallel jobs in `.cargo/config.toml`.

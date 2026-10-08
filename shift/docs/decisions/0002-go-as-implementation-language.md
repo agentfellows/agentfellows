@@ -1,6 +1,6 @@
 # ADR 0002: Go as the implementation language
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 0007](0007-rust-as-implementation-language.md)
 - **Date:** 2026-10-06
 
 ## Context

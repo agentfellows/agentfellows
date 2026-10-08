@@ -5,8 +5,9 @@ Each ADR records one decision and why. Accepted ADRs are not edited; a new one s
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record decisions as ADRs, designs as RFCs | Accepted |
-| [0002](0002-go-as-implementation-language.md) | Go as the implementation language | Accepted |
+| [0002](0002-go-as-implementation-language.md) | Go as the implementation language | Superseded by 0007 |
 | [0003](0003-library-first.md) | A library first, on the application's own database | Accepted |
 | [0004](0004-built-on-dbos.md) | Built on DBOS Transact, behind one package | Accepted |
 | [0005](0005-no-application-concepts.md) | No application concepts in the core; the gate and executor are the application's | Accepted |
 | [0006](0006-the-engine-owns-its-pool.md) | The engine owns its connection pool | Accepted |
+| [0007](0007-rust-as-implementation-language.md) | Rust as the implementation language | Accepted |

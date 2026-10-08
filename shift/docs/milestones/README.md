@@ -10,3 +10,5 @@
 | [M5: SQLite and fairness](m5-sqlite-and-fairness.md) | SQLite for one process, fairness, caps per group, `v0.2.0` | ⚪ Planned |
 
 Milestones carry no dates. Each is done when its exit criteria can be demonstrated.
+
+M1 was built in Go on DBOS, which is now the reference. From M2 on, milestones are built in Rust ([ADR 0007](../decisions/0007-rust-as-implementation-language.md)), starting with the M1 scope again, proven against the Go version.

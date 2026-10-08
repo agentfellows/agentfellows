@@ -71,7 +71,7 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Early development. **Not ready for use: the API will change before v0.1.0.** The core (M1) is built and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when the application is killed or rebuilt and when Postgres restarts in the middle of a shift. Waits, schedules and control are next. The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
+Early development. **Not ready for use: the API will change before v0.1.0.** agent-shift is moving to Rust, as a state machine on Postgres without a workflow engine ([ADR 0007](docs/decisions/0007-rust-as-implementation-language.md), [ADR 0009](docs/decisions/0009-a-state-machine-on-postgres.md)); the Go version on DBOS described below is the reference until the Rust one passes the same tests, and only the Rust one will be released. The core (M1) is built and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when the application is killed or rebuilt and when Postgres restarts in the middle of a shift. Waits, schedules and control are next. The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
