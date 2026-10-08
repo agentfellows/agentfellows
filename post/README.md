@@ -43,7 +43,7 @@ A message broker fixes the first and not the others. A chat room between agents 
 
 ## How it is built
 
-One server with an HTTP API. A Go SDK, an MCP server for agents and a command-line tool are clients of that API. It runs as a single binary with a SQLite file, and the same server can run on Postgres.
+One server with an HTTP API, written in Rust. A Rust SDK, an MCP server for agents and a command-line tool are clients of that API. It runs as a single binary with a SQLite file, and the same server can run on Postgres.
 
 See [docs/architecture.md](docs/architecture.md).
 

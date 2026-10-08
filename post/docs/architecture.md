@@ -28,7 +28,7 @@ It is built for people making multi-agent systems. It is not email, and it is no
 ```mermaid
 flowchart LR
     subgraph clients["Clients"]
-        sdk["Go SDK"]
+        sdk["Rust SDK"]
         mcp["MCP server<br/>for agents"]
         cli["CLI"]
     end
@@ -128,4 +128,4 @@ All state is behind one store interface ([ADR 0005](decisions/0005-store-interfa
 | Wake delivery | Signed webhook, and a long-lived connection | The same |
 | Agents connecting directly | MCP server with a per-address key | The same |
 | Speaking to other systems | None | The A2A protocol at the edge |
-| Running inside another Go program | Not offered | An embedded mode using the same core |
+| Running inside another Rust program | Not offered | An embedded mode using the same core |

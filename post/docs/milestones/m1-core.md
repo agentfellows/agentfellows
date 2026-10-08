@@ -5,7 +5,7 @@
 
 ## Scope
 
-In: namespaces (one default), addresses, inboxes, send with a deduplication key, read, acknowledge, delivery states, the SQLite store behind the store interface, namespace API keys, the Go SDK for these calls, a CLI to send and read.
+In: namespaces (one default), addresses, inboxes, send with a deduplication key, read, acknowledge, delivery states, the SQLite store behind the store interface, namespace API keys, the Rust SDK for these calls, a CLI to send and read.
 
 Out: channels, thread ordering, limits, hooks, wakes over the network, MCP, Postgres.
 
@@ -26,5 +26,5 @@ Out: channels, thread ordering, limits, hooks, wakes over the network, MCP, Post
 | Store interface and SQLite implementation | `internal/store` | [ADR 0005](../decisions/0005-store-interface-sqlite-and-postgres.md) |
 | HTTP API: send, read inbox, acknowledge | `internal/api` | RFC 0002 (to write) |
 | Namespace keys | `internal/api` | [ADR 0006](../decisions/0006-built-to-be-hosted.md) |
-| Go SDK | `sdk/` | RFC 0002 |
+| Rust SDK | `sdk/` | RFC 0002 |
 | CLI | `cmd/agent-post` | — |
