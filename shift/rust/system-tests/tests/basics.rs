@@ -191,3 +191,40 @@ async fn a_wake_during_a_shift_starts_another_after_it() {
     );
     db.drop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_is_picked_up_without_waiting_for_the_poll() {
+    let db = TestDb::new().await;
+    let rec = Recorder::default();
+    let mut c = config(&db, 200);
+    c.poll = Duration::from_secs(30); // only a notification can explain a quick start
+    let rt = Runtime::new(c, AllowAll, rec.clone()).await.unwrap();
+    let running = rt.clone();
+    tokio::spawn(async move { running.run(std::future::pending()).await });
+    tokio::time::sleep(Duration::from_millis(500)).await; // the worker is idle, asleep
+
+    // A wake in the application's transaction: the notification goes on commit.
+    let mut app = db.runtime().await;
+    let tx = app.transaction().await.unwrap();
+    agent_shift::wake(&tx, &rt.merge(), &Wake::new("support-1", "ticket"))
+        .await
+        .unwrap();
+    let woke = std::time::Instant::now();
+    tx.commit().await.unwrap();
+    let conn = db.runtime().await;
+    eventually(
+        Duration::from_secs(5),
+        "the shift, well before the 30s poll",
+        || async {
+            count(
+                &conn,
+                "SELECT count(*) FROM agent_shift.shifts WHERE status = 'done'",
+            )
+            .await
+                == 1
+        },
+    )
+    .await;
+    assert!(woke.elapsed() < Duration::from_secs(5));
+    db.drop().await;
+}

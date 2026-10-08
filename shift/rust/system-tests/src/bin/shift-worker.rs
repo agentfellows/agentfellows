@@ -93,6 +93,10 @@ struct TestExecutor {
 }
 
 impl Executor for TestExecutor {
+    async fn stop(&self, key: &str) {
+        println!("stop key={key}");
+    }
+
     async fn run(&self, shift: Shift) -> Result<Outcome, String> {
         let (c, conn) = tokio_postgres::connect(&self.url, NoTls)
             .await

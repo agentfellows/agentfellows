@@ -79,6 +79,53 @@ async fn a_shift_killed_mid_run_resumes_with_the_same_key() {
     db.drop().await;
 }
 
+/// When a shift stops being the worker's (here the test moves it on an
+/// attempt, as a take-over or a cancel does), the worker's next renewal
+/// finds out, drops the executor's run and calls the executor's stop. The
+/// run's result is never recorded.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shift_no_longer_held_is_stopped() {
+    let db = TestDb::new().await;
+    let mut w = Worker::start(&[
+        ("SHIFT_DB_URL", &db.runtime_url),
+        ("WAKE", "support-1"),
+        ("HOLD_MS", "60000"),
+        ("LEASE_MS", "900"),
+    ]);
+    let line = w.wait_for("agent=support-1 attempt=1", SECS).await;
+    let key = line
+        .split_whitespace()
+        .find_map(|f| f.strip_prefix("key="))
+        .unwrap()
+        .to_string();
+    let c = db.runtime().await;
+    c.execute(
+        "UPDATE agent_shift.shifts SET attempt = attempt + 1 WHERE id = $1",
+        &[&key],
+    )
+    .await
+    .unwrap();
+    // A renewal comes every third of the lease.
+    w.wait_for(&format!("stop key={key}"), Duration::from_secs(5))
+        .await;
+    assert!(
+        !w.output().contains("finished key="),
+        "the stopped run finished:\n{}",
+        w.output()
+    );
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM agent_shift.shifts WHERE status <> 'running'"
+        )
+        .await,
+        0,
+        "the stopped run recorded an outcome"
+    );
+    w.kill();
+    db.drop().await;
+}
+
 /// A worker that is alive but stops renewing its lease loses the shift to
 /// another worker, and its late result is not recorded: only the attempt that
 /// holds the shift can record it.
