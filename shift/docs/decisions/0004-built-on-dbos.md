@@ -1,6 +1,6 @@
 # ADR 0004: Built on DBOS Transact, behind one package
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 0009](0009-a-state-machine-on-postgres.md)
 - **Date:** 2026-10-06
 
 ## Context

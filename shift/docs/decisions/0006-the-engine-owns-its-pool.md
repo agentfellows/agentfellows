@@ -1,6 +1,6 @@
 # ADR 0006: The engine owns its connection pool
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 0009](0009-a-state-machine-on-postgres.md)
 - **Date:** 2026-10-06
 
 ## Context
