@@ -107,6 +107,12 @@ pub async fn wake<C: GenericClient>(client: &C, merge: &Merge, wake: &Wake) -> R
             &[&wake.agent, &millis(merge.limit), &millis(merge.window)],
         )
         .await?;
+    // Tells waiting workers when this transaction commits; nothing if it
+    // rolls back. Only the agent's name is sent: any role that can connect
+    // may listen.
+    client
+        .execute("SELECT pg_notify('agent_shift', $1)", &[&wake.agent])
+        .await?;
     Ok(true)
 }
 

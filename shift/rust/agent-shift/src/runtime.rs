@@ -10,7 +10,8 @@ use std::time::{Duration, SystemTime};
 
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use serde_json::Value;
-use tokio_postgres::NoTls;
+use tokio::sync::{Notify, oneshot};
+use tokio_postgres::{AsyncMessage, NoTls};
 
 use crate::hooks::{kill_point, no_heartbeat};
 use crate::shift::{Decision, Executor, Gate, Outcome, ReceivedWake, Shift};
@@ -87,6 +88,9 @@ struct Inner<G, E> {
     /// Keys of the shifts this worker is running. A worker never takes over
     /// one of its own: if its lease lapsed, another worker should.
     running: Mutex<HashSet<String>>,
+    /// Woken by a notification from the database (a wake committed) or by
+    /// a shift ending here, so the worker looks for work at once.
+    notify: Notify,
 }
 
 /// Turns wakes into shifts. Cloning is cheap: clones share one pool, so a
@@ -131,6 +135,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 gate,
                 executor,
                 running: Mutex::new(HashSet::new()),
+                notify: Notify::new(),
             }),
         })
     }
@@ -161,6 +166,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         // `pin!` lets the future be polled repeatedly by `select!` below.
         let mut shutdown = std::pin::pin!(shutdown);
         let mut tasks = tokio::task::JoinSet::new();
+        let listener = tokio::spawn(self.clone().listen());
         loop {
             while tasks.len() < self.inner.config.max_shifts as usize {
                 match self.claim().await {
@@ -175,11 +181,19 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 }
             }
             while tasks.try_join_next().is_some() {}
+            // Sleep until the next agent is due, a notification arrives, or
+            // the poll interval passes: whichever comes first.
+            let wait = match self.next_due().await {
+                Ok(Some(due)) => due.min(self.inner.config.poll),
+                _ => self.inner.config.poll,
+            };
             tokio::select! {
                 _ = &mut shutdown => break,
-                _ = tokio::time::sleep(self.inner.config.poll) => {}
+                _ = tokio::time::sleep(wait) => {}
+                _ = self.inner.notify.notified() => {}
             }
         }
+        listener.abort();
         let _ = tokio::time::timeout(Duration::from_secs(10), async {
             while tasks.join_next().await.is_some() {}
         })
@@ -296,25 +310,39 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let id = claimed.id.clone();
         self.clone().run_shift(claimed).await;
         self.inner.running.lock().unwrap().remove(&id);
+        // The agent may have more wakes waiting, and a slot is free.
+        self.inner.notify.notify_one();
     }
 
     /// Renews the shift's lease, calls the executor, records the outcome.
     async fn run_shift(self, claimed: Claimed) {
+        // The heartbeat renews the lease (T4). If the shift is no longer this
+        // attempt's (taken over, or cancelled), or renewals have failed for a
+        // whole lease, it says so through `lost`.
+        let (lost_tx, mut lost) = oneshot::channel::<()>();
         let heartbeat = {
             let rt = self.clone();
             let (id, attempt) = (claimed.id.clone(), claimed.attempt);
             tokio::spawn(async move {
                 if no_heartbeat() {
-                    return;
+                    // Keep `lost_tx` alive, so `lost` does not read as lost.
+                    std::future::pending::<()>().await;
                 }
+                let mut last_renewed = tokio::time::Instant::now();
                 loop {
                     tokio::time::sleep(rt.inner.config.lease / 3).await;
                     match rt.renew(&id, attempt).await {
-                        Ok(true) => {}
-                        Ok(false) => return, // no longer ours
-                        Err(e) => eprintln!("agent-shift: renew {id}: {e}"),
+                        Ok(true) => last_renewed = tokio::time::Instant::now(),
+                        Ok(false) => break,
+                        Err(e) => {
+                            eprintln!("agent-shift: renew {id}: {e}");
+                            if last_renewed.elapsed() >= rt.inner.config.lease {
+                                break;
+                            }
+                        }
                     }
                 }
+                let _ = lost_tx.send(());
             })
         };
 
@@ -350,7 +378,18 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             }
         }
 
-        let (status, outcome) = match self.inner.executor.run(shift).await {
+        // Run the executor, unless the shift stops being ours first. Then its
+        // run is dropped, which cancels it, and the executor is told to stop
+        // anything it started outside this process.
+        let result = tokio::select! {
+            result = self.inner.executor.run(shift) => result,
+            Ok(()) = &mut lost => {
+                eprintln!("agent-shift: shift {} is no longer this worker's; stopping its run", claimed.id);
+                self.inner.executor.stop(&claimed.id).await;
+                return;
+            }
+        };
+        let (status, outcome) = match result {
             Ok(Outcome::Done(v)) => ("done", v),
             Ok(Outcome::Failed(reason)) => ("failed", serde_json::json!({ "reason": reason })),
             Err(e) => ("failed", serde_json::json!({ "error": e })),
@@ -364,6 +403,60 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         .await;
         heartbeat.abort();
         kill_point("after-finish");
+    }
+
+    /// Follows the database's notifications, waking the run loop for each,
+    /// and reconnects if the connection drops.
+    async fn listen(self) {
+        loop {
+            if let Err(e) = self.listen_once().await {
+                eprintln!("agent-shift: listen: {e}");
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+
+    async fn listen_once(&self) -> Result<(), Error> {
+        let (client, mut connection) =
+            tokio_postgres::connect(&self.inner.config.database_url, NoTls).await?;
+        // Notifications arrive through the connection, which must be polled
+        // for them; `poll_fn` turns its poll method into a future.
+        let inner = self.inner.clone();
+        let driver = tokio::spawn(async move {
+            loop {
+                match std::future::poll_fn(|cx| connection.poll_message(cx)).await {
+                    Some(Ok(AsyncMessage::Notification(_))) => inner.notify.notify_one(),
+                    Some(Ok(_)) => {}
+                    Some(Err(e)) => return Err(e),
+                    None => return Ok(()),
+                }
+            }
+        });
+        client.batch_execute("LISTEN agent_shift").await?;
+        let ended = driver.await;
+        drop(client);
+        match ended {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(Error::Database(e)),
+            Err(e) => Err(Error::Pool(format!("listener stopped: {e}"))),
+        }
+    }
+
+    /// How long until the soonest agent is due or a running shift's lease
+    /// runs out, if any is.
+    async fn next_due(&self) -> Result<Option<Duration>, Error> {
+        let conn = self.inner.pool.get().await?;
+        let row = conn
+            .query_one(
+                "SELECT extract(epoch FROM least(
+                     (SELECT min(due_at) FROM agent_shift.agents WHERE due_at IS NOT NULL AND NOT paused),
+                     (SELECT min(lease_until) FROM agent_shift.shifts WHERE status = 'running')
+                 ) - clock_timestamp())::float8",
+                &[],
+            )
+            .await?;
+        let seconds: Option<f64> = row.get(0);
+        Ok(seconds.map(|s| Duration::from_secs_f64(s.max(0.0))))
     }
 
     /// Retries a record write while the database is unreachable, until it is
