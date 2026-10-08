@@ -2,6 +2,7 @@
 //! shifts it is given.
 
 use std::future::Future;
+use std::time::SystemTime;
 
 use serde_json::Value;
 
@@ -55,5 +56,42 @@ pub trait Executor: Send + Sync + 'static {
     fn stop(&self, key: &str) -> impl Future<Output = ()> + Send {
         let _ = key;
         async {}
+    }
+}
+
+/// The gate's answer.
+#[derive(Clone, Debug)]
+pub enum Decision {
+    /// Let the shift run.
+    Allow,
+    /// Stop the shift. Its wakes count as answered, and the reason is recorded.
+    Refuse { reason: String },
+    /// Put the shift off until `at`, when the gate is asked again. The shift
+    /// holds no running slot while it waits, and its wakes carry over to the
+    /// agent's next shift, with any that arrive meanwhile. A wake that
+    /// arrives meanwhile starts a shift of its own, which asks the gate
+    /// again: a gate that means to keep the agent off until `at` says
+    /// `RetryAt` again.
+    RetryAt { at: SystemTime, reason: String },
+}
+
+/// Asked before every shift. The application implements this, or uses
+/// [`AllowAll`].
+///
+/// An error fails the shift, with the error's text on the record. A shift
+/// that a worker takes over after a crash is not asked again if the gate
+/// had already allowed it.
+pub trait Gate: Send + Sync + 'static {
+    fn decide(&self, shift: &Shift) -> impl Future<Output = Result<Decision, String>> + Send;
+}
+
+/// A gate that lets every shift run. It makes agent-shift a scheduler with
+/// no safeguard: use it only where nothing needs refusing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AllowAll;
+
+impl Gate for AllowAll {
+    async fn decide(&self, _shift: &Shift) -> Result<Decision, String> {
+        Ok(Decision::Allow)
     }
 }

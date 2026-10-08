@@ -14,7 +14,8 @@
 //!
 //! 1. In the application's migration step, as the owning role, run
 //!    [`migrate`] and the statements from [`grant_sql`].
-//! 2. Implement [`Executor`] to run an agent for a [`Shift`].
+//! 2. Implement [`Executor`] to run an agent for a [`Shift`], and [`Gate`]
+//!    to decide whether each shift may run (or use [`AllowAll`]).
 //! 3. Create a [`Runtime`], and run it with [`Runtime::run`].
 //! 4. Wake agents with [`Runtime::wake`], or with [`wake`] inside the
 //!    application's own transaction.
@@ -30,5 +31,5 @@ mod wake;
 pub use error::Error;
 pub use runtime::{Config, Runtime};
 pub use schema::{MIGRATIONS, SCHEMA_VERSION, grant_sql, migrate, migration_sql};
-pub use shift::{Executor, Outcome, ReceivedWake, Shift};
+pub use shift::{AllowAll, Decision, Executor, Gate, Outcome, ReceivedWake, Shift};
 pub use wake::{Merge, Wake, wake};

@@ -6,14 +6,14 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use serde_json::Value;
 use tokio_postgres::NoTls;
 
 use crate::hooks::{kill_point, no_heartbeat};
-use crate::shift::{Executor, Outcome, ReceivedWake, Shift};
+use crate::shift::{Decision, Executor, Gate, Outcome, ReceivedWake, Shift};
 use crate::wake::{Merge, Wake, millis, wake};
 use crate::{Error, schema};
 
@@ -75,11 +75,14 @@ struct Claimed {
     id: String,
     agent: String,
     attempt: i32,
+    /// The gate already allowed this shift, on an earlier attempt.
+    allowed: bool,
 }
 
-struct Inner<E> {
+struct Inner<G, E> {
     pool: Pool,
     config: Config,
+    gate: G,
     executor: E,
     /// Keys of the shifts this worker is running. A worker never takes over
     /// one of its own: if its lease lapsed, another worker should.
@@ -88,12 +91,12 @@ struct Inner<E> {
 
 /// Turns wakes into shifts. Cloning is cheap: clones share one pool, so a
 /// clone can run shifts while another records wakes.
-pub struct Runtime<E> {
-    inner: Arc<Inner<E>>,
+pub struct Runtime<G, E> {
+    inner: Arc<Inner<G, E>>,
 }
 
-// Written out because a derived Clone would require E: Clone.
-impl<E> Clone for Runtime<E> {
+// Written out because a derived Clone would require G and E to be Clone.
+impl<G, E> Clone for Runtime<G, E> {
     fn clone(&self) -> Self {
         Runtime {
             inner: self.inner.clone(),
@@ -101,10 +104,10 @@ impl<E> Clone for Runtime<E> {
     }
 }
 
-impl<E: Executor> Runtime<E> {
+impl<G: Gate, E: Executor> Runtime<G, E> {
     /// Connects, and checks that the schema is installed at the version this
     /// release expects. Changes nothing in the database.
-    pub async fn new(config: Config, executor: E) -> Result<Runtime<E>, Error> {
+    pub async fn new(config: Config, gate: G, executor: E) -> Result<Runtime<G, E>, Error> {
         config.validate()?;
         let pg: tokio_postgres::Config = config.database_url.parse()?;
         let manager = Manager::from_config(
@@ -125,6 +128,7 @@ impl<E: Executor> Runtime<E> {
             inner: Arc::new(Inner {
                 pool,
                 config,
+                gate,
                 executor,
                 running: Mutex::new(HashSet::new()),
             }),
@@ -209,7 +213,7 @@ impl<E: Executor> Runtime<E> {
                              WHERE status = 'running' AND lease_until < clock_timestamp()
                                AND id <> ALL($2)
                              ORDER BY lease_until LIMIT 1)
-                 RETURNING id, agent, attempt",
+                 RETURNING id, agent, attempt, gate_decision IS NOT DISTINCT FROM 'allow'",
                 &[&lease, &mine],
             )
             .await?
@@ -220,6 +224,7 @@ impl<E: Executor> Runtime<E> {
                 id: row.get(0),
                 agent: row.get(1),
                 attempt: row.get(2),
+                allowed: row.get(3),
             }));
         }
 
@@ -277,6 +282,7 @@ impl<E: Executor> Runtime<E> {
             id,
             agent,
             attempt: 1,
+            allowed: false,
         }))
     }
 
@@ -327,6 +333,23 @@ impl<E: Executor> Runtime<E> {
             attempt: claimed.attempt,
             wakes,
         };
+        // T6, T7: ask the gate, unless it allowed this shift on an earlier
+        // attempt. Anything but Allow ends the shift here.
+        if !claimed.allowed {
+            let decision = self.inner.gate.decide(&shift).await;
+            let allowed = matches!(decision, Ok(Decision::Allow));
+            let recorded = self
+                .until_recorded("gate", &claimed.id, || {
+                    self.record_gate(&claimed, &decision)
+                })
+                .await;
+            kill_point("after-gate");
+            if !recorded || !allowed {
+                heartbeat.abort();
+                return;
+            }
+        }
+
         let (status, outcome) = match self.inner.executor.run(shift).await {
             Ok(Outcome::Done(v)) => ("done", v),
             Ok(Outcome::Failed(reason)) => ("failed", serde_json::json!({ "reason": reason })),
@@ -334,29 +357,95 @@ impl<E: Executor> Runtime<E> {
         };
         kill_point("after-run");
 
-        // T8: record the outcome, retrying while the database is unreachable,
-        // until it is recorded or another worker has taken the shift over.
+        // T8: record the outcome.
+        self.until_recorded("outcome", &claimed.id, || {
+            self.finish(&claimed.id, claimed.attempt, status, &outcome)
+        })
+        .await;
+        heartbeat.abort();
+        kill_point("after-finish");
+    }
+
+    /// Retries a record write while the database is unreachable, until it is
+    /// written (true) or the shift is no longer this attempt's (false).
+    async fn until_recorded<F, Fut>(&self, what: &str, id: &str, mut write: F) -> bool
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<bool, Error>>,
+    {
         loop {
-            match self
-                .finish(&claimed.id, claimed.attempt, status, &outcome)
-                .await
-            {
-                Ok(true) => break,
+            match write().await {
+                Ok(true) => return true,
                 Ok(false) => {
                     eprintln!(
-                        "agent-shift: shift {} taken over by another worker; outcome dropped",
-                        claimed.id
+                        "agent-shift: shift {id} taken over by another worker; its {what} was dropped"
                     );
-                    break;
+                    return false;
                 }
                 Err(e) => {
-                    eprintln!("agent-shift: finish {}: {e}; retrying", claimed.id);
+                    eprintln!("agent-shift: record {what} for {id}: {e}; retrying");
                     tokio::time::sleep(Duration::from_millis(200)).await;
                 }
             }
         }
-        heartbeat.abort();
-        kill_point("after-finish");
+    }
+
+    /// T6 and T7: records the gate's answer, only if the shift is still this
+    /// attempt's. A deferral also makes the agent due at the time given, in
+    /// the same transaction, so that the agent's next shift starts then.
+    async fn record_gate(
+        &self,
+        claimed: &Claimed,
+        decision: &Result<Decision, String>,
+    ) -> Result<bool, Error> {
+        let mut conn = self.inner.pool.get().await?;
+        let tx = conn.transaction().await?;
+        let fence = "WHERE id = $1 AND attempt = $2 AND status = 'running'";
+        let ended = "ended_at = clock_timestamp(), lease_until = NULL";
+        let (id, attempt) = (&claimed.id, &claimed.attempt);
+        let n = match decision {
+            Ok(Decision::Allow) => {
+                let sql = format!("UPDATE agent_shift.shifts SET gate_decision = 'allow' {fence}");
+                tx.execute(&sql, &[id, attempt]).await?
+            }
+            Ok(Decision::Refuse { reason }) => {
+                let sql = format!(
+                    "UPDATE agent_shift.shifts SET status = 'refused', gate_decision = 'refuse',
+                         gate_reason = $3, {ended} {fence}"
+                );
+                tx.execute(&sql, &[id, attempt, reason]).await?
+            }
+            Err(error) => {
+                let sql = format!(
+                    "UPDATE agent_shift.shifts SET status = 'failed', gate_decision = 'error',
+                         gate_reason = $3, {ended} {fence}"
+                );
+                tx.execute(&sql, &[id, attempt, error]).await?
+            }
+            Ok(Decision::RetryAt { at, reason }) => {
+                let at: &SystemTime = at;
+                let sql = format!(
+                    "UPDATE agent_shift.shifts SET status = 'deferred', gate_decision = 'retry',
+                         gate_reason = $3, outcome = jsonb_build_object('retry_at', $4::timestamptz),
+                         {ended} {fence}"
+                );
+                let n = tx.execute(&sql, &[id, attempt, reason, at]).await?;
+                if n == 1 {
+                    // Due at the retry time, unless something made it due sooner.
+                    tx.execute(
+                        "UPDATE agent_shift.agents SET
+                             pending_since = coalesce(pending_since, clock_timestamp()),
+                             due_at = CASE WHEN due_at IS NULL OR due_at > $2 THEN $2 ELSE due_at END
+                         WHERE id = $1",
+                        &[&claimed.agent, at],
+                    )
+                    .await?;
+                }
+                n
+            }
+        };
+        tx.commit().await?;
+        Ok(n == 1)
     }
 
     /// T4: moves the lease on, if the shift is still this attempt's.
