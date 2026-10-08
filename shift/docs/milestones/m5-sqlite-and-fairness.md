@@ -20,5 +20,5 @@ Out: a server mode.
 
 | Item | Package | Governing doc |
 |---|---|---|
-| SQLite | `internal/engine`, `internal/store` | RFC 0003 (to write) |
-| Fairness and group caps | `internal/engine` | RFC 0002 |
+| SQLite | `agent-shift` (runtime, schema) | RFC 0003 (to write) |
+| Fairness and group caps | `agent-shift` (runtime) | [RFC 0002](../rfcs/0002-rust-core.md) |

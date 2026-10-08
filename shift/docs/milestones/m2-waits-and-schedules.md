@@ -25,6 +25,6 @@ Out: pause, cancel.
 
 | Item | Package | Governing doc |
 |---|---|---|
-| Waits and signals | `internal/engine`, `shift` | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) |
-| Schedules | `internal/engine`, `shift` | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) |
-| Self-scheduling and its limits | `shift`, `internal/engine` | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) |
+| Waits and signals | `agent-shift` (runtime) | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) |
+| Schedules | `agent-shift` (runtime) | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) |
+| Self-scheduling and its limits | `agent-shift` (runtime) | [RFC 0001](../rfcs/0001-shift-model-and-guarantees.md) |

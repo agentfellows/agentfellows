@@ -3,6 +3,9 @@
 - **Status:** ✅ Done (2026-10-08)
 - **Goal:** Events wake agents, bursts merge, an agent never runs twice at once, the gate is asked every time, and nothing is lost when the process dies.
 
+
+M1 was built first in Go on DBOS, as recorded below, then rebuilt in Rust as a state machine on Postgres and proven against the Go version with the scenarios in `testdata/scenarios` ([RFC 0002](../rfcs/0002-rust-core.md)). The Go version is kept in history at the tag `go-reference`. The work items below name the Go packages; their Rust counterparts are the `agent-shift` crate's modules. The criteria about rebuilding with the same version and the application's pool applied to the Go design; in Rust nothing is replayed and the runtime owns its pool.
+
 ## Scope
 
 In: the public package, `Wake` (with and without the caller's transaction), merging, the partitioned queue and the cap, claiming wakes, the gate, the executor, outcomes `done` and `failed`, the records, `MigrationSQL`, Postgres.

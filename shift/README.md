@@ -16,7 +16,7 @@ Ambient agents act on events rather than on chat: a new ticket, a message from a
  build failed    ──┘         durable waits, cancel, a record of every shift       API or function)
 ```
 
-It is a Go library. It runs inside your program, on your Postgres database, with no extra server.
+It is a Rust library. It runs inside your program, on your Postgres database, with no extra server.
 
 ## The problem
 
@@ -61,17 +61,17 @@ A job queue solves part of the third. A workflow engine solves the third and fou
 
 ## What it is not
 
-> **agent-shift is not a general job queue or workflow engine.** It is built on one ([DBOS](https://github.com/dbos-inc/dbos-transact-golang)) and is shaped for agents: one shift per agent, merged bursts, a gate.
+> **agent-shift is not a general job queue or workflow engine.** It decides when an agent runs, and is shaped for agents: one shift per agent, merged bursts, a gate. Work inside a shift that must happen step by step, exactly once, belongs to a workflow engine your executor uses ([ADR 0008](docs/decisions/0008-a-scheduler-not-a-workflow-engine.md)).
 
 ## How it is built
 
-A Go library that runs inside your program. Its state lives in your Postgres database, in its own schema, so a wake can commit in the same transaction as your own change. Durability comes from [DBOS Transact](https://github.com/dbos-inc/dbos-transact-golang), an open-source library that checkpoints each step in Postgres. SQLite is planned for local, single-process use. A server mode with an HTTP API, for programs not written in Go, may follow.
+A Rust library that runs inside your program. Its state lives in your Postgres database, in its own schema, so a wake can commit in the same transaction as your own change. Every state is a row and every change of state one transaction, with leases so that another worker takes over the shifts of one that stops; there is no workflow engine underneath ([ADR 0009](docs/decisions/0009-a-state-machine-on-postgres.md)). SQLite is planned for local, single-process use. A server mode with an HTTP API, for programs not written in Rust, may follow.
 
 See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Early development. **Not ready for use: the API will change before v0.1.0.** agent-shift is moving to Rust, as a state machine on Postgres without a workflow engine ([ADR 0007](docs/decisions/0007-rust-as-implementation-language.md), [ADR 0009](docs/decisions/0009-a-state-machine-on-postgres.md)); the Go version on DBOS described below is the reference until the Rust one passes the same tests, and only the Rust one will be released. The core (M1) is built and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when the application is killed or rebuilt and when Postgres restarts in the middle of a shift. Waits, schedules and control are next. The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
+Early development. **Not ready for use: the API will change before v0.1.0.** The core (M1) is built in Rust and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when a worker is killed at any step, when it stalls past its lease, and when Postgres restarts in the middle of a shift. A first version in Go, on DBOS, was the reference the Rust version was proven against, and is kept in history at the tag `go-reference`. Waits, schedules and control are next. The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
@@ -86,12 +86,22 @@ Early development. **Not ready for use: the API will change before v0.1.0.** age
 
 Other projects work on nearby problems. This list describes them from their own pages and makes no claim about which is better.
 
-- [DBOS Transact](https://github.com/dbos-inc/dbos-transact-golang): durable workflows as a library on Postgres. agent-shift is built on it.
+- [DBOS Transact](https://www.dbos.dev): durable workflows as a library on Postgres. agent-shift's first version was built on it.
 - [Temporal](https://temporal.io): a durable workflow engine run as a separate service.
 - [Inngest](https://www.inngest.com): event-driven durable functions with debounce and keyed concurrency limits.
 - [Hatchet](https://hatchet.run): a task queue and workflow engine on Postgres with keyed concurrency strategies.
 - [Google ADK ambient agents](https://adk.dev/runtime/ambient-agents/): a runtime for agents that run in the background on events, with trigger endpoints for Pub/Sub and Eventarc, a limit on concurrent invocations, and retries with backoff.
 - [LangGraph Platform](https://www.langchain.com/langgraph-platform): hosting for LangGraph agents, with cron jobs and choices for handling a new input while a run is in progress.
+
+## Development
+
+```sh
+docker compose up -d --wait   # Postgres on 127.0.0.1:5434
+cargo test --workspace
+AGENT_SHIFT_TEST_PG_CONTAINER=agent-shift-postgres-1 cargo test --test crash postgres_restarted
+```
+
+The last test restarts the Postgres container, so run it on its own. The workspace has two crates: `agent-shift`, the library, and `system-tests`, which is not published and holds a worker binary and the tests that kill it, restart Postgres, stress it, and run the scenarios in `testdata/scenarios`.
 
 ## License
 

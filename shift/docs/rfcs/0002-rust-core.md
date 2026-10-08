@@ -2,7 +2,7 @@
 
 - **Status:** Draft
 - **Created:** 2026-10-08
-- **Component:** the Rust crate (`rust/` until it replaces the Go version, then the repository root)
+- **Component:** the Rust crate `agent-shift`, at the repository root
 - **Related:** [RFC 0001](0001-shift-model-and-guarantees.md) (the model, which stands), [ADR 0007](../decisions/0007-rust-as-implementation-language.md), [ADR 0008](../decisions/0008-a-scheduler-not-a-workflow-engine.md), [ADR 0009](../decisions/0009-a-state-machine-on-postgres.md), [the spike](../spikes/0001-rust-state-machine.md)
 
 ## Summary

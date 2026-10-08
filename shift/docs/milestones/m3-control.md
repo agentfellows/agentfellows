@@ -20,5 +20,5 @@ Out: fairness between agents and caps per group, which move to [M5](m5-sqlite-an
 
 | Item | Package | Governing doc |
 |---|---|---|
-| Pause, resume, cancel | `shift`, `internal/engine` | RFC 0002 (to write) |
-| Queries over the records | `shift`, `internal/store` | RFC 0002 |
+| Pause, resume, cancel | `agent-shift` (runtime) | RFC 0004 (to write) |
+| Queries over the records | `agent-shift` (runtime, schema) | [RFC 0002](../rfcs/0002-rust-core.md) |

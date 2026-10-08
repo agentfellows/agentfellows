@@ -11,4 +11,4 @@
 
 Milestones carry no dates. Each is done when its exit criteria can be demonstrated.
 
-M1 was built in Go on DBOS, which is now the reference. From M2 on, milestones are built in Rust ([ADR 0007](../decisions/0007-rust-as-implementation-language.md)), starting with the M1 scope again, proven against the Go version.
+M1 was first built in Go on DBOS, then rebuilt in Rust and proven against it with shared scenarios; the Go version was then removed (tag `go-reference`). Everything from M2 on is Rust ([ADR 0007](../decisions/0007-rust-as-implementation-language.md)), designed in [RFC 0002](../rfcs/0002-rust-core.md).

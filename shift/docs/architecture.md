@@ -25,43 +25,32 @@ flowchart LR
         gate["Your gate"]
         exec["Your executor"]
         subgraph lib["agent-shift"]
-            api["Public API<br/>Wake, Signal, Pause, Cancel, Shifts"]
-            merge["Merging<br/>one pending wake per agent"]
-            run["Shift runner<br/>one shift per agent, a cap on all"]
-            waits["Waits and schedules"]
-            engine["internal/engine<br/>the only code that calls DBOS"]
+            wake["wake<br/>in your transaction or its own"]
+            runtime["Runtime<br/>claims due agents, runs shifts,<br/>renews leases, records outcomes"]
         end
     end
-    pg[("Your Postgres<br/>your tables, schema for agent-shift")]
-    code --> api
-    api --> merge --> run
-    run -- "may this shift run?" --> gate
-    run -- "run it" --> exec
-    run --> waits --> merge
-    merge --> engine
-    run --> engine
-    waits --> engine
-    engine --> pg
+    pg[("Your Postgres<br/>your tables, and the schema agent_shift")]
+    code --> wake --> pg
+    runtime -- "may this shift run?" --> gate
+    runtime -- "run it" --> exec
+    runtime <--> pg
     code --> pg
 ```
 
-- **Public API.** The application wakes agents, sends signals, pauses and cancels, and reads the record. A wake can be given the application's open transaction.
-- **Merging.** A wake for an agent that already has one pending joins it: its reason is added, and the start may move later, up to a limit.
-- **Shift runner.** Takes merged wakes in turn, never two for one agent, never more than the cap in all. Asks the gate, then calls the executor, then records the outcome.
-- **Waits and schedules.** Turn signals, timers and cron ticks back into wakes.
-- **The engine.** Every call to DBOS is in one internal package ([ADR 0004](decisions/0004-built-on-dbos.md)).
+- **Wakes.** A wake is a row, and it sets when its agent is next due: the merge window after its latest wake, but no later than the merge limit after its first unanswered one. Given the application's transaction, it commits with it. Its commit notifies waiting workers.
+- **The runtime.** Each worker claims the agent due longest that has no shift running, under a cap on all shifts, in one transaction; asks the gate; runs the executor; and records the outcome. A running shift holds a lease that the worker renews; another worker takes over a shift whose lease lapses.
+- **Everything durable is a row** in agent-shift's own tables. There is no workflow engine and no second copy of the state ([ADR 0009](decisions/0009-a-state-machine-on-postgres.md)). Every transition is one transaction; [RFC 0002](rfcs/0002-rust-core.md) lists them.
 
 ## Guarantees
 
 | Guarantee | How |
 |---|---|
 | A wake given the application's transaction exists if and only if that transaction commits | The wake is written through the same transaction |
-| A wake that was accepted is answered by a shift, or by a refusal from the gate that is recorded | Wakes and shifts are durable workflows. After a crash they resume where they stopped |
-| At most one shift runs for an agent at a time | A queue partitioned by agent, with a limit of one |
-| A shift's record is written once | Record writes commit together with the engine's checkpoint |
-| The executor may be called again for the same shift after a crash | It receives the shift's key, and must make a repeat harmless |
-| A wait survives restarts and deploys | Waits are stored. The application version that resumes them is set by the application, not derived from the binary |
-| A cancelled shift stops | agent-shift calls the executor's stop, then records the cancellation. The engine alone would not interrupt a running step |
+| Every accepted wake is answered by a shift that ends for good, or carried by a deferral to the agent's next shift | Wakes and shifts are rows; a crash leaves every transition before or after, never between |
+| At most one shift per agent holds its lease at a time | Claims are taken one at a time, and a unique index refuses a second running shift for an agent |
+| A shift's record is written once | Every write requires the shift to still be on the writer's attempt |
+| The executor may be called again for the same shift after a crash | It receives the shift's key, the same on every attempt, and must make a repeat harmless |
+| A worker that loses a shift stops its run | The run is dropped, and the executor's stop is called. A worker stalled past its lease can still overlap another's run, which the key makes harmless |
 
 ## Trust
 
