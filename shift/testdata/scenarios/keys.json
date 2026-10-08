@@ -1,0 +1,13 @@
+{
+  "merge_window_ms": 300, "merge_limit_ms": 3000, "max_shifts": 10,
+  "steps": [
+    {"wake": {"agent": "a", "id": "a1", "key": "ticket-1"}},
+    {"wake": {"agent": "a", "id": "a2", "key": "ticket-1"}},
+    {"wake": {"agent": "a", "id": "a3", "key": "ticket-2"}},
+    {"wake": {"agent": "b", "id": "b1", "key": "ticket-1"}},
+    {"settle": true},
+    {"wake": {"agent": "a", "id": "a4", "key": "ticket-1"}},
+    {"wake": {"agent": "a", "id": "a5", "key": "ticket-3"}},
+    {"settle": true}
+  ]
+}

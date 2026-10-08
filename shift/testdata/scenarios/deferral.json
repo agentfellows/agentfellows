@@ -1,0 +1,11 @@
+{
+  "merge_window_ms": 200, "merge_limit_ms": 2000, "max_shifts": 10,
+  "gate": {"defer_ms": {"late": 2500}},
+  "steps": [
+    {"wake": {"agent": "late", "id": "l1"}},
+    {"wake": {"agent": "other", "id": "o1"}},
+    {"sleep_ms": 1000},
+    {"wake": {"agent": "late", "id": "l2"}},
+    {"settle": true}
+  ]
+}

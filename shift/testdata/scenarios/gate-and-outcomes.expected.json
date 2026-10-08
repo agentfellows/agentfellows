@@ -1,0 +1,54 @@
+{
+  "executor-breaks": [
+    {
+      "status": "failed",
+      "wakes": [
+        "e1"
+      ],
+      "outcome": {
+        "error": "executor broke in the scenario"
+      }
+    }
+  ],
+  "fine": [
+    {
+      "status": "done",
+      "wakes": [
+        "ok1"
+      ],
+      "outcome": {
+        "answered": 1
+      }
+    }
+  ],
+  "gate-breaks": [
+    {
+      "status": "failed",
+      "wakes": [
+        "g1"
+      ],
+      "gate_reason": "gate broke in the scenario"
+    }
+  ],
+  "gives-up": [
+    {
+      "status": "failed",
+      "wakes": [
+        "f1"
+      ],
+      "outcome": {
+        "reason": "failed in the scenario"
+      }
+    }
+  ],
+  "refused": [
+    {
+      "status": "refused",
+      "wakes": [
+        "r1",
+        "r2"
+      ],
+      "gate_reason": "refused by the scenario"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "merge_window_ms": 300, "merge_limit_ms": 3000, "max_shifts": 10,
+  "gate": {"refuse": ["refused"], "error": ["gate-breaks"]},
+  "executor": {"fail": ["gives-up"], "error": ["executor-breaks"]},
+  "steps": [
+    {"wake": {"agent": "refused", "id": "r1"}},
+    {"wake": {"agent": "refused", "id": "r2"}},
+    {"wake": {"agent": "gate-breaks", "id": "g1"}},
+    {"wake": {"agent": "gives-up", "id": "f1"}},
+    {"wake": {"agent": "executor-breaks", "id": "e1"}},
+    {"wake": {"agent": "fine", "id": "ok1"}},
+    {"settle": true}
+  ]
+}
