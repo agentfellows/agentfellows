@@ -45,3 +45,42 @@ jobs:
         env:
           AGENT_SHIFT_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
         run: go test -count=1 -v -run '^TestPostgresRestartedMidShift$' .
+
+  rust:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    env:
+      AGENT_SHIFT_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: cargo fmt
+        run: cargo fmt --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: cargo test
+        run: cargo test --workspace
+      # Restarts the Postgres service, so it runs alone, after everything else.
+      - name: cargo test, with Postgres restarted in the middle of a shift
+        env:
+          AGENT_SHIFT_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: cargo test --test crash postgres_restarted -- --nocapture
