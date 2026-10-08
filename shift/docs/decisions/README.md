@@ -11,3 +11,4 @@ Each ADR records one decision and why. Accepted ADRs are not edited; a new one s
 | [0005](0005-no-application-concepts.md) | No application concepts in the core; the gate and executor are the application's | Accepted |
 | [0006](0006-the-engine-owns-its-pool.md) | The engine owns its connection pool | Accepted |
 | [0007](0007-rust-as-implementation-language.md) | Rust as the implementation language | Accepted |
+| [0008](0008-a-scheduler-not-a-workflow-engine.md) | agent-shift schedules shifts; it is not a workflow engine | Accepted |
