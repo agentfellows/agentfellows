@@ -1,5 +1,5 @@
 [workspace]
-members = ["agent-shift"]
+members = ["agent-shift", "system-tests"]
 resolver = "3"
 
 [workspace.package]

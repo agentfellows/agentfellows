@@ -1,0 +1,17 @@
+[package]
+name = "system-tests"
+version = "0.0.0"
+description = "agent-shift's crash, kill-point and stress tests, with the worker process they kill"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "shift-worker"
+path = "src/bin/shift-worker.rs"
+
+[dependencies]
+agent-shift = { path = "../agent-shift", features = ["test-hooks"] }
+tokio.workspace = true
+tokio-postgres.workspace = true
+serde_json.workspace = true
