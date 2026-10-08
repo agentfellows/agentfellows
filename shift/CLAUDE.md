@@ -33,6 +33,7 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 
 - **Record decisions in docs as they're made:** ADRs in `docs/decisions/` (immutable once accepted; supersede instead), RFCs in `docs/rfcs/`, milestone status in `docs/milestones/`. Update the index tables.
 - **Rust** (ADR 0007). The core is a state machine on the application's Postgres, with no workflow engine (ADR 0009), and agent-shift is a scheduler, not a workflow engine (ADR 0008). The Go version (root package `shift`, `internal/`, on DBOS) is the reference until the Rust version passes the same tests and differential tests against it; then it is removed. Only the Rust version is released.
+- Rust: the workspace in `rust/` (crate `agent-shift`, and `system-tests` with the worker binary and the crash, kill-point and stress tests). The kill points sit behind the `test-hooks` feature, which only `system-tests` enables. See `rust/README.md`.
 - Go, while it remains: `gofmt -l .`, `go vet ./...`, `go test ./...`. Tests that need Postgres skip when it is not reachable.
 - Tests: `docker compose up -d --wait` starts Postgres on 127.0.0.1:5434. `internal/testdb` gives each test its own database, with an owner role that applies the schema and a runtime role that can only read and write rows. `internal/crashtest` runs a worker as a separate process so a test can kill it with SIGKILL and start it again. CI (`.github/workflows/ci.yml`) sets `AGENT_SHIFT_REQUIRE_DB`, so a test that cannot reach Postgres fails there instead of skipping.
 - License: Apache 2.0 (confirmed 2026-10-07).
