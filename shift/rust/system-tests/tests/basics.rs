@@ -5,7 +5,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use agent_shift::{Config, Executor, Outcome, Runtime, Shift, Wake};
+use agent_shift::{AllowAll, Config, Executor, Outcome, Runtime, Shift, Wake};
 use common::{TestDb, count, eventually};
 
 /// An executor that remembers every shift it was given.
@@ -35,8 +35,13 @@ async fn start(
     db: &TestDb,
     merge_ms: u64,
     exec: Recorder,
-) -> (Runtime<Recorder>, tokio::sync::oneshot::Sender<()>) {
-    let rt = Runtime::new(config(db, merge_ms), exec).await.unwrap();
+) -> (
+    Runtime<AllowAll, Recorder>,
+    tokio::sync::oneshot::Sender<()>,
+) {
+    let rt = Runtime::new(config(db, merge_ms), AllowAll, exec)
+        .await
+        .unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let running = rt.clone();
     tokio::spawn(async move {

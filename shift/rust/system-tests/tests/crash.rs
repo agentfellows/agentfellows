@@ -68,7 +68,7 @@ async fn a_shift_killed_mid_run_resumes_with_the_same_key() {
         ("WAKE", "support-1"),
         ("HOLD_MS", "60000"),
     ]);
-    let line = first.wait_for("agent=support-1", SECS).await;
+    let line = first.wait_for("agent=support-1 attempt=", SECS).await;
     first.kill();
     assert!(line.contains("attempt=1"), "{line}");
 
@@ -136,50 +136,183 @@ async fn a_worker_that_lost_its_lease_cannot_record() {
     db.drop().await;
 }
 
-/// Each kill point, and how many times the executor must have run once a
-/// second worker has finished the job.
-const KILL_POINTS: &[(&str, i64)] = &[
-    ("after-wake-insert", 0), // inside the waking transaction, before commit
-    ("after-claim", 1),       // the shift is claimed; the executor never ran
-    ("after-run", 2),         // the executor finished; its outcome was not recorded
-    ("after-finish", 1),      // the outcome was recorded
+/// A kill point, the gate's first answer, and what must be true once a
+/// second worker (whose gate allows everything) has finished the job.
+struct KillCase {
+    point: &'static str,
+    gate: &'static str,
+    /// How many times the executor ran, in all.
+    runs: i64,
+    /// Shifts that ended in each state.
+    done: i64,
+    refused: i64,
+    deferred: i64,
+}
+
+const KILL_CASES: &[KillCase] = &[
+    // The shift is claimed; the executor never ran.
+    KillCase {
+        point: "after-claim",
+        gate: "allow",
+        runs: 1,
+        done: 1,
+        refused: 0,
+        deferred: 0,
+    },
+    // The gate allowed it and that is recorded: the next worker does not ask again.
+    KillCase {
+        point: "after-gate",
+        gate: "allow",
+        runs: 1,
+        done: 1,
+        refused: 0,
+        deferred: 0,
+    },
+    // The refusal is recorded: nothing more happens.
+    KillCase {
+        point: "after-gate",
+        gate: "refuse",
+        runs: 0,
+        done: 0,
+        refused: 1,
+        deferred: 0,
+    },
+    // The deferral is recorded: the next shift runs when it is due.
+    KillCase {
+        point: "after-gate",
+        gate: "defer-first:300",
+        runs: 1,
+        done: 1,
+        refused: 0,
+        deferred: 1,
+    },
+    // The executor finished; its outcome was not recorded.
+    KillCase {
+        point: "after-run",
+        gate: "allow",
+        runs: 2,
+        done: 1,
+        refused: 0,
+        deferred: 0,
+    },
+    // The outcome was recorded.
+    KillCase {
+        point: "after-finish",
+        gate: "allow",
+        runs: 1,
+        done: 1,
+        refused: 0,
+        deferred: 0,
+    },
 ];
 
 #[tokio::test(flavor = "multi_thread")]
+async fn killed_inside_the_waking_transaction_nothing_is_left() {
+    let db = TestDb::new().await;
+    let mut first = Worker::start(&[
+        ("SHIFT_DB_URL", &db.runtime_url),
+        ("WAKE", "support-1"),
+        ("AGENT_SHIFT_KILL_AT", "after-wake-insert"),
+    ]);
+    first.wait_exit(SECS).await;
+    assert!(
+        first.output().contains("kill point after-wake-insert"),
+        "{}",
+        first.output()
+    );
+    let c = db.runtime().await;
+    assert_eq!(count(&c, "SELECT count(*) FROM agent_shift.wakes").await, 0);
+    assert_eq!(
+        count(&c, "SELECT count(*) FROM agent_shift.agents").await,
+        0
+    );
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn killed_at_every_step_boundary_the_guarantees_hold() {
-    for &(point, runs) in KILL_POINTS {
+    for case in KILL_CASES {
+        let what = format!("{} with gate {}", case.point, case.gate);
         let db = TestDb::new().await;
         let url = db.runtime_url.clone();
         let mut first = Worker::start(&[
             ("SHIFT_DB_URL", &url),
             ("WAKE", "support-1"),
-            ("AGENT_SHIFT_KILL_AT", point),
+            ("GATE", case.gate),
+            ("AGENT_SHIFT_KILL_AT", case.point),
         ]);
         first.wait_exit(SECS).await;
         assert!(
-            first.output().contains(&format!("kill point {point}")),
-            "{point}: did not die at its kill point:\n{}",
+            first
+                .output()
+                .contains(&format!("kill point {}", case.point)),
+            "{what}: did not die at its kill point:\n{}",
             first.output()
         );
 
-        let c = db.runtime().await;
-        if point == "after-wake-insert" {
-            // The waking transaction never committed: nothing at all.
-            assert_eq!(
-                count(&c, "SELECT count(*) FROM agent_shift.wakes").await,
-                0,
-                "{point}"
-            );
-            assert_eq!(
-                count(&c, "SELECT count(*) FROM agent_shift.agents").await,
-                0,
-                "{point}"
-            );
-            db.drop().await;
-            continue;
-        }
         let mut second = Worker::start(&[("SHIFT_DB_URL", &url)]);
-        check_one_done_shift(&db, runs).await;
+        let c = db.runtime().await;
+        let ended = case.done + case.refused + case.deferred;
+        eventually(SECS, &what, || async {
+            count(
+                &c,
+                "SELECT count(*) FROM agent_shift.shifts WHERE status <> 'running'",
+            )
+            .await
+                == ended
+                && count(
+                    &c,
+                    "SELECT count(*) FROM agent_shift.shifts WHERE status = 'running'",
+                )
+                .await
+                    == 0
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(500)).await; // anything more would show now
+        let status = |s: &'static str| {
+            let c = &c;
+            async move {
+                count(
+                    c,
+                    &format!("SELECT count(*) FROM agent_shift.shifts WHERE status = '{s}'"),
+                )
+                .await
+            }
+        };
+        assert_eq!(status("done").await, case.done, "{what}: done");
+        assert_eq!(status("refused").await, case.refused, "{what}: refused");
+        assert_eq!(status("deferred").await, case.deferred, "{what}: deferred");
+        assert_eq!(
+            count(&c, "SELECT count(*) FROM test.runs").await,
+            case.runs,
+            "{what}: executor runs"
+        );
+        assert_eq!(
+            count(&c, "SELECT count(DISTINCT key) FROM test.runs").await,
+            case.runs.min(1),
+            "{what}: every run had the same key"
+        );
+        assert_eq!(
+            count(
+                &c,
+                "SELECT count(*) FROM agent_shift.wakes w JOIN agent_shift.shifts s ON s.id = w.shift_id
+                 WHERE s.status IN ('done', 'refused')"
+            )
+            .await,
+            1,
+            "{what}: the wake is answered by the final shift"
+        );
+        assert_eq!(
+            count(&c, "SELECT count(*) FROM test.violations").await,
+            0,
+            "{what}: violations"
+        );
+        if case.point == "after-gate" && case.gate == "allow" {
+            assert!(
+                !second.output().contains("gate asked"),
+                "{what}: the gate was asked again after it had allowed the shift"
+            );
+        }
         second.stop().await;
         db.drop().await;
     }
@@ -203,7 +336,7 @@ async fn postgres_restarted_mid_shift() {
         ("LEASE_MS", "10000"),
         ("PROBE", "80"),
     ]);
-    w.wait_for("agent=support-1", SECS).await;
+    w.wait_for("agent=support-1 attempt=", SECS).await;
     w.wait_for("probe 3 ok", SECS).await;
 
     let out = std::process::Command::new("docker")

@@ -2,7 +2,7 @@
 
 mod common;
 
-use agent_shift::{Config, Executor, Outcome, Runtime, Shift};
+use agent_shift::{AllowAll, Config, Executor, Outcome, Runtime, Shift};
 use common::{RUNTIME, TestDb, connect, count};
 
 struct Nothing;
@@ -96,7 +96,7 @@ async fn migration_sql_builds_the_same_schema_as_migrate() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_runtime_says_what_to_run_when_the_schema_is_not_ready() {
     let db = TestDb::empty().await;
-    let err = Runtime::new(Config::new(&db.runtime_url), Nothing)
+    let err = Runtime::new(Config::new(&db.runtime_url), AllowAll, Nothing)
         .await
         .err()
         .expect("an empty database");
@@ -105,7 +105,7 @@ async fn the_runtime_says_what_to_run_when_the_schema_is_not_ready() {
     // Installed, but not granted.
     let mut owner = connect(&db.owner_url).await;
     agent_shift::migrate(&mut owner).await.unwrap();
-    let err = Runtime::new(Config::new(&db.runtime_url), Nothing)
+    let err = Runtime::new(Config::new(&db.runtime_url), AllowAll, Nothing)
         .await
         .err()
         .expect("not granted");
@@ -116,7 +116,7 @@ async fn the_runtime_says_what_to_run_when_the_schema_is_not_ready() {
         .batch_execute(&agent_shift::grant_sql(RUNTIME))
         .await
         .unwrap();
-    Runtime::new(Config::new(&db.runtime_url), Nothing)
+    Runtime::new(Config::new(&db.runtime_url), AllowAll, Nothing)
         .await
         .expect("ready");
 
@@ -125,7 +125,7 @@ async fn the_runtime_says_what_to_run_when_the_schema_is_not_ready() {
         .batch_execute("INSERT INTO agent_shift.schema_version (version) VALUES (99)")
         .await
         .unwrap();
-    let err = Runtime::new(Config::new(&db.runtime_url), Nothing)
+    let err = Runtime::new(Config::new(&db.runtime_url), AllowAll, Nothing)
         .await
         .err()
         .expect("newer");

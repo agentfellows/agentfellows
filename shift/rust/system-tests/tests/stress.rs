@@ -21,6 +21,8 @@ async fn invariants_hold_while_workers_are_killed_at_random() {
             ("LEASE_MS".into(), "800".into()),
             ("MERGE_MS".into(), "50".into()),
             ("MAX_SHIFTS".into(), "4".into()),
+            // About 1 shift in 10 refused and 1 in 10 put off, by its key.
+            ("GATE".into(), "random".into()),
         ]
     };
     let start = |url: &str| {
@@ -38,7 +40,9 @@ async fn invariants_hold_while_workers_are_killed_at_random() {
     config.max_shifts = 4;
     config.lease = Duration::from_millis(800);
     config.poll = Duration::from_millis(50);
-    let waker = agent_shift::Runtime::new(config, NoExecutor).await.unwrap();
+    let waker = agent_shift::Runtime::new(config, agent_shift::AllowAll, NoExecutor)
+        .await
+        .unwrap();
     let mut seed: u64 = 0x2545F4914F6CDD1D;
     let mut next = move || {
         seed ^= seed << 13;
@@ -67,17 +71,18 @@ async fn invariants_hold_while_workers_are_killed_at_random() {
     let c = db.runtime().await;
     eventually(
         Duration::from_secs(60),
-        "every wake answered and no shift running",
+        "every wake answered by a final shift and no shift running",
         || async {
             count(
                 &c,
-                "SELECT count(*) FROM agent_shift.wakes WHERE shift_id IS NULL",
+                "SELECT count(*) FROM agent_shift.wakes w LEFT JOIN agent_shift.shifts s ON s.id = w.shift_id
+                 WHERE s.status IS NULL OR s.status NOT IN ('done', 'refused', 'failed')",
             )
             .await
                 == 0
                 && count(
                     &c,
-                    "SELECT count(*) FROM agent_shift.shifts WHERE status <> 'done'",
+                    "SELECT count(*) FROM agent_shift.shifts WHERE status = 'running'",
                 )
                 .await
                     == 0
@@ -101,11 +106,32 @@ async fn invariants_hold_while_workers_are_killed_at_random() {
         wakes,
         "every wake recorded"
     );
-    // Every shift that answered wakes ran at least once, with its own key.
+    // Every done shift ran at least once, with its own key; no refused or
+    // deferred shift ran at all.
     assert_eq!(
-        count(&c, "SELECT count(*) FROM agent_shift.shifts s WHERE NOT EXISTS (SELECT 1 FROM test.runs r WHERE r.key = s.id)").await,
+        count(&c, "SELECT count(*) FROM agent_shift.shifts s WHERE status = 'done' AND NOT EXISTS (SELECT 1 FROM test.runs r WHERE r.key = s.id)").await,
         0,
         "a done shift whose executor never ran"
+    );
+    assert_eq!(
+        count(&c, "SELECT count(*) FROM agent_shift.shifts s WHERE status IN ('refused', 'deferred') AND EXISTS (SELECT 1 FROM test.runs r WHERE r.key = s.id)").await,
+        0,
+        "a refused or deferred shift ran"
+    );
+    let refused = count(
+        &c,
+        "SELECT count(*) FROM agent_shift.shifts WHERE status = 'refused'",
+    )
+    .await;
+    let deferred = count(
+        &c,
+        "SELECT count(*) FROM agent_shift.shifts WHERE status = 'deferred'",
+    )
+    .await;
+    eprintln!("{refused} shifts refused, {deferred} put off");
+    assert!(
+        refused > 0 && deferred > 0,
+        "the random gate never refused or deferred"
     );
     let shifts = count(&c, "SELECT count(*) FROM agent_shift.shifts").await;
     let runs = count(&c, "SELECT count(*) FROM test.runs").await;

@@ -7,6 +7,9 @@
 //!   WAKE           agents to wake once started, comma separated
 //!   PROBE          if set, try this many wakes for agent "probe", 100ms apart
 //!   LEASE_MS, MERGE_MS, MAX_SHIFTS   runtime settings
+//!   GATE           allow (default), refuse, defer-first:<ms> (put each
+//!                  agent's first shift off by <ms>), or random (by the
+//!                  shift's key: about 1 in 10 refused, 1 in 10 put off 300ms)
 //!   AGENT_SHIFT_KILL_AT   a kill point (see the library)
 //!
 //! The executor records each run in test.runs, and records a violation in
@@ -16,7 +19,11 @@
 
 use std::time::Duration;
 
-use agent_shift::{Config, Executor, Outcome, Runtime, Shift, Wake};
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+use agent_shift::{Config, Decision, Executor, Gate, Outcome, Runtime, Shift, Wake};
 use tokio_postgres::NoTls;
 
 fn env_ms(name: &str, default: u64) -> Duration {
@@ -25,6 +32,57 @@ fn env_ms(name: &str, default: u64) -> Duration {
         .and_then(|v| v.parse().ok())
         .unwrap_or(default);
     Duration::from_millis(ms)
+}
+
+/// A gate driven by the GATE variable.
+struct TestGate {
+    mode: String,
+    deferred: Mutex<HashSet<String>>,
+}
+
+impl Gate for TestGate {
+    async fn decide(&self, shift: &Shift) -> Result<Decision, String> {
+        println!("gate asked key={} agent={}", shift.key, shift.agent);
+        let later = |ms: u64| SystemTime::now() + Duration::from_millis(ms);
+        if self.mode == "refuse" {
+            return Ok(Decision::Refuse {
+                reason: "test refuses".into(),
+            });
+        }
+        if let Some(ms) = self.mode.strip_prefix("defer-first:") {
+            let first = self.deferred.lock().unwrap().insert(shift.agent.clone());
+            if first {
+                let ms: u64 = ms
+                    .parse()
+                    .map_err(|_| "GATE=defer-first:<ms>".to_string())?;
+                return Ok(Decision::RetryAt {
+                    at: later(ms),
+                    reason: "test puts it off".into(),
+                });
+            }
+        }
+        if self.mode == "random" {
+            let hash = shift
+                .key
+                .bytes()
+                .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+            match hash % 10 {
+                0 => {
+                    return Ok(Decision::Refuse {
+                        reason: "random refusal".into(),
+                    });
+                }
+                1 => {
+                    return Ok(Decision::RetryAt {
+                        at: later(300),
+                        reason: "random deferral".into(),
+                    });
+                }
+                _ => {}
+            }
+        }
+        Ok(Decision::Allow)
+    }
 }
 
 struct TestExecutor {
@@ -123,7 +181,11 @@ async fn main() {
         hold_agent: std::env::var("HOLD_AGENT").ok(),
         max_shifts,
     };
-    let runtime = Runtime::new(config, executor)
+    let gate = TestGate {
+        mode: std::env::var("GATE").unwrap_or("allow".to_string()),
+        deferred: Mutex::new(HashSet::new()),
+    };
+    let runtime = Runtime::new(config, gate, executor)
         .await
         .expect("start the runtime");
     println!("ready");
