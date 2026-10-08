@@ -1,6 +1,7 @@
-//! The differential scenarios in testdata/scenarios: the same scenarios the
-//! Go version runs, which must produce the same results, recorded in the
-//! `.expected.json` files the Go version wrote.
+//! The scenarios in testdata/scenarios, which must produce the results in
+//! their `.expected.json` files. Those were written by the Go version that
+//! the Rust version replaced (git tag `go-reference`); they now guard the
+//! Rust version against changing behaviour unnoticed.
 
 mod common;
 
@@ -14,7 +15,7 @@ use common::{TestDb, count, eventually};
 use serde_json::{Map, Value, json};
 
 fn scenarios_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/scenarios")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/scenarios")
 }
 
 /// The names listed under `key` in a scenario's section, such as
@@ -193,7 +194,7 @@ async fn run_scenario(path: &Path) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_scenario_matches_the_go_version() {
+async fn every_scenario_matches_its_expected_result() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(scenarios_dir())
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -221,7 +222,7 @@ async fn every_scenario_matches_the_go_version() {
             serde_json::from_str(&std::fs::read_to_string(&expected_path).unwrap()).unwrap();
         if got != want {
             failures.push(format!(
-                "{}: differs from the Go version.\n got: {}\nwant: {}",
+                "{}: differs from its expected result.\n got: {}\nwant: {}",
                 path.display(),
                 serde_json::to_string_pretty(&got).unwrap(),
                 serde_json::to_string_pretty(&want).unwrap()
