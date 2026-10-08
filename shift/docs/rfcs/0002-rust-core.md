@@ -166,4 +166,6 @@ As in RFC 0001: reasons and payloads are stored and passed on, never interpreted
 
 ## Implementation status
 
-Not built. The spike in `rust/` covers T1, T3, T4, T5 and T8 without the gate. Next: the full M1 scope (T1 to T8), the tests above, and the differential harness, to parity with the Go version.
+Built in `rust/` as of 2026-10-09: T1 (wake), T3 (claim), T4 (renew), T5 (take over; a worker never takes over a shift it is still running itself, and a shift the gate already allowed is not asked again), T6 and T7 (the gate's answer, recorded fenced; a deferral makes the agent due at its time in the same transaction), and T8 (the outcome). Tested by the system tests: merging, rollback, keys, the schema, the gate (key and wakes seen, refusal, deferral holding no slot, one shift per agent, the cap, errors and failures), kill points after the wake insert, claim, gate (allowing, refusing and deferring), run and finish, a lost lease, Postgres restarted, and a stress test with random kills, refusals and deferrals. Mutation-checked: deferral's due time, not asking the gate again, wakes carried over from a deferred shift, fencing, the cap, one shift per agent, take-over.
+
+Next: stopping the executor when its lease cannot be renewed, `LISTEN/NOTIFY`, and the differential tests against the Go version.
