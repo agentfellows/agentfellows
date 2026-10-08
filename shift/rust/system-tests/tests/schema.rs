@@ -142,3 +142,41 @@ fn grant_sql_quotes_the_role() {
     let sql = agent_shift::grant_sql("app\"; DROP TABLE x; --");
     assert!(sql.contains("\"app\"\"; DROP TABLE x; --\""), "{sql}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tables_refuse_bad_rows() {
+    let db = TestDb::new().await;
+    let c = db.runtime().await;
+    c.batch_execute("INSERT INTO agent_shift.agents (id) VALUES ('a'), ('b')")
+        .await
+        .unwrap();
+    for (what, sql) in [
+        (
+            "a wake for an unknown agent",
+            "INSERT INTO agent_shift.wakes (agent, source) VALUES ('nobody', 'x')",
+        ),
+        (
+            "an unknown shift status",
+            "INSERT INTO agent_shift.shifts (id, agent, status) VALUES ('s', 'a', 'sleeping')",
+        ),
+        (
+            "an unknown gate decision",
+            "INSERT INTO agent_shift.shifts (id, agent, status, gate_decision) VALUES ('s', 'a', 'done', 'maybe')",
+        ),
+        (
+            "a repeated key for one agent",
+            "INSERT INTO agent_shift.wakes (agent, source, dedup_key) VALUES ('a', 'x', 'k'), ('a', 'x', 'k')",
+        ),
+        (
+            "two running shifts for one agent",
+            "INSERT INTO agent_shift.shifts (id, agent, status) VALUES ('s1', 'a', 'running'), ('s2', 'a', 'running')",
+        ),
+    ] {
+        assert!(c.batch_execute(sql).await.is_err(), "{what} was accepted");
+    }
+    // The same key for two agents is fine.
+    c.batch_execute("INSERT INTO agent_shift.wakes (agent, source, dedup_key) VALUES ('a', 'x', 'k'), ('b', 'x', 'k')")
+        .await
+        .unwrap();
+    db.drop().await;
+}

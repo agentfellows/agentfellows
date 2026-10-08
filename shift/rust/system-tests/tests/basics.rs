@@ -228,3 +228,22 @@ async fn a_wake_is_picked_up_without_waiting_for_the_poll() {
     assert!(woke.elapsed() < Duration::from_secs(5));
     db.drop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_with_no_agent_or_source_is_refused() {
+    let db = TestDb::new().await;
+    let (rt, _stop) = start(&db, 100, Recorder::default()).await;
+    for (what, w) in [
+        ("no agent", Wake::new("", "ticket")),
+        ("no source", Wake::new("a", "")),
+    ] {
+        let err = rt.wake(&w).await.expect_err(what);
+        assert!(
+            matches!(err, agent_shift::Error::Invalid(_)),
+            "{what}: {err}"
+        );
+    }
+    let c = db.runtime().await;
+    assert_eq!(count(&c, "SELECT count(*) FROM agent_shift.wakes").await, 0);
+    db.drop().await;
+}
