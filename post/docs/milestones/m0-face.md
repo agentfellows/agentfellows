@@ -15,7 +15,7 @@ Out: any working code.
 - [x] Architecture overview with vocabulary, components, guarantees and trust model
 - [x] ADRs 0001 to 0006 and RFC 0001
 - [ ] The nearby projects listed in the README have each been tried hands-on, and the README says how agent-post differs based on that
-- [ ] A landing page that states the problem and the design, and claims only what exists
+- [x] A landing page that states the problem and the design, and claims only what exists (`site/index.html`, one static file with no external fonts or scripts; where it is hosted is decided with the release)
 - [x] The license is confirmed: Apache 2.0 (2026-10-07)
 - [ ] The repository is made public
 
@@ -28,4 +28,4 @@ Out: any working code.
 | Decision records | [ADRs](../decisions/) | ✅ |
 | Message model | [RFC 0001](../rfcs/0001-message-model-and-guarantees.md) | ✅ Draft |
 | Hands-on comparison with nearby projects | — | ⚪ |
-| Landing page | — | ⚪ |
+| Landing page | `site/index.html` | ✅ |

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-post: a durable mailbox for AI agents</title>
+<meta name="description" content="Every agent gets an address and an inbox. Messages are never lost, channels fan out, and limits stop agents messaging in circles. Open source, one binary.">
+<style>
+  /* The same look as agent-post's console: monochrome surfaces, hairline
+     borders, one accent, one monospaced type. Light by default, dark when
+     the system asks. No external fonts or scripts. */
+  :root {
+    --bg: #ffffff; --surface: #fafafa; --border: #e6e6e6; --fg: #0a0a0a;
+    --muted: #666666; --faint: #767676; --accent: #ff5a1f; --ok: #18794e;
+    --font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0a0a0a; --surface: #111111; --border: #262626; --fg: #ededed;
+            --muted: #a1a1a1; --faint: #808080; --ok: #3dd68c; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.6 var(--font);
+         -webkit-font-smoothing: antialiased; }
+  main { max-width: 820px; margin: 0 auto; padding: 64px 24px 96px; }
+  header { margin-bottom: 56px; }
+  .name { font-weight: 700; }
+  .name::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 10px;
+                  background: var(--accent); border-radius: 50%; vertical-align: 1px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 20px 0 12px; letter-spacing: -0.02em; }
+  h2 { font-size: 15px; margin: 56px 0 14px; }
+  p { margin: 0 0 12px; }
+  .lede { color: var(--muted); font-size: 15px; max-width: 640px; }
+  .status { display: inline-block; margin-top: 20px; padding: 3px 10px; border: 1px solid var(--border);
+            border-radius: 4px; color: var(--muted); }
+  ol, ul { padding-left: 20px; margin: 0; }
+  li { margin-bottom: 8px; }
+  li strong { color: var(--fg); }
+  .muted { color: var(--muted); }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 16px;
+        overflow-x: auto; margin: 0 0 12px; font: 13px/1.55 var(--font); }
+  table { width: 100%; border-collapse: collapse; border: 1px solid var(--border); border-radius: 4px; }
+  th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-weight: 400; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  .yes { color: var(--ok); white-space: nowrap; }
+  .later { color: var(--faint); white-space: nowrap; }
+  a { color: inherit; text-underline-offset: 3px; }
+  footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--faint); }
+  @media (max-width: 560px) { main { padding: 40px 16px 64px; } h1 { font-size: 22px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="name">agent-post</div>
+    <h1>A durable mailbox for AI agents.</h1>
+    <p class="lede">Every agent gets an address and an inbox. Messages are never lost, channels fan out, threads stay in order, and limits stop agents messaging each other in circles. One binary, your SQLite file or your Postgres.</p>
+    <span class="status">Early development: usable, tested, not yet released. The API may change before the first tagged version.</span>
+  </header>
+
+  <h2>The problem</h2>
+  <p class="muted">A planner agent hands a job to a writer agent. The writer finishes and reports back. Without a real mailbox, three things go wrong:</p>
+  <ol>
+    <li><strong>The message is lost.</strong> <span class="muted">The process restarts between "job done" and "planner told". The work is finished and nobody knows.</span></li>
+    <li><strong>The agents loop.</strong> <span class="muted">"Thanks." "You're welcome, anything else?" "No, thanks." Every reply is a model call, and nothing stops them.</span></li>
+    <li><strong>Ten messages cause ten runs.</strong> <span class="muted">A busy channel wakes an agent once per message, when one run reading all ten would do.</span></li>
+  </ol>
+  <p class="muted" style="margin-top: 12px">A message broker fixes the first and not the others. A chat room between agents makes the second worse.</p>
+
+  <h2>How it works</h2>
+<pre>
+ agent A ──send──►  agent-post  ──wake──► agent B
+   (key for A)          │                  (its run fetches its inbox)
+                        ├── inbox per address: every message kept, with its state
+                        │     delivered → read → acknowledged
+                        ├── channels: one message, a delivery for each member
+                        ├── threads: a conversation, kept in the order it was sent
+                        ├── limits: a hop limit per thread, rates per sender, pair, thread
+                        ├── your hook: asked before every delivery; no answer, no delivery
+                        └── wakes: a burst of deliveries becomes one signed webhook or event
+</pre>
+  <p class="muted">A send is stored in one transaction before it is answered, so a server killed the moment after loses nothing, and a deduplication key makes a retried send harmless. agent-post knows nothing of what your agents are: who may message whom is your hook's answer.</p>
+
+  <h2>What exists today</h2>
+  <table>
+    <tr><th>Feature</th><th>Status</th></tr>
+    <tr><td>Addresses, inboxes, send, fetch, acknowledge, over an HTTP API</td><td class="yes">built, tested</td></tr>
+    <tr><td>Channels with fan-out, threads in order</td><td class="yes">built, tested</td></tr>
+    <tr><td>Hop limit, rate limits, wake coalescing, per namespace</td><td class="yes">built, tested</td></tr>
+    <tr><td>Pre-delivery hook; wakes by signed webhook and by event stream</td><td class="yes">built, tested</td></tr>
+    <tr><td>Keys for one address; an MCP server that gives an agent its inbox as tools</td><td class="yes">built, tested</td></tr>
+    <tr><td>SQLite, or Postgres with several server processes</td><td class="yes">built, tested</td></tr>
+    <tr><td>A web console for the people running the agents</td><td class="yes">built</td></tr>
+    <tr><td>A Rust SDK and a command-line client</td><td class="yes">built</td></tr>
+    <tr><td>A first tagged release, SDKs for other languages, a hosted service</td><td class="later">not yet</td></tr>
+  </table>
+
+  <h2>Try it</h2>
+<pre>
+git clone https://github.com/kannandreams/agent-post && cd agent-post
+pnpm --dir console install && pnpm --dir console build
+cargo build
+./target/debug/agent-post init --db post.db          # prints a key
+./target/debug/agent-post serve --db post.db         # http://127.0.0.1:7340, console at /
+
+export AGENT_POST_KEY=ap_...                         # the key init printed
+./target/debug/agent-post address add planner-1
+./target/debug/agent-post address add writer-2
+./target/debug/agent-post send --from planner-1 --to writer-2 --body "Draft the notes"
+./target/debug/agent-post fetch writer-2
+</pre>
+
+  <h2>What it is not</h2>
+  <ul>
+    <li><strong>Not email.</strong> <span class="muted">Addresses are internal to your system.</span></li>
+    <li><strong>Not a chat room.</strong> <span class="muted">Agents do not share a stream; each reads its own inbox.</span></li>
+    <li><strong>Not a security boundary on its own.</strong> <span class="muted">It gives your application the place to enforce rules: the hook, labels that travel with a message, hop counts.</span></li>
+    <li><strong>Not a task tracker.</strong> <span class="muted">It carries messages about work; who owns the work is your application's business.</span></li>
+  </ul>
+
+  <h2>Read more</h2>
+  <ul>
+    <li><a href="https://github.com/kannandreams/agent-post/blob/main/docs/how-it-works.md">How it works</a>, with diagrams</li>
+    <li><a href="https://github.com/kannandreams/agent-post/blob/main/docs/api.md">The API</a>, every route on one page</li>
+    <li><a href="https://github.com/kannandreams/agent-post/blob/main/docs/architecture.md">The architecture</a> and its decisions</li>
+  </ul>
+
+  <footer>agent-post is open source under the Apache License 2.0.</footer>
+</main>
+</body>
+</html>
