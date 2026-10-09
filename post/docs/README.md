@@ -3,6 +3,7 @@
 | Doc | What it's for |
 |---|---|
 | [architecture.md](architecture.md) | How the system fits together: concepts, components, guarantees, trust model. Start here. |
+| [api.md](api.md) | Every route of the HTTP API on one page, with the key it needs and the RFC that designs it. |
 | [how-it-works.md](how-it-works.md) | What is built, with diagrams: the life of a message, its states, the guarantees as tested, and commands to try it. |
 | [decisions/](decisions/) | **ADRs**: short, immutable records of decisions already made and why. |
 | [rfcs/](rfcs/) | **RFCs**: designs for a component or interface, written before (or while) building it. |

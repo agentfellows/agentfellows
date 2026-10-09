@@ -7,6 +7,6 @@
 | [M2: Channels and threads](m2-channels-and-threads.md) | Fan-out and ordered threads | ✅ Done |
 | [M3: Limits](m3-limits.md) | Hop counts, rate limits, wake coalescing | ✅ Done |
 | [M4: Hooks and MCP](m4-hooks-and-mcp.md) | Pre-delivery hook, labels, MCP server | ✅ Done |
-| [M5: Postgres and namespaces](m5-postgres-and-namespaces.md) | Postgres store, namespace isolation, first tagged release | ⚪ Planned |
+| [M5: Postgres and namespaces](m5-postgres-and-namespaces.md) | Postgres store, namespace isolation, first tagged release | 🟡 Built; release waits for the owner |
 
 Milestones carry no dates. Each is done when its exit criteria can be demonstrated.

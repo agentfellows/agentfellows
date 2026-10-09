@@ -124,6 +124,10 @@ sequenceDiagram
 - **Keys for one address** (`POST /v1/keys`, or `agent-post key create --address writer-2`) let an agent send only as itself, read only its own mail and threads, and change nothing else.
 - **The MCP server** at `/v1/mcp` gives such an agent its mailbox as tools: `inbox_fetch`, `inbox_list`, `inbox_ack`, `send`, `thread_read`, `whoami`. A refusal comes back as a tool result the agent can read, with the API's code.
 
+## SQLite or Postgres
+
+The same server runs on one SQLite file, or on Postgres with several server processes sharing one database (RFC 0006). `--db` takes a file path or a `postgres://` URL. Every query is written once, under a small `Db` layer; every test runs on both. With two processes, the same deduplication key sent to both at once still makes one message, each inbox gets each message once, and each wake is emitted by one process.
+
 ## Try it
 
 ```sh
@@ -149,4 +153,4 @@ curl -s -X POST localhost:7340/v1/messages -H "Authorization: Bearer $AGENT_POST
 
 ## What it does not do yet
 
-- **Postgres** and several server processes on one database come in M5.
+- **A tagged release.** The API is versioned (`/v1`) and documented ([the API reference](api.md)), but not yet marked stable.

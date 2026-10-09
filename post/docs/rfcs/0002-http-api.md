@@ -154,11 +154,11 @@ Every error has the same body, with a code a program can act on and a message fo
 
 ### Hooks, keys, wakes and MCP
 
-`GET`/`PUT /v1/hooks`, `POST /v1/hooks/secret`, `POST /v1/keys` and `GET /v1/wakes/stream` are defined in [RFC 0004](0004-hooks-and-wakes.md); `POST /v1/mcp` in [RFC 0005](0005-mcp-server.md).
+`GET`/`PUT /v1/hooks`, `POST /v1/hooks/secret`, `POST /v1/keys` and `GET /v1/wakes/stream` are defined in [RFC 0004](0004-hooks-and-wakes.md); `POST /v1/mcp` in [RFC 0005](0005-mcp-server.md); `GET /v1/usage` (messages, deliveries and wakes, in all or `since` a time) in M5. Every route is listed in [the API reference](../api.md).
 
 ### Running the server
 
-One binary, `agent-post`, with one SQLite file:
+One binary, `agent-post`, with one SQLite file, or a Postgres database for several processes (RFC 0006): `--db` (or `AGENT_POST_DB`) takes a file path or a `postgres://` URL.
 
 | Command | Does |
 |---|---|
