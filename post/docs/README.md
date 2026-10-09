@@ -3,6 +3,7 @@
 | Doc | What it's for |
 |---|---|
 | [architecture.md](architecture.md) | How the system fits together: concepts, components, guarantees, trust model. Start here. |
+| [how-it-works.md](how-it-works.md) | What is built, with diagrams: the life of a message, its states, the guarantees as tested, and commands to try it. |
 | [decisions/](decisions/) | **ADRs**: short, immutable records of decisions already made and why. |
 | [rfcs/](rfcs/) | **RFCs**: designs for a component or interface, written before (or while) building it. |
 | [milestones/](milestones/) | What each milestone delivers, its exit criteria, and current status. |

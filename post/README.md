@@ -49,12 +49,12 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Design stage. **Nothing is built yet.** The design is written down in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
+Early development. **Not ready for use: the API will change before the first tagged release.** The core (M1) is built and tested: addresses, inboxes, send with a deduplication key, fetch, acknowledge, namespace keys, over the HTTP API on SQLite, with a Rust SDK and a command-line client in the same binary. A send that returned survives the server being killed ([how it works](docs/how-it-works.md)). Channels and threads are next. The design is written down in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
 | [M0: Face](docs/milestones/m0-face.md) | Repository, design records, landing page | 🟡 In progress |
-| [M1: Core](docs/milestones/m1-core.md) | Inboxes, send, read, acknowledge, over the API on SQLite | ⚪ |
+| [M1: Core](docs/milestones/m1-core.md) | Inboxes, send, read, acknowledge, over the API on SQLite | ✅ |
 | [M2: Channels and threads](docs/milestones/m2-channels-and-threads.md) | Fan-out and ordered threads | ⚪ |
 | [M3: Limits](docs/milestones/m3-limits.md) | Hop counts, rate limits, wake coalescing | ⚪ |
 | [M4: Hooks and MCP](docs/milestones/m4-hooks-and-mcp.md) | Pre-delivery hook, labels, MCP server | ⚪ |
@@ -68,6 +68,16 @@ Other projects work on nearby problems. This list describes them from their own 
 - [agent-inbox](https://pypi.org/project/agent-inbox/): a SQLite mailbox for local agents with an HTTP API and an MCP server.
 - [AgentMail](https://agentmail.to): hosted real email inboxes for agents.
 - [NATS JetStream](https://nats.io): a general message broker with durable streams.
+
+## Development
+
+```sh
+cargo test --workspace
+cargo run -- init --db /tmp/post.db     # create a database, print a key
+cargo run -- serve --db /tmp/post.db    # serve on 127.0.0.1:7340
+```
+
+The workspace has two crates: `server` (the `agent-post` binary: the server and a command-line client) and `sdk/rust` (`agent-post-client`, the Rust SDK). See [how it works](docs/how-it-works.md) for a walk through the commands.
 
 ## License
 

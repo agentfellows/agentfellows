@@ -19,7 +19,7 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 | Milestone | Goal | Status |
 |---|---|---|
 | M0 Face | Repository, design records, landing page | In progress |
-| M1 Core | Namespaces, addresses, inboxes, send with a deduplication key, read, acknowledge, over HTTP on SQLite | Planned |
+| M1 Core | Namespaces, addresses, inboxes, send with a deduplication key, read, acknowledge, over HTTP on SQLite | Done |
 | M2 Channels and threads | Fan-out and ordered threads | Planned |
 | M3 Limits | Hop counts, rate limits, wake coalescing | Planned |
 | M4 Hooks and MCP | Pre-delivery hook, labels, MCP server | Planned |
@@ -28,7 +28,9 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 ## Conventions
 
 - **Record decisions in docs as they're made:** ADRs in `docs/decisions/` (immutable once accepted; supersede instead), RFCs in `docs/rfcs/`, milestone status in `docs/milestones/`. Update the index tables.
-- Rust (ADR 0007), from the first line. The public SDK will live under `sdk/`.
+- Rust (ADR 0007), from the first line. A Cargo workspace: `server` (crate `agent-post`: `model`, `store` on SQLite, `api` on axum, and `main.rs`, the binary that serves and is also the command-line client) and `sdk/rust` (crate `agent-post-client`, the SDK the CLI uses). The API is RFC 0002.
+- Tests: `cargo test --workspace`. `server/tests/api.rs` runs the server in process through the SDK; `server/tests/process.rs` runs the binary and kills it. No database server needed: each test makes its own SQLite file.
+- Explainer pages with diagrams for what is built: [docs/how-it-works.md](docs/how-it-works.md).
 - License: Apache 2.0 (confirmed 2026-10-07).
 
 ## Commit messages

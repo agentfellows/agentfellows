@@ -1,6 +1,6 @@
 # Architecture
 
-Status: living document · Last updated: 2026-10-03 (milestone 0, design only)
+Status: living document · Last updated: 2026-10-09 (M1 built: the core on SQLite; see [how it works](how-it-works.md))
 
 ## 1. What we're building
 
