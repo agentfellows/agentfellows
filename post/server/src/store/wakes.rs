@@ -14,7 +14,12 @@ impl Store {
         self.with(|c| {
             let at = now();
             let mut stmt = c.prepare(
-                "UPDATE wakes SET emitted_at = ?1 WHERE emitted_at IS NULL AND due_at <= ?1
+                // A wake for a namespace with a wake URL is also queued to be
+                // posted to it (RFC 0004).
+                "UPDATE wakes SET emitted_at = ?1,
+                     next_attempt_at = CASE WHEN EXISTS (SELECT 1 FROM hooks h
+                         WHERE h.namespace = wakes.namespace AND h.wake_url IS NOT NULL) THEN ?1 END
+                 WHERE emitted_at IS NULL AND due_at <= ?1
                  RETURNING id, namespace, address, deliveries, opened_at, emitted_at",
             )?;
             let rows = stmt.query_map(params![at], |r| {
@@ -34,15 +39,24 @@ impl Store {
         .await
     }
 
-    /// Emitted wakes with an id above `after`, oldest first.
-    pub async fn wakes(&self, ns: &str, after: i64, limit: i64) -> Result<Vec<Wake>, Error> {
-        let ns = ns.to_string();
+    /// Emitted wakes with an id above `after`, oldest first; only one
+    /// address's, if `address` is given.
+    pub async fn wakes(
+        &self,
+        ns: &str,
+        address: Option<&str>,
+        after: i64,
+        limit: i64,
+    ) -> Result<Vec<Wake>, Error> {
+        let (ns, address) = (ns.to_string(), address.map(str::to_string));
         self.with(move |c| {
             let mut stmt = c.prepare(
                 "SELECT id, address, deliveries, opened_at, emitted_at FROM wakes
-                 WHERE namespace = ?1 AND emitted_at IS NOT NULL AND id > ?2 ORDER BY id LIMIT ?3",
+                 WHERE namespace = ?1 AND emitted_at IS NOT NULL AND id > ?2
+                   AND (?4 IS NULL OR address = ?4)
+                 ORDER BY id LIMIT ?3",
             )?;
-            let rows = stmt.query_map(params![ns, after, limit], |r| {
+            let rows = stmt.query_map(params![ns, after, limit, address], |r| {
                 Ok(Wake {
                     id: r.get(0)?,
                     address: r.get(1)?,

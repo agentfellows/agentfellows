@@ -150,6 +150,14 @@ pub struct Wake {
     pub emitted_at: String,
 }
 
+/// A namespace's hook and wake URLs and its signing secret (RFC 0004).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Hooks {
+    pub hook_url: Option<String>,
+    pub wake_url: Option<String>,
+    pub signing_secret: Option<String>,
+}
+
 /// A channel and its members.
 #[derive(Clone, Debug, Deserialize)]
 pub struct ChannelInfo {
@@ -319,6 +327,39 @@ impl Client {
         let path = format!("/v1/wakes?after={after}&limit={}", limit.unwrap_or(50));
         let v: Value = self.call(reqwest::Method::GET, &path, None).await?;
         field(v, "wakes")
+    }
+
+    /// The namespace's hook and wake URLs and signing secret. Needs a
+    /// namespace key.
+    pub async fn hooks(&self) -> Result<Hooks, Error> {
+        let v: Value = self.call(reqwest::Method::GET, "/v1/hooks", None).await?;
+        field(v, "hooks")
+    }
+
+    /// Sets both URLs; `None` turns one off.
+    pub async fn set_hooks(
+        &self,
+        hook_url: Option<&str>,
+        wake_url: Option<&str>,
+    ) -> Result<Hooks, Error> {
+        let body = json!({ "hook_url": hook_url, "wake_url": wake_url });
+        let v: Value = self
+            .call(reqwest::Method::PUT, "/v1/hooks", Some(body))
+            .await?;
+        field(v, "hooks")
+    }
+
+    /// Makes a key good for one address only, for an agent that connects
+    /// directly (RFC 0004). It is shown only now.
+    pub async fn create_key(&self, address: &str) -> Result<String, Error> {
+        let v: Value = self
+            .call(
+                reqwest::Method::POST,
+                "/v1/keys",
+                Some(json!({ "address": address })),
+            )
+            .await?;
+        field(v, "key")
     }
 
     /// Sends a message to an address, or to a channel: then each member but

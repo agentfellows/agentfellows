@@ -6,7 +6,26 @@ use crate::Error;
 use crate::model::now;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-const MIGRATIONS: &[&str] = &[V1, V2, V3];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
+
+/// Version 4: keys for one address, the hook and wake URLs, and sending
+/// wakes to the application (RFC 0004, M4).
+const V4: &str = "
+ALTER TABLE api_keys ADD COLUMN address TEXT;
+CREATE TABLE hooks (
+    namespace      TEXT PRIMARY KEY REFERENCES namespaces (id),
+    hook_url       TEXT,
+    wake_url       TEXT,
+    signing_secret TEXT NOT NULL
+);
+-- A wake to post to the namespace's wake_url: when to try next, how many
+-- tries so far, and when it was delivered or given up.
+ALTER TABLE wakes ADD COLUMN next_attempt_at TEXT;
+ALTER TABLE wakes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wakes ADD COLUMN sent_at TEXT;
+ALTER TABLE wakes ADD COLUMN given_up_at TEXT;
+CREATE INDEX wakes_to_send ON wakes (next_attempt_at) WHERE sent_at IS NULL AND given_up_at IS NULL;
+";
 
 /// Version 3: limits and wakes (RFC 0003, M3). A namespace without a row in
 /// `limits` has the defaults. One open wake per address at a time.

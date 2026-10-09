@@ -2,7 +2,9 @@
 //!
 //! Server commands work on the database file directly:
 //!   agent-post init       [--db FILE]                create the database and print a key
-//!   agent-post key create [--db FILE] [--name NAME]  print another key
+//!   agent-post key create [--db FILE] [--name NAME] [--address ADDRESS]
+//!                                                  print another key; with an
+//!                                                  address, a key for it only
 //!   agent-post serve      [--db FILE] [--addr HOST:PORT]
 //!
 //! Client commands go through the API, with AGENT_POST_URL (default
@@ -147,10 +149,15 @@ async fn init(args: &[&str]) -> Result<(), String> {
 async fn key_create(args: &[&str]) -> Result<(), String> {
     let store = Store::open(&db_path(args)).map_err(|e| e.to_string())?;
     let name = flag(args, "--name").unwrap_or("unnamed".to_string());
-    let key = store
-        .create_key(DEFAULT_NAMESPACE, &name)
-        .await
-        .map_err(|e| e.to_string())?;
+    let key = match flag(args, "--address") {
+        Some(address) => {
+            store
+                .create_address_key(DEFAULT_NAMESPACE, &address, &name)
+                .await
+        }
+        None => store.create_key(DEFAULT_NAMESPACE, &name).await,
+    }
+    .map_err(|e| e.to_string())?;
     println!("{key}");
     Ok(())
 }

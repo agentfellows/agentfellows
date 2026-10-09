@@ -14,6 +14,12 @@ pub enum Error {
     UnknownRecipient(String),
     UnknownSender(String),
     UnknownReply(String),
+    /// A key for one address asked for something outside it (RFC 0004).
+    Forbidden(String),
+    /// The application's hook refused the delivery, for this reason.
+    RefusedByHook(String),
+    /// The hook did not answer properly, so the send was refused.
+    HookUnavailable(String),
     /// The message would be over the namespace's hop limit (RFC 0003).
     HopLimit(String),
     /// Over a rate limit; the caller may retry after this many seconds.
@@ -35,6 +41,9 @@ impl Error {
             Error::UnknownRecipient(_) => "unknown_recipient",
             Error::UnknownSender(_) => "unknown_sender",
             Error::UnknownReply(_) => "unknown_reply",
+            Error::Forbidden(_) => "forbidden",
+            Error::RefusedByHook(_) => "refused_by_hook",
+            Error::HookUnavailable(_) => "hook_unavailable",
             Error::HopLimit(_) => "hop_limit_exceeded",
             Error::RateLimited { .. } => "rate_limited",
             Error::Store(_) => "internal",
@@ -51,6 +60,9 @@ impl fmt::Display for Error {
             | Error::UnknownRecipient(m)
             | Error::UnknownSender(m)
             | Error::UnknownReply(m)
+            | Error::Forbidden(m)
+            | Error::RefusedByHook(m)
+            | Error::HookUnavailable(m)
             | Error::HopLimit(m)
             | Error::RateLimited { message: m, .. }
             | Error::Store(m) => f.write_str(m),

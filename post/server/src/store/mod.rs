@@ -12,6 +12,7 @@
 
 mod addresses;
 mod channels;
+mod hooks;
 mod limits;
 mod messages;
 mod schema;
@@ -24,10 +25,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 use crate::Error;
-use crate::model::now;
+use crate::model::{Caller, now};
 
 /// The namespace `init` creates.
 pub const DEFAULT_NAMESPACE: &str = "default";
+
+pub use hooks::Outgoing;
 
 /// The store. Cloning is cheap: clones share one connection.
 #[derive(Clone)]
@@ -98,14 +101,46 @@ impl Store {
         Ok(key)
     }
 
-    /// The namespace a key belongs to, if it is a valid key.
-    pub async fn namespace_for(&self, key: &str) -> Result<Option<String>, Error> {
+    /// Makes a key good for one address only (RFC 0004), and returns it.
+    pub async fn create_address_key(
+        &self,
+        namespace: &str,
+        address: &str,
+        name: &str,
+    ) -> Result<String, Error> {
+        let key = new_key()?;
+        let (namespace, address, name, hash) = (
+            namespace.to_string(),
+            address.to_string(),
+            name.to_string(),
+            hash(&key),
+        );
+        self.with(move |c| {
+            addresses::known_address(c, &namespace, &address)?;
+            c.execute(
+                "INSERT INTO api_keys (hash, namespace, name, created_at, address) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![hash, namespace, name, now(), address],
+            )?;
+            Ok(())
+        })
+        .await?;
+        Ok(key)
+    }
+
+    /// Who a key is, if it is a valid key: its namespace, and its address if
+    /// it is good for one address only.
+    pub async fn caller_for(&self, key: &str) -> Result<Option<Caller>, Error> {
         let hash = hash(key);
         self.with(move |c| {
             Ok(c.query_row(
-                "SELECT namespace FROM api_keys WHERE hash = ?1 AND revoked_at IS NULL",
+                "SELECT namespace, address FROM api_keys WHERE hash = ?1 AND revoked_at IS NULL",
                 params![hash],
-                |r| r.get(0),
+                |r| {
+                    Ok(Caller {
+                        namespace: r.get(0)?,
+                        address: r.get(1)?,
+                    })
+                },
             )
             .optional()?)
         })
@@ -124,6 +159,6 @@ fn hash(key: &str) -> String {
     hex(&Sha256::digest(key.as_bytes()))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

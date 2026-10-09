@@ -9,6 +9,7 @@
 
 pub mod api;
 mod error;
+pub mod hooks;
 pub mod model;
 pub mod server;
 pub mod store;

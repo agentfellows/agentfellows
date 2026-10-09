@@ -21,8 +21,11 @@ uuid = { version = "1", features = ["v7"] }
 # Keys are kept as SHA-256 hashes, made from operating-system randomness.
 sha2 = "0.10"
 getrandom = "0.3"
+# Calls to the application's hook and wake URLs (RFC 0004), over HTTPS too.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# Their signatures: HMAC-SHA256.
+hmac = "0.12"
+# The wake stream is a stream of events built with `stream::unfold`.
+futures-util = { version = "0.3", default-features = false }
 # The command-line client is a client of the API, like any other.
 agent-post-client = { path = "../sdk/rust" }
-
-[dev-dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["json"] }

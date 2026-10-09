@@ -85,6 +85,46 @@ pub struct AddressInfo {
     pub unacknowledged: i64,
 }
 
+/// Who a request is from: a key's namespace, and its address if the key is
+/// good for one address only (RFC 0004).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Caller {
+    pub namespace: String,
+    pub address: Option<String>,
+}
+
+/// A namespace's hook and wake URLs and the secret its calls are signed
+/// with (RFC 0004).
+#[derive(Clone, Debug, Serialize)]
+pub struct HookSettings {
+    pub hook_url: Option<String>,
+    pub wake_url: Option<String>,
+    pub signing_secret: Option<String>,
+}
+
+/// A change to the hook and wake URLs. `null` turns one off; leaving a field
+/// out keeps it.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HookUpdate {
+    #[serde(default, with = "double_option")]
+    pub hook_url: Option<Option<String>>,
+    #[serde(default, with = "double_option")]
+    pub wake_url: Option<Option<String>>,
+}
+
+/// Tells "left out" (`None`) from "set to null" (`Some(None)`): serde reads
+/// a present `null` as `Some(None)` only through a function like this.
+mod double_option {
+    use serde::{Deserialize, Deserializer};
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<Option<String>>, D::Error> {
+        Option::<String>::deserialize(d).map(Some)
+    }
+}
+
 /// A namespace's limits (RFC 0003).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Limits {

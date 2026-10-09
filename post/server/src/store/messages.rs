@@ -17,6 +17,30 @@ impl Store {
     /// returned and nothing stored. Returns the message and whether it was a
     /// duplicate.
     pub async fn send(&self, ns: &str, m: NewMessage) -> Result<(Message, bool), Error> {
+        let (message, duplicate, _) = self.send_or_try(ns, m, true).await?;
+        Ok((message, duplicate))
+    }
+
+    /// Runs every check a send makes, and stores nothing: what would be sent,
+    /// to whom, or the first message if the key was used. The pre-delivery
+    /// hook (RFC 0004) is asked about this, outside any transaction, before
+    /// the real send checks again and stores it.
+    pub async fn try_send(
+        &self,
+        ns: &str,
+        m: NewMessage,
+    ) -> Result<(Message, bool, Vec<String>), Error> {
+        self.send_or_try(ns, m, false).await
+    }
+
+    /// A send, committed only if `store`; otherwise the transaction is rolled
+    /// back when it is dropped, and the result only says what would happen.
+    async fn send_or_try(
+        &self,
+        ns: &str,
+        m: NewMessage,
+        store: bool,
+    ) -> Result<(Message, bool, Vec<String>), Error> {
         m.validate()?;
         let ns = ns.to_string();
         self.with(move |c| {
@@ -24,7 +48,7 @@ impl Store {
             // and the insert see the same database.
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if let Some(first) = message_where(&tx, &ns, "dedup_key", &m.dedup_key)? {
-                return Ok((first, true));
+                return Ok((first, true, Vec::new()));
             }
             let sender_exists: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM addresses WHERE namespace = ?1 AND address = ?2)",
@@ -129,18 +153,38 @@ impl Store {
                 )?;
                 join_wake(&tx, &ns, address, limits.wake_window_ms)?;
             }
-            tx.commit()?;
-            Ok((message, false))
+            if store {
+                tx.commit()?;
+            }
+            Ok((message, false, recipients))
         })
         .await
     }
 
-    /// One message, with every delivery of it.
-    pub async fn message(&self, ns: &str, id: &str) -> Result<(Message, Vec<Recipient>), Error> {
-        let (ns, id) = (ns.to_string(), id.to_string());
+    /// One message, with every delivery of it. With a `viewer` (a key for
+    /// one address), only a message that address sent or received.
+    pub async fn message(
+        &self,
+        ns: &str,
+        id: &str,
+        viewer: Option<&str>,
+    ) -> Result<(Message, Vec<Recipient>), Error> {
+        let (ns, id, viewer) = (ns.to_string(), id.to_string(), viewer.map(str::to_string));
         self.with(move |c| {
-            let message = message_where(c, &ns, "id", &id)?
-                .ok_or_else(|| Error::NotFound(format!("no message {id:?} in this namespace")))?;
+            let not_found = || Error::NotFound(format!("no message {id:?} in this namespace"));
+            let message = message_where(c, &ns, "id", &id)?.ok_or_else(not_found)?;
+            if let Some(viewer) = &viewer {
+                let involved: bool = c.query_row(
+                    "SELECT ?3 = (SELECT sender FROM messages WHERE namespace = ?1 AND id = ?2)
+                         OR EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.seq = d.message_seq
+                                    WHERE m.namespace = ?1 AND m.id = ?2 AND d.address = ?3)",
+                    params![ns, id, viewer],
+                    |r| r.get(0),
+                )?;
+                if !involved {
+                    return Err(not_found());
+                }
+            }
             let mut stmt = c.prepare(
                 "SELECT d.address, d.state, d.delivered_at, d.read_at, d.acknowledged_at
                  FROM deliveries d JOIN messages m ON m.seq = d.message_seq
@@ -228,17 +272,31 @@ impl Store {
     }
 
     /// A thread's messages, in the order they were accepted, or `not_found`
-    /// if no message in this namespace is in it.
-    pub async fn thread(&self, ns: &str, thread: &str, limit: i64) -> Result<Vec<Message>, Error> {
-        let (ns, thread) = (ns.to_string(), thread.to_string());
+    /// if no message in this namespace is in it. With a `viewer`, only the
+    /// messages that address sent or received.
+    pub async fn thread(
+        &self,
+        ns: &str,
+        thread: &str,
+        limit: i64,
+        viewer: Option<&str>,
+    ) -> Result<Vec<Message>, Error> {
+        let (ns, thread, viewer) = (
+            ns.to_string(),
+            thread.to_string(),
+            viewer.map(str::to_string),
+        );
         self.with(move |c| {
             let sql = format!(
                 "SELECT {MESSAGE_COLUMNS} FROM messages m
-                 WHERE m.namespace = ?1 AND m.thread = ?2 ORDER BY m.seq LIMIT ?3"
+                 WHERE m.namespace = ?1 AND m.thread = ?2
+                   AND (?4 IS NULL OR m.sender = ?4 OR EXISTS (
+                        SELECT 1 FROM deliveries d WHERE d.message_seq = m.seq AND d.address = ?4))
+                 ORDER BY m.seq LIMIT ?3"
             );
             let messages: Vec<Message> = c
                 .prepare(&sql)?
-                .query_map(params![ns, thread, limit], |r| message(r, 0))?
+                .query_map(params![ns, thread, limit, viewer], |r| message(r, 0))?
                 .collect::<Result<_, _>>()?;
             if messages.is_empty() {
                 return Err(Error::NotFound(format!(
