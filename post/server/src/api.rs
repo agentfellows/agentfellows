@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -54,7 +54,15 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/v1/health", get(|| async { Json(json!({ "ok": true })) }))
         .merge(authed)
-        .fallback(|| async { ApiError(Error::NotFound("no such route".into())) })
+        // Under /v1, an unknown route is the API's 404; anything else is the
+        // console's (RFC 0007).
+        .fallback(|uri: Uri| async move {
+            if uri.path() == "/v1" || uri.path().starts_with("/v1/") {
+                ApiError(Error::NotFound("no such route".into())).into_response()
+            } else {
+                crate::console::serve(uri).await
+            }
+        })
         .with_state(app)
 }
 

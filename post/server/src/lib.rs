@@ -8,6 +8,7 @@
 //! guarantees (RFC 0001) and the API (RFC 0002).
 
 pub mod api;
+mod console;
 mod error;
 pub mod hooks;
 mod mcp;
