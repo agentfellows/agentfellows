@@ -7,8 +7,8 @@ Designs for components and interfaces. Template: [0000-template.md](0000-templat
 | [0001](0001-message-model-and-guarantees.md) | Message model and guarantees | `server/src/model.rs`, `server/src/store.rs` | Draft; M1's part built |
 | [0002](0002-http-api.md) | HTTP API | `server/src/api.rs`, `sdk/rust` | Implemented (M1 to M3) |
 | [0003](0003-limits.md) | Limits | `server/src/store/limits.rs`, `server/src/store/wakes.rs` | Implemented (M3) |
+| [0004](0004-hooks-and-wakes.md) | Hooks, wakes and keys for one address | `server/src/hooks.rs`, `server/src/server.rs` | Draft |
+| [0005](0005-mcp-server.md) | MCP server | `server/src/mcp.rs` | Draft |
 
 Upcoming:
 
-- **0004 Hooks and wakes** (M4): the pre-delivery hook, signed webhooks, the long-lived wake connection.
-- **0005 MCP server** (M4): the tools an agent sees.
