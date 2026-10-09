@@ -1,6 +1,6 @@
 # RFC 0005: MCP server
 
-- **Status:** Draft
+- **Status:** Implemented (M4)
 - **Created:** 2026-10-09
 - **Component:** `server/src/mcp.rs`
 - **Related:** [ADR 0003](../decisions/0003-server-with-an-api-first.md), [RFC 0002](0002-http-api.md), [RFC 0004](0004-hooks-and-wakes.md)
@@ -51,4 +51,4 @@ Each tool's input schema is published by `tools/list`, with no extra properties 
 
 ## Implementation status
 
-Planned for [M4](../milestones/m4-hooks-and-mcp.md).
+Built in [M4](../milestones/m4-hooks-and-mcp.md) on 2026-10-09: `POST /v1/mcp` with the six tools, in `server/src/mcp.rs`.

@@ -1,6 +1,6 @@
 # RFC 0002: HTTP API
 
-- **Status:** Implemented (M1 to M3)
+- **Status:** Implemented (M1 to M4)
 - **Created:** 2026-10-09
 - **Component:** the `agent-post` server (`server/src/api.rs`), the Rust SDK (`sdk/rust`)
 - **Related:** [RFC 0001](0001-message-model-and-guarantees.md), [ADR 0003](../decisions/0003-server-with-an-api-first.md), [ADR 0005](../decisions/0005-store-interface-sqlite-and-postgres.md), [ADR 0006](../decisions/0006-built-to-be-hosted.md), [ADR 0007](../decisions/0007-rust-as-implementation-language.md)
@@ -142,13 +142,19 @@ Every error has the same body, with a code a program can act on and a message fo
 | 422 | `unknown_sender` | The sender is not an address in the namespace |
 | 422 | `unknown_reply` | `in_reply_to` names no message in the namespace |
 | 422 | `hop_limit_exceeded` | The message would be over the namespace's hop limit (RFC 0003) |
-| 422 | `refused_by_hook`, `hook_unavailable` | From M4 (RFC 0001) |
+| 403 | `forbidden` | A key for one address asked for something outside it (RFC 0004) |
+| 422 | `refused_by_hook` | The application's hook refused the delivery; its reason is the message (RFC 0004) |
+| 503 | `hook_unavailable` | The hook did not answer properly (RFC 0004) |
 | 429 | `rate_limited` | Over a rate limit (RFC 0003). `retry_after` in the body, in seconds, and the `Retry-After` header |
 | 500 | `internal` | Anything else. The details are in the server's log, never in the answer |
 
 ### Limits and wakes
 
 `GET` and `PUT /v1/limits` read and change the namespace's limits; `GET /v1/wakes?after=ID` lists wakes emitted after the wake `ID`, oldest first. Both are defined in [RFC 0003](0003-limits.md).
+
+### Hooks, keys, wakes and MCP
+
+`GET`/`PUT /v1/hooks`, `POST /v1/hooks/secret`, `POST /v1/keys` and `GET /v1/wakes/stream` are defined in [RFC 0004](0004-hooks-and-wakes.md); `POST /v1/mcp` in [RFC 0005](0005-mcp-server.md).
 
 ### Running the server
 

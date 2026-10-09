@@ -49,7 +49,7 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Early development. **Not ready for use: the API will change before the first tagged release.** The core (M1) is built and tested: addresses, inboxes, send with a deduplication key, fetch, acknowledge, namespace keys, over the HTTP API on SQLite, with a Rust SDK and a command-line client in the same binary. A send that returned survives the server being killed ([how it works](docs/how-it-works.md)). Channels with fan-out and ordered threads (M2) and limits (M3: a hop limit per thread, rate limits per sender, pair and thread, and wake coalescing) are built too. The pre-delivery hook, wakes over the network and the MCP server are next. The design is written down in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
+Early development. **Not ready for use: the API will change before the first tagged release.** The core (M1) is built and tested: addresses, inboxes, send with a deduplication key, fetch, acknowledge, namespace keys, over the HTTP API on SQLite, with a Rust SDK and a command-line client in the same binary. A send that returned survives the server being killed ([how it works](docs/how-it-works.md)). Channels with fan-out and ordered threads (M2) and limits (M3: a hop limit per thread, rate limits per sender, pair and thread, and wake coalescing) are built too. The pre-delivery hook, wakes by signed webhook and by stream, keys for one address and a built-in MCP server (M4) are built too. Postgres and the first tagged release are next. The design is written down in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
@@ -57,7 +57,7 @@ Early development. **Not ready for use: the API will change before the first tag
 | [M1: Core](docs/milestones/m1-core.md) | Inboxes, send, read, acknowledge, over the API on SQLite | ✅ |
 | [M2: Channels and threads](docs/milestones/m2-channels-and-threads.md) | Fan-out and ordered threads | ✅ |
 | [M3: Limits](docs/milestones/m3-limits.md) | Hop counts, rate limits, wake coalescing | ✅ |
-| [M4: Hooks and MCP](docs/milestones/m4-hooks-and-mcp.md) | Pre-delivery hook, labels, MCP server | ⚪ |
+| [M4: Hooks and MCP](docs/milestones/m4-hooks-and-mcp.md) | Pre-delivery hook, labels, MCP server | ✅ |
 | [M5: Postgres and namespaces](docs/milestones/m5-postgres-and-namespaces.md) | Second store, isolation between namespaces, first tagged release | ⚪ |
 
 ## Related projects

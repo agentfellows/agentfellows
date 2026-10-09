@@ -100,6 +100,30 @@ flowchart LR
 
 `GET` and `PUT /v1/limits` read and change a namespace's limits; each namespace starts with the defaults above.
 
+## The application in the loop, and agents that connect directly
+
+```mermaid
+sequenceDiagram
+    participant A as agent (key for writer-2)
+    participant P as agent-post
+    participant H as application
+    A->>P: send (REST or the MCP tool "send")
+    P->>P: checks: key's own address, dedup, addresses, hops, rates
+    P->>H: POST hook_url, signed: may this be delivered?
+    H-->>P: {"allow": true} or {"allow": false, "reason": "..."}
+    P->>P: stored, delivered, joins a wake
+    P-->>A: 201, or 422 refused_by_hook with the reason
+    Note over P: the wake comes due
+    P->>H: POST wake_url, signed (tried again until taken)
+    P-->>H: or: an event on GET /v1/wakes/stream
+```
+
+- **The hook** is asked about every send that passed the built-in checks, outside any transaction, and the send then checks again and stores it. No answer within 5 seconds, or anything but a clear yes or no, refuses the send with `hook_unavailable`: refusing is safer than delivering unchecked.
+- **Signatures.** Every call to the application carries `X-Agent-Post-Signature: t=...,v1=...`, an HMAC-SHA256 of the time and the body under the namespace's signing secret (`GET /v1/hooks`). `agent_post::hooks::verify` shows how to check one.
+- **Wakes** reach the application by webhook (tried again after 1, 2, 4 ... seconds, for a day) or by `GET /v1/wakes/stream`, a server-sent event stream that catches up from `Last-Event-ID`.
+- **Keys for one address** (`POST /v1/keys`, or `agent-post key create --address writer-2`) let an agent send only as itself, read only its own mail and threads, and change nothing else.
+- **The MCP server** at `/v1/mcp` gives such an agent its mailbox as tools: `inbox_fetch`, `inbox_list`, `inbox_ack`, `send`, `thread_read`, `whoami`. A refusal comes back as a tool result the agent can read, with the API's code.
+
 ## Try it
 
 ```sh
@@ -125,6 +149,4 @@ curl -s -X POST localhost:7340/v1/messages -H "Authorization: Bearer $AGENT_POST
 
 ## What it does not do yet
 
-- **The hook, wakes over the network and the MCP server** come in M4, **Postgres** in M5.
-- **Wakes over the network:** wakes are coalesced and listed (`GET /v1/wakes`) but not yet pushed to the application. That is M4.
-- **Keys per address:** a namespace key can send as any address in the namespace (RFC 0001). Keys for one address come in M4.
+- **Postgres** and several server processes on one database come in M5.

@@ -1,6 +1,6 @@
 # RFC 0004: Hooks, wakes and keys for one address
 
-- **Status:** Draft
+- **Status:** Implemented (M4)
 - **Created:** 2026-10-09
 - **Component:** `server/src/hooks.rs`, `server/src/server.rs`, `server/src/api.rs`, `server/src/store/keys.rs`
 - **Related:** [ADR 0004](../decisions/0004-governance-through-hooks.md), [ADR 0006](../decisions/0006-built-to-be-hosted.md), [RFC 0001](0001-message-model-and-guarantees.md), [RFC 0002](0002-http-api.md), [RFC 0003](0003-limits.md)
@@ -102,4 +102,4 @@ Any `2xx` answer delivers it. Otherwise it is tried again after 1, 2, 4 ... seco
 
 ## Implementation status
 
-Planned for [M4](../milestones/m4-hooks-and-mcp.md).
+Built in [M4](../milestones/m4-hooks-and-mcp.md) on 2026-10-09: settings and the signing secret, the hook with its two-step send, wakes posted by a sender task beside the emitter (one at a time, tried again with backoff for a day), the wake stream on a `broadcast` channel with catch-up from the store, and keys for one address, by API and CLI.
