@@ -150,6 +150,11 @@ async fn a_thread_keeps_the_order_messages_were_accepted_in() {
     let local = Local::start(&scratch).await;
     let post = local.client();
     team(&post, 3).await;
+    // Forty messages in one thread are a chain of forty hops (RFC 0003):
+    // over the default limit of 20. This test is about order, so raise it.
+    let mut limits = post.limits().await.unwrap();
+    limits.hop_limit = 100;
+    post.set_limits(&limits).await.unwrap();
     let sends = (0..40).map(|i| {
         let post = post.clone();
         // From each member in turn, to the whole channel, in one thread.
