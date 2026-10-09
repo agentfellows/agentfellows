@@ -1,199 +1,14 @@
-//! Durable state (ADR 0005). Every query is scoped to one namespace.
-//!
-//! M1 has the SQLite store only. SQLite's API blocks, so each call runs on
-//! tokio's blocking threads (`spawn_blocking`), one at a time through a
-//! mutex: SQLite has one writer anyway, and this keeps every send a single
-//! serial transaction.
-
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+//! Messages: send, read, acknowledge (RFC 0001).
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
+use super::Store;
+use super::addresses::known_address;
 use crate::Error;
-use crate::model::{AddressInfo, Delivery, Message, NewMessage, Recipient, State, new_id, now};
-
-/// The namespace `init` creates.
-pub const DEFAULT_NAMESPACE: &str = "default";
-
-/// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-const MIGRATIONS: &[&str] = &[V1];
-
-/// Version 1: namespaces, keys, addresses, messages, deliveries (RFC 0001, M1).
-const V1: &str = "
-CREATE TABLE namespaces (
-    id         TEXT PRIMARY KEY,
-    created_at TEXT NOT NULL
-);
-CREATE TABLE api_keys (
-    hash       TEXT PRIMARY KEY,              -- SHA-256 of the key, in hex
-    namespace  TEXT NOT NULL REFERENCES namespaces (id),
-    name       TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    revoked_at TEXT
-);
-CREATE TABLE addresses (
-    namespace  TEXT NOT NULL REFERENCES namespaces (id),
-    address    TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (namespace, address)
-);
--- seq is the order messages were accepted in; id is what callers see.
-CREATE TABLE messages (
-    seq         INTEGER PRIMARY KEY AUTOINCREMENT,
-    id          TEXT NOT NULL UNIQUE,
-    namespace   TEXT NOT NULL REFERENCES namespaces (id),
-    sender      TEXT NOT NULL,
-    recipient   TEXT NOT NULL,
-    thread      TEXT NOT NULL,
-    kind        TEXT NOT NULL,
-    body        TEXT NOT NULL,
-    in_reply_to TEXT,
-    labels      TEXT,                         -- JSON, returned as it came
-    hops        INTEGER NOT NULL,
-    dedup_key   TEXT NOT NULL,
-    accepted_at TEXT NOT NULL,
-    UNIQUE (namespace, dedup_key)
-);
-CREATE INDEX messages_thread ON messages (namespace, thread, seq);
-CREATE TABLE deliveries (
-    message_seq     INTEGER NOT NULL REFERENCES messages (seq),
-    namespace       TEXT NOT NULL,
-    address         TEXT NOT NULL,
-    state           TEXT NOT NULL CHECK (state IN ('delivered', 'read', 'acknowledged')),
-    delivered_at    TEXT NOT NULL,
-    read_at         TEXT,
-    acknowledged_at TEXT,
-    PRIMARY KEY (namespace, address, message_seq),
-    FOREIGN KEY (namespace, address) REFERENCES addresses (namespace, address)
-);
-CREATE INDEX deliveries_by_state ON deliveries (namespace, address, state, message_seq);
-";
-
-/// The store. Cloning is cheap: clones share one connection.
-#[derive(Clone)]
-pub struct Store {
-    conn: Arc<Mutex<Connection>>,
-}
+use crate::model::{Delivery, Message, NewMessage, Recipient, State, new_id, now};
 
 impl Store {
-    /// Opens (or creates) the database file and brings its schema up to date.
-    pub fn open(path: &Path) -> Result<Store, Error> {
-        let mut conn = Connection::open(path)?;
-        // WAL lets reads proceed beside a write. synchronous = FULL makes a
-        // commit wait for the disk, so a send that returned survives even the
-        // machine losing power, not only the process dying.
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        migrate(&mut conn)?;
-        Ok(Store {
-            conn: Arc::new(Mutex::new(conn)),
-        })
-    }
-
-    /// Runs `f` with the connection on a blocking thread.
-    async fn with<T, F>(&self, f: F) -> Result<T, Error>
-    where
-        T: Send + 'static,
-        F: FnOnce(&mut Connection) -> Result<T, Error> + Send + 'static,
-    {
-        let conn = self.conn.clone();
-        tokio::task::spawn_blocking(move || {
-            // A panic while holding the lock poisons it; the connection is
-            // still sound, so carry on with it.
-            let mut conn = conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            f(&mut conn)
-        })
-        .await
-        .map_err(|e| Error::Store(format!("store task: {e}")))?
-    }
-
-    /// Creates a namespace if it does not exist.
-    pub async fn create_namespace(&self, namespace: &str) -> Result<(), Error> {
-        let namespace = namespace.to_string();
-        self.with(move |c| {
-            c.execute(
-                "INSERT INTO namespaces (id, created_at) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-                params![namespace, now()],
-            )?;
-            Ok(())
-        })
-        .await
-    }
-
-    /// Makes a key for a namespace and returns it. Only its hash is kept, so
-    /// this is the one time it can be seen.
-    pub async fn create_key(&self, namespace: &str, name: &str) -> Result<String, Error> {
-        let key = new_key()?;
-        let (namespace, name, hash) = (namespace.to_string(), name.to_string(), hash(&key));
-        self.with(move |c| {
-            c.execute(
-                "INSERT INTO api_keys (hash, namespace, name, created_at) VALUES (?1, ?2, ?3, ?4)",
-                params![hash, namespace, name, now()],
-            )?;
-            Ok(())
-        })
-        .await?;
-        Ok(key)
-    }
-
-    /// The namespace a key belongs to, if it is a valid key.
-    pub async fn namespace_for(&self, key: &str) -> Result<Option<String>, Error> {
-        let hash = hash(key);
-        self.with(move |c| {
-            Ok(c.query_row(
-                "SELECT namespace FROM api_keys WHERE hash = ?1 AND revoked_at IS NULL",
-                params![hash],
-                |r| r.get(0),
-            )
-            .optional()?)
-        })
-        .await
-    }
-
-    /// Creates an address. Returns whether it was new.
-    pub async fn put_address(&self, ns: &str, address: &str) -> Result<bool, Error> {
-        crate::model::address(address)?;
-        let (ns, address) = (ns.to_string(), address.to_string());
-        self.with(move |c| {
-            let n = c.execute(
-                "INSERT INTO addresses (namespace, address, created_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT DO NOTHING",
-                params![ns, address, now()],
-            )?;
-            Ok(n == 1)
-        })
-        .await
-    }
-
-    pub async fn addresses(&self, ns: &str) -> Result<Vec<AddressInfo>, Error> {
-        let ns = ns.to_string();
-        self.with(move |c| {
-            let mut stmt = c.prepare(
-                "SELECT a.address, a.created_at,
-                     (SELECT count(*) FROM deliveries d
-                      WHERE d.namespace = a.namespace AND d.address = a.address AND d.state = 'delivered'),
-                     (SELECT count(*) FROM deliveries d
-                      WHERE d.namespace = a.namespace AND d.address = a.address AND d.state <> 'acknowledged')
-                 FROM addresses a WHERE a.namespace = ?1 ORDER BY a.address",
-            )?;
-            let rows = stmt.query_map(params![ns], |r| {
-                Ok(AddressInfo {
-                    address: r.get(0)?,
-                    created_at: r.get(1)?,
-                    unread: r.get(2)?,
-                    unacknowledged: r.get(3)?,
-                })
-            })?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
-        })
-        .await
-    }
-
     /// Sends a message (RFC 0001): stored with its delivery in one
     /// transaction, or, if the deduplication key was used, the first message
     /// returned and nothing stored. Returns the message and whether it was a
@@ -377,36 +192,6 @@ impl Store {
     }
 }
 
-fn migrate(conn: &mut Connection) -> Result<(), Error> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS schema_version (
-             version    INTEGER PRIMARY KEY,
-             applied_at TEXT NOT NULL
-         )",
-    )?;
-    let current: i64 = conn.query_row(
-        "SELECT coalesce(max(version), 0) FROM schema_version",
-        [],
-        |r| r.get(0),
-    )?;
-    if current > MIGRATIONS.len() as i64 {
-        return Err(Error::Store(format!(
-            "the database is at schema version {current}, newer than this agent-post ({}); upgrade agent-post",
-            MIGRATIONS.len()
-        )));
-    }
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
-        tx.execute(
-            "INSERT INTO schema_version (version, applied_at) VALUES (?1, ?2)",
-            params![i as i64 + 1, now()],
-        )?;
-        tx.commit()?;
-    }
-    Ok(())
-}
-
 const MESSAGE_COLUMNS: &str = "m.id, m.sender, m.recipient, m.thread, m.kind, m.body, m.in_reply_to, m.labels, m.hops, m.accepted_at";
 
 /// One message found by a column (`id` or `dedup_key`) in a namespace.
@@ -457,21 +242,6 @@ fn inbox(
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-fn known_address(c: &Connection, ns: &str, address: &str) -> Result<(), Error> {
-    let exists: bool = c.query_row(
-        "SELECT EXISTS (SELECT 1 FROM addresses WHERE namespace = ?1 AND address = ?2)",
-        params![ns, address],
-        |r| r.get(0),
-    )?;
-    if exists {
-        Ok(())
-    } else {
-        Err(Error::NotFound(format!(
-            "no address {address:?} in this namespace"
-        )))
-    }
-}
-
 /// A message from a row whose columns start at `at`, in MESSAGE_COLUMNS order.
 fn message(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Message> {
     let labels: Option<String> = r.get(at + 7)?;
@@ -492,19 +262,4 @@ fn message(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Message> {
 fn state(s: String) -> State {
     // The column's CHECK allows only the three states.
     State::parse(&s).unwrap_or(State::Delivered)
-}
-
-/// A new key: `ap_` and 32 random bytes in hex.
-fn new_key() -> Result<String, Error> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| Error::Store(format!("random: {e}")))?;
-    Ok(format!("ap_{}", hex(&bytes)))
-}
-
-fn hash(key: &str) -> String {
-    hex(&Sha256::digest(key.as_bytes()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
