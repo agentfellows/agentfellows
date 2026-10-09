@@ -15,6 +15,9 @@ export type Message = {
   hops: number;
   accepted_at: string;
   to_channel: boolean;
+  // For a post in a room (RFC 0008): the room, and the members it tagged.
+  room?: string | null;
+  mentions?: string[] | null;
 };
 
 export type DeliveryState = "delivered" | "read" | "acknowledged";
@@ -38,12 +41,23 @@ export type AddressInfo = {
 
 export type Channel = { name: string; created_at: string; members: string[] };
 
+export type Room = {
+  name: string;
+  topic: string;
+  created_at: string;
+  members: string[];
+  posts: number;
+  unread: number | null;
+};
+
 export type Limits = {
   hop_limit: number;
   sender_per_minute: number;
   pair_per_minute: number;
   thread_per_minute: number;
   wake_window_ms: number;
+  room_per_minute: number;
+  mentions_per_post: number;
 };
 
 export type Hooks = {
@@ -168,6 +182,31 @@ export const api = {
       // means two messages.
       dedup_key: `console-${crypto.randomUUID()}`,
     }),
+
+  // Rooms (RFC 0008): reading never marks anything; markRead does.
+  rooms: (reader?: string) =>
+    call<{ rooms: Room[] }>("GET", `/v1/rooms${reader ? `?as=${enc(reader)}` : ""}`).then(
+      (r) => r.rooms,
+    ),
+  putRoom: (name: string, topic?: string) =>
+    call("PUT", `/v1/rooms/${enc(name)}`, topic ? { topic } : undefined),
+  addRoomMember: (room: string, address: string) =>
+    call("PUT", `/v1/rooms/${enc(room)}/members/${enc(address)}`),
+  removeRoomMember: (room: string, address: string) =>
+    call("DELETE", `/v1/rooms/${enc(room)}/members/${enc(address)}`),
+  posts: (room: string) =>
+    call<{ posts: Message[] }>("GET", `/v1/rooms/${enc(room)}/posts?limit=500`).then(
+      (r) => r.posts,
+    ),
+  post: (room: string, sender: string, body: string, mentions: string[]) =>
+    call<{ post: Message }>("POST", `/v1/rooms/${enc(room)}/posts`, {
+      dedup_key: `console-${crypto.randomUUID()}`,
+      sender,
+      body,
+      mentions,
+    }),
+  markRead: (room: string, reader: string, upTo: string) =>
+    call<{ unread: number }>("POST", `/v1/rooms/${enc(room)}/read`, { as: reader, up_to: upTo }),
 
   limits: () => call<{ limits: Limits }>("GET", "/v1/limits").then((r) => r.limits),
   setLimits: (limits: Limits) =>

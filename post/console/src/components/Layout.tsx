@@ -4,6 +4,7 @@ import { applyTheme, loadTheme, nextTheme, type Theme } from "../theme";
 
 export const areas = [
   { path: "/", label: "Inbox" },
+  { path: "/rooms", label: "Rooms" },
   { path: "/compose", label: "Compose" },
   { path: "/channels", label: "Channels" },
   { path: "/wakes", label: "Wakes" },

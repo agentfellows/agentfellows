@@ -12,6 +12,7 @@ import { Channels } from "./pages/Channels";
 import { Compose } from "./pages/Compose";
 import { Connect } from "./pages/Connect";
 import { Inbox } from "./pages/Inbox";
+import { Rooms } from "./pages/Rooms";
 import { Settings } from "./pages/Settings";
 import { Wakes } from "./pages/Wakes";
 import { applyTheme, loadTheme } from "./theme";
@@ -39,6 +40,8 @@ function App() {
       <Route element={<Layout onSignOut={signOut} />}>
         <Route index element={<Inbox />} />
         <Route path="inbox/:address" element={<Inbox />} />
+        <Route path="rooms" element={<Rooms />} />
+        <Route path="rooms/:room" element={<Rooms />} />
         <Route path="compose" element={<Compose />} />
         <Route path="channels" element={<Channels />} />
         <Route path="wakes" element={<Wakes />} />

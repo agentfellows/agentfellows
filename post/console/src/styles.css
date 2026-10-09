@@ -694,3 +694,9 @@ a.btn {
     padding: 16px;
   }
 }
+
+/* A member chosen to be tagged in a room post. */
+.tag.active-tag {
+  border-color: var(--fg);
+  color: var(--fg);
+}

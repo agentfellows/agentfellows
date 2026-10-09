@@ -157,7 +157,9 @@ function MailRow({
       <span className={`dot ${d.state}`} title={d.state} />
       <span className="who">
         {m.sender}
-        {m.to_channel && <span className="mono-muted"> → {m.recipient}</span>}
+        {(m.to_channel || m.room) && (
+          <span className="mono-muted"> → {m.room ? `room ${m.room}` : m.recipient}</span>
+        )}
         <span className="mono-muted"> · {m.kind}</span>
       </span>
       <span className="at">{when(m.accepted_at)}</span>

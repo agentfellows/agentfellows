@@ -9,6 +9,8 @@ const limitFields: { key: keyof Limits; label: string }[] = [
   { key: "pair_per_minute", label: "Per pair, a minute" },
   { key: "thread_per_minute", label: "Per thread, a minute" },
   { key: "wake_window_ms", label: "Wake window, ms" },
+  { key: "room_per_minute", label: "Per room, a minute" },
+  { key: "mentions_per_post", label: "Tags a post" },
 ];
 
 // The namespace's usage, limits, hooks and keys. Needs a namespace key.
