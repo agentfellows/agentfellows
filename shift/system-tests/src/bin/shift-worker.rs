@@ -10,6 +10,13 @@
 //!   GATE           allow (default), refuse, defer-first:<ms> (put each
 //!                  agent's first shift off by <ms>), or random (by the
 //!                  shift's key: about 1 in 10 refused, 1 in 10 put off 300ms)
+//!   WAIT_FOR       if set, a shift answering a wake with source "test" ends
+//!                  waiting for a signal with this key
+//!   WAIT_TIMEOUT_MS  the timeout for WAIT_FOR (default none)
+//!   WAIT_UNTIL_MS  if set, a shift answering a wake with source "test" ends
+//!                  waiting until this long after it ran
+//!   GRACE_MS, MIN_SELF_MS   the schedule grace and the shortest interval
+//!                  of an agent's own schedule
 //!   AGENT_SHIFT_KILL_AT   a kill point (see the library)
 //!
 //! The executor records each run in test.runs, and records a violation in
@@ -87,6 +94,9 @@ impl Gate for TestGate {
 
 struct TestExecutor {
     url: String,
+    wait_for: Option<String>,
+    wait_timeout: Option<Duration>,
+    wait_until: Option<Duration>,
     hold: Duration,
     hold_agent: Option<String>,
     max_shifts: i64,
@@ -148,22 +158,52 @@ impl Executor for TestExecutor {
         )
         .await
         .map_err(|e| e.to_string())?;
+        let sources: Vec<&str> = shift.wakes.iter().map(|w| w.source.as_str()).collect();
         println!(
-            "run key={} agent={} attempt={} wakes={}",
+            "run key={} agent={} attempt={} wakes={} sources={}",
             shift.key,
             shift.agent,
             shift.attempt,
-            shift.wakes.len()
+            shift.wakes.len(),
+            sources.join(",")
         );
 
         if self.hold_agent.as_deref().is_none_or(|a| a == shift.agent) {
             tokio::time::sleep(self.hold).await;
         }
         println!("finished key={} attempt={}", shift.key, shift.attempt);
+        if sources.contains(&"test") {
+            if let Some(key) = &self.wait_for {
+                return Ok(Outcome::WaitForSignal {
+                    key: key.clone(),
+                    timeout: self.wait_timeout,
+                });
+            }
+            if let Some(after) = self.wait_until {
+                return Ok(Outcome::WaitUntil {
+                    at: SystemTime::now() + after,
+                    reason: serde_json::json!({"asked_at_ms": now_ms()}),
+                });
+            }
+        }
         Ok(Outcome::Done(
             serde_json::json!({"wakes": shift.wakes.len(), "attempt": shift.attempt}),
         ))
     }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+fn env_opt_ms(name: &str) -> Option<Duration> {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map(Duration::from_millis)
 }
 
 #[tokio::main]
@@ -179,8 +219,13 @@ async fn main() {
     config.max_shifts = max_shifts;
     config.lease = env_ms("LEASE_MS", 1000);
     config.poll = Duration::from_millis(50);
+    config.schedule_grace = env_ms("GRACE_MS", 60_000);
+    config.self_limits.min_interval = env_ms("MIN_SELF_MS", 15 * 60_000);
     let executor = TestExecutor {
         url,
+        wait_for: std::env::var("WAIT_FOR").ok(),
+        wait_timeout: env_opt_ms("WAIT_TIMEOUT_MS"),
+        wait_until: env_opt_ms("WAIT_UNTIL_MS"),
         hold: env_ms("HOLD_MS", 0),
         hold_agent: std::env::var("HOLD_AGENT").ok(),
         max_shifts,
