@@ -14,6 +14,13 @@ pub enum Error {
     UnknownRecipient(String),
     UnknownSender(String),
     UnknownReply(String),
+    /// The message would be over the namespace's hop limit (RFC 0003).
+    HopLimit(String),
+    /// Over a rate limit; the caller may retry after this many seconds.
+    RateLimited {
+        message: String,
+        retry_after: u64,
+    },
     /// The store failed. The text goes to the log, never to a caller.
     Store(String),
 }
@@ -28,6 +35,8 @@ impl Error {
             Error::UnknownRecipient(_) => "unknown_recipient",
             Error::UnknownSender(_) => "unknown_sender",
             Error::UnknownReply(_) => "unknown_reply",
+            Error::HopLimit(_) => "hop_limit_exceeded",
+            Error::RateLimited { .. } => "rate_limited",
             Error::Store(_) => "internal",
         }
     }
@@ -42,6 +51,8 @@ impl fmt::Display for Error {
             | Error::UnknownRecipient(m)
             | Error::UnknownSender(m)
             | Error::UnknownReply(m)
+            | Error::HopLimit(m)
+            | Error::RateLimited { message: m, .. }
             | Error::Store(m) => f.write_str(m),
         }
     }

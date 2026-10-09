@@ -6,7 +6,34 @@ use crate::Error;
 use crate::model::now;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-const MIGRATIONS: &[&str] = &[V1, V2];
+const MIGRATIONS: &[&str] = &[V1, V2, V3];
+
+/// Version 3: limits and wakes (RFC 0003, M3). A namespace without a row in
+/// `limits` has the defaults. One open wake per address at a time.
+const V3: &str = "
+CREATE TABLE limits (
+    namespace         TEXT PRIMARY KEY REFERENCES namespaces (id),
+    hop_limit         INTEGER NOT NULL,
+    sender_per_minute INTEGER NOT NULL,
+    pair_per_minute   INTEGER NOT NULL,
+    thread_per_minute INTEGER NOT NULL,
+    wake_window_ms    INTEGER NOT NULL
+);
+CREATE TABLE wakes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    namespace  TEXT NOT NULL REFERENCES namespaces (id),
+    address    TEXT NOT NULL,
+    opened_at  TEXT NOT NULL,
+    due_at     TEXT NOT NULL,
+    deliveries INTEGER NOT NULL,
+    emitted_at TEXT
+);
+CREATE UNIQUE INDEX wakes_open ON wakes (namespace, address) WHERE emitted_at IS NULL;
+CREATE INDEX wakes_due ON wakes (due_at) WHERE emitted_at IS NULL;
+CREATE INDEX messages_sender ON messages (namespace, sender, accepted_at);
+CREATE INDEX messages_pair ON messages (namespace, sender, recipient, accepted_at);
+CREATE INDEX messages_thread_time ON messages (namespace, thread, accepted_at);
+";
 
 /// Version 2: channels and their members (M2). A message to a channel is
 /// marked, and has one delivery per member at the moment it was sent.

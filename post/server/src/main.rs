@@ -11,6 +11,8 @@
 //!   agent-post channel add NAME | channel list | channel join NAME ADDRESS
 //!                   | channel leave NAME ADDRESS
 //!   agent-post thread THREAD                       a thread's messages, in order
+//!   agent-post limits | limits set NAME=VALUE...   the namespace's limits (RFC 0003)
+//!   agent-post wakes [--after ID]                  wakes emitted after ID
 //!   agent-post send --from A --to B --body TEXT [--kind KIND] [--key DEDUP]
 //!                   [--thread T] [--reply-to MSG]
 //!   agent-post inbox ADDRESS [--state STATE]       list, changing nothing
@@ -57,6 +59,30 @@ async fn main() -> ExitCode {
                 "id": m.id, "from": m.sender, "to": m.recipient, "kind": m.kind, "body": m.body, "hops": m.hops, "accepted_at": m.accepted_at
             })).collect::<Vec<_>>()))
         }).await,
+        ["limits"] => client(|c| async move { Ok(json!(c.limits().await?)) }).await,
+        ["limits", "set", changes @ ..] if !changes.is_empty() => {
+            let changes: Vec<String> = changes.iter().map(|s| s.to_string()).collect();
+            client(|c| async move {
+                let mut limits = serde_json::to_value(c.limits().await?).unwrap_or_default();
+                for change in &changes {
+                    let (name, value) = change.split_once('=').unwrap_or((change, ""));
+                    let value: i64 = value.parse().map_err(|_| transport(format!("{change}: use NAME=NUMBER")))?;
+                    limits[name] = json!(value);
+                }
+                let limits = serde_json::from_value(limits).map_err(|e| transport(e.to_string()))?;
+                Ok(json!(c.set_limits(&limits).await?))
+            })
+            .await
+        }
+        ["wakes", rest @ ..] => {
+            let after: i64 = flag(rest, "--after").and_then(|a| a.parse().ok()).unwrap_or(0);
+            client(|c| async move {
+                Ok(json!(c.wakes(after, Some(500)).await?.iter().map(|w| json!({
+                    "id": w.id, "address": w.address, "deliveries": w.deliveries, "emitted_at": w.emitted_at
+                })).collect::<Vec<_>>()))
+            })
+            .await
+        }
         ["send", rest @ ..] => send(rest).await,
         ["inbox", address, rest @ ..] => {
             let state = flag(rest, "--state");
@@ -88,7 +114,7 @@ async fn main() -> ExitCode {
 
 const USAGE: &str =
     "usage: agent-post init | key create | serve | address add|list | channel add|list|join|leave
-       | thread | send | inbox | fetch | ack
+       | thread | limits [set] | wakes | send | inbox | fetch | ack
 (see the top of server/src/main.rs, or the README, for the flags)";
 
 /// The value after `name` in `args`, if given.
@@ -140,12 +166,11 @@ async fn serve(args: &[&str]) -> Result<(), String> {
         "agent-post: serving on http://{addr}, database {}",
         path.display()
     );
-    axum::serve(listener, agent_post::api::router(store))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await
-        .map_err(|e| e.to_string())
+    agent_post::server::serve(store, listener, async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 async fn send(args: &[&str]) -> Result<(), String> {
@@ -204,4 +229,9 @@ where
         serde_json::to_string_pretty(&value).unwrap_or_default()
     );
     Ok(())
+}
+
+/// A client-side error, for a command's own mistakes.
+fn transport(message: String) -> agent_post_client::Error {
+    agent_post_client::Error::Transport(message)
 }

@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::Error;
-use crate::model::{NewMessage, State as DeliveryState};
+use crate::model::{LimitsUpdate, NewMessage, State as DeliveryState};
 use crate::store::Store;
 
 /// The namespace of the key a request carried, put there by `authenticate`.
@@ -36,6 +36,8 @@ pub fn router(store: Store) -> Router {
             put(add_member).delete(remove_member),
         )
         .route("/v1/threads/{thread}", get(get_thread))
+        .route("/v1/limits", get(get_limits).put(set_limits))
+        .route("/v1/wakes", get(list_wakes))
         .route("/v1/messages", post(send))
         .route("/v1/messages/{id}", get(get_message))
         .route_layer(middleware::from_fn_with_state(store.clone(), authenticate));
@@ -61,11 +63,28 @@ impl IntoResponse for ApiError {
             Error::Invalid(_) => StatusCode::BAD_REQUEST,
             Error::NotFound(_) => StatusCode::NOT_FOUND,
             Error::NameTaken(_) => StatusCode::CONFLICT,
-            Error::UnknownRecipient(_) | Error::UnknownSender(_) | Error::UnknownReply(_) => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
+            Error::UnknownRecipient(_)
+            | Error::UnknownSender(_)
+            | Error::UnknownReply(_)
+            | Error::HopLimit(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Error::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             Error::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
+        // A rate limit says when to try again, in the body and in the
+        // standard Retry-After header.
+        if let Error::RateLimited {
+            message,
+            retry_after,
+        } = &self.0
+        {
+            let body = json!({ "error": { "code": self.0.code(), "message": message, "retry_after": retry_after } });
+            return (
+                status,
+                [(header::RETRY_AFTER, retry_after.to_string())],
+                Json(body),
+            )
+                .into_response();
+        }
         let message = match &self.0 {
             Error::Store(detail) => {
                 eprintln!("agent-post: internal error: {detail}");
@@ -237,6 +256,45 @@ async fn get_thread(
     let Query(q) = query.map_err(|e| Error::Invalid(e.body_text()))?;
     let messages = store.thread(&ns, &thread, limit(q.limit)?).await?;
     Ok(Json(json!({ "thread": thread, "messages": messages })))
+}
+
+async fn get_limits(
+    State(store): State<Store>,
+    Extension(Namespace(ns)): Extension<Namespace>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({ "limits": store.limits(&ns).await? })))
+}
+
+async fn set_limits(
+    State(store): State<Store>,
+    Extension(Namespace(ns)): Extension<Namespace>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let update: LimitsUpdate = decode(&body)?;
+    Ok(Json(
+        json!({ "limits": store.set_limits(&ns, update).await? }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WakesQuery {
+    after: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// Wakes emitted after the wake `after` (an id), oldest first: poll with
+/// the last id seen.
+async fn list_wakes(
+    State(store): State<Store>,
+    Extension(Namespace(ns)): Extension<Namespace>,
+    query: Result<Query<WakesQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let Query(q) = query.map_err(|e| Error::Invalid(e.body_text()))?;
+    let wakes = store
+        .wakes(&ns, q.after.unwrap_or(0), limit(q.limit)?)
+        .await?;
+    Ok(Json(json!({ "wakes": wakes })))
 }
 
 #[derive(Deserialize)]

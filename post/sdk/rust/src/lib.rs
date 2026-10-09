@@ -44,6 +44,8 @@ pub enum Error {
         status: u16,
         code: String,
         message: String,
+        /// For `rate_limited`: seconds until a retry can succeed.
+        retry_after: Option<u64>,
     },
     /// No answer, or an answer that was not what the API promises.
     Transport(String),
@@ -66,6 +68,7 @@ impl fmt::Display for Error {
                 status,
                 code,
                 message,
+                ..
             } => write!(f, "agent-post: {code} ({status}): {message}"),
             Error::Transport(e) => write!(f, "agent-post: {e}"),
         }
@@ -125,6 +128,26 @@ pub struct AddressInfo {
     pub created_at: String,
     pub unread: i64,
     pub unacknowledged: i64,
+}
+
+/// A namespace's limits (RFC 0003).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Limits {
+    pub hop_limit: i64,
+    pub sender_per_minute: i64,
+    pub pair_per_minute: i64,
+    pub thread_per_minute: i64,
+    pub wake_window_ms: i64,
+}
+
+/// A wake: an address has mail. `deliveries` is how many it covers.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Wake {
+    pub id: i64,
+    pub address: String,
+    pub deliveries: i64,
+    pub opened_at: String,
+    pub emitted_at: String,
 }
 
 /// A channel and its members.
@@ -276,6 +299,28 @@ impl Client {
         field(v, "messages")
     }
 
+    pub async fn limits(&self) -> Result<Limits, Error> {
+        let v: Value = self.call(reqwest::Method::GET, "/v1/limits", None).await?;
+        field(v, "limits")
+    }
+
+    /// Sets the namespace's limits, all of them, and returns what was set.
+    pub async fn set_limits(&self, limits: &Limits) -> Result<Limits, Error> {
+        let body = serde_json::to_value(limits).map_err(|e| Error::Transport(e.to_string()))?;
+        let v: Value = self
+            .call(reqwest::Method::PUT, "/v1/limits", Some(body))
+            .await?;
+        field(v, "limits")
+    }
+
+    /// Wakes emitted after the wake with id `after`, oldest first. Poll with
+    /// the last id seen; 0 for all.
+    pub async fn wakes(&self, after: i64, limit: Option<i64>) -> Result<Vec<Wake>, Error> {
+        let path = format!("/v1/wakes?after={after}&limit={}", limit.unwrap_or(50));
+        let v: Value = self.call(reqwest::Method::GET, &path, None).await?;
+        field(v, "wakes")
+    }
+
     /// Sends a message to an address, or to a channel: then each member but
     /// the sender gets a delivery of its own.
     pub async fn send(&self, message: &Send) -> Result<Sent, Error> {
@@ -363,6 +408,7 @@ async fn answer<T: for<'de> Deserialize<'de>>(response: reqwest::Response) -> Re
         status: status.as_u16(),
         code: v["error"]["code"].as_str().unwrap_or("unknown").to_string(),
         message: v["error"]["message"].as_str().unwrap_or(&text).to_string(),
+        retry_after: v["error"]["retry_after"].as_u64(),
     })
 }
 

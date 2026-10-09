@@ -6,6 +6,8 @@ use serde_json::{Map, Value};
 use super::Store;
 use super::addresses::known_address;
 use super::channels::{is_channel, members};
+use super::limits::{self, check_rates, thread_hops};
+use super::wakes::join_wake;
 use crate::Error;
 use crate::model::{Delivery, Message, NewMessage, Recipient, State, new_id, now};
 
@@ -50,20 +52,37 @@ impl Store {
                     m.recipient
                 )));
             };
-            // A reply joins its original's thread unless it names one, and is
-            // one hop further along the chain.
-            let (thread, hops) = match &m.in_reply_to {
+            // A reply joins its original's thread unless it names one. A
+            // thread is one chain (RFC 0003): a message is one hop further
+            // than what it replies to, and than anything already in its
+            // thread, so a fresh message cannot reset the count.
+            let (thread, reply_hops) = match &m.in_reply_to {
                 Some(id) => {
                     let original = message_where(&tx, &ns, "id", id)?.ok_or_else(|| {
                         Error::UnknownReply(format!("no message {id:?} in this namespace"))
                     })?;
                     (
                         m.thread.clone().unwrap_or(original.thread),
-                        original.hops + 1,
+                        Some(original.hops),
                     )
                 }
-                None => (m.thread.clone().unwrap_or_else(|| new_id("th_")), 0),
+                None => (m.thread.clone().unwrap_or_else(|| new_id("th_")), None),
             };
+            let thread_hops = thread_hops(&tx, &ns, &thread)?;
+            let hops = [reply_hops, thread_hops]
+                .into_iter()
+                .flatten()
+                .map(|h| h + 1)
+                .max()
+                .unwrap_or(0);
+            let limits = limits::load(&tx, &ns)?;
+            if hops > limits.hop_limit {
+                return Err(Error::HopLimit(format!(
+                    "this message would be hop {hops}, over the limit of {}",
+                    limits.hop_limit
+                )));
+            }
+            check_rates(&tx, &ns, &limits, &m.sender, &m.recipient, &thread)?;
             let message = Message {
                 id: new_id("msg_"),
                 sender: m.sender,
@@ -108,6 +127,7 @@ impl Store {
                      VALUES (?1, ?2, ?3, 'delivered', ?4)",
                     params![seq, ns, address, message.accepted_at],
                 )?;
+                join_wake(&tx, &ns, address, limits.wake_window_ms)?;
             }
             tx.commit()?;
             Ok((message, false))

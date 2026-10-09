@@ -6,13 +6,16 @@
 //! serial transaction.
 //!
 //! The store is split by topic: `schema` (the tables and migrating them),
-//! `addresses`, `channels`, and `messages` (send, read, acknowledge). Each adds methods
+//! `addresses`, `channels`, `messages` (send, read, acknowledge), `limits`
+//! (RFC 0003) and `wakes`. Each adds methods
 //! to the one `Store` type.
 
 mod addresses;
 mod channels;
+mod limits;
 mod messages;
 mod schema;
+mod wakes;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

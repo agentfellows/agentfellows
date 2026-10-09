@@ -85,6 +85,97 @@ pub struct AddressInfo {
     pub unacknowledged: i64,
 }
 
+/// A namespace's limits (RFC 0003).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Limits {
+    /// The highest hop count a message may have.
+    pub hop_limit: i64,
+    /// Messages per sender in any 60 seconds.
+    pub sender_per_minute: i64,
+    /// Messages from one sender to one recipient in any 60 seconds.
+    pub pair_per_minute: i64,
+    /// Messages in one thread in any 60 seconds.
+    pub thread_per_minute: i64,
+    /// How long a wake waits after its first delivery for more to join it.
+    pub wake_window_ms: i64,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            hop_limit: 20,
+            sender_per_minute: 120,
+            pair_per_minute: 30,
+            thread_per_minute: 60,
+            wake_window_ms: 2000,
+        }
+    }
+}
+
+/// A change to some of a namespace's limits.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LimitsUpdate {
+    pub hop_limit: Option<i64>,
+    pub sender_per_minute: Option<i64>,
+    pub pair_per_minute: Option<i64>,
+    pub thread_per_minute: Option<i64>,
+    pub wake_window_ms: Option<i64>,
+}
+
+impl Limits {
+    /// These limits with `update` applied, if every value is allowed.
+    pub fn with(self, update: &LimitsUpdate) -> Result<Limits, Error> {
+        let pick = |name: &str, new: Option<i64>, old: i64, min: i64, max: i64| match new {
+            None => Ok(old),
+            Some(n) if (min..=max).contains(&n) => Ok(n),
+            Some(n) => Err(Error::Invalid(format!("{name} {n}: use {min} to {max}"))),
+        };
+        Ok(Limits {
+            hop_limit: pick("hop_limit", update.hop_limit, self.hop_limit, 1, 1_000_000)?,
+            sender_per_minute: pick(
+                "sender_per_minute",
+                update.sender_per_minute,
+                self.sender_per_minute,
+                1,
+                1_000_000,
+            )?,
+            pair_per_minute: pick(
+                "pair_per_minute",
+                update.pair_per_minute,
+                self.pair_per_minute,
+                1,
+                1_000_000,
+            )?,
+            thread_per_minute: pick(
+                "thread_per_minute",
+                update.thread_per_minute,
+                self.thread_per_minute,
+                1,
+                1_000_000,
+            )?,
+            wake_window_ms: pick(
+                "wake_window_ms",
+                update.wake_window_ms,
+                self.wake_window_ms,
+                100,
+                600_000,
+            )?,
+        })
+    }
+}
+
+/// A wake that has been emitted: an address has mail (RFC 0003).
+#[derive(Clone, Debug, Serialize)]
+pub struct Wake {
+    pub id: i64,
+    pub address: String,
+    /// How many deliveries the wake covers.
+    pub deliveries: i64,
+    pub opened_at: String,
+    pub emitted_at: String,
+}
+
 /// A channel and its members.
 #[derive(Clone, Debug, Serialize)]
 pub struct ChannelInfo {
@@ -164,9 +255,26 @@ fn length(field: &str, value: &str, max: usize) -> Result<(), Error> {
 
 /// The current time as the API writes it: RFC 3339, UTC, milliseconds.
 pub fn now() -> String {
-    jiff::Timestamp::now()
-        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string()
+    time_from_now(0)
+}
+
+/// The time `ms` milliseconds from now (back in time if negative), written
+/// as the API writes times. Written this way, times sort as text in time
+/// order, which lets SQL compare them.
+pub fn time_from_now(ms: i64) -> String {
+    let at = jiff::Timestamp::now()
+        .checked_add(jiff::SignedDuration::from_millis(ms))
+        .unwrap_or(jiff::Timestamp::now());
+    at.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
+/// Milliseconds from now until `time` (negative if it has passed), for a
+/// time the API wrote.
+pub fn millis_until(time: &str) -> i64 {
+    match time.parse::<jiff::Timestamp>() {
+        Ok(t) => t.duration_since(jiff::Timestamp::now()).as_millis() as i64,
+        Err(_) => 0,
+    }
 }
 
 /// A new identifier with a prefix: `msg_` or `th_`, then a time-ordered UUID.
