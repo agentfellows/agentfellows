@@ -98,6 +98,12 @@ pub struct Message {
     pub accepted_at: String,
     /// Whether `recipient` is a channel.
     pub to_channel: bool,
+    /// For a post in a room: the room. `None` for any other message.
+    #[serde(default)]
+    pub room: Option<String>,
+    /// For a post: the members it tagged.
+    #[serde(default)]
+    pub mentions: Option<Vec<String>>,
 }
 
 /// One message in one inbox, with its state: `delivered`, `read` or
@@ -138,6 +144,10 @@ pub struct Limits {
     pub pair_per_minute: i64,
     pub thread_per_minute: i64,
     pub wake_window_ms: i64,
+    #[serde(default)]
+    pub room_per_minute: i64,
+    #[serde(default)]
+    pub mentions_per_post: i64,
 }
 
 /// A wake: an address has mail. `deliveries` is how many it covers.
@@ -165,6 +175,65 @@ pub struct Usage {
     pub messages: i64,
     pub deliveries: i64,
     pub wakes: i64,
+}
+
+/// A room: a team's notice board (RFC 0008).
+#[derive(Clone, Debug, Deserialize)]
+pub struct RoomInfo {
+    pub name: String,
+    pub topic: String,
+    pub created_at: String,
+    pub members: Vec<String>,
+    /// Posts in the room, in all.
+    pub posts: i64,
+    /// Posts the reader has not read, when a reader was named.
+    pub unread: Option<i64>,
+}
+
+/// A post to a room. Build one with [`Post::new`]; tag members with
+/// [`Post::mention`] to put it in their inboxes and wake them.
+#[derive(Clone, Debug, Serialize)]
+pub struct Post {
+    pub dedup_key: String,
+    pub sender: String,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_reply_to: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<String>,
+}
+
+impl Post {
+    pub fn new(dedup_key: &str, sender: &str, body: &str) -> Post {
+        Post {
+            dedup_key: dedup_key.to_string(),
+            sender: sender.to_string(),
+            body: body.to_string(),
+            kind: None,
+            thread: None,
+            in_reply_to: None,
+            mentions: Vec::new(),
+        }
+    }
+
+    pub fn mention(mut self, address: &str) -> Post {
+        self.mentions.push(address.to_string());
+        self
+    }
+
+    pub fn thread(mut self, thread: &str) -> Post {
+        self.thread = Some(thread.to_string());
+        self
+    }
+
+    pub fn in_reply_to(mut self, id: &str) -> Post {
+        self.in_reply_to = Some(id.to_string());
+        self
+    }
 }
 
 /// A channel and its members.
@@ -380,6 +449,92 @@ impl Client {
             )
             .await?;
         field(v, "key")
+    }
+
+    /// Creates a room, or sets its topic. Returns whether it was new.
+    pub async fn put_room(&self, name: &str, topic: Option<&str>) -> Result<bool, Error> {
+        let body = topic.map(|t| json!({ "topic": t }));
+        let v: Value = self
+            .call(reqwest::Method::PUT, &format!("/v1/rooms/{name}"), body)
+            .await?;
+        Ok(v["created"].as_bool().unwrap_or(false))
+    }
+
+    /// The rooms this key can see; with `reader`, how many posts that member
+    /// has not read in each. A key for one address reads as itself.
+    pub async fn rooms(&self, reader: Option<&str>) -> Result<Vec<RoomInfo>, Error> {
+        let path = match reader {
+            Some(r) => format!("/v1/rooms?as={r}"),
+            None => "/v1/rooms".to_string(),
+        };
+        let v: Value = self.call(reqwest::Method::GET, &path, None).await?;
+        field(v, "rooms")
+    }
+
+    pub async fn room(&self, name: &str) -> Result<RoomInfo, Error> {
+        let v: Value = self
+            .call(reqwest::Method::GET, &format!("/v1/rooms/{name}"), None)
+            .await?;
+        field(v, "room")
+    }
+
+    /// Adds a member, who can then read the room's whole history.
+    pub async fn add_room_member(&self, room: &str, address: &str) -> Result<bool, Error> {
+        let path = format!("/v1/rooms/{room}/members/{address}");
+        let v: Value = self.call(reqwest::Method::PUT, &path, None).await?;
+        Ok(v["added"].as_bool().unwrap_or(false))
+    }
+
+    pub async fn remove_room_member(&self, room: &str, address: &str) -> Result<bool, Error> {
+        let path = format!("/v1/rooms/{room}/members/{address}");
+        let v: Value = self.call(reqwest::Method::DELETE, &path, None).await?;
+        Ok(v["removed"].as_bool().unwrap_or(false))
+    }
+
+    /// Posts to a room. It wakes only the members it tags.
+    pub async fn post(&self, room: &str, post: &Post) -> Result<Sent, Error> {
+        let body = serde_json::to_value(post).map_err(|e| Error::Transport(e.to_string()))?;
+        let mut v: Value = self
+            .call(
+                reqwest::Method::POST,
+                &format!("/v1/rooms/{room}/posts"),
+                Some(body),
+            )
+            .await?;
+        Ok(Sent {
+            message: serde_json::from_value(v["post"].take())
+                .map_err(|e| Error::Transport(e.to_string()))?,
+            duplicate: v["duplicate"].as_bool().unwrap_or(false),
+        })
+    }
+
+    /// The room's posts after `after` (a post's id), oldest first.
+    pub async fn posts(
+        &self,
+        room: &str,
+        after: Option<&str>,
+        limit: Option<i64>,
+    ) -> Result<Vec<Message>, Error> {
+        let mut path = format!("/v1/rooms/{room}/posts?limit={}", limit.unwrap_or(50));
+        if let Some(after) = after {
+            path.push_str(&format!("&after={after}"));
+        }
+        let v: Value = self.call(reqwest::Method::GET, &path, None).await?;
+        field(v, "posts")
+    }
+
+    /// Marks a room read up to a post, for `reader`. Returns how many posts
+    /// it has still not read.
+    pub async fn mark_read(&self, room: &str, reader: &str, up_to: &str) -> Result<i64, Error> {
+        let body = json!({ "as": reader, "up_to": up_to });
+        let v: Value = self
+            .call(
+                reqwest::Method::POST,
+                &format!("/v1/rooms/{room}/read"),
+                Some(body),
+            )
+            .await?;
+        Ok(v["unread"].as_i64().unwrap_or(0))
     }
 
     /// Sends a message to an address, or to a channel: then each member but

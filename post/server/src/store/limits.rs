@@ -22,18 +22,21 @@ impl Store {
             let limits = load(db, &ns)?.with(&update)?;
             db.execute(
                 "INSERT INTO limits (namespace, hop_limit, sender_per_minute, pair_per_minute,
-                     thread_per_minute, wake_window_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                     thread_per_minute, wake_window_ms, room_per_minute, mentions_per_post)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT (namespace) DO UPDATE SET hop_limit = excluded.hop_limit,
                      sender_per_minute = excluded.sender_per_minute, pair_per_minute = excluded.pair_per_minute,
-                     thread_per_minute = excluded.thread_per_minute, wake_window_ms = excluded.wake_window_ms",
+                     thread_per_minute = excluded.thread_per_minute, wake_window_ms = excluded.wake_window_ms,
+                     room_per_minute = excluded.room_per_minute, mentions_per_post = excluded.mentions_per_post",
                 params![
                     ns,
                     limits.hop_limit,
                     limits.sender_per_minute,
                     limits.pair_per_minute,
                     limits.thread_per_minute,
-                    limits.wake_window_ms
+                    limits.wake_window_ms,
+                    limits.room_per_minute,
+                    limits.mentions_per_post
                 ],
             )?;
             Ok(limits)
@@ -45,7 +48,8 @@ impl Store {
 /// A namespace's limits: its own row, or the defaults if it has none.
 pub(super) fn load(db: &mut Db, ns: &str) -> Result<Limits, Error> {
     let row = db.query_opt(
-        "SELECT hop_limit, sender_per_minute, pair_per_minute, thread_per_minute, wake_window_ms
+        "SELECT hop_limit, sender_per_minute, pair_per_minute, thread_per_minute, wake_window_ms,
+             room_per_minute, mentions_per_post
          FROM limits WHERE namespace = ?1",
         params![ns],
     )?;
@@ -58,6 +62,8 @@ pub(super) fn load(db: &mut Db, ns: &str) -> Result<Limits, Error> {
         pair_per_minute: r.int(2)?,
         thread_per_minute: r.int(3)?,
         wake_window_ms: r.int(4)?,
+        room_per_minute: r.int(5)?,
+        mentions_per_post: r.int(6)?,
     })
 }
 
@@ -68,6 +74,35 @@ pub(super) fn thread_hops(db: &mut Db, ns: &str, thread: &str) -> Result<Option<
         params![ns, thread],
     )?
     .opt_int(0)
+}
+
+/// Refuses a room post that would be over the room's rate (RFC 0008).
+pub(super) fn check_room_rate(
+    db: &mut Db,
+    ns: &str,
+    limits: &Limits,
+    room: &str,
+) -> Result<(), Error> {
+    let since = time_from_now(-WINDOW_MS);
+    let row = db.query_one(
+        "SELECT count(*), min(accepted_at) FROM messages
+         WHERE namespace = ?1 AND room = ?2 AND accepted_at > ?3",
+        params![ns, room, since],
+    )?;
+    let (count, oldest) = (row.int(0)?, row.opt_text(1)?);
+    if count >= limits.room_per_minute {
+        let free_in_ms = oldest
+            .map(|t| millis_until(&t) + WINDOW_MS)
+            .unwrap_or(WINDOW_MS);
+        return Err(Error::RateLimited {
+            message: format!(
+                "{} posts a minute in this room is the limit",
+                limits.room_per_minute
+            ),
+            retry_after: (free_in_ms.max(0) as u64).div_ceil(1000).max(1),
+        });
+    }
+    Ok(())
 }
 
 /// Refuses a send that would be over a rate limit (RFC 0003): sender, then

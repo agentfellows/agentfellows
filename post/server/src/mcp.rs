@@ -17,8 +17,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::Error;
-use crate::api::{ApiError, limit, send_as, states};
-use crate::model::{Caller, NewMessage, new_id};
+use crate::api::{ApiError, limit, post_as, send_as, states};
+use crate::model::{Caller, NewMessage, NewPost, new_id};
 use crate::server::App;
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -114,16 +114,22 @@ enum Tool {
     InboxAck,
     Send,
     ThreadRead,
+    RoomList,
+    RoomRead,
+    RoomPost,
     Whoami,
 }
 
 impl Tool {
-    const ALL: [Tool; 6] = [
+    const ALL: [Tool; 9] = [
         Tool::InboxFetch,
         Tool::InboxList,
         Tool::InboxAck,
         Tool::Send,
         Tool::ThreadRead,
+        Tool::RoomList,
+        Tool::RoomRead,
+        Tool::RoomPost,
         Tool::Whoami,
     ];
 
@@ -134,6 +140,9 @@ impl Tool {
             Tool::InboxAck => "inbox_ack",
             Tool::Send => "send",
             Tool::ThreadRead => "thread_read",
+            Tool::RoomList => "room_list",
+            Tool::RoomRead => "room_read",
+            Tool::RoomPost => "room_post",
             Tool::Whoami => "whoami",
         }
     }
@@ -178,6 +187,29 @@ impl Tool {
                 "Read a thread's messages that you sent or received, in order.",
                 json!({ "thread": { "type": "string" }, "limit": limit }),
                 json!(["thread"]),
+            ),
+            Tool::RoomList => (
+                "The rooms you are a member of, each with how many posts you have not read.",
+                json!({}),
+                json!([]),
+            ),
+            Tool::RoomRead => (
+                "Read a room's posts since you last read it, oldest first. Read a room when your work needs its news; posts that need you will tag you and reach your inbox.",
+                json!({ "room": { "type": "string" }, "limit": limit }),
+                json!(["room"]),
+            ),
+            Tool::RoomPost => (
+                "Post to a room you are a member of. It wakes nobody, unless you tag members by name in mentions.",
+                json!({
+                    "room": { "type": "string" },
+                    "body": { "type": "string" },
+                    "mentions": { "type": "array", "items": { "type": "string" }, "description": "Members to tag: each gets the post in its inbox" },
+                    "kind": { "type": "string", "description": "A short word, default note" },
+                    "thread": { "type": "string" },
+                    "in_reply_to": { "type": "string", "description": "The id of the post this answers" },
+                    "dedup_key": { "type": "string", "description": "Makes a retried post harmless" }
+                }),
+                json!(["room", "body"]),
             ),
             Tool::Whoami => ("Your own address.", json!({}), json!([])),
         };
@@ -247,6 +279,25 @@ struct ThreadArgs {
 #[serde(deny_unknown_fields)]
 struct NoArgs {}
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoomReadArgs {
+    room: String,
+    limit: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoomPostArgs {
+    room: String,
+    body: String,
+    mentions: Option<Vec<String>>,
+    kind: Option<String>,
+    thread: Option<String>,
+    in_reply_to: Option<String>,
+    dedup_key: Option<String>,
+}
+
 async fn call(
     app: &App,
     caller: &Caller,
@@ -291,6 +342,30 @@ async fn call(
                 .thread(ns, &a.thread, limit(a.limit)?, Some(me))
                 .await?;
             Ok(json!({ "thread": a.thread, "messages": messages }))
+        }
+        Tool::RoomList => {
+            let _: NoArgs = arguments(args)?;
+            Ok(json!({ "rooms": app.store.rooms(ns, Some(me), Some(me)).await? }))
+        }
+        Tool::RoomRead => {
+            let a: RoomReadArgs = arguments(args)?;
+            let posts = app.store.read_new(ns, &a.room, me, limit(a.limit)?).await?;
+            Ok(json!({ "room": a.room, "posts": posts }))
+        }
+        Tool::RoomPost => {
+            let a: RoomPostArgs = arguments(args)?;
+            let p = NewPost {
+                dedup_key: a.dedup_key.unwrap_or_else(|| new_id("mcp_")),
+                sender: me.to_string(),
+                body: a.body,
+                kind: a.kind,
+                thread: a.thread,
+                in_reply_to: a.in_reply_to,
+                labels: None,
+                mentions: a.mentions,
+            };
+            let (post, duplicate) = post_as(app, caller, &a.room, p).await?;
+            Ok(json!({ "post": post, "duplicate": duplicate }))
         }
         Tool::Whoami => {
             let _: NoArgs = arguments(args)?;

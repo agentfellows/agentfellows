@@ -23,6 +23,11 @@ pub struct Message {
     /// Whether `recipient` is a channel: then every member but the sender
     /// got a delivery of its own.
     pub to_channel: bool,
+    /// For a post in a room (RFC 0008): the room, which is also the
+    /// recipient. `null` for any other message.
+    pub room: Option<String>,
+    /// For a post: the members it tagged, who each got a delivery.
+    pub mentions: Option<Vec<String>>,
     pub accepted_at: String,
 }
 
@@ -138,6 +143,10 @@ pub struct Limits {
     pub thread_per_minute: i64,
     /// How long a wake waits after its first delivery for more to join it.
     pub wake_window_ms: i64,
+    /// Posts in one room in any 60 seconds (RFC 0008).
+    pub room_per_minute: i64,
+    /// The most members one post may tag.
+    pub mentions_per_post: i64,
 }
 
 impl Default for Limits {
@@ -148,6 +157,8 @@ impl Default for Limits {
             pair_per_minute: 30,
             thread_per_minute: 60,
             wake_window_ms: 2000,
+            room_per_minute: 60,
+            mentions_per_post: 5,
         }
     }
 }
@@ -161,6 +172,8 @@ pub struct LimitsUpdate {
     pub pair_per_minute: Option<i64>,
     pub thread_per_minute: Option<i64>,
     pub wake_window_ms: Option<i64>,
+    pub room_per_minute: Option<i64>,
+    pub mentions_per_post: Option<i64>,
 }
 
 impl Limits {
@@ -201,6 +214,20 @@ impl Limits {
                 100,
                 600_000,
             )?,
+            room_per_minute: pick(
+                "room_per_minute",
+                update.room_per_minute,
+                self.room_per_minute,
+                1,
+                1_000_000,
+            )?,
+            mentions_per_post: pick(
+                "mentions_per_post",
+                update.mentions_per_post,
+                self.mentions_per_post,
+                1,
+                100,
+            )?,
         })
     }
 }
@@ -225,6 +252,34 @@ pub struct Wake {
     pub deliveries: i64,
     pub opened_at: String,
     pub emitted_at: String,
+}
+
+/// A room (RFC 0008): a team's notice board.
+#[derive(Clone, Debug, Serialize)]
+pub struct RoomInfo {
+    pub name: String,
+    pub topic: String,
+    pub created_at: String,
+    pub members: Vec<String>,
+    /// Posts in the room, in all.
+    pub posts: i64,
+    /// Posts the reader has not read, when the call names a reader.
+    pub unread: Option<i64>,
+}
+
+/// A post to a room, as the caller writes it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewPost {
+    pub dedup_key: String,
+    pub sender: String,
+    pub body: String,
+    pub kind: Option<String>,
+    pub thread: Option<String>,
+    pub in_reply_to: Option<String>,
+    pub labels: Option<Map<String, Value>>,
+    /// Members to tag: each gets the post in its inbox, and a wake.
+    pub mentions: Option<Vec<String>>,
 }
 
 /// A channel and its members.

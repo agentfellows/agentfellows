@@ -13,6 +13,10 @@
 //!   agent-post channel add NAME | channel list | channel join NAME ADDRESS
 //!                   | channel leave NAME ADDRESS
 //!   agent-post thread THREAD                       a thread's messages, in order
+//!   agent-post room add NAME [--topic TOPIC] | room list | room join NAME ADDRESS
+//!                   | room leave NAME ADDRESS
+//!   agent-post room post NAME --from A --body TEXT [--mention B,C] [--thread T]
+//!   agent-post room read NAME [--after MSG]        a room's posts (RFC 0008)
 //!   agent-post limits | limits set NAME=VALUE...   the namespace's limits (RFC 0003)
 //!   agent-post wakes [--after ID]                  wakes emitted after ID
 //!   agent-post send --from A --to B --body TEXT [--kind KIND] [--key DEDUP]
@@ -84,6 +88,33 @@ async fn main() -> ExitCode {
             })
             .await
         }
+        ["room", "add", name, rest @ ..] => {
+            let topic = flag(rest, "--topic");
+            client(|c| async move { Ok(json!({ "created": c.put_room(name, topic.as_deref()).await? })) }).await
+        }
+        ["room", "list"] => client(|c| async move {
+            Ok(json!(c.rooms(None).await?.iter().map(|r| json!({
+                "name": r.name, "topic": r.topic, "members": r.members, "posts": r.posts
+            })).collect::<Vec<_>>()))
+        })
+        .await,
+        ["room", "join", name, address] => {
+            client(|c| async move { Ok(json!({ "added": c.add_room_member(name, address).await? })) }).await
+        }
+        ["room", "leave", name, address] => {
+            client(|c| async move { Ok(json!({ "removed": c.remove_room_member(name, address).await? })) }).await
+        }
+        ["room", "post", name, rest @ ..] => room_post(name, rest).await,
+        ["room", "read", name, rest @ ..] => {
+            let after = flag(rest, "--after");
+            client(|c| async move {
+                Ok(json!(c.posts(name, after.as_deref(), Some(500)).await?.iter().map(|m| json!({
+                    "id": m.id, "from": m.sender, "mentions": m.mentions, "thread": m.thread,
+                    "body": m.body, "accepted_at": m.accepted_at
+                })).collect::<Vec<_>>()))
+            })
+            .await
+        }
         ["send", rest @ ..] => send(rest).await,
         ["inbox", address, rest @ ..] => {
             let state = flag(rest, "--state");
@@ -115,7 +146,7 @@ async fn main() -> ExitCode {
 
 const USAGE: &str =
     "usage: agent-post init | key create | serve | address add|list | channel add|list|join|leave
-       | thread | limits [set] | wakes | send | inbox | fetch | ack
+       | thread | room add|list|join|leave|post|read | limits [set] | wakes | send | inbox | fetch | ack
 (see the top of server/src/main.rs, or the README, for the flags)";
 
 /// The value after `name` in `args`, if given.
@@ -212,6 +243,30 @@ async fn send(args: &[&str]) -> Result<(), String> {
     client(|c| async move {
         let sent = c.send(&message).await?;
         Ok(json!({ "id": sent.message.id, "thread": sent.message.thread, "hops": sent.message.hops, "duplicate": sent.duplicate }))
+    })
+    .await
+}
+
+async fn room_post(room: &str, args: &[&str]) -> Result<(), String> {
+    let need = |name: &str| flag(args, name).ok_or(format!("room post needs {name}"));
+    let (from, body) = (need("--from")?, need("--body")?);
+    let dedup = flag(args, "--key")
+        .unwrap_or_else(|| format!("cli-{}-{}", std::process::id(), now_nanos()));
+    let mut post = agent_post_client::Post::new(&dedup, &from, &body);
+    for name in flag(args, "--mention")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|n| !n.is_empty())
+    {
+        post = post.mention(name);
+    }
+    if let Some(thread) = flag(args, "--thread") {
+        post = post.thread(&thread);
+    }
+    let room = room.to_string();
+    client(|c| async move {
+        let sent = c.post(&room, &post).await?;
+        Ok(json!({ "id": sent.message.id, "mentions": sent.message.mentions, "duplicate": sent.duplicate }))
     })
     .await
 }

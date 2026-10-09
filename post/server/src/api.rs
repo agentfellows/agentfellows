@@ -21,9 +21,10 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
 use crate::model::{
-    Caller, HookUpdate, LimitsUpdate, Message, NewMessage, State as DeliveryState, Wake,
+    Caller, HookUpdate, LimitsUpdate, Message, NewMessage, NewPost, State as DeliveryState, Wake,
 };
 use crate::server::App;
+use crate::store::PostQuery;
 use crate::{Error, hooks, mcp};
 
 pub fn router(app: App) -> Router {
@@ -40,6 +41,14 @@ pub fn router(app: App) -> Router {
             put(add_member).delete(remove_member),
         )
         .route("/v1/threads/{thread}", get(get_thread))
+        .route("/v1/rooms", get(list_rooms))
+        .route("/v1/rooms/{name}", put(put_room).get(get_room))
+        .route(
+            "/v1/rooms/{name}/members/{address}",
+            put(add_room_member).delete(remove_room_member),
+        )
+        .route("/v1/rooms/{name}/posts", post(post_to_room).get(list_posts))
+        .route("/v1/rooms/{name}/read", post(mark_room_read))
         .route("/v1/limits", get(get_limits).put(set_limits))
         .route("/v1/hooks", get(get_hooks).put(set_hooks))
         .route("/v1/hooks/secret", post(rotate_secret))
@@ -79,7 +88,7 @@ impl From<Error> for ApiError {
 pub(crate) fn status(e: &Error) -> StatusCode {
     match e {
         Error::Invalid(_) => StatusCode::BAD_REQUEST,
-        Error::Forbidden(_) => StatusCode::FORBIDDEN,
+        Error::Forbidden(_) | Error::NotAMember(_) => StatusCode::FORBIDDEN,
         Error::NotFound(_) => StatusCode::NOT_FOUND,
         Error::NameTaken(_) => StatusCode::CONFLICT,
         Error::UnknownRecipient(_)
@@ -221,6 +230,213 @@ pub(crate) async fn send_as(
         hooks::check(&app.http, &url, &secret, &envelope, &recipients).await?;
     }
     app.store.send(ns, m).await
+}
+
+/// Posts to a room for a caller: as its own address only, for a key for
+/// one address; the hook asked first, as for a send (RFC 0004, RFC 0008).
+pub(crate) async fn post_as(
+    app: &App,
+    caller: &Caller,
+    room: &str,
+    p: NewPost,
+) -> Result<(Message, bool), Error> {
+    own_address(caller, &p.sender)?;
+    let ns = &caller.namespace;
+    // To a key for an address outside the room, the room does not exist:
+    // `not_found`, not `not_a_member`, which would say it does.
+    if let Some(address) = &caller.address {
+        app.store.room(ns, room, Some(address), None).await?;
+    }
+    if let Some((url, secret)) = app.store.hook_target(ns).await? {
+        let (draft, duplicate, recipients) = app.store.try_post(ns, room, p.clone()).await?;
+        if duplicate {
+            return Ok((draft, true));
+        }
+        let envelope = json!({
+            "sender": draft.sender, "room": room, "thread": draft.thread, "kind": draft.kind,
+            "body": draft.body, "in_reply_to": draft.in_reply_to, "labels": draft.labels,
+            "hops": draft.hops, "mentions": draft.mentions,
+        });
+        hooks::check_post(&app.http, &url, &secret, &envelope, &recipients).await?;
+    }
+    app.store.post(ns, room, p).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReaderQuery {
+    #[serde(rename = "as")]
+    reader: Option<String>,
+}
+
+/// The reader whose unread counts and marks a call is about: a key for one
+/// address is always its own; a namespace key names one with `as`.
+fn reader(caller: &Caller, asked: Option<String>) -> Option<String> {
+    caller.address.clone().or(asked)
+}
+
+async fn list_rooms(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    query: Result<Query<ReaderQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let Query(q) = query.map_err(|e| Error::Invalid(e.body_text()))?;
+    let reader = reader(&caller, q.reader);
+    let rooms = app
+        .store
+        .rooms(
+            &caller.namespace,
+            caller.address.as_deref(),
+            reader.as_deref(),
+        )
+        .await?;
+    Ok(Json(json!({ "rooms": rooms })))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RoomRequest {
+    topic: Option<String>,
+}
+
+async fn put_room(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    Path(name): Path<String>,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    namespace_key(&caller)?;
+    let request: RoomRequest = if body.is_empty() {
+        RoomRequest::default()
+    } else {
+        decode(&body)?
+    };
+    let new = app
+        .store
+        .put_room(&caller.namespace, &name, request.topic)
+        .await?;
+    Ok((created(new), Json(json!({ "room": name, "created": new }))))
+}
+
+async fn get_room(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    Path(name): Path<String>,
+    query: Result<Query<ReaderQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let Query(q) = query.map_err(|e| Error::Invalid(e.body_text()))?;
+    let reader = reader(&caller, q.reader);
+    let room = app
+        .store
+        .room(
+            &caller.namespace,
+            &name,
+            caller.address.as_deref(),
+            reader.as_deref(),
+        )
+        .await?;
+    Ok(Json(json!({ "room": room })))
+}
+
+async fn add_room_member(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    Path((name, address)): Path<(String, String)>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    namespace_key(&caller)?;
+    let added = app
+        .store
+        .add_room_member(&caller.namespace, &name, &address)
+        .await?;
+    Ok((created(added), Json(json!({ "added": added }))))
+}
+
+async fn remove_room_member(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    Path((name, address)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    namespace_key(&caller)?;
+    let removed = app
+        .store
+        .remove_room_member(&caller.namespace, &name, &address)
+        .await?;
+    Ok(Json(json!({ "removed": removed })))
+}
+
+async fn post_to_room(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    Path(name): Path<String>,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let p: NewPost = decode(&body)?;
+    let (post, duplicate) = post_as(&app, &caller, &name, p).await?;
+    let status = if duplicate {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((
+        status,
+        Json(json!({ "post": post, "duplicate": duplicate })),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PostsQuery {
+    after: Option<String>,
+    before: Option<String>,
+    thread: Option<String>,
+    limit: Option<i64>,
+}
+
+async fn list_posts(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    Path(name): Path<String>,
+    query: Result<Query<PostsQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let Query(q) = query.map_err(|e| Error::Invalid(e.body_text()))?;
+    let page = PostQuery {
+        after: q.after,
+        before: q.before,
+        thread: q.thread,
+        limit: limit(q.limit)?,
+    };
+    let posts = app
+        .store
+        .posts(&caller.namespace, &name, caller.address.as_deref(), page)
+        .await?;
+    Ok(Json(json!({ "room": name, "posts": posts })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadRequest {
+    #[serde(rename = "as")]
+    reader: Option<String>,
+    up_to: String,
+}
+
+async fn mark_room_read(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    Path(name): Path<String>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let request: ReadRequest = decode(&body)?;
+    if let Some(asked) = &request.reader {
+        own_address(&caller, asked)?;
+    }
+    let reader = reader(&caller, request.reader)
+        .ok_or_else(|| Error::Invalid("say whose mark this is: \"as\": an address".into()))?;
+    let unread = app
+        .store
+        .mark_read(&caller.namespace, &name, &reader, &request.up_to)
+        .await?;
+    Ok(Json(json!({ "unread": unread })))
 }
 
 async fn list_addresses(

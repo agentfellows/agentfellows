@@ -105,6 +105,26 @@ pub async fn check(
     recipients: &[String],
 ) -> Result<(), Error> {
     let body = json!({ "type": "delivery.check", "message": message, "recipients": recipients });
+    ask(http, url, secret, body).await
+}
+
+/// Asks the hook about a room post (RFC 0008): the same answers as for a
+/// delivery, with `"type": "room.post"` and the tagged members as recipients.
+pub async fn check_post(
+    http: &reqwest::Client,
+    url: &str,
+    secret: &str,
+    post: &Value,
+    recipients: &[String],
+) -> Result<(), Error> {
+    let body = json!({ "type": "room.post", "message": post, "recipients": recipients });
+    ask(http, url, secret, body).await
+}
+
+/// Puts a question to the hook: `Ok` for a clear yes, `refused_by_hook`
+/// with the application's reason for a clear no, `hook_unavailable` for
+/// anything else.
+async fn ask(http: &reqwest::Client, url: &str, secret: &str, body: Value) -> Result<(), Error> {
     let unavailable = |why: String| {
         Error::HookUnavailable(format!(
             "the application's hook did not answer properly: {why}"

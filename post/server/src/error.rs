@@ -11,6 +11,8 @@ pub enum Error {
     NotFound(String),
     /// A name an address or a channel already has.
     NameTaken(String),
+    /// The sender, or a tagged address, is not a member of the room.
+    NotAMember(String),
     UnknownRecipient(String),
     UnknownSender(String),
     UnknownReply(String),
@@ -38,6 +40,7 @@ impl Error {
             Error::Invalid(_) => "invalid",
             Error::NotFound(_) => "not_found",
             Error::NameTaken(_) => "name_taken",
+            Error::NotAMember(_) => "not_a_member",
             Error::UnknownRecipient(_) => "unknown_recipient",
             Error::UnknownSender(_) => "unknown_sender",
             Error::UnknownReply(_) => "unknown_reply",
@@ -57,6 +60,7 @@ impl fmt::Display for Error {
             Error::Invalid(m)
             | Error::NotFound(m)
             | Error::NameTaken(m)
+            | Error::NotAMember(m)
             | Error::UnknownRecipient(m)
             | Error::UnknownSender(m)
             | Error::UnknownReply(m)

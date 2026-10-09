@@ -6,14 +6,14 @@ use super::Store;
 use super::addresses::known_address;
 use super::channels::{is_channel, members};
 use super::db::{Db, Row, params};
-use super::limits::{self, check_rates, thread_hops};
+use super::limits::{self, check_rates, check_room_rate, thread_hops};
 use super::wakes::join_wake;
 use crate::Error;
 use crate::model::{Delivery, Message, NewMessage, Recipient, State, new_id, now};
 
 /// What a send did, or would do: the message, whether it repeated an
 /// accepted key, and to whom it went.
-type Sent = (Message, bool, Vec<String>);
+pub(super) type Sent = (Message, bool, Vec<String>);
 
 impl Store {
     /// Sends a message (RFC 0001): stored with its deliveries in one
@@ -56,7 +56,10 @@ impl Store {
                     .query_one(
                         "SELECT ?3 = (SELECT sender FROM messages WHERE namespace = ?1 AND id = ?2)
                              OR EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.seq = d.message_seq
-                                        WHERE m.namespace = ?1 AND m.id = ?2 AND d.address = ?3)",
+                                        WHERE m.namespace = ?1 AND m.id = ?2 AND d.address = ?3)
+                             OR EXISTS (SELECT 1 FROM messages m JOIN room_members rm
+                                          ON rm.namespace = m.namespace AND rm.room = m.room
+                                        WHERE m.namespace = ?1 AND m.id = ?2 AND rm.address = ?3)",
                         params![ns, id, viewer],
                     )?
                     .bool(0)?;
@@ -174,7 +177,9 @@ impl Store {
                 "SELECT {MESSAGE_COLUMNS} FROM messages m
                  WHERE m.namespace = ?1 AND m.thread = ?2
                    AND (CAST(?4 AS TEXT) IS NULL OR m.sender = ?4 OR EXISTS (
-                        SELECT 1 FROM deliveries d WHERE d.message_seq = m.seq AND d.address = ?4))
+                        SELECT 1 FROM deliveries d WHERE d.message_seq = m.seq AND d.address = ?4)
+                     OR EXISTS (SELECT 1 FROM room_members rm
+                        WHERE rm.namespace = m.namespace AND rm.room = m.room AND rm.address = ?4))
                  ORDER BY m.seq LIMIT ?3"
             );
             let messages = db
@@ -217,6 +222,35 @@ fn send(db: &mut Db, ns: &str, m: NewMessage) -> Result<Sent, Error> {
             m.recipient
         )));
     };
+    let target = Target {
+        to_channel,
+        room: None,
+        mentions: Vec::new(),
+        recipients,
+    };
+    accept(db, ns, m, target)
+}
+
+/// Where a message goes, once its recipient is known: an address, a
+/// channel's members, or a room's tagged members (RFC 0008).
+pub(super) struct Target {
+    pub to_channel: bool,
+    pub room: Option<String>,
+    pub mentions: Vec<String>,
+    /// The addresses that get a delivery, and a wake.
+    pub recipients: Vec<String>,
+}
+
+/// Accepts a message whose sender and target are checked: its thread and
+/// hops, the limits, then the message and its deliveries, in the caller's
+/// transaction. A send and a room post both end here.
+pub(super) fn accept(db: &mut Db, ns: &str, m: NewMessage, target: Target) -> Result<Sent, Error> {
+    let Target {
+        to_channel,
+        room,
+        mentions,
+        recipients,
+    } = target;
     // A reply joins its original's thread unless it names one. A thread is
     // one chain (RFC 0003): a message is one hop further than what it
     // replies to, and than anything already in its thread, so a fresh
@@ -248,6 +282,9 @@ fn send(db: &mut Db, ns: &str, m: NewMessage) -> Result<Sent, Error> {
         )));
     }
     check_rates(db, ns, &limits, &m.sender, &m.recipient, &thread)?;
+    if let Some(room) = &room {
+        check_room_rate(db, ns, &limits, room)?;
+    }
     let message = Message {
         id: new_id("msg_"),
         sender: m.sender,
@@ -260,17 +297,23 @@ fn send(db: &mut Db, ns: &str, m: NewMessage) -> Result<Sent, Error> {
         hops,
         to_channel,
         accepted_at: now(),
+        room,
+        mentions: (!mentions.is_empty()).then_some(mentions),
     };
     let labels = message
         .labels
         .as_ref()
         .map(|l| Value::Object(l.clone()).to_string());
+    let mentions = message
+        .mentions
+        .as_ref()
+        .map(|m| serde_json::json!(m).to_string());
     // Another process may have taken the key since the check above (RFC
     // 0006): then nothing is inserted, and the first message is returned.
     let inserted = db.query_opt(
         "INSERT INTO messages (id, namespace, sender, recipient, thread, kind, body,
-             in_reply_to, labels, hops, dedup_key, accepted_at, to_channel)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             in_reply_to, labels, hops, dedup_key, accepted_at, to_channel, room, mentions)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT (namespace, dedup_key) DO NOTHING
          RETURNING seq",
         params![
@@ -286,7 +329,9 @@ fn send(db: &mut Db, ns: &str, m: NewMessage) -> Result<Sent, Error> {
             message.hops,
             m.dedup_key.as_str(),
             message.accepted_at.as_str(),
-            message.to_channel
+            message.to_channel,
+            message.room.as_deref(),
+            mentions
         ],
     )?;
     let Some(row) = inserted else {
@@ -307,10 +352,10 @@ fn send(db: &mut Db, ns: &str, m: NewMessage) -> Result<Sent, Error> {
     Ok((message, false, recipients))
 }
 
-const MESSAGE_COLUMNS: &str = "m.id, m.sender, m.recipient, m.thread, m.kind, m.body, m.in_reply_to, m.labels, m.hops, m.accepted_at, m.to_channel";
+pub(super) const MESSAGE_COLUMNS: &str = "m.id, m.sender, m.recipient, m.thread, m.kind, m.body, m.in_reply_to, m.labels, m.hops, m.accepted_at, m.to_channel, m.room, m.mentions";
 
 /// One message found by a column (`id` or `dedup_key`) in a namespace.
-fn message_where(
+pub(super) fn message_where(
     db: &mut Db,
     ns: &str,
     column: &str,
@@ -349,17 +394,17 @@ fn inbox(
         .map(|r| {
             Ok(Delivery {
                 message: message(r, 0)?,
-                state: state(&r.text(11)?),
-                delivered_at: r.text(12)?,
-                read_at: r.opt_text(13)?,
-                acknowledged_at: r.opt_text(14)?,
+                state: state(&r.text(13)?),
+                delivered_at: r.text(14)?,
+                read_at: r.opt_text(15)?,
+                acknowledged_at: r.opt_text(16)?,
             })
         })
         .collect()
 }
 
 /// A message from a row whose columns start at `at`, in MESSAGE_COLUMNS order.
-fn message(r: &Row, at: usize) -> Result<Message, Error> {
+pub(super) fn message(r: &Row, at: usize) -> Result<Message, Error> {
     Ok(Message {
         id: r.text(at)?,
         sender: r.text(at + 1)?,
@@ -374,6 +419,10 @@ fn message(r: &Row, at: usize) -> Result<Message, Error> {
         hops: r.int(at + 8)?,
         accepted_at: r.text(at + 9)?,
         to_channel: r.bool(at + 10)?,
+        room: r.opt_text(at + 11)?,
+        mentions: r
+            .opt_text(at + 12)?
+            .and_then(|m| serde_json::from_str::<Vec<String>>(&m).ok()),
     })
 }
 

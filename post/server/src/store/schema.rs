@@ -6,12 +6,80 @@ use crate::model::now;
 
 /// SQLite's schema changes, in order. Version n is `SQLITE[n - 1]`. Each
 /// has a twin in `POSTGRES` with the same tables (RFC 0006).
-const SQLITE: &[&str] = &[V1, V2, V3, V4];
+const SQLITE: &[&str] = &[V1, V2, V3, V4, V5];
 
 /// Postgres's schema changes, version for version with SQLite's. Whole
 /// numbers are BIGINT, read as i64 like SQLite's INTEGER; identities are
 /// generated; times are text in both.
-const POSTGRES: &[&str] = &[P1, P2, P3, P4];
+const POSTGRES: &[&str] = &[P1, P2, P3, P4, P5];
+
+/// Version 5: rooms, their members and read marks, posts as messages, and
+/// two more limits (RFC 0008, M6).
+const V5: &str = "
+CREATE TABLE rooms (
+    namespace  TEXT NOT NULL REFERENCES namespaces (id),
+    name       TEXT NOT NULL,
+    topic      TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (namespace, name)
+);
+CREATE TABLE room_members (
+    namespace TEXT NOT NULL,
+    room      TEXT NOT NULL,
+    address   TEXT NOT NULL,
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (namespace, room, address),
+    FOREIGN KEY (namespace, room) REFERENCES rooms (namespace, name),
+    FOREIGN KEY (namespace, address) REFERENCES addresses (namespace, address)
+);
+-- How far each member has read a room: the seq of the last post it read.
+CREATE TABLE room_reads (
+    namespace TEXT NOT NULL,
+    room      TEXT NOT NULL,
+    address   TEXT NOT NULL,
+    last_seq  INTEGER NOT NULL,
+    PRIMARY KEY (namespace, room, address)
+);
+-- A post is a message whose recipient is the room; mentions is a JSON list.
+ALTER TABLE messages ADD COLUMN room TEXT;
+ALTER TABLE messages ADD COLUMN mentions TEXT;
+CREATE INDEX messages_room ON messages (namespace, room, seq) WHERE room IS NOT NULL;
+ALTER TABLE limits ADD COLUMN room_per_minute INTEGER NOT NULL DEFAULT 60;
+ALTER TABLE limits ADD COLUMN mentions_per_post INTEGER NOT NULL DEFAULT 5;
+";
+
+const P5: &str = "
+CREATE TABLE rooms (
+    namespace  TEXT NOT NULL REFERENCES namespaces (id),
+    name       TEXT NOT NULL,
+    topic      TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (namespace, name)
+);
+CREATE TABLE room_members (
+    namespace TEXT NOT NULL,
+    room      TEXT NOT NULL,
+    address   TEXT NOT NULL,
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (namespace, room, address),
+    FOREIGN KEY (namespace, room) REFERENCES rooms (namespace, name),
+    FOREIGN KEY (namespace, address) REFERENCES addresses (namespace, address)
+);
+-- How far each member has read a room: the seq of the last post it read.
+CREATE TABLE room_reads (
+    namespace TEXT NOT NULL,
+    room      TEXT NOT NULL,
+    address   TEXT NOT NULL,
+    last_seq  BIGINT NOT NULL,
+    PRIMARY KEY (namespace, room, address)
+);
+-- A post is a message whose recipient is the room; mentions is a JSON list.
+ALTER TABLE messages ADD COLUMN room TEXT;
+ALTER TABLE messages ADD COLUMN mentions TEXT;
+CREATE INDEX messages_room ON messages (namespace, room, seq) WHERE room IS NOT NULL;
+ALTER TABLE limits ADD COLUMN room_per_minute BIGINT NOT NULL DEFAULT 60;
+ALTER TABLE limits ADD COLUMN mentions_per_post BIGINT NOT NULL DEFAULT 5;
+";
 
 const P1: &str = "
 CREATE TABLE namespaces (

@@ -17,6 +17,7 @@ pub(crate) mod db;
 mod hooks;
 mod limits;
 mod messages;
+mod rooms;
 mod schema;
 mod wakes;
 
@@ -33,6 +34,7 @@ use crate::model::{Caller, now};
 pub const DEFAULT_NAMESPACE: &str = "default";
 
 pub use hooks::Outgoing;
+pub use rooms::PostQuery;
 
 /// The store. Cloning is cheap: clones share one connection.
 #[derive(Clone)]
