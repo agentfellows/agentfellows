@@ -1,6 +1,6 @@
 # M4: Comparison and public release
 
-- **Status:** ⚪ Planned
+- **Status:** 🟡 In progress: examples, operations page and project files done; first use, comparison and release to come
 - **Goal:** agent-shift is proven in real use, compared hands-on with the projects near it, and released as `v0.1.0` in a public repository.
 
 ## Scope
@@ -21,9 +21,9 @@ Out: SQLite and fairness, which follow in [M5](m5-sqlite-and-fairness.md).
 
 - [ ] A first application has run real agents through agent-shift, and the API changes it forced are made
 - [ ] Each related project in the README has been tried with the reference scenario, and `docs/comparison.md` records the results
-- [ ] The examples run from a clean clone, following only the README
-- [ ] `docs/operations.md` exists, and every statement in it about recovery is backed by a test
-- [ ] No private name appears in any file or commit in the history
+- [x] The examples run from a clean clone, following only the README (four, in `agent-shift/examples/`, compiled by `cargo test`; run on 2026-10-09)
+- [x] `docs/operations.md` exists, and every statement in it about recovery is backed by a test (a new one, `restore.rs`, for a restore from a backup)
+- [x] No private name appears in any file or commit in the history (searched on 2026-10-09: every commit's patch and message, for the names in `.git/forbidden-names` and the maintainer's other private projects; none)
 - [ ] `v0.1.0` is tagged, the repository is public, and the crate is published so that `cargo add agent-shift` works
 
 ## Work items
