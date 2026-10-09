@@ -68,6 +68,14 @@ export type Hooks = {
 
 export type Usage = { messages: number; deliveries: number; wakes: number };
 
+export type KeyInfo = {
+  id: string;
+  name: string;
+  address: string | null;
+  created_at: string;
+  revoked_at: string | null;
+};
+
 export type Wake = {
   id: number;
   address: string;
@@ -217,6 +225,8 @@ export const api = {
   rotateSecret: () => call<{ hooks: Hooks }>("POST", "/v1/hooks/secret").then((r) => r.hooks),
   createKey: (address: string) =>
     call<{ key: string }>("POST", "/v1/keys", { address }).then((r) => r.key),
+  keys: () => call<{ keys: KeyInfo[] }>("GET", "/v1/keys").then((r) => r.keys),
+  revokeKey: (id: string) => call<{ revoked: boolean }>("DELETE", `/v1/keys/${enc(id)}`),
   usage: () => call<{ usage: Usage }>("GET", "/v1/usage").then((r) => r.usage),
   wakes: (after = 0) =>
     call<{ wakes: Wake[] }>("GET", `/v1/wakes?after=${after}&limit=500`).then((r) => r.wakes),

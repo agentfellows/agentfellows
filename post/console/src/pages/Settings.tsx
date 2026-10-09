@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type Limits } from "../api";
 import { ErrorLine, PageHead } from "../components/ui";
+import { when } from "../format";
 import { useApi } from "../useApi";
 
 const limitFields: { key: keyof Limits; label: string }[] = [
@@ -37,6 +38,7 @@ export function Settings() {
         <HooksForm />
       </div>
       <KeyForm />
+      <KeyList />
     </>
   );
 }
@@ -240,5 +242,59 @@ function KeyForm() {
         <ErrorLine error={error} />
       </div>
     </form>
+  );
+}
+
+// Every key of the namespace, never the keys themselves; any can be revoked.
+// Revoking the key this console signed in with signs it out at its next call.
+function KeyList() {
+  const keys = useApi(() => api.keys());
+  const [error, setError] = useState<string>();
+  const revoke = async (id: string) => {
+    if (!window.confirm(`Revoke key ${id}? Every request with it is refused from now on.`)) return;
+    try {
+      await api.revokeKey(id);
+      keys.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h2>Keys</h2>
+      </div>
+      <ErrorLine error={error ?? keys.error} />
+      <table>
+        <thead>
+          <tr>
+            <th>Id</th>
+            <th>Name</th>
+            <th>For</th>
+            <th>Made</th>
+            <th>Revoked</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {(keys.data ?? []).map((k) => (
+            <tr key={k.id}>
+              <td className="mono-muted">{k.id}</td>
+              <td>{k.name}</td>
+              <td>{k.address ?? "the namespace"}</td>
+              <td className="time">{when(k.created_at)}</td>
+              <td className="time">{when(k.revoked_at)}</td>
+              <td className="num">
+                {!k.revoked_at && (
+                  <button type="button" className="btn btn-danger" onClick={() => revoke(k.id)}>
+                    Revoke
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
