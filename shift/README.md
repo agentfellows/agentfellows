@@ -93,6 +93,19 @@ Other projects work on nearby problems. This list describes them from their own 
 - [Google ADK ambient agents](https://adk.dev/runtime/ambient-agents/): a runtime for agents that run in the background on events, with trigger endpoints for Pub/Sub and Eventarc, a limit on concurrent invocations, and retries with backoff.
 - [LangGraph Platform](https://www.langchain.com/langgraph-platform): hosting for LangGraph agents, with cron jobs and choices for handling a new input while a run is in progress.
 
+## Quick start
+
+```sh
+docker compose up -d --wait                         # Postgres on 127.0.0.1:5434
+cargo run --example support_desk                    # ten tickets, one shift
+cargo run --example approval -- ask                 # an agent asks for approval; the process exits
+cargo run --example approval -- approve             # another process approves; the agent runs again
+cargo run --example scheduled_report                # a schedule, three ticks, then it ends
+cargo run --example budget_gate                     # the gate refuses once the budget is spent
+```
+
+Each example is a short program in `agent-shift/examples/`. Running agent-shift in production: [docs/operations.md](docs/operations.md).
+
 ## Development
 
 ```sh

@@ -20,3 +20,7 @@ serde_json.workspace = true
 # Time zones and times for schedules (RFC 0002): cron ticks are read in a
 # schedule's time zone.
 jiff.workspace = true
+
+[dev-dependencies]
+# The examples set up their schema with a plain connection.
+tokio-postgres.workspace = true
