@@ -9,12 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::{Notify, oneshot};
 use tokio_postgres::{AsyncMessage, NoTls};
 
 use crate::hooks::{kill_point, no_heartbeat};
+use crate::schedule::SelfLimits;
 use crate::shift::{Decision, Executor, Gate, Outcome, ReceivedWake, Shift};
+use crate::wait::{self, Delivery};
 use crate::wake::{Merge, Wake, millis, wake};
 use crate::{Error, schema};
 
@@ -38,6 +40,12 @@ pub struct Config {
     pub poll: Duration,
     /// The most connections this runtime opens. Default 16.
     pub pool_size: usize,
+    /// How old a schedule's tick may be when a worker sees it and still fire,
+    /// for a schedule with [`crate::Backfill::Skip`]. Older ticks were missed
+    /// while no worker ran, and are dropped. Default 1 minute.
+    pub schedule_grace: Duration,
+    /// The limits on timers and schedules agents set for themselves.
+    pub self_limits: SelfLimits,
 }
 
 impl Config {
@@ -50,6 +58,8 @@ impl Config {
             lease: Duration::from_secs(30),
             poll: Duration::from_secs(1),
             pool_size: 16,
+            schedule_grace: Duration::from_secs(60),
+            self_limits: SelfLimits::default(),
         }
     }
 
@@ -71,6 +81,30 @@ impl Config {
     }
 }
 
+/// The key of the timer a shift's [`Outcome::WaitUntil`] sets. One per
+/// agent, so a later `WaitUntil` moves it.
+const WAIT_UNTIL_KEY: &str = "agent-shift:wait-until";
+
+/// How a shift ends, as [`Runtime::finish`] records it.
+enum Ending {
+    /// A final status and the outcome kept on the record.
+    Ended(&'static str, Value),
+    /// Waiting for a signal.
+    Signal {
+        key: String,
+        timeout_ms: Option<i64>,
+    },
+    /// Waiting until a time.
+    Until { at: SystemTime, reason: Value },
+}
+
+/// A time as RFC 3339 text, for the record.
+fn jiff_time(t: SystemTime) -> String {
+    jiff::Timestamp::try_from(t)
+        .map(|t| t.to_string())
+        .unwrap_or_default()
+}
+
 /// A shift this worker has claimed.
 struct Claimed {
     id: String,
@@ -80,9 +114,9 @@ struct Claimed {
     allowed: bool,
 }
 
-struct Inner<G, E> {
-    pool: Pool,
-    config: Config,
+pub(crate) struct Inner<G, E> {
+    pub(crate) pool: Pool,
+    pub(crate) config: Config,
     gate: G,
     executor: E,
     /// Keys of the shifts this worker is running. A worker never takes over
@@ -96,7 +130,7 @@ struct Inner<G, E> {
 /// Turns wakes into shifts. Cloning is cheap: clones share one pool, so a
 /// clone can run shifts while another records wakes.
 pub struct Runtime<G, E> {
-    inner: Arc<Inner<G, E>>,
+    pub(crate) inner: Arc<Inner<G, E>>,
 }
 
 // Written out because a derived Clone would require G and E to be Clone.
@@ -159,6 +193,19 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         Ok(added)
     }
 
+    /// Sends a signal in a transaction of its own: closes the open wait with
+    /// this key and wakes its agent, or keeps the signal for a wait still to
+    /// come. To send it in the application's transaction, call
+    /// [`crate::signal`]. Whoever can make the application call this can
+    /// answer the wait, so the application must check who is asking.
+    pub async fn signal(&self, key: &str, payload: &Value) -> Result<Delivery, Error> {
+        let mut conn = self.inner.pool.get().await?;
+        let tx = conn.transaction().await?;
+        let delivery = wait::signal(&tx, &self.merge(), key, payload).await?;
+        tx.commit().await?;
+        Ok(delivery)
+    }
+
     /// Runs shifts until `shutdown` completes, then waits up to 10 seconds
     /// for the shifts in progress. A shift still running then is left to its
     /// lease, and another worker takes it over.
@@ -168,6 +215,10 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let mut tasks = tokio::task::JoinSet::new();
         let listener = tokio::spawn(self.clone().listen());
         loop {
+            // T2 first, so that a timer or tick due now is claimed in this pass.
+            if let Err(e) = self.promote().await {
+                eprintln!("agent-shift: promote: {e}");
+            }
             while tasks.len() < self.inner.config.max_shifts as usize {
                 match self.claim().await {
                     Ok(Some(claimed)) => {
@@ -389,18 +440,21 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 return;
             }
         };
-        let (status, outcome) = match result {
-            Ok(Outcome::Done(v)) => ("done", v),
-            Ok(Outcome::Failed(reason)) => ("failed", serde_json::json!({ "reason": reason })),
-            Err(e) => ("failed", serde_json::json!({ "error": e })),
+        let ending = match result {
+            Ok(Outcome::Done(v)) => Ending::Ended("done", v),
+            Ok(Outcome::Failed(reason)) => Ending::Ended("failed", json!({ "reason": reason })),
+            Ok(Outcome::WaitForSignal { key, timeout }) => Ending::Signal {
+                key,
+                timeout_ms: timeout.map(millis),
+            },
+            Ok(Outcome::WaitUntil { at, reason }) => Ending::Until { at, reason },
+            Err(e) => Ending::Ended("failed", json!({ "error": e })),
         };
         kill_point("after-run");
 
-        // T8: record the outcome.
-        self.until_recorded("outcome", &claimed.id, || {
-            self.finish(&claimed.id, claimed.attempt, status, &outcome)
-        })
-        .await;
+        // T8 and T9: record the outcome, or the wait.
+        self.until_recorded("outcome", &claimed.id, || self.finish(&claimed, &ending))
+            .await;
         heartbeat.abort();
         kill_point("after-finish");
     }
@@ -442,15 +496,18 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         }
     }
 
-    /// How long until the soonest agent is due or a running shift's lease
-    /// runs out, if any is.
+    /// How long until the soonest agent is due, timer fires, schedule ticks,
+    /// wait times out or running shift's lease runs out, if any is.
     async fn next_due(&self) -> Result<Option<Duration>, Error> {
         let conn = self.inner.pool.get().await?;
         let row = conn
             .query_one(
                 "SELECT extract(epoch FROM least(
                      (SELECT min(due_at) FROM agent_shift.agents WHERE due_at IS NOT NULL AND NOT paused),
-                     (SELECT min(lease_until) FROM agent_shift.shifts WHERE status = 'running')
+                     (SELECT min(lease_until) FROM agent_shift.shifts WHERE status = 'running'),
+                     (SELECT min(fire_at) FROM agent_shift.timers),
+                     (SELECT min(next_at) FROM agent_shift.schedules),
+                     (SELECT min(timeout_at) FROM agent_shift.waits WHERE status = 'open')
                  ) - clock_timestamp())::float8",
                 &[],
             )
@@ -554,23 +611,71 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         Ok(n == 1)
     }
 
-    /// Records how the shift ended, only if it is still this attempt's.
-    async fn finish(
-        &self,
-        id: &str,
-        attempt: i32,
-        status: &str,
-        outcome: &Value,
-    ) -> Result<bool, Error> {
-        let conn = self.inner.pool.get().await?;
-        let n = conn
-            .execute(
-                "UPDATE agent_shift.shifts
-                 SET status = $3, outcome = $4, ended_at = clock_timestamp(), lease_until = NULL
-                 WHERE id = $1 AND attempt = $2 AND status = 'running'",
-                &[&id, &attempt, &status, outcome],
-            )
-            .await?;
+    /// T8 and T9: records how the shift ended, only if it is still this
+    /// attempt's. A wait is opened, or a timer set, in the same transaction.
+    async fn finish(&self, claimed: &Claimed, ending: &Ending) -> Result<bool, Error> {
+        let mut conn = self.inner.pool.get().await?;
+        let tx = conn.transaction().await?;
+        let end = |status: &str, outcome: Value, wait_key: Option<String>| {
+            let tx = &tx;
+            let (id, attempt) = (claimed.id.clone(), claimed.attempt);
+            let status = status.to_string();
+            async move {
+                tx.execute(
+                    "UPDATE agent_shift.shifts
+                     SET status = $3, outcome = $4, wait_key = $5, ended_at = clock_timestamp(), lease_until = NULL
+                     WHERE id = $1 AND attempt = $2 AND status = 'running'",
+                    &[&id, &attempt, &status, &outcome, &wait_key],
+                )
+                .await
+            }
+        };
+        let n = match ending {
+            Ending::Ended(status, outcome) => end(status, outcome.clone(), None).await?,
+            Ending::Signal { key, timeout_ms } => {
+                let mut n = end("waiting", json!({ "wait": key }), Some(key.clone())).await?;
+                if n == 1 {
+                    let opened = wait::open(
+                        &tx,
+                        &self.merge(),
+                        &claimed.agent,
+                        &claimed.id,
+                        key,
+                        *timeout_ms,
+                    )
+                    .await?;
+                    if !opened {
+                        // Another agent waits on this key. The shift fails
+                        // instead; its status was set in this transaction,
+                        // so the fence is on 'waiting' now.
+                        n = tx
+                            .execute(
+                                "UPDATE agent_shift.shifts SET status = 'failed', wait_key = NULL, outcome = $2
+                                 WHERE id = $1 AND status = 'waiting'",
+                                &[&claimed.id, &json!({ "error": format!("another agent already waits on {key:?}") })],
+                            )
+                            .await?;
+                    }
+                }
+                n
+            }
+            Ending::Until { at, reason } => {
+                let n = end("waiting", json!({ "wait_until": jiff_time(*at) }), None).await?;
+                if n == 1 {
+                    tx.execute(
+                        "INSERT INTO agent_shift.timers (agent, key, fire_at, source, reason, owner)
+                         VALUES ($1, $2, $3, 'timer', $4, 'app')
+                         ON CONFLICT (agent, key) DO UPDATE SET fire_at = excluded.fire_at, reason = excluded.reason",
+                        &[&claimed.agent, &WAIT_UNTIL_KEY, at, reason],
+                    )
+                    .await?;
+                    tx.execute("SELECT pg_notify('agent_shift', $1)", &[&claimed.agent])
+                        .await?;
+                }
+                n
+            }
+        };
+        tx.commit().await?;
         Ok(n == 1)
     }
 

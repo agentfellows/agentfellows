@@ -2,7 +2,7 @@
 //! shifts it is given.
 
 use std::future::Future;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
@@ -37,6 +37,25 @@ pub enum Outcome {
     /// The shift could not finish. Retrying is the application's choice: it
     /// wakes the agent again.
     Failed(String),
+    /// The agent is waiting for something, such as an approval, named by a
+    /// key the executor chooses (`approval:post-42`). The shift ends, holding
+    /// no slot. [`crate::Runtime::signal`] with the key wakes the agent with
+    /// source `signal` and the reason `{"wait": key, "payload": payload}`. If
+    /// no signal comes within `timeout`, the agent is woken with source
+    /// `timeout` and the reason `{"wait": key}`. A signal sent before the
+    /// wait began is kept, and taken at once.
+    ///
+    /// One wait per key is open at a time. An agent waiting again on a key
+    /// it already waits on moves that wait to this shift; a key another
+    /// agent waits on fails the shift.
+    WaitForSignal {
+        key: String,
+        timeout: Option<Duration>,
+    },
+    /// The agent wants to run again at `at` ("wake me in two hours"). The
+    /// shift ends, and the agent is woken then with source `timer` and this
+    /// reason. A later `WaitUntil` from the same agent moves the time.
+    WaitUntil { at: SystemTime, reason: Value },
 }
 
 /// Runs agents. The application implements this.

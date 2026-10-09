@@ -19,17 +19,29 @@
 //! 3. Create a [`Runtime`], and run it with [`Runtime::run`].
 //! 4. Wake agents with [`Runtime::wake`], or with [`wake`] inside the
 //!    application's own transaction.
+//! 5. For wakes from the clock, set timers and schedules
+//!    ([`Runtime::set_timer`], [`Runtime::add_schedule`]); an agent can set
+//!    its own, within limits, through a tool that calls [`Runtime::wake_at`]
+//!    or [`Runtime::schedule_for`]. An executor ends a shift waiting with
+//!    [`Outcome::WaitForSignal`] or [`Outcome::WaitUntil`], and
+//!    [`Runtime::signal`] answers a wait.
 
 // Each module is one part of the design; `pub use` below is the public API.
+mod clock;
+mod cron;
 mod error;
 mod hooks;
 mod runtime;
+mod schedule;
 mod schema;
 mod shift;
+mod wait;
 mod wake;
 
 pub use error::Error;
 pub use runtime::{Config, Runtime};
+pub use schedule::{Backfill, Every, Limit, Planned, Schedule, SelfLimits, Timer};
 pub use schema::{MIGRATIONS, SCHEMA_VERSION, grant_sql, migrate, migration_sql};
 pub use shift::{AllowAll, Decision, Executor, Gate, Outcome, ReceivedWake, Shift};
+pub use wait::{Delivery, signal};
 pub use wake::{Merge, Wake, wake};

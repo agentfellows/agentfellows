@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::Limit;
+
 /// Everything that can go wrong in agent-shift.
 ///
 /// The `Display` text is written for the person reading a log: a `Schema`
@@ -17,6 +19,8 @@ pub enum Error {
     Schema(String),
     /// An argument was not valid, such as a wake with no agent.
     Invalid(String),
+    /// A timer or schedule an agent asked for itself was over a limit.
+    Limit(Limit),
 }
 
 impl fmt::Display for Error {
@@ -26,6 +30,7 @@ impl fmt::Display for Error {
             Error::Pool(e) => write!(f, "agent-shift: connection pool: {e}"),
             Error::Schema(e) => write!(f, "agent-shift: schema: {e}"),
             Error::Invalid(e) => write!(f, "agent-shift: {e}"),
+            Error::Limit(l) => write!(f, "agent-shift: refused: {l}"),
         }
     }
 }

@@ -12,10 +12,10 @@ use tokio_postgres::error::SqlState;
 use crate::Error;
 
 /// The schema version this release of agent-shift expects.
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1];
+pub const MIGRATIONS: &[&str] = &[V1, V2];
 
 /// Version 1: agents, shifts and wakes (RFC 0002).
 const V1: &str = r#"
@@ -65,6 +65,63 @@ CREATE TABLE agent_shift.wakes (
 CREATE UNIQUE INDEX wakes_dedup ON agent_shift.wakes (agent, dedup_key) WHERE dedup_key IS NOT NULL;
 CREATE INDEX wakes_unanswered ON agent_shift.wakes (agent, id) WHERE shift_id IS NULL;
 CREATE INDEX wakes_shift ON agent_shift.wakes (shift_id);
+"#;
+
+/// Version 2: waits, signals, timers and schedules (RFC 0002, M2).
+const V2: &str = r#"
+-- A shift that ended waiting for a signal. History is kept: a wait ends
+-- signalled or timed out, and only one wait per key is open at a time.
+CREATE TABLE agent_shift.waits (
+    id         bigserial PRIMARY KEY,
+    key        text NOT NULL,
+    agent      text NOT NULL REFERENCES agent_shift.agents (id),
+    shift_id   text NOT NULL REFERENCES agent_shift.shifts (id),
+    timeout_at timestamptz,
+    status     text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'signalled', 'timed_out')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    ended_at   timestamptz
+);
+CREATE UNIQUE INDEX waits_open_key ON agent_shift.waits (key) WHERE status = 'open';
+CREATE INDEX waits_timeout ON agent_shift.waits (timeout_at) WHERE status = 'open' AND timeout_at IS NOT NULL;
+
+-- A signal sent before its wait existed, kept until a wait takes it.
+CREATE TABLE agent_shift.signals (
+    key        text PRIMARY KEY,
+    payload    jsonb NOT NULL DEFAULT 'null',
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- One-off timers. owner 'agent' marks a timer an agent set for itself.
+CREATE TABLE agent_shift.timers (
+    agent      text NOT NULL REFERENCES agent_shift.agents (id),
+    key        text NOT NULL,
+    fire_at    timestamptz NOT NULL,
+    source     text NOT NULL,
+    reason     jsonb NOT NULL DEFAULT 'null',
+    owner      text NOT NULL CHECK (owner IN ('app', 'agent')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (agent, key)
+);
+CREATE INDEX timers_due ON agent_shift.timers (fire_at);
+
+-- Recurring schedules: a cron expression in a time zone, or an interval.
+CREATE TABLE agent_shift.schedules (
+    agent       text NOT NULL REFERENCES agent_shift.agents (id),
+    key         text NOT NULL,
+    cron        text,
+    time_zone   text NOT NULL DEFAULT 'UTC',
+    interval_ms bigint CHECK (interval_ms > 0),
+    backfill    text NOT NULL CHECK (backfill IN ('skip', 'all')),
+    next_at     timestamptz NOT NULL,
+    ends_at     timestamptz,
+    remaining   integer CHECK (remaining > 0),
+    reason      jsonb NOT NULL DEFAULT 'null',
+    owner       text NOT NULL CHECK (owner IN ('app', 'agent')),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (agent, key),
+    CHECK ((cron IS NULL) <> (interval_ms IS NULL))
+);
+CREATE INDEX schedules_due ON agent_shift.schedules (next_at);
 "#;
 
 /// The statements that create the schema and the table recording its version.
