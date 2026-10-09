@@ -113,6 +113,9 @@ async fn an_agent_reads_acknowledges_and_sends_through_mcp() {
             "inbox_ack",
             "send",
             "thread_read",
+            "room_list",
+            "room_read",
+            "room_post",
             "whoami"
         ]
     );

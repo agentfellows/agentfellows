@@ -123,6 +123,27 @@ async fn the_command_line_client_sends_and_reads() {
     let addresses = run(&["address", "list"]);
     assert_eq!(addresses.as_array().unwrap().len(), 2);
 
+    // Rooms: a post that tags one member reaches only that member's inbox.
+    run(&["room", "add", "team", "--topic", "release news"]);
+    run(&["room", "join", "team", "planner-1"]);
+    run(&["room", "join", "team", "writer-2"]);
+    let posted = run(&[
+        "room",
+        "post",
+        "team",
+        "--from",
+        "planner-1",
+        "--body",
+        "bench is in",
+        "--mention",
+        "writer-2",
+    ]);
+    assert_eq!(posted["mentions"][0], "writer-2");
+    let read = run(&["room", "read", "team"]);
+    assert_eq!(read[0]["body"], "bench is in");
+    assert_eq!(run(&["room", "list"])[0]["posts"], 1);
+    assert_eq!(run(&["fetch", "writer-2"])[0]["body"], "bench is in");
+
     let no_key = Command::new(binary())
         .args(["address", "list"])
         .env_remove("AGENT_POST_KEY")

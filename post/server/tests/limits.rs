@@ -124,6 +124,8 @@ async fn senders_pairs_and_threads_over_their_rate_are_told_when_to_retry() {
         pair_per_minute: 3,
         thread_per_minute: 4,
         wake_window_ms: 2000,
+        room_per_minute: 60,
+        mentions_per_post: 5,
     })
     .await
     .unwrap();
@@ -279,7 +281,9 @@ async fn limits_belong_to_a_namespace_and_start_safe() {
             sender_per_minute: 120,
             pair_per_minute: 30,
             thread_per_minute: 60,
-            wake_window_ms: 2000
+            wake_window_ms: 2000,
+            room_per_minute: 60,
+            mentions_per_post: 5,
         }
     );
     let mut changed = defaults;
