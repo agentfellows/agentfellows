@@ -144,6 +144,53 @@ async fn the_command_line_client_sends_and_reads() {
     assert_eq!(run(&["room", "list"])[0]["posts"], 1);
     assert_eq!(run(&["fetch", "writer-2"])[0]["body"], "bench is in");
 
+    // A second namespace, made from the command line, with its own key.
+    let made = Command::new(binary())
+        .args(["namespace", "create", "team-b", "--db", &scratch.db()])
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let team_b = String::from_utf8(made.stdout).unwrap().trim().to_string();
+    let other = agent_post_client::Client::new(&server.url, &team_b);
+    assert!(
+        other.addresses().await.unwrap().is_empty(),
+        "a namespace of its own"
+    );
+    let listed = Command::new(binary())
+        .args([
+            "key",
+            "list",
+            "--namespace",
+            "team-b",
+            "--db",
+            &scratch.db(),
+        ])
+        .output()
+        .unwrap();
+    let keys: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let id = keys[0]["id"].as_str().unwrap().to_string();
+    let revoked = Command::new(binary())
+        .args([
+            "key",
+            "revoke",
+            &id,
+            "--namespace",
+            "team-b",
+            "--db",
+            &scratch.db(),
+        ])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&revoked.stdout).contains("true"));
+    assert_eq!(
+        other.addresses().await.unwrap_err().code(),
+        Some("unauthorized")
+    );
+
     let no_key = Command::new(binary())
         .args(["address", "list"])
         .env_remove("AGENT_POST_KEY")

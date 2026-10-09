@@ -279,3 +279,56 @@ async fn the_mcp_transport_answers_as_json_rpc() {
     assert_eq!(not_json["error"]["code"], -32700);
     scratch.remove().await;
 }
+
+/// Keys can be listed, never shown, and revoked: a revoked key is refused
+/// at once, on the API and the MCP server (ADR 0006). A key for one address
+/// can do neither.
+#[tokio::test]
+async fn keys_are_listed_without_their_secret_and_can_be_revoked() {
+    let scratch = Scratch::new("revoke").await;
+    let (local, post) = setup(&scratch).await;
+    let writer_key = post.create_key("writer-2").await.unwrap();
+    let keys = post.keys().await.unwrap();
+    assert_eq!(keys.len(), 2, "the namespace key and the writer's");
+    let writers = keys
+        .iter()
+        .find(|k| k.address.as_deref() == Some("writer-2"))
+        .unwrap();
+    assert_eq!(writers.id.len(), 16);
+    assert!(
+        !writer_key.contains(&writers.id),
+        "the id is not part of the key"
+    );
+
+    let writer = Client::new(&local.url, &writer_key);
+    assert_eq!(code(writer.keys().await), "forbidden");
+    assert_eq!(code(writer.revoke_key(&writers.id).await), "forbidden");
+    writer.fetch("writer-2", None).await.unwrap();
+
+    assert!(post.revoke_key(&writers.id).await.unwrap());
+    assert!(
+        !post.revoke_key(&writers.id).await.unwrap(),
+        "already revoked"
+    );
+    assert_eq!(code(writer.fetch("writer-2", None).await), "unauthorized");
+    let mcp = Mcp::new(&local, &writer_key);
+    let refused = mcp
+        .raw(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await;
+    assert_eq!(refused.status().as_u16(), 401);
+    let listed = post.keys().await.unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|k| k.id == writers.id && k.revoked_at.is_some())
+    );
+    assert_eq!(code(post.revoke_key("not-an-id").await), "invalid");
+
+    // Another namespace's keys are not in the list, and cannot be revoked.
+    local.store.create_namespace("other").await.unwrap();
+    local.store.create_key("other", "t").await.unwrap();
+    assert_eq!(post.keys().await.unwrap().len(), 2);
+    let other_id = local.store.keys("other").await.unwrap()[0].id.clone();
+    assert!(!post.revoke_key(&other_id).await.unwrap());
+    scratch.remove().await;
+}
