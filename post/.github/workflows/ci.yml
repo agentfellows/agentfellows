@@ -41,3 +41,26 @@ jobs:
         env:
           AGENT_POST_TEST_POSTGRES: postgres://postgres:postgres@127.0.0.1:5435/postgres
         run: cargo test --workspace
+
+  # The console (RFC 0007): lint, type check, tests and build. The Rust job
+  # does not need it built: without a build the server says how to make one.
+  console:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: console/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build

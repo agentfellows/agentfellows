@@ -357,3 +357,37 @@ async fn raw_requests_get_the_api_error_body() {
     }
     scratch.remove().await;
 }
+
+/// Paths outside /v1 are the console's (RFC 0007): its page, with a policy
+/// that keeps scripts to the console's own, whether or not it is built.
+#[tokio::test]
+async fn the_console_is_served_outside_the_api() {
+    let scratch = Scratch::new("console").await;
+    let local = Local::start(&scratch).await;
+    for path in ["/", "/inbox/writer-2", "/settings"] {
+        let response = reqwest::get(format!("{}{path}", local.url)).await.unwrap();
+        assert_eq!(response.status().as_u16(), 200, "{path}");
+        assert!(
+            response.headers()["content-type"]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        let policy = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(policy.starts_with("default-src 'self'"), "{policy}");
+        assert!(response.text().await.unwrap().contains("agent-post"));
+    }
+    let api = reqwest::get(format!("{}/v1/no-such-route", local.url))
+        .await
+        .unwrap();
+    assert_eq!(api.status().as_u16(), 404);
+    let body: Value = api.json().await.unwrap();
+    assert_eq!(
+        body["error"]["code"], "not_found",
+        "the API's own 404, not the console"
+    );
+    scratch.remove().await;
+}
