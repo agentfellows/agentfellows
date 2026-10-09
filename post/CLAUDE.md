@@ -24,6 +24,7 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 | M3 Limits | Hop counts, rate limits, wake coalescing | Done |
 | M4 Hooks and MCP | Pre-delivery hook, labels, MCP server | Done |
 | M5 Postgres and namespaces | Postgres store, namespace isolation, first tagged release | Built; the release waits for the owner |
+| M6 Rooms | A team's notice board: members read when they choose; only tagged members are woken (RFC 0008) | Planned |
 
 ## Conventions
 
