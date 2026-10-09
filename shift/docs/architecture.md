@@ -13,7 +13,7 @@ How agent-shift fits together: its vocabulary, its parts, the guarantees it make
 | **Executor** | The application's function that runs the agent for a shift. It may be called more than once for the same shift, so it receives a key that makes a repeat harmless |
 | **Outcome** | How a shift ended: done, failed, cancelled, or waiting (for a signal or a time) |
 | **Wait** | A durable pause after a shift: for a named signal, such as an approval, or until a time. When it ends, the agent is woken with what arrived |
-| **Schedule** | A cron expression that wakes an agent, with a choice of what to do about ticks missed while nothing was running |
+| **Schedule** | A cron expression in a time zone, or an interval, that wakes an agent, with a choice of what to do about ticks missed while nothing was running |
 | **Self-schedule** | A timer or schedule an agent sets for itself, through a tool the application provides. It always has an end and is subject to limits per agent |
 
 ## Parts
@@ -26,7 +26,7 @@ flowchart LR
         exec["Your executor"]
         subgraph lib["agent-shift"]
             wake["wake<br/>in your transaction or its own"]
-            runtime["Runtime<br/>claims due agents, runs shifts,<br/>renews leases, records outcomes"]
+            runtime["Runtime<br/>promotes due timers, ticks and timeouts,<br/>claims due agents, runs shifts,<br/>renews leases, records outcomes"]
         end
     end
     pg[("Your Postgres<br/>your tables, and the schema agent_shift")]
@@ -39,6 +39,7 @@ flowchart LR
 
 - **Wakes.** A wake is a row, and it sets when its agent is next due: the merge window after its latest wake, but no later than the merge limit after its first unanswered one. Given the application's transaction, it commits with it. Its commit notifies waiting workers.
 - **The runtime.** Each worker claims the agent due longest that has no shift running, under a cap on all shifts, in one transaction; asks the gate; runs the executor; and records the outcome. A running shift holds a lease that the worker renews; another worker takes over a shift whose lease lapses.
+- **The clock.** Timers, schedules and waits are rows too. Each pass of a worker's loop first turns those that have come due into wakes, in one transaction under the claim lock, and a signal turns an open wait into a wake. See [waits and schedules](waits-and-schedules.md).
 - **Everything durable is a row** in agent-shift's own tables. There is no workflow engine and no second copy of the state ([ADR 0009](decisions/0009-a-state-machine-on-postgres.md)). Every transition is one transaction; [RFC 0002](rfcs/0002-rust-core.md) lists them.
 
 ## Guarantees
@@ -50,6 +51,7 @@ flowchart LR
 | At most one shift per agent holds its lease at a time | Claims are taken one at a time, and a unique index refuses a second running shift for an agent |
 | A shift's record is written once | Every write requires the shift to still be on the writer's attempt |
 | The executor may be called again for the same shift after a crash | It receives the shift's key, the same on every attempt, and must make a repeat harmless |
+| A schedule's tick, a timer or a wait wakes its agent at most once, and an agent's own schedule with a count of N wakes it exactly N times | Each is promoted under the claim lock, in one transaction with its wake, and the wake's key names the tick, timer or wait |
 | A worker that loses a shift stops its run | The run is dropped, and the executor's stop is called. A worker stalled past its lease can still overlap another's run, which the key makes harmless |
 
 ## Trust

@@ -24,7 +24,7 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 |---|---|---|
 | M0 Face | Repository, design records | Done |
 | M1 Core | Wakes, merged bursts, one shift per agent, gate, executor, record, on Postgres | Done |
-| M2 Waits and schedules | Durable waits for signals and times, cron schedules, self-scheduling | Planned |
+| M2 Waits and schedules | Durable waits for signals and times, cron schedules, self-scheduling | Done |
 | M3 Control | Pause, resume, cancel, queries over the records | Planned |
 | M4 Comparison and public release | First real use, hands-on comparison, examples, v0.1.0, public | Planned |
 | M5 SQLite and fairness | SQLite for one process, fairness, caps per group, v0.2.0 | Planned |
@@ -56,5 +56,5 @@ The maintainer reads this code to learn Rust:
 - Write idiomatic Rust, kept plain. Use the standard idioms freely: `Result` and `?`, enums with `match`, `Option`, iterators, derives, the standard traits, and a trait where callers must plug something in. Do not add our own generic abstractions, trait hierarchies or macros until a second real use needs them. When two forms are equally idiomatic, choose the clearer one.
 - Explicit types at public boundaries and wherever inference would hide what something is. Small modules. No `unsafe`.
 - Comments say why, and explain a construct a newcomer may not know the first time a file uses it.
-- Few dependencies with minimal features: `tokio`, `tokio-postgres`, `deadpool-postgres`, `serde_json`. No compile-time-checked SQL macros.
+- Few dependencies with minimal features: `tokio`, `tokio-postgres`, `deadpool-postgres`, `serde_json`, and `jiff` for time zones (cron is parsed by our own `cron.rs`). No compile-time-checked SQL macros.
 - Before finishing: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. While working: `cargo check`. Builds are capped at 4 parallel jobs in `.cargo/config.toml`.

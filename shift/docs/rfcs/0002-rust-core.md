@@ -128,11 +128,11 @@ tx.commit().await?;
 ```
 
 - `Gate` and `Executor` are traits because the application plugs them in. `AllowAll` is a gate that allows everything.
-- `Decision` and `Outcome` are enums. M2 adds `Outcome::WaitForSignal { key, timeout }` and `Outcome::WaitUntil(time)`.
+- `Decision` and `Outcome` are enums. M2 adds `Outcome::WaitForSignal { key, timeout }` and `Outcome::WaitUntil { at, reason }`.
 - Times are `std::time::SystemTime`; durations are `std::time::Duration`.
 - One error type, `agent_shift::Error`, an enum with a written-out `Display`: `Database`, `Schema` (missing, old, newer, not granted, each saying what to run), `Invalid` (a bad argument).
 - The schema: `migrate(client)` applies what is missing and is safe to repeat; `MIGRATIONS` is the plain SQL for tools; `grant_sql(role)` gives the runtime role rows only. `Runtime::new` checks the schema version and refuses to start with an error that says what to run.
-- Dependencies: `tokio`, `tokio-postgres`, `deadpool-postgres`, `serde_json`. M2 adds a cron and time-zone crate.
+- Dependencies: `tokio`, `tokio-postgres`, `deadpool-postgres`, `serde_json`. M2 adds `jiff` for time zones; cron expressions are parsed by the crate's own small `cron` module.
 
 ### Tests that must pass before the Rust version replaces the Go one
 
@@ -161,7 +161,7 @@ As in RFC 0001: reasons and payloads are stored and passed on, never interpreted
 
 - **TLS to Postgres.** Managed Postgres requires it. `tokio-postgres` needs a TLS crate for it (`rustls` or `native-tls`); which one, behind a feature or always on.
 - ~~Configurable schema name.~~ Decided on 2026-10-09: the schema is always `agent_shift` for v0.1, which keeps the SQL plain. A configurable name can be added if someone needs two installations in one database.
-- **The cron and time-zone crate for M2**, chosen when M2 starts.
+- ~~The cron and time-zone crate for M2.~~ Decided on 2026-10-09: `jiff` for time zones and instants, and a five-field cron parser of our own (about a hundred lines, unit-tested across changes of clocks), rather than a cron crate: none was needed beyond that, and the parser is easy to read.
 - **The claim lock's throughput** with many workers and very short shifts. Measured in the stress test; not expected to matter for agents.
 
 ## Implementation status
@@ -173,3 +173,17 @@ Also built: when a renewal finds the shift no longer this attempt's, or renewals
 Differential tests built: five scenarios in `testdata/scenarios` (bursts, keys, the gate's refusals and errors with the executor's failures and errors, deferral, and a sequence of shifts), run by a Go harness that wrote the expected results and by a Rust harness that must match them. Both match. Every Go test now has a Rust counterpart, or does not apply to the Rust design: rebuilding with the same version (no code is replayed), the runtime leaving the application's pool open (the Rust runtime owns its pool), and custom schema names (see below).
 
 **Parity with the Go version is reached for M1's scope.** Next: the Rust version replaces the Go one.
+
+### M2: built on 2026-10-09
+
+Schema version 2 adds `waits`, `signals`, `timers` and `schedules` as in the table above, with these differences: `waits` has its own `id` and keeps its history (only one wait per key is open at a time, by a partial unique index), and `signals` holds only signals not yet taken, without `taken_at`. `schedules` stores a cron expression and time zone, or an interval in milliseconds.
+
+- **T2, promote.** At the top of each pass of the run loop, under the claim lock, in one transaction: due timers are deleted, open waits past their timeout become `timed_out`, due schedules move on (or are deleted at their count or end), and each writes its wake. Up to 100 of each per pass; a longer backlog continues in the next. Wake keys: `timer:<key>@<time>`, `schedule:<key>@<tick>`, `wait:<id>`. Kill point `after-promote`.
+- **T9, wait.** The shift becomes `waiting` and, in the same transaction, a wait opens (or a timer is set, for `WaitUntil`, under the agent's key `agent-shift:wait-until`). A kept signal for the key is taken at once. A wait on a key another agent holds open fails the shift; on the agent's own, the wait moves to the new shift.
+- **T10, signal.** `signal(tx, merge, key, payload)` in the caller's transaction, or `Runtime::signal`. Returns `Delivered { agent }`, `Stored`, or `AlreadyStored`. A signal and a wait for one key are serialised by a transaction-scoped advisory lock on the key, so neither can miss the other. Kill point `after-signal`.
+- **T11, set and cancel.** `set_timer`, `cancel_timer`, `add_schedule`, `remove_schedule` for the application; `wake_at`, `schedule_for`, `self_schedules`, `cancel_self` for an agent, through the application. An agent's own are counted with its row locked, and may not take a key the application uses (`key_in_use`, a refusal added to RFC 0001's four). The agent sees and cancels only its own.
+- **Backfill `skip`** drops ticks older than `Config::schedule_grace` (default a minute) when a worker sees them. `all` fires every missed tick.
+- **The shift's view.** A signal's wake has the reason `{"wait": key, "payload": payload}`, a timeout's `{"wait": key}`, so the agent knows which wait ended.
+- **The worker sleeps** until the soonest of `due_at`, `lease_until`, `fire_at`, `next_at` and `timeout_at`, or a notification. Setting a timer or schedule notifies.
+
+Tested in `system-tests/tests/waits.rs` and `schedules.rs`, one test per exit criterion of M2, plus a signal before its wait, a key held by another agent, and a kill after promoting a timeout; cron and tick arithmetic are unit-tested in the crate. Not built: limits per agent (RFC 0001 allows them; the limits are per runtime).

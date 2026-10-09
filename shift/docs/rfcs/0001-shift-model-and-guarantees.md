@@ -1,6 +1,6 @@
 # RFC 0001: Shift model and guarantees
 
-- **Status:** Accepted for M1 (2026-10-06). The parts for M2 and M3 (waits, schedules, self-scheduling, control) remain Draft
+- **Status:** Accepted for M1 (2026-10-06) and M2 (2026-10-09). The part for M3 (control) remains Draft
 - **Created:** 2026-10-06
 - **Component:** the root package `shift`, `internal/engine`, `internal/store`
 - **Related:** [ADR 0003](../decisions/0003-library-first.md), [ADR 0004](../decisions/0004-built-on-dbos.md), [ADR 0005](../decisions/0005-no-application-concepts.md)
@@ -72,7 +72,7 @@ sequenceDiagram
 | `failed` | The shift could not finish, or the gate or the executor returned an error | Recorded. Retrying is the application's choice: it wakes the agent again |
 | `refused` | The gate refused it | Recorded with the gate's reason. Its wakes count as answered |
 | `deferred` | The gate said to try again at a time | A new shift for the agent waits until then and takes over the wakes |
-| `waiting` with a signal | The agent asked for something, such as an approval | A wait starts, named by a key the executor chooses (`approval:post-42`). `Signal(key, payload)` ends it and wakes the agent with the payload as the reason. An optional timeout wakes the agent with source `timeout` |
+| `waiting` with a signal | The agent asked for something, such as an approval | A wait starts, named by a key the executor chooses (`approval:post-42`). `Signal(key, payload)` ends it and wakes the agent with source `signal` and the reason `{"wait": key, "payload": payload}`. An optional timeout wakes the agent with source `timeout` |
 | `waiting` until a time | "Wake me in two hours" | A durable sleep, then a wake with source `timer` |
 | `cancelled` | Cancelled by the application | See control, below |
 
@@ -106,7 +106,7 @@ Because a self-scheduling agent can cause shifts with no outside event at all, a
 | Every recurring self-set schedule has an end: a count, an end time, or both | Required. The longest allowed end is 30 days ahead |
 | How far ahead a one-off timer may be set | 90 days |
 
-A request over a limit is refused with a reason the application can pass back to the agent (`self_schedule_limit`, `interval_too_short`, `no_end`, `too_far_ahead`). The limits are set per runtime and may be changed per agent. Schedules set by the application are not subject to them.
+A request over a limit is refused with a reason the application can pass back to the agent (`self_schedule_limit`, `interval_too_short`, `no_end`, `too_far_ahead`, and `key_in_use` for a key the application already uses). The limits are set per runtime; limits per agent are not built yet. Schedules set by the application are not subject to them.
 
 ### Control
 
@@ -209,11 +209,11 @@ Settled on 2026-10-06, each checked against DBOS v1.5.0 on Postgres 18 with an o
 
 ## Open questions
 
-- **For M2:** a signal sent before its wait exists. The engine refuses a message to a workflow that does not exist yet, so agent-shift will store signals in its own table, and a wait reads any stored signal for its key before waiting.
-- **For M2:** should an agent be able to see and cancel schedules the application set for it, or only its own?
+- ~~For M2: a signal sent before its wait exists.~~ Decided on 2026-10-09: signals are kept in their own table, and a wait takes any kept signal for its key as it opens ([RFC 0002](0002-rust-core.md)).
+- ~~For M2: should an agent see and cancel schedules the application set for it?~~ Decided on 2026-10-09: only its own. The application's schedules are the application's to show or change.
 - **For v0.2:** fairness between agents. The engine's partitioned queue is not fair. Priority by waiting time, or round robin by agent?
 - **For v0.2:** SQLite, and which guarantees hold with one process.
 
 ## Implementation status
 
-Nothing is built. M1 implements wakes, merging, the queue, the gate, the executor and the records on Postgres. M2 implements waits, schedules and self-scheduling. M3 implements pause, resume, cancel and queries. Fairness, caps per group and SQLite follow in v0.2.
+M1 and M2 are built, in Rust ([RFC 0002](0002-rust-core.md) records how). M1 implemented wakes, merging, the queue, the gate, the executor and the records on Postgres. M2 implemented waits, schedules and self-scheduling. M3 implements pause, resume, cancel and queries. Fairness, caps per group and SQLite follow in v0.2.

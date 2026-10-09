@@ -4,7 +4,7 @@
 |---|---|---|
 | [M0: Face](m0-face.md) | Repository, design records | ✅ Done |
 | [M1: Core](m1-core.md) | Wakes, merged bursts, one shift per agent, gate, executor, records, on Postgres | ✅ Done |
-| [M2: Waits and schedules](m2-waits-and-schedules.md) | Durable waits for signals and times, cron schedules, self-scheduling | ⚪ Planned |
+| [M2: Waits and schedules](m2-waits-and-schedules.md) | Durable waits for signals and times, cron schedules, self-scheduling | ✅ Done |
 | [M3: Control](m3-control.md) | Pause, resume, cancel, queries over the records | ⚪ Planned |
 | [M4: Comparison and public release](m4-comparison-and-release.md) | First real use, hands-on comparison, examples, `v0.1.0`, public | ⚪ Planned |
 | [M5: SQLite and fairness](m5-sqlite-and-fairness.md) | SQLite for one process, fairness, caps per group, `v0.2.0` | ⚪ Planned |
