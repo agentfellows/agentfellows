@@ -52,7 +52,8 @@ pub fn router(app: App) -> Router {
         .route("/v1/limits", get(get_limits).put(set_limits))
         .route("/v1/hooks", get(get_hooks).put(set_hooks))
         .route("/v1/hooks/secret", post(rotate_secret))
-        .route("/v1/keys", post(create_key))
+        .route("/v1/keys", post(create_key).get(list_keys))
+        .route("/v1/keys/{id}", axum::routing::delete(revoke_key))
         .route("/v1/usage", get(get_usage))
         .route("/v1/wakes", get(list_wakes))
         .route("/v1/wakes/stream", get(stream_wakes))
@@ -683,6 +684,28 @@ async fn create_key(
         StatusCode::CREATED,
         Json(json!({ "key": key, "address": request.address })),
     ))
+}
+
+/// The namespace's keys, never the keys themselves (ADR 0006).
+async fn list_keys(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+) -> Result<Json<Value>, ApiError> {
+    namespace_key(&caller)?;
+    Ok(Json(
+        json!({ "keys": app.store.keys(&caller.namespace).await? }),
+    ))
+}
+
+/// Revokes a key: every request with it is refused from now on.
+async fn revoke_key(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    namespace_key(&caller)?;
+    let revoked = app.store.revoke_key(&caller.namespace, &id).await?;
+    Ok(Json(json!({ "revoked": revoked })))
 }
 
 #[derive(Deserialize)]

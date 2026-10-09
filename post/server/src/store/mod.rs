@@ -28,7 +28,7 @@ use sha2::{Digest, Sha256};
 use db::{Db, params};
 
 use crate::Error;
-use crate::model::{Caller, now};
+use crate::model::{Caller, KeyInfo, now};
 
 /// The namespace `init` creates.
 pub const DEFAULT_NAMESPACE: &str = "default";
@@ -147,6 +147,75 @@ impl Store {
                 })
             })
             .transpose()
+        })
+        .await
+    }
+}
+
+impl Store {
+    /// Whether a namespace exists.
+    pub async fn namespace_exists(&self, namespace: &str) -> Result<bool, Error> {
+        let namespace = namespace.to_string();
+        self.with(move |db| {
+            db.query_one(
+                "SELECT EXISTS (SELECT 1 FROM namespaces WHERE id = ?1)",
+                params![namespace],
+            )?
+            .bool(0)
+        })
+        .await
+    }
+
+    /// Every namespace, by name.
+    pub async fn namespaces(&self) -> Result<Vec<String>, Error> {
+        self.with(|db| {
+            db.query("SELECT id FROM namespaces ORDER BY id", &[])?
+                .iter()
+                .map(|r| r.text(0))
+                .collect()
+        })
+        .await
+    }
+
+    /// A namespace's keys, oldest first, revoked ones included.
+    pub async fn keys(&self, namespace: &str) -> Result<Vec<KeyInfo>, Error> {
+        let namespace = namespace.to_string();
+        self.with(move |db| {
+            db.query(
+                "SELECT substr(hash, 1, 16), name, address, created_at, revoked_at
+                 FROM api_keys WHERE namespace = ?1 ORDER BY created_at, hash",
+                params![namespace],
+            )?
+            .iter()
+            .map(|r| {
+                Ok(KeyInfo {
+                    id: r.text(0)?,
+                    name: r.text(1)?,
+                    address: r.opt_text(2)?,
+                    created_at: r.text(3)?,
+                    revoked_at: r.opt_text(4)?,
+                })
+            })
+            .collect()
+        })
+        .await
+    }
+
+    /// Revokes a key by its id: from now on it is refused. Returns whether
+    /// a key that was still good was revoked.
+    pub async fn revoke_key(&self, namespace: &str, id: &str) -> Result<bool, Error> {
+        if id.len() != 16 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(Error::Invalid(format!(
+                "{id:?} is not a key id: 16 hex characters"
+            )));
+        }
+        let (namespace, id) = (namespace.to_string(), id.to_lowercase());
+        self.with(move |db| {
+            Ok(db.execute(
+                "UPDATE api_keys SET revoked_at = ?3
+                 WHERE namespace = ?1 AND substr(hash, 1, 16) = ?2 AND revoked_at IS NULL",
+                params![namespace, id, now()],
+            )? > 0)
         })
         .await
     }

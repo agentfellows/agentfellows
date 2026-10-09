@@ -177,6 +177,17 @@ pub struct Usage {
     pub wakes: i64,
 }
 
+/// A key, as a listing shows it: never the key itself.
+#[derive(Clone, Debug, Deserialize)]
+pub struct KeyInfo {
+    /// The first 16 characters of the key's hash: how to name it to revoke it.
+    pub id: String,
+    pub name: String,
+    pub address: Option<String>,
+    pub created_at: String,
+    pub revoked_at: Option<String>,
+}
+
 /// A room: a team's notice board (RFC 0008).
 #[derive(Clone, Debug, Deserialize)]
 pub struct RoomInfo {
@@ -436,6 +447,21 @@ impl Client {
         };
         let v: Value = self.call(reqwest::Method::GET, &path, None).await?;
         field(v, "usage")
+    }
+
+    /// The namespace's keys, revoked ones included. Needs a namespace key.
+    pub async fn keys(&self) -> Result<Vec<KeyInfo>, Error> {
+        let v: Value = self.call(reqwest::Method::GET, "/v1/keys", None).await?;
+        field(v, "keys")
+    }
+
+    /// Revokes a key by its id: every request with it is refused from now
+    /// on. Returns whether a key that was still good was revoked.
+    pub async fn revoke_key(&self, id: &str) -> Result<bool, Error> {
+        let v: Value = self
+            .call(reqwest::Method::DELETE, &format!("/v1/keys/{id}"), None)
+            .await?;
+        Ok(v["revoked"].as_bool().unwrap_or(false))
     }
 
     /// Makes a key good for one address only, for an agent that connects

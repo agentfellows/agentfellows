@@ -254,6 +254,20 @@ pub struct Wake {
     pub emitted_at: String,
 }
 
+/// A key, as a listing shows it: never the key itself, which is shown only
+/// when it is made.
+#[derive(Clone, Debug, Serialize)]
+pub struct KeyInfo {
+    /// The first 16 characters of the key's SHA-256 hash, in hex: enough to
+    /// name it, useless to sign in with.
+    pub id: String,
+    pub name: String,
+    /// For a key good for one address only.
+    pub address: Option<String>,
+    pub created_at: String,
+    pub revoked_at: Option<String>,
+}
+
 /// A room (RFC 0008): a team's notice board.
 #[derive(Clone, Debug, Serialize)]
 pub struct RoomInfo {

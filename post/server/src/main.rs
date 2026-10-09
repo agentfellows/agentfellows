@@ -2,7 +2,11 @@
 //!
 //! Server commands work on the database file directly:
 //!   agent-post init       [--db FILE]                create the database and print a key
-//!   agent-post key create [--db FILE] [--name NAME] [--address ADDRESS]
+//!   agent-post namespace create NAME [--db FILE]   a new namespace, and its first key
+//!   agent-post namespace list [--db FILE]
+//!   agent-post key list [--db FILE] [--namespace NS]
+//!   agent-post key revoke ID [--db FILE] [--namespace NS]
+//!   agent-post key create [--db FILE] [--namespace NS] [--name NAME] [--address ADDRESS]
 //!                                                  print another key; with an
 //!                                                  address, a key for it only
 //!   agent-post serve      [--db FILE] [--addr HOST:PORT]
@@ -41,6 +45,10 @@ async fn main() -> ExitCode {
     let result = match words.as_slice() {
         ["init", rest @ ..] => init(rest).await,
         ["key", "create", rest @ ..] => key_create(rest).await,
+        ["key", "list", rest @ ..] => key_list(rest).await,
+        ["key", "revoke", id, rest @ ..] => key_revoke(id, rest).await,
+        ["namespace", "create", name, rest @ ..] => namespace_create(name, rest).await,
+        ["namespace", "list", rest @ ..] => namespace_list(rest).await,
         ["serve", rest @ ..] => serve(rest).await,
         ["address", "add", address] => {
             client(|c| async move { Ok(json!({ "created": c.put_address(address).await? })) }).await
@@ -145,7 +153,7 @@ async fn main() -> ExitCode {
 }
 
 const USAGE: &str =
-    "usage: agent-post init | key create | serve | address add|list | channel add|list|join|leave
+    "usage: agent-post init | namespace create|list | key create|list|revoke | serve | address add|list | channel add|list|join|leave
        | thread | room add|list|join|leave|post|read | limits [set] | wakes | send | inbox | fetch | ack
 (see the top of server/src/main.rs, or the README, for the flags)";
 
@@ -195,16 +203,91 @@ async fn key_create(args: &[&str]) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
     let name = flag(args, "--name").unwrap_or("unnamed".to_string());
+    let namespace = namespace_of(&store, args).await?;
     let key = match flag(args, "--address") {
-        Some(address) => {
-            store
-                .create_address_key(DEFAULT_NAMESPACE, &address, &name)
-                .await
-        }
-        None => store.create_key(DEFAULT_NAMESPACE, &name).await,
+        Some(address) => store.create_address_key(&namespace, &address, &name).await,
+        None => store.create_key(&namespace, &name).await,
     }
     .map_err(|e| e.to_string())?;
     println!("{key}");
+    Ok(())
+}
+
+/// `--namespace`, which must exist, or the default one.
+async fn namespace_of(store: &Store, args: &[&str]) -> Result<String, String> {
+    let namespace = flag(args, "--namespace").unwrap_or(DEFAULT_NAMESPACE.to_string());
+    if !store
+        .namespace_exists(&namespace)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Err(format!(
+            "no namespace {namespace:?}: make it with `agent-post namespace create`"
+        ));
+    }
+    Ok(namespace)
+}
+
+async fn key_list(args: &[&str]) -> Result<(), String> {
+    let store = Store::open(&db_path(args))
+        .await
+        .map_err(|e| e.to_string())?;
+    let namespace = namespace_of(&store, args).await?;
+    let keys = store.keys(&namespace).await.map_err(|e| e.to_string())?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&keys).unwrap_or_default()
+    );
+    Ok(())
+}
+
+async fn key_revoke(id: &str, args: &[&str]) -> Result<(), String> {
+    let store = Store::open(&db_path(args))
+        .await
+        .map_err(|e| e.to_string())?;
+    let namespace = namespace_of(&store, args).await?;
+    let revoked = store
+        .revoke_key(&namespace, id)
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("{}", json!({ "revoked": revoked }));
+    Ok(())
+}
+
+async fn namespace_create(name: &str, args: &[&str]) -> Result<(), String> {
+    agent_post::model::address(name).map_err(|e| e.to_string())?;
+    let store = Store::open(&db_path(args))
+        .await
+        .map_err(|e| e.to_string())?;
+    if store
+        .namespace_exists(name)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Err(format!("namespace {name:?} exists already"));
+    }
+    store
+        .create_namespace(name)
+        .await
+        .map_err(|e| e.to_string())?;
+    let key = store
+        .create_key(name, "first")
+        .await
+        .map_err(|e| e.to_string())?;
+    eprintln!("Created the {name:?} namespace. Its key, shown only now:");
+    println!("{key}");
+    Ok(())
+}
+
+async fn namespace_list(args: &[&str]) -> Result<(), String> {
+    let store = Store::open(&db_path(args))
+        .await
+        .map_err(|e| e.to_string())?;
+    let names = store.namespaces().await.map_err(|e| e.to_string())?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&names).unwrap_or_default()
+    );
     Ok(())
 }
 
