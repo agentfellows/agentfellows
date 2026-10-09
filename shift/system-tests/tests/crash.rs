@@ -165,10 +165,15 @@ async fn a_worker_that_lost_its_lease_cannot_record() {
             == 1
     })
     .await;
+    // Usually attempt 2 records it. On a slow machine the second worker's
+    // lease can lapse too, and a later attempt holds the shift when it ends;
+    // what must hold is that the recorded run is the one holding the shift,
+    // never the stalled first one.
     assert_eq!(
         count(
             &c,
-            "SELECT count(*) FROM agent_shift.shifts WHERE (outcome->>'attempt')::int = 2"
+            "SELECT count(*) FROM agent_shift.shifts
+             WHERE (outcome->>'attempt')::int = attempt AND attempt >= 2"
         )
         .await,
         1,
