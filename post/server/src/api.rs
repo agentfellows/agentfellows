@@ -44,6 +44,7 @@ pub fn router(app: App) -> Router {
         .route("/v1/hooks", get(get_hooks).put(set_hooks))
         .route("/v1/hooks/secret", post(rotate_secret))
         .route("/v1/keys", post(create_key))
+        .route("/v1/usage", get(get_usage))
         .route("/v1/wakes", get(list_wakes))
         .route("/v1/wakes/stream", get(stream_wakes))
         .route("/v1/messages", post(send))
@@ -402,6 +403,36 @@ async fn rotate_secret(
     Ok(Json(
         json!({ "hooks": app.store.rotate_secret(&caller.namespace).await? }),
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UsageQuery {
+    since: Option<String>,
+}
+
+/// What the namespace has used, in all or since a time (ADR 0006).
+async fn get_usage(
+    State(app): State<App>,
+    Extension(caller): Extension<Caller>,
+    query: Result<Query<UsageQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    namespace_key(&caller)?;
+    let Query(q) = query.map_err(|e| Error::Invalid(e.body_text()))?;
+    if let Some(since) = &q.since
+        && since.parse::<jiff::Timestamp>().is_err()
+    {
+        return Err(Error::Invalid(format!("since {since:?}: use an RFC 3339 time")).into());
+    }
+    // Times are compared as the API writes them, so a given time is
+    // rewritten that way first.
+    let since = q.since.map(|s| {
+        s.parse::<jiff::Timestamp>()
+            .map(|t| t.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+            .unwrap_or(s)
+    });
+    let usage = app.store.usage(&caller.namespace, since.as_deref()).await?;
+    Ok(Json(json!({ "usage": usage, "since": since })))
 }
 
 #[derive(Deserialize)]

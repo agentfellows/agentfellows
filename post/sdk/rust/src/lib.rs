@@ -158,6 +158,15 @@ pub struct Hooks {
     pub signing_secret: Option<String>,
 }
 
+/// What a namespace has used: messages accepted, deliveries made, wakes
+/// emitted.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct Usage {
+    pub messages: i64,
+    pub deliveries: i64,
+    pub wakes: i64,
+}
+
 /// A channel and its members.
 #[derive(Clone, Debug, Deserialize)]
 pub struct ChannelInfo {
@@ -347,6 +356,17 @@ impl Client {
             .call(reqwest::Method::PUT, "/v1/hooks", Some(body))
             .await?;
         field(v, "hooks")
+    }
+
+    /// What the namespace has used, in all, or since an RFC 3339 time.
+    /// Needs a namespace key.
+    pub async fn usage(&self, since: Option<&str>) -> Result<Usage, Error> {
+        let path = match since {
+            Some(t) => format!("/v1/usage?since={t}"),
+            None => "/v1/usage".to_string(),
+        };
+        let v: Value = self.call(reqwest::Method::GET, &path, None).await?;
+        field(v, "usage")
     }
 
     /// Makes a key good for one address only, for an agent that connects

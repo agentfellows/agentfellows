@@ -205,6 +205,17 @@ impl Limits {
     }
 }
 
+/// What a namespace has used: counted from its records (ADR 0006).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Usage {
+    /// Messages accepted.
+    pub messages: i64,
+    /// Deliveries made: one per recipient of each message.
+    pub deliveries: i64,
+    /// Wakes emitted.
+    pub wakes: i64,
+}
+
 /// A wake that has been emitted: an address has mail (RFC 0003).
 #[derive(Clone, Debug, Serialize)]
 pub struct Wake {

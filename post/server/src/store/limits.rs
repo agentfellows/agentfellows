@@ -4,7 +4,7 @@
 use super::Store;
 use super::db::{Db, Param, params};
 use crate::Error;
-use crate::model::{Limits, LimitsUpdate, millis_until, time_from_now};
+use crate::model::{Limits, LimitsUpdate, Usage, millis_until, time_from_now};
 
 /// The window the rate limits count over.
 const WINDOW_MS: i64 = 60_000;
@@ -129,3 +129,26 @@ pub(super) fn check_rates(
     Ok(())
 }
 
+impl Store {
+    /// What a namespace has used (ADR 0006): messages accepted, deliveries
+    /// made, and wakes emitted, in all and since `since` (a time the API
+    /// wrote), counted from the records themselves.
+    pub async fn usage(&self, ns: &str, since: Option<&str>) -> Result<Usage, Error> {
+        let (ns, since) = (ns.to_string(), since.unwrap_or("").to_string());
+        self.with(move |db| {
+            let row = db.query_one(
+                "SELECT
+                     (SELECT count(*) FROM messages WHERE namespace = ?1 AND accepted_at >= ?2),
+                     (SELECT count(*) FROM deliveries WHERE namespace = ?1 AND delivered_at >= ?2),
+                     (SELECT count(*) FROM wakes WHERE namespace = ?1 AND emitted_at IS NOT NULL AND emitted_at >= ?2)",
+                params![ns, since],
+            )?;
+            Ok(Usage {
+                messages: row.int(0)?,
+                deliveries: row.int(1)?,
+                wakes: row.int(2)?,
+            })
+        })
+        .await
+    }
+}
