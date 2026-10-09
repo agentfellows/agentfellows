@@ -40,6 +40,7 @@ flowchart LR
 - **Wakes.** A wake is a row, and it sets when its agent is next due: the merge window after its latest wake, but no later than the merge limit after its first unanswered one. Given the application's transaction, it commits with it. Its commit notifies waiting workers.
 - **The runtime.** Each worker claims the agent due longest that has no shift running, under a cap on all shifts, in one transaction; asks the gate; runs the executor; and records the outcome. A running shift holds a lease that the worker renews; another worker takes over a shift whose lease lapses.
 - **The clock.** Timers, schedules and waits are rows too. Each pass of a worker's loop first turns those that have come due into wakes, in one transaction under the claim lock, and a signal turns an open wait into a wake. See [waits and schedules](waits-and-schedules.md).
+- **Control.** Pausing an agent keeps its wakes and starts no shift; cancelling a shift records it at once and notifies the worker running it, which checks the record and stops the executor. See [control and records](control.md).
 - **Everything durable is a row** in agent-shift's own tables. There is no workflow engine and no second copy of the state ([ADR 0009](decisions/0009-a-state-machine-on-postgres.md)). Every transition is one transaction; [RFC 0002](rfcs/0002-rust-core.md) lists them.
 
 ## Guarantees

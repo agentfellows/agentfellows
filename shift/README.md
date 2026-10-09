@@ -71,14 +71,14 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Early development. **Not ready for use: the API will change before v0.1.0.** The core (M1) is built in Rust and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when a worker is killed at any step, when it stalls past its lease, and when Postgres restarts in the middle of a shift. Waits and schedules (M2) are built: a shift can end waiting for a signal or a time, schedules run on cron in a time zone or on an interval, and agents can set their own timers and schedules within limits ([how they work](docs/waits-and-schedules.md)). A first version in Go, on DBOS, was the reference the Rust version was proven against, and is kept in history at the tag `go-reference`. Control (pause, resume, cancel) is next. The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
+Early development. **Not ready for use: the API will change before v0.1.0.** The core (M1) is built in Rust and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when a worker is killed at any step, when it stalls past its lease, and when Postgres restarts in the middle of a shift. Waits and schedules (M2) are built: a shift can end waiting for a signal or a time, schedules run on cron in a time zone or on an interval, and agents can set their own timers and schedules within limits ([how they work](docs/waits-and-schedules.md)). Control (M3) is built: pause and resume an agent, cancel a running shift (its executor is stopped within a second), and read back what every shift answered and how it ended ([how](docs/control.md)). A first version in Go, on DBOS, was the reference the Rust version was proven against, and is kept in history at the tag `go-reference`. Next is the first real use, a hands-on comparison with the related projects, and the `v0.1.0` release (M4). The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
 | [M0: Face](docs/milestones/m0-face.md) | Repository, design records | ✅ |
 | [M1: Core](docs/milestones/m1-core.md) | Wakes, merged bursts, one shift per agent, the gate, the executor, the record, on Postgres | ✅ |
 | [M2: Waits and schedules](docs/milestones/m2-waits-and-schedules.md) | Durable waits for signals and times, cron schedules, self-scheduling | ✅ |
-| [M3: Control](docs/milestones/m3-control.md) | Pause, resume, cancel, queries over the records | ⚪ |
+| [M3: Control](docs/milestones/m3-control.md) | Pause, resume, cancel, queries over the records | ✅ |
 | [M4: Comparison and public release](docs/milestones/m4-comparison-and-release.md) | First real use, a hands-on comparison, examples, `v0.1.0` | ⚪ |
 | [M5: SQLite and fairness](docs/milestones/m5-sqlite-and-fairness.md) | SQLite for one process, fairness between agents, `v0.2.0` | ⚪ |
 

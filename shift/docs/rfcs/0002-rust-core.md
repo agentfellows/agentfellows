@@ -1,6 +1,6 @@
 # RFC 0002: The Rust core: states, transitions and the API
 
-- **Status:** Draft
+- **Status:** Accepted (2026-10-09), and implemented for M1 to M3
 - **Created:** 2026-10-08
 - **Component:** the Rust crate `agent-shift`, at the repository root
 - **Related:** [RFC 0001](0001-shift-model-and-guarantees.md) (the model, which stands), [ADR 0007](../decisions/0007-rust-as-implementation-language.md), [ADR 0008](../decisions/0008-a-scheduler-not-a-workflow-engine.md), [ADR 0009](../decisions/0009-a-state-machine-on-postgres.md), [the spike](../spikes/0001-rust-state-machine.md)
@@ -187,3 +187,11 @@ Schema version 2 adds `waits`, `signals`, `timers` and `schedules` as in the tab
 - **The worker sleeps** until the soonest of `due_at`, `lease_until`, `fire_at`, `next_at` and `timeout_at`, or a notification. Setting a timer or schedule notifies.
 
 Tested in `system-tests/tests/waits.rs` and `schedules.rs`, one test per exit criterion of M2, plus a signal before its wait, a key held by another agent, and a kill after promoting a timeout; cron and tick arithmetic are unit-tested in the crate. Not built: limits per agent (RFC 0001 allows them; the limits are per runtime).
+
+### M3: built on 2026-10-09
+
+- **T12, cancel.** `Runtime::cancel(key, reason)` sets a running shift `cancelled`, with `{"cancelled": reason}` as its outcome, and in the same transaction notifies `agent_shift_cancel` with the key and `agent_shift` with the agent. The worker running the shift keeps a nudge per shift; the cancel notification nudges its heartbeat, which renews at once, finds the shift no longer running, and takes the lease-lost path: the executor's future is dropped and `Executor::stop` is called. The notification is only a reason to check, so one sent by anyone else stops nothing. A missed notification is caught by the next routine renewal.
+- **T13, pause and resume.** `pause(agent, reason)` creates the agent if needed and sets `paused`; claims and the worker's wait already skip paused agents. `resume(agent)` clears it and, if wakes are unanswered, makes the agent due at once, and notifies.
+- **Records.** `shift(key)`, `shifts(agent, n)` and `agent(id)` return `ShiftRecord` (status, attempt, the gate's answer and reason, outcome, wait key, times, and the wakes answered), `WakeRecord` and `AgentRecord` (paused, due, unanswered wakes, the running shift). No schema change: version 2 serves.
+
+Tested in `system-tests/tests/control.rs`, one test per exit criterion of M3, plus a forged cancel notification. This RFC is accepted with M3: every transition, T1 to T13, is built and tested.

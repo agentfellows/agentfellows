@@ -1,6 +1,6 @@
 # RFC 0001: Shift model and guarantees
 
-- **Status:** Accepted for M1 (2026-10-06) and M2 (2026-10-09). The part for M3 (control) remains Draft
+- **Status:** Accepted: for M1 on 2026-10-06, for M2 and M3 on 2026-10-09
 - **Created:** 2026-10-06
 - **Component:** the root package `shift`, `internal/engine`, `internal/store`
 - **Related:** [ADR 0003](../decisions/0003-library-first.md), [ADR 0004](../decisions/0004-built-on-dbos.md), [ADR 0005](../decisions/0005-no-application-concepts.md)
@@ -111,7 +111,7 @@ A request over a limit is refused with a reason the application can pass back to
 ### Control
 
 - **Pause and resume** an agent. Paused agents keep their wakes. Resuming nudges them.
-- **Cancel** a shift. agent-shift calls `Executor.Stop` with the shift's key, then cancels the shift's workflow, and records `cancelled`. The engine alone would let a running executor call finish.
+- **Cancel** a shift. agent-shift records `cancelled`, drops the executor's run and calls `Executor.Stop` with the shift's key, so anything the executor started elsewhere can be stopped too. (The first design cancelled a workflow; the Rust core has none, see [RFC 0002](0002-rust-core.md).)
 
 ### Guarantees
 
@@ -216,4 +216,4 @@ Settled on 2026-10-06, each checked against DBOS v1.5.0 on Postgres 18 with an o
 
 ## Implementation status
 
-M1 and M2 are built, in Rust ([RFC 0002](0002-rust-core.md) records how). M1 implemented wakes, merging, the queue, the gate, the executor and the records on Postgres. M2 implemented waits, schedules and self-scheduling. M3 implements pause, resume, cancel and queries. Fairness, caps per group and SQLite follow in v0.2.
+M1 to M3 are built, in Rust ([RFC 0002](0002-rust-core.md) records how). M1 implemented wakes, merging, the queue, the gate, the executor and the records on Postgres. M2 implemented waits, schedules and self-scheduling. M3 implemented pause, resume, cancel and queries. Fairness, caps per group and SQLite follow in v0.2.

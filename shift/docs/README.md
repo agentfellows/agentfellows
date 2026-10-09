@@ -3,6 +3,7 @@
 | Doc | What it's for |
 |---|---|
 | [architecture.md](architecture.md) | How the system fits together: vocabulary, parts, guarantees, trust. Start here. |
+| [control.md](control.md) | Pausing and resuming agents, cancelling a shift, and reading the records back, with diagrams. |
 | [waits-and-schedules.md](waits-and-schedules.md) | How an agent comes back later: waits for a signal or a time, timers, schedules, self-scheduling and its limits, with diagrams. |
 | [decisions/](decisions/) | **ADRs**: short, immutable records of decisions already made and why. |
 | [rfcs/](rfcs/) | **RFCs**: designs for a component or interface, written before (or while) building it. |
