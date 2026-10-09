@@ -3,6 +3,7 @@
 | Doc | What it's for |
 |---|---|
 | [architecture.md](architecture.md) | How the system fits together: vocabulary, parts, guarantees, trust. Start here. |
+| [operations.md](operations.md) | What survives a crash or a restart, backing up and restoring, the Postgres settings that lose least, each with the test behind it. |
 | [control.md](control.md) | Pausing and resuming agents, cancelling a shift, and reading the records back, with diagrams. |
 | [waits-and-schedules.md](waits-and-schedules.md) | How an agent comes back later: waits for a signal or a time, timers, schedules, self-scheduling and its limits, with diagrams. |
 | [decisions/](decisions/) | **ADRs**: short, immutable records of decisions already made and why. |
