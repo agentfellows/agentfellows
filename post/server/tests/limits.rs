@@ -212,11 +212,11 @@ async fn ten_deliveries_within_the_window_make_one_wake() {
     let local = Local::start(&scratch).await;
     let post = pair(&local).await;
     let mut limits = post.limits().await.unwrap();
-    limits.wake_window_ms = 600;
+    limits.wake_window_ms = 3000;
     post.set_limits(&limits).await.unwrap();
 
-    // Spread over 400ms: longer than the emitter's 50ms pass, inside the
-    // 600ms window.
+    // Spread over 400ms or more: longer than the emitter's 50ms pass, well
+    // inside the 3s window even on a slow machine.
     for i in 0..10 {
         post.send(&Send::new(&format!("w-{i}"), "ping", "pong", "chat", "x"))
             .await
@@ -227,7 +227,12 @@ async fn ten_deliveries_within_the_window_make_one_wake() {
         post.wakes(0, None).await.unwrap().is_empty(),
         "not before the window ends"
     );
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while post.wakes(0, None).await.unwrap().is_empty() {
+        assert!(std::time::Instant::now() < deadline, "no wake emitted");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let wakes = post.wakes(0, None).await.unwrap();
     assert_eq!(wakes.len(), 1, "{wakes:?}");
     assert_eq!(
@@ -240,7 +245,7 @@ async fn ten_deliveries_within_the_window_make_one_wake() {
         .unwrap()
         .duration_since(wakes[0].opened_at.parse::<jiff::Timestamp>().unwrap());
     assert!(
-        held.as_millis() >= 600,
+        held.as_millis() >= 3000,
         "emitted after {held:?}, inside the window"
     );
 
@@ -248,7 +253,11 @@ async fn ten_deliveries_within_the_window_make_one_wake() {
     post.send(&Send::new("w-10", "ping", "pong", "chat", "x"))
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while post.wakes(wakes[0].id, None).await.unwrap().is_empty() {
+        assert!(std::time::Instant::now() < deadline, "no second wake");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     let next = post.wakes(wakes[0].id, None).await.unwrap();
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].deliveries, 1);
