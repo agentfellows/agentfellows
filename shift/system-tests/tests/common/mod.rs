@@ -141,6 +141,39 @@ impl TestDb {
         connect(&self.runtime_url).await
     }
 
+    /// A copy of the database as it is now, as a restore from a backup
+    /// taken at this moment would give. Nothing may be connected to it: the
+    /// copy waits for connections that are closing.
+    pub async fn restore_copy(&self) -> TestDb {
+        let admin = connect(&self.admin_url).await;
+        let name = format!("{}_restored", self.name);
+        let mut tries = 0;
+        loop {
+            let copied = admin
+                .batch_execute(&format!(
+                    "CREATE DATABASE {name} TEMPLATE {} OWNER {OWNER}",
+                    self.name
+                ))
+                .await;
+            match copied {
+                Ok(()) => break,
+                // "source database is being accessed by other users": a
+                // killed worker's connection takes a moment to go.
+                Err(_) if tries < 50 => {
+                    tries += 1;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                Err(e) => panic!("copy {}: {e}", self.name),
+            }
+        }
+        TestDb {
+            owner_url: url_for(&self.admin_url, &name, Some(OWNER)),
+            runtime_url: url_for(&self.admin_url, &name, Some(RUNTIME)),
+            admin_url: self.admin_url.clone(),
+            name,
+        }
+    }
+
     /// Drops the database. Called at the end of a test that passed; a failed
     /// test leaves its database behind for inspection.
     pub async fn drop(self) {
