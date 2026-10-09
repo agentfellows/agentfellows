@@ -164,7 +164,9 @@ One binary, `agent-post`, with one SQLite file, or a Postgres database for sever
 | Command | Does |
 |---|---|
 | `agent-post init [--db FILE]` | Creates the database and the `default` namespace, and prints a new key |
-| `agent-post key create [--db FILE] [--name NAME]` | Prints another key for the `default` namespace |
+| `agent-post key create [--db FILE] [--namespace NS] [--name NAME] [--address A]` | Prints another key, for the namespace or for one address in it |
+| `agent-post key list`, `key revoke ID` | Lists a namespace's keys (never the keys themselves), or revokes one |
+| `agent-post namespace create NAME`, `namespace list` | Makes another namespace, printing its first key, or lists them |
 | `agent-post serve [--db FILE] [--addr HOST:PORT]` | Serves the API. Default `127.0.0.1:7340`, database `agent-post.db` |
 
 The same binary is also the command-line client, through the SDK, with `AGENT_POST_URL` and `AGENT_POST_KEY`: `agent-post address add`, `send`, `inbox`, `fetch`, `ack`.

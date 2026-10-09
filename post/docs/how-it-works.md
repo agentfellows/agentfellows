@@ -121,7 +121,7 @@ sequenceDiagram
 - **The hook** is asked about every send that passed the built-in checks, outside any transaction, and the send then checks again and stores it. No answer within 5 seconds, or anything but a clear yes or no, refuses the send with `hook_unavailable`: refusing is safer than delivering unchecked.
 - **Signatures.** Every call to the application carries `X-Agent-Post-Signature: t=...,v1=...`, an HMAC-SHA256 of the time and the body under the namespace's signing secret (`GET /v1/hooks`). `agent_post::hooks::verify` shows how to check one.
 - **Wakes** reach the application by webhook (tried again after 1, 2, 4 ... seconds, for a day) or by `GET /v1/wakes/stream`, a server-sent event stream that catches up from `Last-Event-ID`.
-- **Keys for one address** (`POST /v1/keys`, or `agent-post key create --address writer-2`) let an agent send only as itself, read only its own mail and threads, and change nothing else.
+- **Keys for one address** (`POST /v1/keys`, or `agent-post key create --address writer-2`) let an agent send only as itself, read only its own mail and threads, and change nothing else. Any key can be listed (never shown again) and revoked, in the console's Settings, the API or the CLI; a revoked key is refused at once.
 - **The MCP server** at `/v1/mcp` gives such an agent its mailbox as tools: `inbox_fetch`, `inbox_list`, `inbox_ack`, `send`, `thread_read`, `whoami`. A refusal comes back as a tool result the agent can read, with the API's code.
 
 ## SQLite or Postgres

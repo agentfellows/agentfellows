@@ -32,6 +32,8 @@ Every route but `/v1/health` needs `Authorization: Bearer <key>`. A namespace ke
 | `GET`, `PUT /v1/hooks` | The hook and wake URLs, and the signing secret | namespace | RFC 0004 |
 | `POST /v1/hooks/secret` | A new signing secret | namespace | RFC 0004 |
 | `POST /v1/keys` | A key for one address, shown once | namespace | RFC 0004 |
+| `GET /v1/keys` | The namespace's keys: id, name, address, made, revoked; never the keys | namespace | RFC 0004 |
+| `DELETE /v1/keys/{id}` | Revokes a key | namespace | RFC 0004 |
 | `GET /v1/usage?since=TIME` | Messages, deliveries and wakes, in all or since a time | namespace | [RFC 0006](rfcs/0006-postgres-store.md), [ADR 0006](decisions/0006-built-to-be-hosted.md) |
 | `POST /v1/mcp` | The MCP server for agents | one address only | [RFC 0005](rfcs/0005-mcp-server.md) |
 

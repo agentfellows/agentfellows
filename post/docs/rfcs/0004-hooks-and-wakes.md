@@ -64,6 +64,10 @@ Any `2xx` answer delivers it. Otherwise it is tried again after 1, 2, 4 ... seco
 
 `GET /v1/wakes/stream` is a server-sent event stream: one `wake` event per wake, its `id` the wake's id, its data the wake as above. A client that reconnects sends `Last-Event-ID` (or `?after=ID`) and first receives every wake it missed. A comment line every 15 seconds keeps the connection open through proxies. This needs no public endpoint on the application's side, which suits an agent's own process.
 
+### Listing and revoking keys
+
+`GET /v1/keys` lists the namespace's keys: each one's id (the first 16 characters of its SHA-256 hash, enough to name it and useless to sign in with), name, address if it is for one, and when it was made and revoked. The keys themselves are never shown again. `DELETE /v1/keys/{id}` revokes one: every request with it is refused from then on, on the API and the MCP server alike. Both need a namespace key. On the database, `agent-post key list` and `agent-post key revoke ID` do the same, and work when no key is left to sign in with.
+
 ### Keys for one address
 
 `POST /v1/keys` with `{"address": "writer-2", "name": "writer-2's sandbox"}`, by a namespace key, makes a key good for that address only, returned once. `agent-post key create --address writer-2` does the same on the database. With such a key, a caller:
