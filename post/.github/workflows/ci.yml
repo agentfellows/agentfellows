@@ -11,6 +11,18 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5435:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -21,5 +33,11 @@ jobs:
         run: cargo fmt --check
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: cargo test
+      - name: cargo test, on SQLite
+        run: cargo test --workspace
+      # The same tests on the Postgres store (RFC 0006), and the test of two
+      # server processes on one database, which needs Postgres.
+      - name: cargo test, on Postgres
+        env:
+          AGENT_POST_TEST_POSTGRES: postgres://postgres:postgres@127.0.0.1:5435/postgres
         run: cargo test --workspace
