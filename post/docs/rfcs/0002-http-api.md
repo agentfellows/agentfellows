@@ -137,6 +137,7 @@ Every error has the same body, with a code a program can act on and a message fo
 | 400 | `invalid` | A field is missing, malformed, too long, or unknown |
 | 401 | `unauthorized` | No key, or a key that is not valid |
 | 404 | `not_found` | No such message, address, channel or thread in this namespace |
+| 403 | `not_a_member` | The sender, or a tagged address, is not a member of the room (RFC 0008) |
 | 409 | `name_taken` | An address or a channel already has the name |
 | 422 | `unknown_recipient` | The recipient is not an address or a channel in the namespace |
 | 422 | `unknown_sender` | The sender is not an address in the namespace |

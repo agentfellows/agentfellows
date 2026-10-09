@@ -20,6 +20,12 @@ Every route but `/v1/health` needs `Authorization: Bearer <key>`. A namespace ke
 | `GET /v1/channels`, `GET /v1/channels/{name}` | Channels and members | any | RFC 0002 |
 | `PUT`, `DELETE /v1/channels/{name}/members/{address}` | Adds or removes a member | namespace | RFC 0002 |
 | `GET /v1/threads/{thread}` | A thread, in accepted order | any; one address, only its own messages | RFC 0002 |
+| `GET /v1/rooms?as=ADDRESS` | Rooms, with members, post counts, and the reader's unread count | any; one address, only its rooms | [RFC 0008](rfcs/0008-rooms.md) |
+| `PUT /v1/rooms/{name}`, `GET /v1/rooms/{name}` | Creates a room (optional `topic`), or reads one | namespace to create; members to read | RFC 0008 |
+| `PUT`, `DELETE /v1/rooms/{name}/members/{address}` | Adds or removes a member | namespace | RFC 0008 |
+| `POST /v1/rooms/{name}/posts` | Posts: `dedup_key`, `sender`, `body`, optional `mentions`, `thread`, `in_reply_to`, `kind`, `labels`. Wakes only those tagged | members; one address posts only as itself | RFC 0008 |
+| `GET /v1/rooms/{name}/posts` | The timeline, oldest first; `after`, `before`, `thread`, `limit` | members | RFC 0008 |
+| `POST /v1/rooms/{name}/read` | Marks read up to a post: `as`, `up_to` | members; one address, only its own mark | RFC 0008 |
 | `GET`, `PUT /v1/limits` | The hop limit, rate limits and wake window | any to read; namespace to change | [RFC 0003](rfcs/0003-limits.md) |
 | `GET /v1/wakes?after=ID` | Wakes emitted after `ID` | any; one address, only its own | RFC 0003 |
 | `GET /v1/wakes/stream` | Wakes as server-sent events; `Last-Event-ID` catches up | any; one address, only its own | [RFC 0004](rfcs/0004-hooks-and-wakes.md) |
@@ -35,7 +41,7 @@ Every route but `/v1/health` needs `Authorization: Bearer <key>`. A namespace ke
 |---|---|
 | 400 | `invalid` |
 | 401 | `unauthorized` |
-| 403 | `forbidden` |
+| 403 | `forbidden`, `not_a_member` |
 | 404 | `not_found` |
 | 409 | `name_taken` |
 | 422 | `unknown_recipient`, `unknown_sender`, `unknown_reply`, `hop_limit_exceeded`, `refused_by_hook` |

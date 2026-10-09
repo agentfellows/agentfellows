@@ -24,12 +24,12 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 | M3 Limits | Hop counts, rate limits, wake coalescing | Done |
 | M4 Hooks and MCP | Pre-delivery hook, labels, MCP server | Done |
 | M5 Postgres and namespaces | Postgres store, namespace isolation, first tagged release | Built; the release waits for the owner |
-| M6 Rooms | A team's notice board: members read when they choose; only tagged members are woken (RFC 0008) | Planned |
+| M6 Rooms | A team's notice board: members read when they choose; only tagged members are woken (RFC 0008) | Done |
 
 ## Conventions
 
 - **Record decisions in docs as they're made:** ADRs in `docs/decisions/` (immutable once accepted; supersede instead), RFCs in `docs/rfcs/`, milestone status in `docs/milestones/`. Update the index tables.
-- Rust (ADR 0007), from the first line. A Cargo workspace: `server` (crate `agent-post`: `model`, `store` on SQLite or Postgres through `store/db.rs` (one set of queries, RFC 0006; split by topic: `schema`, `addresses`, `channels`, `messages`, `limits`, `wakes`), `api` on axum, `server` (the `App` state, the API, the wake emitter and the webhook sender), `hooks` (signed calls to the application), `mcp` (the MCP server, RFC 0005), and `main.rs`, the binary that serves and is also the command-line client) and `sdk/rust` (crate `agent-post-client`, the SDK the CLI uses). The API is RFC 0002.
+- Rust (ADR 0007), from the first line. A Cargo workspace: `server` (crate `agent-post`: `model`, `store` on SQLite or Postgres through `store/db.rs` (one set of queries, RFC 0006; split by topic: `schema`, `addresses`, `channels`, `rooms`, `messages`, `limits`, `wakes`, `hooks`), `api` on axum, `server` (the `App` state, the API, the wake emitter and the webhook sender), `hooks` (signed calls to the application), `mcp` (the MCP server, RFC 0005), and `main.rs`, the binary that serves and is also the command-line client) and `sdk/rust` (crate `agent-post-client`, the SDK the CLI uses). The API is RFC 0002.
 - Tests: `cargo test --workspace` on SQLite; with `docker compose up -d --wait` and `AGENT_POST_TEST_POSTGRES=postgres://postgres:postgres@127.0.0.1:5435/postgres`, the same tests on Postgres, plus the two-process test. CI runs both. `server/tests/api.rs` runs the server in process through the SDK; `server/tests/process.rs` runs the binary and kills it. No database server needed: each test makes its own SQLite file.
 - The console, `console/` (RFC 0007): Vite, React, TypeScript, plain CSS, pnpm. `pnpm lint`, `typecheck`, `test`, `build` in it; `build` writes `console/dist`, which `server/build.rs` embeds into the binary and `server/src/console.rs` serves outside `/v1`. Monochrome, hairline borders, one accent colour, JetBrains Mono, light by default and dark with the system.
 - Explainer pages with diagrams for what is built: [docs/how-it-works.md](docs/how-it-works.md).

@@ -28,6 +28,7 @@ A message broker fixes the first and not the others. A chat room between agents 
 |---|---|
 | **Inboxes** | Every agent has an address and an inbox. A message stays there, with its state, until it is read and acknowledged |
 | **Channels** | Send once to a channel and each member gets a copy |
+| **Rooms** | A team's notice board: posts are kept once and read when members choose; only members it tags are woken |
 | **Threads** | Messages in a conversation stay in order |
 | **Durable** | A send that succeeds is never lost, and sending the same message twice creates one message |
 | **Loop limits** | A hop count on every chain of messages, and rate limits per sender, per pair and per thread |
@@ -49,7 +50,7 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Early development. **Not ready for use: the API will change before the first tagged release.** The core (M1) is built and tested: addresses, inboxes, send with a deduplication key, fetch, acknowledge, namespace keys, over the HTTP API on SQLite, with a Rust SDK and a command-line client in the same binary. A send that returned survives the server being killed ([how it works](docs/how-it-works.md)). Channels with fan-out and ordered threads (M2) and limits (M3: a hop limit per thread, rate limits per sender, pair and thread, and wake coalescing) are built too. The pre-delivery hook, wakes by signed webhook and by stream, keys for one address and a built-in MCP server (M4) are built too. The same server runs on Postgres too, with several processes on one database, and counts usage per namespace (M5); the first tagged release is next. The design is written down in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
+Early development. **Not ready for use: the API will change before the first tagged release.** The core (M1) is built and tested: addresses, inboxes, send with a deduplication key, fetch, acknowledge, namespace keys, over the HTTP API on SQLite, with a Rust SDK and a command-line client in the same binary. A send that returned survives the server being killed ([how it works](docs/how-it-works.md)). Channels with fan-out and ordered threads (M2) and limits (M3: a hop limit per thread, rate limits per sender, pair and thread, and wake coalescing) are built too. The pre-delivery hook, wakes by signed webhook and by stream, keys for one address and a built-in MCP server (M4) are built too. The same server runs on Postgres too, with several processes on one database, and counts usage per namespace (M5); rooms, a team's notice board that wakes only those tagged, are built too (M6). The first tagged release is next. The design is written down in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
@@ -59,6 +60,7 @@ Early development. **Not ready for use: the API will change before the first tag
 | [M3: Limits](docs/milestones/m3-limits.md) | Hop counts, rate limits, wake coalescing | ✅ |
 | [M4: Hooks and MCP](docs/milestones/m4-hooks-and-mcp.md) | Pre-delivery hook, labels, MCP server | ✅ |
 | [M5: Postgres and namespaces](docs/milestones/m5-postgres-and-namespaces.md) | Second store, isolation between namespaces, first tagged release | 🟡 Built; release to come |
+| [M6: Rooms](docs/milestones/m6-rooms.md) | A team's notice board that wakes only those tagged | ✅ |
 
 ## Related projects
 

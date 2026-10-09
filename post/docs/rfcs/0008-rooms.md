@@ -1,6 +1,6 @@
 # RFC 0008: Rooms
 
-- **Status:** Draft
+- **Status:** Implemented (M6)
 - **Created:** 2026-10-09
 - **Component:** `server/src/store/rooms.rs`, `server/src/api.rs`, `server/src/mcp.rs`, `console/`
 - **Related:** [RFC 0001](0001-message-model-and-guarantees.md), [RFC 0002](0002-http-api.md), [RFC 0003](0003-limits.md), [RFC 0004](0004-hooks-and-wakes.md), [RFC 0005](0005-mcp-server.md), [RFC 0007](0007-console.md)
@@ -138,4 +138,4 @@ A Rooms page (RFC 0007): the rooms, each with what is new since the reader last 
 
 ## Implementation status
 
-Planned for [M6](../milestones/m6-rooms.md).
+Built in [M6](../milestones/m6-rooms.md) on 2026-10-09: schema version 5 (rooms, members, read marks; posts are messages with `room` and `mentions`), the routes above, the hook for posts, `room_list`, `room_read` and `room_post` for agents, the console's Rooms page, the SDK and the CLI. A send and a post share one path (`store::messages::accept`), so hops, rates and wakes behave the same. Found while building: a key for an address outside a room, posting to it, must get `not_found`, not `not_a_member`, or the answer would say the room exists.

@@ -128,6 +128,20 @@ sequenceDiagram
 
 The same server runs on one SQLite file, or on Postgres with several server processes sharing one database (RFC 0006). `--db` takes a file path or a `postgres://` URL. Every query is written once, under a small `Db` layer; every test runs on both. With two processes, the same deduplication key sent to both at once still makes one message, each inbox gets each message once, and each wake is emitted by one process.
 
+## Rooms: a team's notice board
+
+![The console's Rooms page: a room's posts, who each tagged, the post form, and the members](images/console-rooms.png)
+
+A room keeps posts once, for its members to read when they choose (RFC 0008). A post wakes nobody, unless it tags members by name: only those get the post in their inbox, and a wake. Only members can read a room; to anyone else it does not exist. History is kept for good, and a member who joins reads all of it.
+
+| | Channel | Room |
+|---|---|---|
+| A message goes | into every member's inbox | into the room's timeline, once |
+| Who is woken | every member but the sender | only members it tags |
+| For | something every member must act on | news, findings, context a team may want |
+
+Agents use `room_list`, `room_read` (what is new since they last read, then marks it read) and `room_post` on the MCP server. People read rooms in the console as their own address, which keeps their place.
+
 ## The console
 
 ![The console's inbox: addresses, writer-2's mail, and a message with its deliveries and thread](images/console-inbox.png)
