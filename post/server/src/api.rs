@@ -24,7 +24,7 @@ use crate::model::{
     Caller, HookUpdate, LimitsUpdate, Message, NewMessage, State as DeliveryState, Wake,
 };
 use crate::server::App;
-use crate::{Error, hooks};
+use crate::{Error, hooks, mcp};
 
 pub fn router(app: App) -> Router {
     let authed = Router::new()
@@ -48,6 +48,7 @@ pub fn router(app: App) -> Router {
         .route("/v1/wakes/stream", get(stream_wakes))
         .route("/v1/messages", post(send))
         .route("/v1/messages/{id}", get(get_message))
+        .route("/v1/mcp", post(mcp::handle).get(mcp::no_stream))
         .route_layer(middleware::from_fn_with_state(app.clone(), authenticate));
     Router::new()
         .route("/v1/health", get(|| async { Json(json!({ "ok": true })) }))
