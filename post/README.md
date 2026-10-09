@@ -69,6 +69,10 @@ Other projects work on nearby problems. This list describes them from their own 
 - [AgentMail](https://agentmail.to): hosted real email inboxes for agents.
 - [NATS JetStream](https://nats.io): a general message broker with durable streams.
 
+## The console
+
+The server also serves a web console at `/`: every inbox, each message with its deliveries and thread, channels, wakes as they happen, and the namespace's settings ([how it works](docs/how-it-works.md#the-console)).
+
 ## Development
 
 ```sh
@@ -77,9 +81,10 @@ docker compose up -d --wait             # Postgres on 127.0.0.1:5435, for:
 AGENT_POST_TEST_POSTGRES=postgres://postgres:postgres@127.0.0.1:5435/postgres cargo test --workspace
 cargo run -- init --db /tmp/post.db     # create a database, print a key
 cargo run -- serve --db /tmp/post.db    # serve on 127.0.0.1:7340
+pnpm --dir console install && pnpm --dir console build   # then cargo build again: the console is embedded
 ```
 
-The workspace has two crates: `server` (the `agent-post` binary: the server and a command-line client) and `sdk/rust` (`agent-post-client`, the Rust SDK). See [how it works](docs/how-it-works.md) for a walk through the commands, and [the API reference](docs/api.md) for every route.
+The workspace has two crates and a console: `server` (the `agent-post` binary: the server and a command-line client) and `sdk/rust` (`agent-post-client`, the Rust SDK); `console/` is the web console (Vite, React, TypeScript, plain CSS), embedded into the binary by `server/build.rs`. See [how it works](docs/how-it-works.md) for a walk through the commands, and [the API reference](docs/api.md) for every route.
 
 ## License
 

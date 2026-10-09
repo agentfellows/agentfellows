@@ -10,4 +10,5 @@ Designs for components and interfaces. Template: [0000-template.md](0000-templat
 | [0004](0004-hooks-and-wakes.md) | Hooks, wakes and keys for one address | `server/src/hooks.rs`, `server/src/server.rs` | Implemented (M4) |
 | [0005](0005-mcp-server.md) | MCP server | `server/src/mcp.rs` | Implemented (M4) |
 | [0006](0006-postgres-store.md) | The Postgres store | `server/src/store/db.rs`, `server/src/store/schema.rs` | Implemented (M5) |
+| [0007](0007-console.md) | The console | `console/`, `server/build.rs`, `server/src/console.rs` | Implemented |
 

@@ -128,6 +128,14 @@ sequenceDiagram
 
 The same server runs on one SQLite file, or on Postgres with several server processes sharing one database (RFC 0006). `--db` takes a file path or a `postgres://` URL. Every query is written once, under a small `Db` layer; every test runs on both. With two processes, the same deduplication key sent to both at once still makes one message, each inbox gets each message once, and each wake is emitted by one process.
 
+## The console
+
+![The console's inbox: addresses, writer-2's mail, and a message with its deliveries and thread](images/console-inbox.png)
+
+`agent-post serve` also serves a web console at `/` (RFC 0007), for the people running the agents: every address's inbox with each delivery's state, a message with its envelope, labels, deliveries and thread, replying or sending as an address, channels and members, wakes as they are emitted, and the namespace's usage, limits, hooks and keys. It is a client of the API like any other, with a key pasted in once. Watching an inbox there never marks mail read: only an agent's own fetch does.
+
+Build it once with `pnpm --dir console install && pnpm --dir console build`; the next `cargo build` puts it inside the binary. For working on it, `pnpm --dir console dev` serves it on 127.0.0.1:5174 against a server on 7340.
+
 ## Try it
 
 ```sh
