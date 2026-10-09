@@ -3,7 +3,7 @@
 //! Everything durable is a row (RFC 0002). Each transition is one
 //! transaction; a crash leaves the state before or after it, never between.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -81,6 +81,9 @@ impl Config {
     }
 }
 
+/// The channel a cancel is announced on, with the shift's key.
+pub(crate) const CANCEL_CHANNEL: &str = "agent_shift_cancel";
+
 /// The key of the timer a shift's [`Outcome::WaitUntil`] sets. One per
 /// agent, so a later `WaitUntil` moves it.
 const WAIT_UNTIL_KEY: &str = "agent-shift:wait-until";
@@ -119,9 +122,11 @@ pub(crate) struct Inner<G, E> {
     pub(crate) config: Config,
     gate: G,
     executor: E,
-    /// Keys of the shifts this worker is running. A worker never takes over
-    /// one of its own: if its lease lapsed, another worker should.
-    running: Mutex<HashSet<String>>,
+    /// The shifts this worker is running, by key, each with a nudge that
+    /// makes its heartbeat renew at once: a cancel notification uses it. A
+    /// worker never takes over one of its own: if its lease lapsed, another
+    /// worker should.
+    running: Mutex<HashMap<String, Arc<Notify>>>,
     /// Woken by a notification from the database (a wake committed) or by
     /// a shift ending here, so the worker looks for work at once.
     notify: Notify,
@@ -168,7 +173,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 config,
                 gate,
                 executor,
-                running: Mutex::new(HashSet::new()),
+                running: Mutex::new(HashMap::new()),
                 notify: Notify::new(),
             }),
         })
@@ -269,7 +274,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
 
         // T5: a running shift whose worker stopped renewing its lease is
         // taken over, on the next attempt. Not one this worker is running.
-        let mine: Vec<String> = self.inner.running.lock().unwrap().iter().cloned().collect();
+        let mine: Vec<String> = self.inner.running.lock().unwrap().keys().cloned().collect();
         if let Some(row) = tx
             .query_opt(
                 "UPDATE agent_shift.shifts
@@ -353,23 +358,25 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
 
     /// Runs a claimed shift, keeping its key in `running` while it does.
     async fn work(self, claimed: Claimed) {
+        let nudge = Arc::new(Notify::new());
         self.inner
             .running
             .lock()
             .unwrap()
-            .insert(claimed.id.clone());
+            .insert(claimed.id.clone(), nudge.clone());
         let id = claimed.id.clone();
-        self.clone().run_shift(claimed).await;
+        self.clone().run_shift(claimed, nudge).await;
         self.inner.running.lock().unwrap().remove(&id);
         // The agent may have more wakes waiting, and a slot is free.
         self.inner.notify.notify_one();
     }
 
     /// Renews the shift's lease, calls the executor, records the outcome.
-    async fn run_shift(self, claimed: Claimed) {
-        // The heartbeat renews the lease (T4). If the shift is no longer this
-        // attempt's (taken over, or cancelled), or renewals have failed for a
-        // whole lease, it says so through `lost`.
+    async fn run_shift(self, claimed: Claimed, nudge: Arc<Notify>) {
+        // The heartbeat renews the lease (T4) every third of a lease, or at
+        // once when nudged. If the shift is no longer this attempt's (taken
+        // over, or cancelled), or renewals have failed for a whole lease, it
+        // says so through `lost`.
         let (lost_tx, mut lost) = oneshot::channel::<()>();
         let heartbeat = {
             let rt = self.clone();
@@ -381,7 +388,10 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 }
                 let mut last_renewed = tokio::time::Instant::now();
                 loop {
-                    tokio::time::sleep(rt.inner.config.lease / 3).await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(rt.inner.config.lease / 3) => {}
+                        _ = nudge.notified() => {}
+                    }
                     match rt.renew(&id, attempt).await {
                         Ok(true) => last_renewed = tokio::time::Instant::now(),
                         Ok(false) => break,
@@ -459,8 +469,11 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         kill_point("after-finish");
     }
 
-    /// Follows the database's notifications, waking the run loop for each,
-    /// and reconnects if the connection drops.
+    /// Follows the database's notifications and reconnects if the connection
+    /// drops. A wake or a change to the clock wakes the run loop; a cancel
+    /// nudges the heartbeat of the shift it names, if this worker runs it.
+    /// The heartbeat's renewal then asks the database, so a notification
+    /// anyone could send cannot stop a shift that was not cancelled.
     async fn listen(self) {
         loop {
             if let Err(e) = self.listen_once().await {
@@ -479,6 +492,11 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let driver = tokio::spawn(async move {
             loop {
                 match std::future::poll_fn(|cx| connection.poll_message(cx)).await {
+                    Some(Ok(AsyncMessage::Notification(n))) if n.channel() == CANCEL_CHANNEL => {
+                        if let Some(nudge) = inner.running.lock().unwrap().get(n.payload()) {
+                            nudge.notify_one();
+                        }
+                    }
                     Some(Ok(AsyncMessage::Notification(_))) => inner.notify.notify_one(),
                     Some(Ok(_)) => {}
                     Some(Err(e)) => return Err(e),
@@ -486,7 +504,9 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 }
             }
         });
-        client.batch_execute("LISTEN agent_shift").await?;
+        client
+            .batch_execute(&format!("LISTEN agent_shift; LISTEN {CANCEL_CHANNEL}"))
+            .await?;
         let ended = driver.await;
         drop(client);
         match ended {

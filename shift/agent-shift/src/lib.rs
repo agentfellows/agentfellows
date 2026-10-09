@@ -25,9 +25,13 @@
 //!    or [`Runtime::schedule_for`]. An executor ends a shift waiting with
 //!    [`Outcome::WaitForSignal`] or [`Outcome::WaitUntil`], and
 //!    [`Runtime::signal`] answers a wait.
+//! 6. Pause and resume agents and cancel shifts with [`Runtime::pause`],
+//!    [`Runtime::resume`] and [`Runtime::cancel`]; read the records back
+//!    with [`Runtime::shift`], [`Runtime::shifts`] and [`Runtime::agent`].
 
 // Each module is one part of the design; `pub use` below is the public API.
 mod clock;
+mod control;
 mod cron;
 mod error;
 mod hooks;
@@ -38,6 +42,7 @@ mod shift;
 mod wait;
 mod wake;
 
+pub use control::{AgentRecord, GateAnswer, ShiftRecord, Status, WakeRecord};
 pub use error::Error;
 pub use runtime::{Config, Runtime};
 pub use schedule::{Backfill, Every, Limit, Planned, Schedule, SelfLimits, Timer};
