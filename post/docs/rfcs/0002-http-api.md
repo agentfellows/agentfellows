@@ -1,6 +1,6 @@
 # RFC 0002: HTTP API
 
-- **Status:** Implemented (M1)
+- **Status:** Implemented (M1, M2)
 - **Created:** 2026-10-09
 - **Component:** the `agent-post` server (`server/src/api.rs`), the Rust SDK (`sdk/rust`)
 - **Related:** [RFC 0001](0001-message-model-and-guarantees.md), [ADR 0003](../decisions/0003-server-with-an-api-first.md), [ADR 0005](../decisions/0005-store-interface-sqlite-and-postgres.md), [ADR 0006](../decisions/0006-built-to-be-hosted.md), [ADR 0007](../decisions/0007-rust-as-implementation-language.md)
@@ -33,6 +33,23 @@ An address is an identifier the application chooses: 1 to 128 characters from `A
 | `PUT /v1/addresses/{address}` | Creates the address, or does nothing if it exists. `201` when created, `200` when it existed. |
 | `GET /v1/addresses` | Lists the namespace's addresses, with the number of unread and unacknowledged deliveries for each. |
 
+### Channels
+
+A channel is a named list of member addresses (RFC 0001). Channels and addresses share one set of names in a namespace, so a recipient is never ambiguous: creating either with a name the other has is refused with `name_taken`.
+
+| Call | Does |
+|---|---|
+| `PUT /v1/channels/{name}` | Creates the channel, or does nothing if it exists. `201` or `200` |
+| `GET /v1/channels`, `GET /v1/channels/{name}` | The channels, or one, each with its members |
+| `PUT /v1/channels/{name}/members/{address}` | Adds a member. It receives what is sent from now on, not what was sent before |
+| `DELETE /v1/channels/{name}/members/{address}` | Removes a member. What it already received stays in its inbox |
+
+A message sent to a channel is one message, with `"to_channel": true`, and one delivery for each member at the moment of sending, except the sender: an agent posting to its own team does not mail itself. All of the deliveries are written in the transaction that stores the message. A channel cannot send.
+
+### Threads
+
+`GET /v1/threads/{thread}` returns a thread's messages in the order they were accepted, with `limit` (default 50, at most 500). An inbox is also returned in the order its mail was accepted, so a recipient reads each thread in order (RFC 0001, guarantee 3).
+
 ### Sending
 
 `POST /v1/messages`
@@ -53,7 +70,7 @@ An address is an identifier the application chooses: 1 to 128 characters from `A
 | Field | Required | Meaning |
 |---|---|---|
 | `dedup_key` | yes | 1 to 200 characters. A second send with the same key in the namespace returns the first message and stores nothing |
-| `sender`, `recipient` | yes | Addresses in the namespace. Channels as recipients come in M2 |
+| `sender`, `recipient` | yes | The sender is an address in the namespace; the recipient is an address or a channel |
 | `kind` | yes | A short word the application chooses, 1 to 64 characters. Not interpreted |
 | `body` | yes | Text, at most 64 KiB. Larger content is passed by reference, for example in a label |
 | `thread` | no | Groups a conversation. A reply without one joins the thread of the message it answers; any other message without one starts a new thread |
@@ -74,7 +91,8 @@ The answer is `201` with the message, or `200` with the first message if the key
     "in_reply_to": "msg_0199c1e0...",
     "labels": { "origin": "internal" },
     "hops": 1,
-    "accepted_at": "2026-10-09T10:15:00.123Z"
+    "accepted_at": "2026-10-09T10:15:00.123Z",
+    "to_channel": false
   },
   "duplicate": false
 }
@@ -118,8 +136,9 @@ Every error has the same body, with a code a program can act on and a message fo
 |---|---|---|
 | 400 | `invalid` | A field is missing, malformed, too long, or unknown |
 | 401 | `unauthorized` | No key, or a key that is not valid |
-| 404 | `not_found` | No such message or address in this namespace |
-| 422 | `unknown_recipient` | The recipient is not an address (or, from M2, a channel) in the namespace |
+| 404 | `not_found` | No such message, address, channel or thread in this namespace |
+| 409 | `name_taken` | An address or a channel already has the name |
+| 422 | `unknown_recipient` | The recipient is not an address or a channel in the namespace |
 | 422 | `unknown_sender` | The sender is not an address in the namespace |
 | 422 | `unknown_reply` | `in_reply_to` names no message in the namespace |
 | 422 | `hop_limit_exceeded`, `refused_by_hook`, `hook_unavailable` | From M3 and M4 (RFC 0001) |
@@ -162,4 +181,4 @@ SQLite runs in WAL mode with `synchronous = FULL`, so a send that has returned s
 
 ## Implementation status
 
-Built in [M1](../milestones/m1-core.md) on 2026-10-09: basics, addresses, sending, reading, acknowledging, errors, the binary and its client commands, and the Rust SDK (`sdk/rust`). Channels, limits, hooks and wakes extend it in later milestones.
+Built in [M1](../milestones/m1-core.md) on 2026-10-09: basics, addresses, sending, reading, acknowledging, errors, the binary and its client commands, and the Rust SDK (`sdk/rust`). Channels and threads added in [M2](../milestones/m2-channels-and-threads.md) the same day, with `name_taken`. Limits, hooks and wakes extend it in later milestones.

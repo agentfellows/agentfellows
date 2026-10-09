@@ -105,4 +105,4 @@ A send can be refused by a limit or by the application's hook. A refusal stores 
 
 ## Implementation status
 
-Built in [M1](../milestones/m1-core.md) on 2026-10-09: namespaces, addresses, messages and deliveries, send with a deduplication key, read, acknowledge, guarantees 1 (durable) and 2 (idempotent), and hop counts from `in_reply_to`. Planned: channels and thread order ([M2](../milestones/m2-channels-and-threads.md)), limits ([M3](../milestones/m3-limits.md)), wakes ([M4](../milestones/m4-hooks-and-mcp.md)). The `expired` state and retention are not built.
+Built in [M1](../milestones/m1-core.md) on 2026-10-09: namespaces, addresses, messages and deliveries, send with a deduplication key, read, acknowledge, guarantees 1 (durable) and 2 (idempotent), and hop counts from `in_reply_to`. Built in [M2](../milestones/m2-channels-and-threads.md): channels with fan-out to one delivery per member (not the sender) in the message's transaction, and guarantee 3 (ordered per thread). Planned: limits ([M3](../milestones/m3-limits.md)), wakes ([M4](../milestones/m4-hooks-and-mcp.md)). The `expired` state and retention are not built.

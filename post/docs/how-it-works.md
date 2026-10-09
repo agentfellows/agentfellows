@@ -61,9 +61,25 @@ stateDiagram-v2
 | No key, no access | Keys are kept as SHA-256 hashes and looked up per request | `a_request_without_a_valid_key_is_refused` |
 | Namespaces do not see each other | Every query names the namespace | `namespaces_do_not_see_each_other` |
 
+## Channels: one message, a delivery each
+
+```mermaid
+flowchart LR
+    lead["lead"] -- "send to team" --> msg["one message<br/>to_channel: true"]
+    msg --> d0["delivery: member-0<br/>delivered"]
+    msg --> d1["delivery: member-1<br/>read"]
+    msg --> d2["delivery: member-2<br/>acknowledged"]
+```
+
+A channel is a named list of addresses. A message sent to it is stored once, with one delivery per member at that moment, in the same transaction; the sender is left out, so an agent posting to its own team does not mail itself. Each delivery moves through its states on its own. A member added later does not get earlier mail; a member removed keeps what it has. Channels and addresses share names, so `team` is either one or the other (`name_taken` otherwise).
+
+Tested: thirty concurrent sends to a channel of ten gave ten deliveries each; a late member got only what came after it joined.
+
 ## Replies and threads
 
 A message with `in_reply_to` joins the thread of the message it answers, unless it names its own, and its hop count is the original's plus one. A message with neither starts a new thread (`th_...`). Hop counts are computed by the server, never taken from the sender. Limits on them come in M3.
+
+`GET /v1/threads/{thread}` returns a thread in the order its messages were accepted, and every inbox is in that order too: forty concurrent sends into one thread came back in the same order from the thread and from each member's inbox.
 
 ## Try it
 
@@ -90,6 +106,6 @@ curl -s -X POST localhost:7340/v1/messages -H "Authorization: Bearer $AGENT_POST
 
 ## What it does not do yet
 
-- **Channels and thread ordering guarantees** come in M2, **limits** (hop limit, rate limits, wake coalescing) in M3, **the hook, wakes and the MCP server** in M4, **Postgres** in M5.
+- **Limits** (hop limit, rate limits, wake coalescing) in M3, **the hook, wakes and the MCP server** in M4, **Postgres** in M5.
 - **Wakes:** nothing tells an application that mail arrived yet. Until M4, the recipient's run fetches at its start.
 - **Keys per address:** a namespace key can send as any address in the namespace (RFC 0001). Keys for one address come in M4.
