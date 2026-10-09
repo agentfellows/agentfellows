@@ -1,5 +1,7 @@
 # Waits and schedules
 
+For a scenario-by-scenario guide (a daily report, "wake me in two hours", an approval with a deadline, an agent that schedules itself), read [scheduling scenarios](scheduling-scenarios.md) first; this page is how it works underneath.
+
 How an agent comes back later: when a signal arrives, when a time comes, or on a schedule. Everything here is a row in Postgres, so it outlives restarts and deploys. Designed in [RFC 0002](rfcs/0002-rust-core.md) (transitions T2, T9, T10, T11), delivered in [M2](milestones/m2-waits-and-schedules.md).
 
 ## The picture

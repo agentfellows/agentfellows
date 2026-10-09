@@ -104,7 +104,7 @@ cargo run --example scheduled_report                # a schedule, three ticks, t
 cargo run --example budget_gate                     # the gate refuses once the budget is spent
 ```
 
-Each example is a short program in `agent-shift/examples/`. Running agent-shift in production: [docs/operations.md](docs/operations.md).
+Each example is a short program in `agent-shift/examples/`. Every way an agent can run on time, with what it sees each time: [scheduling scenarios](docs/scheduling-scenarios.md). Running agent-shift in production: [docs/operations.md](docs/operations.md).
 
 ## Development
 

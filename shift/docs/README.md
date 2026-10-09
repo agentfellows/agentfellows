@@ -3,6 +3,7 @@
 | Doc | What it's for |
 |---|---|
 | [architecture.md](architecture.md) | How the system fits together: vocabulary, parts, guarantees, trust. Start here. |
+| [scheduling-scenarios.md](scheduling-scenarios.md) | **Start here for schedules.** Every way an agent runs on time, one scenario at a time: the code, a timeline, and what the agent sees. |
 | [operations.md](operations.md) | What survives a crash or a restart, backing up and restoring, the Postgres settings that lose least, each with the test behind it. |
 | [control.md](control.md) | Pausing and resuming agents, cancelling a shift, and reading the records back, with diagrams. |
 | [waits-and-schedules.md](waits-and-schedules.md) | How an agent comes back later: waits for a signal or a time, timers, schedules, self-scheduling and its limits, with diagrams. |
