@@ -1,0 +1,28 @@
+[package]
+name = "agent-post"
+version = "0.0.0"
+description = "A durable mailbox for AI agents: addresses, inboxes, and messages that are never lost"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false # until the first tagged release
+
+[dependencies]
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+axum = "0.8"
+# SQLite, compiled in, so the server is one binary with no system library.
+rusqlite = { version = "0.37", features = ["bundled"] }
+# Times, written as RFC 3339 in UTC.
+jiff = "0.2"
+# Time-ordered identifiers for messages and threads.
+uuid = { version = "1", features = ["v7"] }
+# Keys are kept as SHA-256 hashes, made from operating-system randomness.
+sha2 = "0.10"
+getrandom = "0.3"
+# The command-line client is a client of the API, like any other.
+agent-post-client = { path = "../sdk/rust" }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json"] }

@@ -1,0 +1,53 @@
+//! The one error type the server's core returns, and its codes on the wire
+//! (RFC 0002, "Errors").
+
+use std::fmt;
+
+#[derive(Debug)]
+pub enum Error {
+    /// A field is missing, malformed, too long, or unknown.
+    Invalid(String),
+    /// No such message or address in this namespace.
+    NotFound(String),
+    UnknownRecipient(String),
+    UnknownSender(String),
+    UnknownReply(String),
+    /// The store failed. The text goes to the log, never to a caller.
+    Store(String),
+}
+
+impl Error {
+    /// The code a program acts on.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Error::Invalid(_) => "invalid",
+            Error::NotFound(_) => "not_found",
+            Error::UnknownRecipient(_) => "unknown_recipient",
+            Error::UnknownSender(_) => "unknown_sender",
+            Error::UnknownReply(_) => "unknown_reply",
+            Error::Store(_) => "internal",
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Invalid(m)
+            | Error::NotFound(m)
+            | Error::UnknownRecipient(m)
+            | Error::UnknownSender(m)
+            | Error::UnknownReply(m)
+            | Error::Store(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+// `From` lets `?` turn a SQLite error into ours.
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Error {
+        Error::Store(e.to_string())
+    }
+}

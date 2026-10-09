@@ -1,0 +1,192 @@
+//! `agent-post`: runs the server, manages keys, and is a command-line client.
+//!
+//! Server commands work on the database file directly:
+//!   agent-post init       [--db FILE]                create the database and print a key
+//!   agent-post key create [--db FILE] [--name NAME]  print another key
+//!   agent-post serve      [--db FILE] [--addr HOST:PORT]
+//!
+//! Client commands go through the API, with AGENT_POST_URL (default
+//! http://127.0.0.1:7340) and AGENT_POST_KEY:
+//!   agent-post address add ADDRESS | address list
+//!   agent-post send --from A --to B --body TEXT [--kind KIND] [--key DEDUP]
+//!                   [--thread T] [--reply-to MSG]
+//!   agent-post inbox ADDRESS [--state STATE]       list, changing nothing
+//!   agent-post fetch ADDRESS                       take new mail, marking it read
+//!   agent-post ack ADDRESS MSG...
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use agent_post::store::{DEFAULT_NAMESPACE, Store};
+use agent_post_client::{Client, Send};
+use serde_json::{Value, json};
+
+const DEFAULT_DB: &str = "agent-post.db";
+const DEFAULT_ADDR: &str = "127.0.0.1:7340";
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let result = match words.as_slice() {
+        ["init", rest @ ..] => init(rest).await,
+        ["key", "create", rest @ ..] => key_create(rest).await,
+        ["serve", rest @ ..] => serve(rest).await,
+        ["address", "add", address] => {
+            client(|c| async move { Ok(json!({ "created": c.put_address(address).await? })) }).await
+        }
+        ["address", "list"] => {
+            client(|c| async move {
+                Ok(json!(c.addresses().await?.iter().map(|a| json!({
+            "address": a.address, "unread": a.unread, "unacknowledged": a.unacknowledged
+        })).collect::<Vec<_>>()))
+            })
+            .await
+        }
+        ["send", rest @ ..] => send(rest).await,
+        ["inbox", address, rest @ ..] => {
+            let state = flag(rest, "--state");
+            client(|c| async move {
+                Ok(deliveries(
+                    &c.inbox(address, state.as_deref(), Some(500)).await?,
+                ))
+            })
+            .await
+        }
+        ["fetch", address] => {
+            client(|c| async move { Ok(deliveries(&c.fetch(address, Some(500)).await?)) }).await
+        }
+        ["ack", address, ids @ ..] if !ids.is_empty() => {
+            let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+            client(|c| async move { Ok(json!({ "acknowledged": c.ack(address, &ids).await? })) })
+                .await
+        }
+        _ => Err(USAGE.to_string()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+const USAGE: &str =
+    "usage: agent-post init | key create | serve | address add|list | send | inbox | fetch | ack
+(see the top of server/src/main.rs, or the README, for the flags)";
+
+/// The value after `name` in `args`, if given.
+fn flag(args: &[&str], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| *a == name)
+        .and_then(|i| args.get(i + 1))
+        .map(|s| s.to_string())
+}
+
+fn db_path(args: &[&str]) -> PathBuf {
+    PathBuf::from(flag(args, "--db").unwrap_or(DEFAULT_DB.to_string()))
+}
+
+async fn init(args: &[&str]) -> Result<(), String> {
+    let store = Store::open(&db_path(args)).map_err(|e| e.to_string())?;
+    store
+        .create_namespace(DEFAULT_NAMESPACE)
+        .await
+        .map_err(|e| e.to_string())?;
+    let key = store
+        .create_key(DEFAULT_NAMESPACE, "init")
+        .await
+        .map_err(|e| e.to_string())?;
+    eprintln!("Created the {DEFAULT_NAMESPACE:?} namespace. Its key, shown only now:");
+    println!("{key}");
+    Ok(())
+}
+
+async fn key_create(args: &[&str]) -> Result<(), String> {
+    let store = Store::open(&db_path(args)).map_err(|e| e.to_string())?;
+    let name = flag(args, "--name").unwrap_or("unnamed".to_string());
+    let key = store
+        .create_key(DEFAULT_NAMESPACE, &name)
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("{key}");
+    Ok(())
+}
+
+async fn serve(args: &[&str]) -> Result<(), String> {
+    let path = db_path(args);
+    let store = Store::open(&path).map_err(|e| e.to_string())?;
+    let addr = flag(args, "--addr").unwrap_or(DEFAULT_ADDR.to_string());
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .map_err(|e| format!("listen on {addr}: {e}"))?;
+    eprintln!(
+        "agent-post: serving on http://{addr}, database {}",
+        path.display()
+    );
+    axum::serve(listener, agent_post::api::router(store))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn send(args: &[&str]) -> Result<(), String> {
+    let need = |name: &str| flag(args, name).ok_or(format!("send needs {name}"));
+    let (from, to, body) = (need("--from")?, need("--to")?, need("--body")?);
+    let kind = flag(args, "--kind").unwrap_or("note".to_string());
+    // Without a key, a fresh one per call: retrying the command sends again.
+    let dedup = flag(args, "--key")
+        .unwrap_or_else(|| format!("cli-{}-{}", std::process::id(), now_nanos()));
+    let mut message = Send::new(&dedup, &from, &to, &kind, &body);
+    if let Some(thread) = flag(args, "--thread") {
+        message = message.thread(&thread);
+    }
+    if let Some(reply) = flag(args, "--reply-to") {
+        message = message.in_reply_to(&reply);
+    }
+    client(|c| async move {
+        let sent = c.send(&message).await?;
+        Ok(json!({ "id": sent.message.id, "thread": sent.message.thread, "hops": sent.message.hops, "duplicate": sent.duplicate }))
+    })
+    .await
+}
+
+fn now_nanos() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn deliveries(list: &[agent_post_client::Delivery]) -> Value {
+    json!(list
+        .iter()
+        .map(|d| json!({
+            "id": d.message.id, "state": d.state, "from": d.message.sender, "thread": d.message.thread,
+            "kind": d.message.kind, "body": d.message.body, "accepted_at": d.message.accepted_at
+        }))
+        .collect::<Vec<_>>())
+}
+
+/// Runs a client call with the environment's server and key, and prints its
+/// result as JSON.
+async fn client<F, Fut>(call: F) -> Result<(), String>
+where
+    F: FnOnce(Client) -> Fut,
+    Fut: std::future::Future<Output = Result<Value, agent_post_client::Error>>,
+{
+    let url = std::env::var("AGENT_POST_URL").unwrap_or(format!("http://{DEFAULT_ADDR}"));
+    let key = std::env::var("AGENT_POST_KEY")
+        .map_err(|_| "set AGENT_POST_KEY to a key from `agent-post init`".to_string())?;
+    let value = call(Client::new(&url, &key))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&value).unwrap_or_default()
+    );
+    Ok(())
+}

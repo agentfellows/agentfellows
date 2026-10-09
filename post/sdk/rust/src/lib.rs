@@ -1,0 +1,318 @@
+//! Rust client for agent-post, a durable mailbox for AI agents.
+//!
+//! Every call is one request to the server's HTTP API (RFC 0002 in the
+//! repository's `docs/`). **Not ready for use:** the API will change before
+//! the first tagged release.
+//!
+//! ```no_run
+//! # async fn example() -> Result<(), agent_post_client::Error> {
+//! use agent_post_client::{Client, Send};
+//!
+//! let post = Client::new("http://127.0.0.1:7340", "ap_...");
+//! post.put_address("planner-1").await?;
+//! post.put_address("writer-2").await?;
+//! post.send(&Send::new("release-notes-0.5", "planner-1", "writer-2", "request", "Draft the notes.")).await?;
+//! for delivery in post.fetch("writer-2", None).await? {
+//!     println!("{}: {}", delivery.message.sender, delivery.message.body);
+//!     post.ack("writer-2", &[delivery.message.id]).await?;
+//! }
+//! # Ok(())
+//! # }
+//! ```
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+/// A client for one server and one key. Cloning is cheap: clones share
+/// their connections.
+#[derive(Clone)]
+pub struct Client {
+    base: String,
+    key: String,
+    http: reqwest::Client,
+}
+
+/// What can go wrong: the server answered with an error, or it could not be
+/// reached or understood.
+#[derive(Debug)]
+pub enum Error {
+    /// The server refused or failed the request. `code` is one of RFC 0002's
+    /// error codes, such as `unknown_recipient`.
+    Api {
+        status: u16,
+        code: String,
+        message: String,
+    },
+    /// No answer, or an answer that was not what the API promises.
+    Transport(String),
+}
+
+impl Error {
+    /// The API's error code, if the server answered with one.
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Error::Api { code, .. } => Some(code),
+            Error::Transport(_) => None,
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Api {
+                status,
+                code,
+                message,
+            } => write!(f, "agent-post: {code} ({status}): {message}"),
+            Error::Transport(e) => write!(f, "agent-post: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<reqwest::Error> for Error {
+    fn from(e: reqwest::Error) -> Error {
+        Error::Transport(e.to_string())
+    }
+}
+
+/// A message as the server returns it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Message {
+    pub id: String,
+    pub sender: String,
+    pub recipient: String,
+    pub thread: String,
+    pub kind: String,
+    pub body: String,
+    pub in_reply_to: Option<String>,
+    pub labels: Option<Map<String, Value>>,
+    pub hops: i64,
+    pub accepted_at: String,
+}
+
+/// One message in one inbox, with its state: `delivered`, `read` or
+/// `acknowledged`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Delivery {
+    pub message: Message,
+    pub state: String,
+    pub delivered_at: String,
+    pub read_at: Option<String>,
+    pub acknowledged_at: Option<String>,
+}
+
+/// A delivery of a message, as [`Client::message`] lists them.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Recipient {
+    pub address: String,
+    pub state: String,
+    pub delivered_at: String,
+    pub read_at: Option<String>,
+    pub acknowledged_at: Option<String>,
+}
+
+/// An address and how much mail waits for it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AddressInfo {
+    pub address: String,
+    pub created_at: String,
+    pub unread: i64,
+    pub unacknowledged: i64,
+}
+
+/// What a send returned: the message, and whether it had been sent before
+/// with the same deduplication key.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Sent {
+    pub message: Message,
+    pub duplicate: bool,
+}
+
+/// A message to send. Build one with [`Send::new`], then set what else it
+/// needs.
+#[derive(Clone, Debug, Serialize)]
+pub struct Send {
+    pub dedup_key: String,
+    pub sender: String,
+    pub recipient: String,
+    pub kind: String,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_reply_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Map<String, Value>>,
+}
+
+impl Send {
+    /// A message with its required fields. The deduplication key makes a
+    /// retried send harmless: choose one that names this message, not this
+    /// attempt.
+    pub fn new(dedup_key: &str, sender: &str, recipient: &str, kind: &str, body: &str) -> Send {
+        Send {
+            dedup_key: dedup_key.to_string(),
+            sender: sender.to_string(),
+            recipient: recipient.to_string(),
+            kind: kind.to_string(),
+            body: body.to_string(),
+            thread: None,
+            in_reply_to: None,
+            labels: None,
+        }
+    }
+
+    pub fn thread(mut self, thread: &str) -> Send {
+        self.thread = Some(thread.to_string());
+        self
+    }
+
+    pub fn in_reply_to(mut self, id: &str) -> Send {
+        self.in_reply_to = Some(id.to_string());
+        self
+    }
+
+    pub fn labels(mut self, labels: Map<String, Value>) -> Send {
+        self.labels = Some(labels);
+        self
+    }
+}
+
+impl Client {
+    /// A client for the server at `base` (such as `http://127.0.0.1:7340`),
+    /// using `key` for every request.
+    pub fn new(base: &str, key: &str) -> Client {
+        Client {
+            base: base.trim_end_matches('/').to_string(),
+            key: key.to_string(),
+            http: reqwest::Client::new(),
+        }
+    }
+
+    /// Whether the server is up. Needs no key.
+    pub async fn health(&self) -> Result<(), Error> {
+        let response = self
+            .http
+            .get(format!("{}/v1/health", self.base))
+            .send()
+            .await?;
+        answer::<Value>(response).await.map(|_| ())
+    }
+
+    /// Creates an address. Returns whether it was new.
+    pub async fn put_address(&self, address: &str) -> Result<bool, Error> {
+        let v: Value = self
+            .call(
+                reqwest::Method::PUT,
+                &format!("/v1/addresses/{address}"),
+                None,
+            )
+            .await?;
+        Ok(v["created"].as_bool().unwrap_or(false))
+    }
+
+    pub async fn addresses(&self) -> Result<Vec<AddressInfo>, Error> {
+        let v: Value = self
+            .call(reqwest::Method::GET, "/v1/addresses", None)
+            .await?;
+        field(v, "addresses")
+    }
+
+    pub async fn send(&self, message: &Send) -> Result<Sent, Error> {
+        let body = serde_json::to_value(message).map_err(|e| Error::Transport(e.to_string()))?;
+        self.call(reqwest::Method::POST, "/v1/messages", Some(body))
+            .await
+    }
+
+    /// A message, with every delivery of it.
+    pub async fn message(&self, id: &str) -> Result<(Message, Vec<Recipient>), Error> {
+        let v: Value = self
+            .call(reqwest::Method::GET, &format!("/v1/messages/{id}"), None)
+            .await?;
+        let message = field(v.clone(), "message")?;
+        Ok((message, field(v, "deliveries")?))
+    }
+
+    /// Takes the address's new mail, oldest first, and marks it read. A run
+    /// calls this at its start. `limit` defaults to 50.
+    pub async fn fetch(&self, address: &str, limit: Option<i64>) -> Result<Vec<Delivery>, Error> {
+        let body = json!({ "limit": limit.unwrap_or(50) });
+        let path = format!("/v1/addresses/{address}/inbox/fetch");
+        let v: Value = self.call(reqwest::Method::POST, &path, Some(body)).await?;
+        field(v, "deliveries")
+    }
+
+    /// Lists the inbox without changing it. `state` is `delivered`, `read`,
+    /// `acknowledged`, or `None` for all three.
+    pub async fn inbox(
+        &self,
+        address: &str,
+        state: Option<&str>,
+        limit: Option<i64>,
+    ) -> Result<Vec<Delivery>, Error> {
+        let mut path = format!(
+            "/v1/addresses/{address}/inbox?limit={}",
+            limit.unwrap_or(50)
+        );
+        if let Some(state) = state {
+            path.push_str(&format!("&state={state}"));
+        }
+        let v: Value = self.call(reqwest::Method::GET, &path, None).await?;
+        field(v, "deliveries")
+    }
+
+    /// Marks deliveries acknowledged. Returns how many changed; repeating
+    /// it is harmless.
+    ///
+    /// `ids` can be `&[String]` or `&[&str]`: `AsRef<str>` accepts either.
+    pub async fn ack<S: AsRef<str>>(&self, address: &str, ids: &[S]) -> Result<u64, Error> {
+        let ids: Vec<&str> = ids.iter().map(|id| id.as_ref()).collect();
+        let path = format!("/v1/addresses/{address}/inbox/ack");
+        let v: Value = self
+            .call(reqwest::Method::POST, &path, Some(json!({ "ids": ids })))
+            .await?;
+        Ok(v["acknowledged"].as_u64().unwrap_or(0))
+    }
+
+    async fn call<T: for<'de> Deserialize<'de>>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<T, Error> {
+        let mut request = self
+            .http
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(&self.key);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        answer(request.send().await?).await
+    }
+}
+
+/// Reads an answer: the value on success, the API's error otherwise.
+async fn answer<T: for<'de> Deserialize<'de>>(response: reqwest::Response) -> Result<T, Error> {
+    let status = response.status();
+    let text = response.text().await?;
+    if status.is_success() {
+        return serde_json::from_str(&text).map_err(|e| Error::Transport(format!("answer: {e}")));
+    }
+    let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Err(Error::Api {
+        status: status.as_u16(),
+        code: v["error"]["code"].as_str().unwrap_or("unknown").to_string(),
+        message: v["error"]["message"].as_str().unwrap_or(&text).to_string(),
+    })
+}
+
+/// One field of an answer, as a typed value.
+fn field<T: for<'de> Deserialize<'de>>(mut v: Value, name: &str) -> Result<T, Error> {
+    serde_json::from_value(v[name].take())
+        .map_err(|e| Error::Transport(format!("answer's {name}: {e}")))
+}
