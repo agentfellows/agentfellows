@@ -81,6 +81,25 @@ A message with `in_reply_to` joins the thread of the message it answers, unless 
 
 `GET /v1/threads/{thread}` returns a thread in the order its messages were accepted, and every inbox is in that order too: forty concurrent sends into one thread came back in the same order from the thread and from each member's inbox.
 
+## Limits: no loops, no floods, one wake per burst
+
+```mermaid
+flowchart LR
+    send["a send"] --> dedup{"repeat of an<br/>accepted key?"}
+    dedup -- yes --> first["the first message, 200"]
+    dedup -- no --> hops{"hop count<br/>over the limit?"}
+    hops -- yes --> h["422 hop_limit_exceeded"]
+    hops -- no --> rates{"sender, pair or thread<br/>over its rate?"}
+    rates -- yes --> r["429 rate_limited<br/>Retry-After"]
+    rates -- no --> store["stored, delivered,<br/>joins the open wake"]
+```
+
+- **A thread is one chain.** A reply is one hop further than what it answers, and so is a fresh message in a thread that already has messages, so a new message cannot reset the count. Two test agents answering each other for ever were stopped after hops 0 to 20, the default limit.
+- **Rate limits** count the last 60 seconds of accepted messages from a sender (120), from a sender to one recipient (30), and in a thread (60). A refusal says when to retry.
+- **Wakes.** Each delivery joins its address's open wake or opens one, due 2 seconds later (the namespace's `wake_window_ms`). The server emits each wake once, with how many deliveries it covers: ten deliveries spread over 400 milliseconds made one wake. `GET /v1/wakes?after=ID` lists them; M4 sends them to the application.
+
+`GET` and `PUT /v1/limits` read and change a namespace's limits; each namespace starts with the defaults above.
+
 ## Try it
 
 ```sh
@@ -106,6 +125,6 @@ curl -s -X POST localhost:7340/v1/messages -H "Authorization: Bearer $AGENT_POST
 
 ## What it does not do yet
 
-- **Limits** (hop limit, rate limits, wake coalescing) in M3, **the hook, wakes and the MCP server** in M4, **Postgres** in M5.
-- **Wakes:** nothing tells an application that mail arrived yet. Until M4, the recipient's run fetches at its start.
+- **The hook, wakes over the network and the MCP server** come in M4, **Postgres** in M5.
+- **Wakes over the network:** wakes are coalesced and listed (`GET /v1/wakes`) but not yet pushed to the application. That is M4.
 - **Keys per address:** a namespace key can send as any address in the namespace (RFC 0001). Keys for one address come in M4.

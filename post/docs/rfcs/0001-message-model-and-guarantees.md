@@ -98,11 +98,11 @@ A send can be refused by a limit or by the application's hook. A refusal stores 
 
 ## Open questions
 
-- **Should a reply's hop count come only from `in_reply_to`?** A sender could start a fresh message instead of replying, resetting the count. Recommendation: also count hops per thread, so a new message in the same thread continues the chain.
+- ~~Should a reply's hop count come only from `in_reply_to`?~~ Decided on 2026-10-09 in [RFC 0003](0003-limits.md): a thread is one chain, so a fresh message in a thread is one hop further than anything already in it.
 - **Retention.** How long are acknowledged messages kept? Recommendation: configurable per namespace, with no deletion by default when self-hosted.
 - **Body size.** Recommendation: a modest fixed limit, with large content passed by reference in labels.
 - **Editing or recalling a message.** Recommendation: not supported. A message is a record.
 
 ## Implementation status
 
-Built in [M1](../milestones/m1-core.md) on 2026-10-09: namespaces, addresses, messages and deliveries, send with a deduplication key, read, acknowledge, guarantees 1 (durable) and 2 (idempotent), and hop counts from `in_reply_to`. Built in [M2](../milestones/m2-channels-and-threads.md): channels with fan-out to one delivery per member (not the sender) in the message's transaction, and guarantee 3 (ordered per thread). Planned: limits ([M3](../milestones/m3-limits.md)), wakes ([M4](../milestones/m4-hooks-and-mcp.md)). The `expired` state and retention are not built.
+Built in [M1](../milestones/m1-core.md) on 2026-10-09: namespaces, addresses, messages and deliveries, send with a deduplication key, read, acknowledge, guarantees 1 (durable) and 2 (idempotent), and hop counts from `in_reply_to`. Built in [M2](../milestones/m2-channels-and-threads.md): channels with fan-out to one delivery per member (not the sender) in the message's transaction, and guarantee 3 (ordered per thread). Built in [M3](../milestones/m3-limits.md): guarantee 5 (bounded chains) and the rate limits ([RFC 0003](0003-limits.md)), and wakes coalesced and recorded. Planned: wakes delivered over the network ([M4](../milestones/m4-hooks-and-mcp.md)). The `expired` state and retention are not built.
