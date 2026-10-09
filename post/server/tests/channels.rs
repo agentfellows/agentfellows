@@ -31,7 +31,7 @@ async fn team(post: &Client, n: usize) -> Vec<String> {
 /// ten deliveries, under concurrent sends.
 #[tokio::test]
 async fn a_channel_of_ten_gets_ten_deliveries_per_message_under_concurrent_sends() {
-    let scratch = Scratch::new("fanout");
+    let scratch = Scratch::new("fanout").await;
     let local = Local::start(&scratch).await;
     let post = local.client();
     let members = team(&post, 10).await;
@@ -67,14 +67,14 @@ async fn a_channel_of_ten_gets_ten_deliveries_per_message_under_concurrent_sends
             "{member}"
         );
     }
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: a member added after a message was sent does not receive
 /// it. A member removed keeps what it already has.
 #[tokio::test]
 async fn membership_counts_at_the_moment_of_sending() {
-    let scratch = Scratch::new("membership");
+    let scratch = Scratch::new("membership").await;
     let local = Local::start(&scratch).await;
     let post = local.client();
     team(&post, 2).await;
@@ -105,14 +105,14 @@ async fn membership_counts_at_the_moment_of_sending() {
     );
     let channel = post.channel("team").await.unwrap();
     assert_eq!(channel.members, ["late", "member-0"]);
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: each member's delivery state is independent of the
 /// others'.
 #[tokio::test]
 async fn each_members_delivery_has_its_own_state() {
-    let scratch = Scratch::new("independent");
+    let scratch = Scratch::new("independent").await;
     let local = Local::start(&scratch).await;
     let post = local.client();
     team(&post, 3).await;
@@ -138,7 +138,7 @@ async fn each_members_delivery_has_its_own_state() {
             ("member-2", "delivered")
         ]
     );
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: messages in one thread are returned in the order they
@@ -146,7 +146,7 @@ async fn each_members_delivery_has_its_own_state() {
 /// recipient's inbox.
 #[tokio::test]
 async fn a_thread_keeps_the_order_messages_were_accepted_in() {
-    let scratch = Scratch::new("threads");
+    let scratch = Scratch::new("threads").await;
     let local = Local::start(&scratch).await;
     let post = local.client();
     team(&post, 3).await;
@@ -199,14 +199,14 @@ async fn a_thread_keeps_the_order_messages_were_accepted_in() {
         assert!(inbox.iter().all(|id| thread_ids.contains(id)));
     }
     assert_eq!(code(post.thread("no-such-thread", None).await), "not_found");
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Addresses and channels share names, so a recipient is never ambiguous,
 /// and the sender of a channel message does not get it back.
 #[tokio::test]
 async fn names_are_shared_and_a_sender_does_not_mail_itself() {
-    let scratch = Scratch::new("names");
+    let scratch = Scratch::new("names").await;
     let local = Local::start(&scratch).await;
     let post = local.client();
     team(&post, 2).await;
@@ -243,5 +243,5 @@ async fn names_are_shared_and_a_sender_does_not_mail_itself() {
         "a channel cannot send"
     );
     assert_eq!(post.channels().await.unwrap().len(), 1);
-    scratch.remove();
+    scratch.remove().await;
 }

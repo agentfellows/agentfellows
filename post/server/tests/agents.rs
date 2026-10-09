@@ -75,7 +75,7 @@ impl Mcp {
 /// can read and acknowledge its own inbox and send as itself.
 #[tokio::test]
 async fn an_agent_reads_acknowledges_and_sends_through_mcp() {
-    let scratch = Scratch::new("mcp");
+    let scratch = Scratch::new("mcp").await;
     let (local, post) = setup(&scratch).await;
     let key = post.create_key("writer-2").await.unwrap();
     let sent = post
@@ -149,7 +149,7 @@ async fn an_agent_reads_acknowledges_and_sends_through_mcp() {
         refusal.as_str().unwrap().starts_with("unknown_recipient"),
         "{refusal}"
     );
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// The error code of a call that must fail.
@@ -162,7 +162,7 @@ fn code<T: std::fmt::Debug>(result: Result<T, agent_post_client::Error>) -> Stri
 /// threads is its own mail.
 #[tokio::test]
 async fn a_key_for_one_address_reaches_only_that_address() {
-    let scratch = Scratch::new("scoped");
+    let scratch = Scratch::new("scoped").await;
     let (local, post) = setup(&scratch).await;
     let key = post.create_key("writer-2").await.unwrap();
     let writer = Client::new(&local.url, &key);
@@ -215,13 +215,13 @@ async fn a_key_for_one_address_reaches_only_that_address() {
         .raw(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
         .await;
     assert_eq!(answer.status().as_u16(), 403);
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// The MCP transport's edges: notifications, GET, malformed calls.
 #[tokio::test]
 async fn the_mcp_transport_answers_as_json_rpc() {
-    let scratch = Scratch::new("rpc");
+    let scratch = Scratch::new("rpc").await;
     let (local, post) = setup(&scratch).await;
     let key = post.create_key("writer-2").await.unwrap();
     let mut mcp = Mcp::new(&local, &key);
@@ -274,5 +274,5 @@ async fn the_mcp_transport_answers_as_json_rpc() {
         .await
         .unwrap();
     assert_eq!(not_json["error"]["code"], -32700);
-    scratch.remove();
+    scratch.remove().await;
 }

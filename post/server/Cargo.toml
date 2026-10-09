@@ -14,6 +14,10 @@ serde_json.workspace = true
 axum = "0.8"
 # SQLite, compiled in, so the server is one binary with no system library.
 rusqlite = { version = "0.37", features = ["bundled"] }
+# Postgres, for several server processes on one database (RFC 0006).
+tokio-postgres = "0.7"
+# The buffer type tokio-postgres writes parameters into.
+bytes = "1"
 # Times, written as RFC 3339 in UTC.
 jiff = "0.2"
 # Time-ordered identifiers for messages and threads.

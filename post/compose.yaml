@@ -1,0 +1,16 @@
+# Postgres for running the tests on the Postgres store (RFC 0006):
+#   docker compose up -d --wait
+#   AGENT_POST_TEST_POSTGRES=postgres://postgres:postgres@127.0.0.1:5435/postgres cargo test
+# SQLite needs nothing: without that variable the tests use SQLite files.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:5435:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30

@@ -21,7 +21,6 @@
 //!   agent-post fetch ADDRESS                       take new mail, marking it read
 //!   agent-post ack ADDRESS MSG...
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use agent_post::store::{DEFAULT_NAMESPACE, Store};
@@ -127,12 +126,26 @@ fn flag(args: &[&str], name: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-fn db_path(args: &[&str]) -> PathBuf {
-    PathBuf::from(flag(args, "--db").unwrap_or(DEFAULT_DB.to_string()))
+/// The database for a log line: a Postgres URL without its password.
+fn describe(location: &str) -> String {
+    match location.split_once('@') {
+        Some((_, host)) if location.starts_with("postgres") => format!("postgres://…@{host}"),
+        _ => location.to_string(),
+    }
+}
+
+/// The database: a SQLite file's path, or a `postgres://` URL (RFC 0006).
+/// `--db`, else `AGENT_POST_DB`, else `agent-post.db`.
+fn db_path(args: &[&str]) -> String {
+    flag(args, "--db")
+        .or_else(|| std::env::var("AGENT_POST_DB").ok())
+        .unwrap_or(DEFAULT_DB.to_string())
 }
 
 async fn init(args: &[&str]) -> Result<(), String> {
-    let store = Store::open(&db_path(args)).map_err(|e| e.to_string())?;
+    let store = Store::open(&db_path(args))
+        .await
+        .map_err(|e| e.to_string())?;
     store
         .create_namespace(DEFAULT_NAMESPACE)
         .await
@@ -147,7 +160,9 @@ async fn init(args: &[&str]) -> Result<(), String> {
 }
 
 async fn key_create(args: &[&str]) -> Result<(), String> {
-    let store = Store::open(&db_path(args)).map_err(|e| e.to_string())?;
+    let store = Store::open(&db_path(args))
+        .await
+        .map_err(|e| e.to_string())?;
     let name = flag(args, "--name").unwrap_or("unnamed".to_string());
     let key = match flag(args, "--address") {
         Some(address) => {
@@ -164,14 +179,14 @@ async fn key_create(args: &[&str]) -> Result<(), String> {
 
 async fn serve(args: &[&str]) -> Result<(), String> {
     let path = db_path(args);
-    let store = Store::open(&path).map_err(|e| e.to_string())?;
+    let store = Store::open(&path).await.map_err(|e| e.to_string())?;
     let addr = flag(args, "--addr").unwrap_or(DEFAULT_ADDR.to_string());
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .map_err(|e| format!("listen on {addr}: {e}"))?;
     eprintln!(
         "agent-post: serving on http://{addr}, database {}",
-        path.display()
+        describe(&path)
     );
     agent_post::server::serve(store, listener, async {
         let _ = tokio::signal::ctrl_c().await;

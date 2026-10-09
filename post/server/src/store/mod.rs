@@ -1,9 +1,10 @@
 //! Durable state (ADR 0005). Every query is scoped to one namespace.
 //!
-//! M1 has the SQLite store only. SQLite's API blocks, so each call runs on
-//! tokio's blocking threads (`spawn_blocking`), one at a time through a
-//! mutex: SQLite has one writer anyway, and this keeps every send a single
-//! serial transaction.
+//! The database is SQLite or Postgres (RFC 0006), behind `db::Db`, so each
+//! query is written once. Each call runs on tokio's blocking threads
+//! (`spawn_blocking`), one at a time per process through a mutex: SQLite has
+//! one writer anyway, and this keeps every send a single serial
+//! transaction. Several processes can share one Postgres database.
 //!
 //! The store is split by topic: `schema` (the tables and migrating them),
 //! `addresses`, `channels`, `messages` (send, read, acknowledge), `limits`
@@ -12,17 +13,18 @@
 
 mod addresses;
 mod channels;
+pub(crate) mod db;
 mod hooks;
 mod limits;
 mod messages;
 mod schema;
 mod wakes;
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
+
+use db::{Db, params};
 
 use crate::Error;
 use crate::model::{Caller, now};
@@ -35,31 +37,31 @@ pub use hooks::Outgoing;
 /// The store. Cloning is cheap: clones share one connection.
 #[derive(Clone)]
 pub struct Store {
-    conn: Arc<Mutex<Connection>>,
+    conn: Arc<Mutex<Db>>,
 }
 
 impl Store {
-    /// Opens (or creates) the database file and brings its schema up to date.
-    pub fn open(path: &Path) -> Result<Store, Error> {
-        let mut conn = Connection::open(path)?;
-        // WAL lets reads proceed beside a write. synchronous = FULL makes a
-        // commit wait for the disk, so a send that returned survives even the
-        // machine losing power, not only the process dying.
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        schema::migrate(&mut conn)?;
+    /// Opens the database, a SQLite file's path or a `postgres://` URL, and
+    /// brings its schema up to date.
+    pub async fn open(location: &str) -> Result<Store, Error> {
+        let location = location.to_string();
+        let db = tokio::task::spawn_blocking(move || {
+            let mut db = Db::open(&location)?;
+            schema::migrate(&mut db)?;
+            Ok::<Db, Error>(db)
+        })
+        .await
+        .map_err(|e| Error::Store(format!("store task: {e}")))??;
         Ok(Store {
-            conn: Arc::new(Mutex::new(conn)),
+            conn: Arc::new(Mutex::new(db)),
         })
     }
 
-    /// Runs `f` with the connection on a blocking thread.
+    /// Runs `f` with the database on a blocking thread.
     async fn with<T, F>(&self, f: F) -> Result<T, Error>
     where
         T: Send + 'static,
-        F: FnOnce(&mut Connection) -> Result<T, Error> + Send + 'static,
+        F: FnOnce(&mut Db) -> Result<T, Error> + Send + 'static,
     {
         let conn = self.conn.clone();
         tokio::task::spawn_blocking(move || {
@@ -75,8 +77,8 @@ impl Store {
     /// Creates a namespace if it does not exist.
     pub async fn create_namespace(&self, namespace: &str) -> Result<(), Error> {
         let namespace = namespace.to_string();
-        self.with(move |c| {
-            c.execute(
+        self.with(move |db| {
+            db.execute(
                 "INSERT INTO namespaces (id, created_at) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
                 params![namespace, now()],
             )?;
@@ -90,8 +92,8 @@ impl Store {
     pub async fn create_key(&self, namespace: &str, name: &str) -> Result<String, Error> {
         let key = new_key()?;
         let (namespace, name, hash) = (namespace.to_string(), name.to_string(), hash(&key));
-        self.with(move |c| {
-            c.execute(
+        self.with(move |db| {
+            db.execute(
                 "INSERT INTO api_keys (hash, namespace, name, created_at) VALUES (?1, ?2, ?3, ?4)",
                 params![hash, namespace, name, now()],
             )?;
@@ -115,9 +117,9 @@ impl Store {
             name.to_string(),
             hash(&key),
         );
-        self.with(move |c| {
-            addresses::known_address(c, &namespace, &address)?;
-            c.execute(
+        self.with(move |db| {
+            addresses::known_address(db, &namespace, &address)?;
+            db.execute(
                 "INSERT INTO api_keys (hash, namespace, name, created_at, address) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![hash, namespace, name, now(), address],
             )?;
@@ -131,18 +133,18 @@ impl Store {
     /// it is good for one address only.
     pub async fn caller_for(&self, key: &str) -> Result<Option<Caller>, Error> {
         let hash = hash(key);
-        self.with(move |c| {
-            Ok(c.query_row(
+        self.with(move |db| {
+            let row = db.query_opt(
                 "SELECT namespace, address FROM api_keys WHERE hash = ?1 AND revoked_at IS NULL",
                 params![hash],
-                |r| {
-                    Ok(Caller {
-                        namespace: r.get(0)?,
-                        address: r.get(1)?,
-                    })
-                },
-            )
-            .optional()?)
+            )?;
+            row.map(|r| {
+                Ok(Caller {
+                    namespace: r.text(0)?,
+                    address: r.opt_text(1)?,
+                })
+            })
+            .transpose()
         })
         .await
     }

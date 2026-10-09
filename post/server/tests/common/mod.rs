@@ -4,37 +4,80 @@
 
 #![allow(dead_code)] // each test file uses a different part of this module
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use agent_post::store::{DEFAULT_NAMESPACE, Store};
 use agent_post_client::Client;
 
-/// A directory of the test's own, removed when the test passes.
+/// A directory and a database of the test's own, removed when the test
+/// passes. The database is a SQLite file in the directory, or, with
+/// `AGENT_POST_TEST_POSTGRES` set to a Postgres superuser's URL, a fresh
+/// Postgres database (RFC 0006): the same tests run on both.
 pub struct Scratch {
     pub dir: PathBuf,
+    database: String,
+    postgres: Option<(String, String)>,
 }
 
 impl Scratch {
-    pub fn new(name: &str) -> Scratch {
+    pub async fn new(name: &str) -> Scratch {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir =
-            std::env::temp_dir().join(format!("agent-post-{name}-{}-{nanos}", std::process::id()));
+        let tag = format!("{name}-{}-{nanos}", std::process::id());
+        let dir = std::env::temp_dir().join(format!("agent-post-{tag}"));
         std::fs::create_dir_all(&dir).unwrap();
-        Scratch { dir }
+        match std::env::var("AGENT_POST_TEST_POSTGRES") {
+            Ok(admin) => {
+                let db = format!("ap_{}", tag.replace('-', "_"));
+                admin_sql(&admin, &format!("CREATE DATABASE {db}")).await;
+                let (head, _) = admin.rsplit_once('/').expect("a URL ending in /database");
+                Scratch {
+                    dir,
+                    database: format!("{head}/{db}"),
+                    postgres: Some((admin, db)),
+                }
+            }
+            Err(_) => Scratch {
+                database: dir.join("agent-post.db").to_string_lossy().into_owned(),
+                dir,
+                postgres: None,
+            },
+        }
     }
 
-    pub fn db(&self) -> PathBuf {
-        self.dir.join("agent-post.db")
+    /// The database's location: a file path or a `postgres://` URL.
+    pub fn db(&self) -> String {
+        self.database.clone()
     }
 
-    pub fn remove(self) {
+    pub fn is_postgres(&self) -> bool {
+        self.postgres.is_some()
+    }
+
+    pub async fn remove(self) {
         let _ = std::fs::remove_dir_all(&self.dir);
+        if let Some((admin, db)) = self.postgres {
+            admin_sql(
+                &admin,
+                &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"),
+            )
+            .await;
+        }
     }
+}
+
+async fn admin_sql(admin: &str, sql: &str) {
+    let (client, connection) = tokio_postgres::connect(admin, tokio_postgres::NoTls)
+        .await
+        .unwrap_or_else(|e| {
+            panic!("connect {admin}: {e}\nStart Postgres with: docker compose up -d --wait")
+        });
+    tokio::spawn(connection);
+    client.batch_execute(sql).await.unwrap();
 }
 
 /// A server in this process on a free port, with the default namespace and
@@ -48,7 +91,7 @@ pub struct Local {
 
 impl Local {
     pub async fn start(scratch: &Scratch) -> Local {
-        let store = Store::open(&scratch.db()).unwrap();
+        let store = Store::open(&scratch.db()).await.unwrap();
         store.create_namespace(DEFAULT_NAMESPACE).await.unwrap();
         let key = store.create_key(DEFAULT_NAMESPACE, "test").await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -73,10 +116,9 @@ pub fn binary() -> &'static str {
 }
 
 /// `agent-post init` on a database, returning the key it printed.
-pub fn init(db: &Path) -> String {
+pub fn init(db: &str) -> String {
     let out = Command::new(binary())
-        .args(["init", "--db"])
-        .arg(db)
+        .args(["init", "--db", db])
         .output()
         .unwrap();
     assert!(
@@ -103,11 +145,10 @@ pub struct Process {
 }
 
 impl Process {
-    pub async fn serve(db: &Path, port: u16) -> Process {
+    pub async fn serve(db: &str, port: u16) -> Process {
         let addr = format!("127.0.0.1:{port}");
         let child = Command::new(binary())
-            .args(["serve", "--addr", &addr, "--db"])
-            .arg(db)
+            .args(["serve", "--addr", &addr, "--db", db])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()

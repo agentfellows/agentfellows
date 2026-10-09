@@ -122,7 +122,7 @@ async fn until<F: FnMut() -> bool>(what: &str, mut cond: F) {
 /// application's reason. Every call is signed.
 #[tokio::test]
 async fn the_hook_decides_each_delivery_and_its_calls_are_signed() {
-    let scratch = Scratch::new("hook");
+    let scratch = Scratch::new("hook").await;
     let (_local, post) = setup(&scratch).await;
     let app = Application::start().await;
     let hooks = post
@@ -193,14 +193,14 @@ async fn the_hook_decides_each_delivery_and_its_calls_are_signed() {
         .unwrap();
     assert!(again.duplicate);
     assert_eq!(app.hook_calls.lock().unwrap().len(), 2);
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: with the hook unreachable, sends are refused with
 /// `hook_unavailable`; so are answers that are not a clear yes or no.
 #[tokio::test]
 async fn an_unreachable_or_broken_hook_refuses_the_send() {
-    let scratch = Scratch::new("hook-down");
+    let scratch = Scratch::new("hook-down").await;
     let (_local, post) = setup(&scratch).await;
     // A port nothing listens on.
     let closed = format!("http://127.0.0.1:{}/hook", common::free_port());
@@ -227,14 +227,14 @@ async fn an_unreachable_or_broken_hook_refuses_the_send() {
     post.send(&Send::new("k-3", "planner-1", "writer-2", "note", "x"))
         .await
         .unwrap();
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: labels set on send are returned unchanged on read, with
 /// the hook in the way too.
 #[tokio::test]
 async fn labels_come_back_unchanged() {
-    let scratch = Scratch::new("labels");
+    let scratch = Scratch::new("labels").await;
     let (_local, post) = setup(&scratch).await;
     let app = Application::start().await;
     post.set_hooks(Some(&format!("{}/hook", app.url)), None)
@@ -253,14 +253,14 @@ async fn labels_come_back_unchanged() {
     assert_eq!(fetched[0].message.labels.as_ref(), Some(&labels));
     let hook_saw: Value = serde_json::from_str(&app.hook_calls.lock().unwrap()[0].1).unwrap();
     assert_eq!(hook_saw["message"]["labels"], Value::Object(labels));
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: a wake webhook is signed, and a receiver can verify the
 /// signature. One the application does not take is tried again.
 #[tokio::test]
 async fn wakes_are_posted_signed_and_tried_again() {
-    let scratch = Scratch::new("webhook");
+    let scratch = Scratch::new("webhook").await;
     let (_local, post) = setup(&scratch).await;
     let app = Application::start().await;
     *app.fail_wakes.lock().unwrap() = 1;
@@ -303,14 +303,14 @@ async fn wakes_are_posted_signed_and_tried_again() {
         1,
         "taken once, not posted again"
     );
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Wakes on the long-lived connection: each as it is emitted, and the ones
 /// missed after reconnecting with Last-Event-ID.
 #[tokio::test]
 async fn the_wake_stream_sends_each_wake_and_catches_up() {
-    let scratch = Scratch::new("stream");
+    let scratch = Scratch::new("stream").await;
     let (local, post) = setup(&scratch).await;
     let mut limits = post.limits().await.unwrap();
     limits.wake_window_ms = 100;
@@ -355,7 +355,7 @@ async fn the_wake_stream_sends_each_wake_and_catches_up() {
         (Some("editor-3"), Some("writer-2"))
     );
     assert!(a["wake"]["id"].as_i64().unwrap() > first_id);
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Reads the stream until the next `wake` event, and returns its data.

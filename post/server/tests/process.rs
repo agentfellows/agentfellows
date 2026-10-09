@@ -13,7 +13,7 @@ use common::{Process, Scratch, binary, free_port, init};
 /// server is one binary with one SQLite database.
 #[tokio::test]
 async fn a_send_that_returned_survives_a_kill() {
-    let scratch = Scratch::new("kill");
+    let scratch = Scratch::new("kill").await;
     let key = init(&scratch.db());
     let port = free_port();
     let mut server = Process::serve(&scratch.db(), port).await;
@@ -48,23 +48,25 @@ async fn a_send_that_returned_survives_a_kill() {
         .collect();
     assert_eq!(inbox, sent, "every message, in the order sent");
 
-    let files: Vec<String> = std::fs::read_dir(&scratch.dir)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    assert!(
-        files.iter().all(|f| f.starts_with("agent-post.db")),
-        "nothing but the database (and SQLite's own -wal and -shm beside it): {files:?}"
-    );
+    if !scratch.is_postgres() {
+        let files: Vec<String> = std::fs::read_dir(&scratch.dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            files.iter().all(|f| f.starts_with("agent-post.db")),
+            "nothing but the database (and SQLite's own -wal and -shm beside it): {files:?}"
+        );
+    }
     drop(server);
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// The binary as a command-line client: add addresses, send, list, fetch,
 /// acknowledge.
 #[tokio::test]
 async fn the_command_line_client_sends_and_reads() {
-    let scratch = Scratch::new("cli");
+    let scratch = Scratch::new("cli").await;
     let key = init(&scratch.db());
     let server = Process::serve(&scratch.db(), free_port()).await;
     let run = |args: &[&str]| -> serde_json::Value {
@@ -128,5 +130,5 @@ async fn the_command_line_client_sends_and_reads() {
         .unwrap();
     assert!(!no_key.status.success());
     drop(server);
-    scratch.remove();
+    scratch.remove().await;
 }

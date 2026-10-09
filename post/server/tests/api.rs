@@ -26,7 +26,7 @@ fn code(result: Result<impl std::fmt::Debug, Error>) -> String {
 /// recipient's inbox and moves through delivered, read and acknowledged.
 #[tokio::test]
 async fn a_message_moves_through_delivered_read_and_acknowledged() {
-    let scratch = Scratch::new("states");
+    let scratch = Scratch::new("states").await;
     let local = Local::start(&scratch).await;
     let post = with_addresses(&local, &["planner-1", "writer-2"]).await;
 
@@ -85,13 +85,13 @@ async fn a_message_moves_through_delivered_read_and_acknowledged() {
     let addresses = post.addresses().await.unwrap();
     let writer = addresses.iter().find(|a| a.address == "writer-2").unwrap();
     assert_eq!((writer.unread, writer.unacknowledged), (0, 0));
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: two sends with the same deduplication key create one message.
 #[tokio::test]
 async fn the_same_deduplication_key_makes_one_message() {
-    let scratch = Scratch::new("dedup");
+    let scratch = Scratch::new("dedup").await;
     let local = Local::start(&scratch).await;
     let post = with_addresses(&local, &["planner-1", "writer-2"]).await;
     let first = post
@@ -114,13 +114,13 @@ async fn the_same_deduplication_key_makes_one_message() {
         "the first message is returned"
     );
     assert_eq!(post.inbox("writer-2", None, None).await.unwrap().len(), 1);
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: a send to an unknown address is refused with a reason code.
 #[tokio::test]
 async fn unknown_addresses_and_replies_are_refused_with_a_code() {
-    let scratch = Scratch::new("unknown");
+    let scratch = Scratch::new("unknown").await;
     let local = Local::start(&scratch).await;
     let post = with_addresses(&local, &["planner-1"]).await;
     let to_nobody = Send::new("k-1", "planner-1", "writer-9", "note", "hello");
@@ -139,13 +139,13 @@ async fn unknown_addresses_and_replies_are_refused_with_a_code() {
             .is_empty(),
         "nothing stored"
     );
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: a request without a valid namespace key is refused.
 #[tokio::test]
 async fn a_request_without_a_valid_key_is_refused() {
-    let scratch = Scratch::new("auth");
+    let scratch = Scratch::new("auth").await;
     let local = Local::start(&scratch).await;
     for key in ["", "ap_not-a-key"] {
         let post = Client::new(&local.url, key);
@@ -153,13 +153,13 @@ async fn a_request_without_a_valid_key_is_refused() {
         assert_eq!(code(post.put_address("writer-2").await), "unauthorized");
     }
     Client::new(&local.url, "").health().await.unwrap();
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// A key for one namespace sees nothing of another, and cannot address it.
 #[tokio::test]
 async fn namespaces_do_not_see_each_other() {
-    let scratch = Scratch::new("namespaces");
+    let scratch = Scratch::new("namespaces").await;
     let local = Local::start(&scratch).await;
     let ours = with_addresses(&local, &["planner-1", "writer-2"]).await;
     let sent = ours
@@ -213,13 +213,13 @@ async fn namespaces_do_not_see_each_other() {
         1,
         "ours untouched"
     );
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// A reply joins its original's thread and is one hop further along.
 #[tokio::test]
 async fn a_reply_joins_the_thread_one_hop_further() {
-    let scratch = Scratch::new("replies");
+    let scratch = Scratch::new("replies").await;
     let local = Local::start(&scratch).await;
     let post = with_addresses(&local, &["planner-1", "writer-2"]).await;
     let ask = post
@@ -246,14 +246,14 @@ async fn a_reply_joins_the_thread_one_hop_further() {
         .await
         .unwrap();
     assert_eq!(own.message.thread, "release-0.5");
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Labels come back as they were sent; malformed requests are refused as
 /// `invalid`, with the API's error body.
 #[tokio::test]
 async fn labels_round_trip_and_bad_requests_are_invalid() {
-    let scratch = Scratch::new("invalid");
+    let scratch = Scratch::new("invalid").await;
     let local = Local::start(&scratch).await;
     let post = with_addresses(&local, &["planner-1", "writer-2"]).await;
     let mut labels = Map::new();
@@ -273,13 +273,13 @@ async fn labels_round_trip_and_bad_requests_are_invalid() {
 
     assert_eq!(code(post.put_address("has space").await), "invalid");
     assert!(post.put_address("repo:acme.api_v2-x").await.unwrap());
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Raw requests: unknown fields, a bad state, a body too long, an unknown route.
 #[tokio::test]
 async fn raw_requests_get_the_api_error_body() {
-    let scratch = Scratch::new("raw");
+    let scratch = Scratch::new("raw").await;
     let local = Local::start(&scratch).await;
     with_addresses(&local, &["planner-1", "writer-2"]).await;
     let http = reqwest::Client::new();
@@ -355,5 +355,5 @@ async fn raw_requests_get_the_api_error_body() {
                 .is_some_and(|m| !m.is_empty())
         );
     }
-    scratch.remove();
+    scratch.remove().await;
 }

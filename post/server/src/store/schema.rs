@@ -1,12 +1,125 @@
 //! The tables, and bringing a database up to date.
 
-use rusqlite::{Connection, params};
-
+use super::db::{Db, params};
 use crate::Error;
 use crate::model::now;
 
-/// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
+/// SQLite's schema changes, in order. Version n is `SQLITE[n - 1]`. Each
+/// has a twin in `POSTGRES` with the same tables (RFC 0006).
+const SQLITE: &[&str] = &[V1, V2, V3, V4];
+
+/// Postgres's schema changes, version for version with SQLite's. Whole
+/// numbers are BIGINT, read as i64 like SQLite's INTEGER; identities are
+/// generated; times are text in both.
+const POSTGRES: &[&str] = &[P1, P2, P3, P4];
+
+const P1: &str = "
+CREATE TABLE namespaces (
+    id         TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE api_keys (
+    hash       TEXT PRIMARY KEY,
+    namespace  TEXT NOT NULL REFERENCES namespaces (id),
+    name       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+CREATE TABLE addresses (
+    namespace  TEXT NOT NULL REFERENCES namespaces (id),
+    address    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (namespace, address)
+);
+CREATE TABLE messages (
+    seq         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id          TEXT NOT NULL UNIQUE,
+    namespace   TEXT NOT NULL REFERENCES namespaces (id),
+    sender      TEXT NOT NULL,
+    recipient   TEXT NOT NULL,
+    thread      TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    in_reply_to TEXT,
+    labels      TEXT,
+    hops        BIGINT NOT NULL,
+    dedup_key   TEXT NOT NULL,
+    accepted_at TEXT NOT NULL,
+    UNIQUE (namespace, dedup_key)
+);
+CREATE INDEX messages_thread ON messages (namespace, thread, seq);
+CREATE TABLE deliveries (
+    message_seq     BIGINT NOT NULL REFERENCES messages (seq),
+    namespace       TEXT NOT NULL,
+    address         TEXT NOT NULL,
+    state           TEXT NOT NULL CHECK (state IN ('delivered', 'read', 'acknowledged')),
+    delivered_at    TEXT NOT NULL,
+    read_at         TEXT,
+    acknowledged_at TEXT,
+    PRIMARY KEY (namespace, address, message_seq),
+    FOREIGN KEY (namespace, address) REFERENCES addresses (namespace, address)
+);
+CREATE INDEX deliveries_by_state ON deliveries (namespace, address, state, message_seq);
+";
+
+const P2: &str = "
+CREATE TABLE channels (
+    namespace  TEXT NOT NULL REFERENCES namespaces (id),
+    name       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (namespace, name)
+);
+CREATE TABLE channel_members (
+    namespace TEXT NOT NULL,
+    channel   TEXT NOT NULL,
+    address   TEXT NOT NULL,
+    added_at  TEXT NOT NULL,
+    PRIMARY KEY (namespace, channel, address),
+    FOREIGN KEY (namespace, channel) REFERENCES channels (namespace, name),
+    FOREIGN KEY (namespace, address) REFERENCES addresses (namespace, address)
+);
+ALTER TABLE messages ADD COLUMN to_channel BIGINT NOT NULL DEFAULT 0;
+";
+
+const P3: &str = "
+CREATE TABLE limits (
+    namespace         TEXT PRIMARY KEY REFERENCES namespaces (id),
+    hop_limit         BIGINT NOT NULL,
+    sender_per_minute BIGINT NOT NULL,
+    pair_per_minute   BIGINT NOT NULL,
+    thread_per_minute BIGINT NOT NULL,
+    wake_window_ms    BIGINT NOT NULL
+);
+CREATE TABLE wakes (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    namespace  TEXT NOT NULL REFERENCES namespaces (id),
+    address    TEXT NOT NULL,
+    opened_at  TEXT NOT NULL,
+    due_at     TEXT NOT NULL,
+    deliveries BIGINT NOT NULL,
+    emitted_at TEXT
+);
+CREATE UNIQUE INDEX wakes_open ON wakes (namespace, address) WHERE emitted_at IS NULL;
+CREATE INDEX wakes_due ON wakes (due_at) WHERE emitted_at IS NULL;
+CREATE INDEX messages_sender ON messages (namespace, sender, accepted_at);
+CREATE INDEX messages_pair ON messages (namespace, sender, recipient, accepted_at);
+CREATE INDEX messages_thread_time ON messages (namespace, thread, accepted_at);
+";
+
+const P4: &str = "
+ALTER TABLE api_keys ADD COLUMN address TEXT;
+CREATE TABLE hooks (
+    namespace      TEXT PRIMARY KEY REFERENCES namespaces (id),
+    hook_url       TEXT,
+    wake_url       TEXT,
+    signing_secret TEXT NOT NULL
+);
+ALTER TABLE wakes ADD COLUMN next_attempt_at TEXT;
+ALTER TABLE wakes ADD COLUMN attempts BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE wakes ADD COLUMN sent_at TEXT;
+ALTER TABLE wakes ADD COLUMN given_up_at TEXT;
+CREATE INDEX wakes_to_send ON wakes (next_attempt_at) WHERE sent_at IS NULL AND given_up_at IS NULL;
+";
 
 /// Version 4: keys for one address, the hook and wake URLs, and sending
 /// wakes to the application (RFC 0004, M4).
@@ -126,32 +239,46 @@ CREATE TABLE deliveries (
 CREATE INDEX deliveries_by_state ON deliveries (namespace, address, state, message_seq);
 ";
 
-pub(super) fn migrate(conn: &mut Connection) -> Result<(), Error> {
-    conn.execute_batch(
+/// Brings the schema up to date: only the versions it lacks, each in a
+/// transaction. On Postgres an advisory lock keeps two processes starting
+/// together from both migrating.
+pub(super) fn migrate(db: &mut Db) -> Result<(), Error> {
+    let postgres = db.is_postgres();
+    if postgres {
+        db.batch("SELECT pg_advisory_lock(hashtext('agent-post migrate'))")?;
+    }
+    let result = apply(db, if postgres { POSTGRES } else { SQLITE });
+    if postgres {
+        db.batch("SELECT pg_advisory_unlock(hashtext('agent-post migrate'))")?;
+    }
+    result
+}
+
+fn apply(db: &mut Db, migrations: &[&str]) -> Result<(), Error> {
+    db.batch(
         "CREATE TABLE IF NOT EXISTS schema_version (
-             version    INTEGER PRIMARY KEY,
+             version    BIGINT PRIMARY KEY,
              applied_at TEXT NOT NULL
          )",
     )?;
-    let current: i64 = conn.query_row(
-        "SELECT coalesce(max(version), 0) FROM schema_version",
-        [],
-        |r| r.get(0),
-    )?;
-    if current > MIGRATIONS.len() as i64 {
+    let current = db
+        .query_one("SELECT coalesce(max(version), 0) FROM schema_version", &[])?
+        .int(0)?;
+    if current > migrations.len() as i64 {
         return Err(Error::Store(format!(
             "the database is at schema version {current}, newer than this agent-post ({}); upgrade agent-post",
-            MIGRATIONS.len()
+            migrations.len()
         )));
     }
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
-        tx.execute(
-            "INSERT INTO schema_version (version, applied_at) VALUES (?1, ?2)",
-            params![i as i64 + 1, now()],
-        )?;
-        tx.commit()?;
+    for (i, sql) in migrations.iter().enumerate().skip(current as usize) {
+        db.transaction(|db| {
+            db.batch(sql)?;
+            db.execute(
+                "INSERT INTO schema_version (version, applied_at) VALUES (?1, ?2)",
+                params![i as i64 + 1, now()],
+            )?;
+            Ok(())
+        })?;
     }
     Ok(())
 }

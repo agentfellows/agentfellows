@@ -1,11 +1,14 @@
 //! A namespace's hook and wake URLs, its signing secret, and the queue of
 //! wakes to post to the application (RFC 0004).
 
-use rusqlite::{Connection, OptionalExtension, params};
-
+use super::db::{Db, params};
+use super::wakes::wake;
 use super::{Store, hex};
 use crate::Error;
-use crate::model::{HookSettings, HookUpdate, Wake};
+use crate::model::{HookSettings, HookUpdate, Wake, time_from_now};
+
+/// How long a process holds a wake it is posting before another may try.
+const POST_LEASE_MS: i64 = 30_000;
 
 /// A wake to post to a namespace's wake URL.
 #[derive(Clone, Debug)]
@@ -21,7 +24,7 @@ pub struct Outgoing {
 impl Store {
     pub async fn hooks(&self, ns: &str) -> Result<HookSettings, Error> {
         let ns = ns.to_string();
-        self.with(move |c| load(c, &ns)).await
+        self.with(move |db| load(db, &ns)).await
     }
 
     /// Changes the hook and wake URLs. A namespace gets its signing secret
@@ -40,16 +43,16 @@ impl Store {
         }
         let secret = new_secret()?;
         let ns = ns.to_string();
-        self.with(move |c| {
-            let current = load(c, &ns)?;
+        self.with(move |db| {
+            let current = load(db, &ns)?;
             let hook_url = update.hook_url.unwrap_or(current.hook_url);
             let wake_url = update.wake_url.unwrap_or(current.wake_url);
-            c.execute(
+            db.execute(
                 "INSERT INTO hooks (namespace, hook_url, wake_url, signing_secret) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (namespace) DO UPDATE SET hook_url = excluded.hook_url, wake_url = excluded.wake_url",
                 params![ns, hook_url, wake_url, secret],
             )?;
-            load(c, &ns)
+            load(db, &ns)
         })
         .await
     }
@@ -58,13 +61,13 @@ impl Store {
     pub async fn rotate_secret(&self, ns: &str) -> Result<HookSettings, Error> {
         let secret = new_secret()?;
         let ns = ns.to_string();
-        self.with(move |c| {
-            c.execute(
+        self.with(move |db| {
+            db.execute(
                 "INSERT INTO hooks (namespace, signing_secret) VALUES (?1, ?2)
                  ON CONFLICT (namespace) DO UPDATE SET signing_secret = excluded.signing_secret",
                 params![ns, secret],
             )?;
-            load(c, &ns)
+            load(db, &ns)
         })
         .await
     }
@@ -77,34 +80,39 @@ impl Store {
     }
 
     /// Emitted wakes due to be posted to their namespace's wake URL, oldest
-    /// first.
+    /// first, each claimed for 30 seconds: a compare-and-set on its next
+    /// attempt, so with several processes only one posts it at a time.
     pub async fn wakes_to_send(&self, now: &str, limit: i64) -> Result<Vec<Outgoing>, Error> {
         let now = now.to_string();
-        self.with(move |c| {
-            let mut stmt = c.prepare(
-                "SELECT w.namespace, h.wake_url, h.signing_secret, w.id, w.address, w.deliveries,
-                     w.opened_at, w.emitted_at, w.attempts
+        self.with(move |db| {
+            let due = db.query(
+                "SELECT w.id, w.address, w.deliveries, w.opened_at, w.emitted_at,
+                     w.namespace, h.wake_url, h.signing_secret, w.attempts, w.next_attempt_at
                  FROM wakes w JOIN hooks h ON h.namespace = w.namespace
                  WHERE w.sent_at IS NULL AND w.given_up_at IS NULL AND w.next_attempt_at <= ?1
                    AND h.wake_url IS NOT NULL
                  ORDER BY w.next_attempt_at LIMIT ?2",
+                params![now, limit],
             )?;
-            let rows = stmt.query_map(params![now, limit], |r| {
-                Ok(Outgoing {
-                    namespace: r.get(0)?,
-                    url: r.get(1)?,
-                    secret: r.get(2)?,
-                    wake: Wake {
-                        id: r.get(3)?,
-                        address: r.get(4)?,
-                        deliveries: r.get(5)?,
-                        opened_at: r.get(6)?,
-                        emitted_at: r.get(7)?,
-                    },
-                    attempts: r.get(8)?,
-                })
-            })?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            let lease = time_from_now(POST_LEASE_MS);
+            let mut claimed = Vec::new();
+            for r in &due {
+                let won = db.execute(
+                    "UPDATE wakes SET next_attempt_at = ?3
+                     WHERE id = ?1 AND next_attempt_at = ?2 AND sent_at IS NULL",
+                    params![r.int(0)?, r.text(9)?, lease.as_str()],
+                )?;
+                if won == 1 {
+                    claimed.push(Outgoing {
+                        wake: wake(r)?,
+                        namespace: r.text(5)?,
+                        url: r.text(6)?,
+                        secret: r.text(7)?,
+                        attempts: r.int(8)?,
+                    });
+                }
+            }
+            Ok(claimed)
         })
         .await
     }
@@ -117,20 +125,20 @@ impl Store {
         sent: bool,
         retry_at: Option<String>,
     ) -> Result<(), Error> {
-        self.with(move |c| {
+        self.with(move |db| {
             let at = crate::model::now();
             if sent {
-                c.execute(
+                db.execute(
                     "UPDATE wakes SET sent_at = ?2, attempts = attempts + 1 WHERE id = ?1",
                     params![id, at],
                 )?;
             } else if let Some(retry_at) = retry_at {
-                c.execute(
+                db.execute(
                     "UPDATE wakes SET next_attempt_at = ?2, attempts = attempts + 1 WHERE id = ?1",
                     params![id, retry_at],
                 )?;
             } else {
-                c.execute(
+                db.execute(
                     "UPDATE wakes SET given_up_at = ?2, attempts = attempts + 1 WHERE id = ?1",
                     params![id, at],
                 )?;
@@ -141,25 +149,23 @@ impl Store {
     }
 }
 
-fn load(c: &Connection, ns: &str) -> Result<HookSettings, Error> {
-    let row = c
-        .query_row(
-            "SELECT hook_url, wake_url, signing_secret FROM hooks WHERE namespace = ?1",
-            params![ns],
-            |r| {
-                Ok(HookSettings {
-                    hook_url: r.get(0)?,
-                    wake_url: r.get(1)?,
-                    signing_secret: r.get(2)?,
-                })
-            },
-        )
-        .optional()?;
-    Ok(row.unwrap_or(HookSettings {
-        hook_url: None,
-        wake_url: None,
-        signing_secret: None,
-    }))
+fn load(db: &mut Db, ns: &str) -> Result<HookSettings, Error> {
+    let row = db.query_opt(
+        "SELECT hook_url, wake_url, signing_secret FROM hooks WHERE namespace = ?1",
+        params![ns],
+    )?;
+    Ok(match row {
+        Some(r) => HookSettings {
+            hook_url: r.opt_text(0)?,
+            wake_url: r.opt_text(1)?,
+            signing_secret: r.opt_text(2)?,
+        },
+        None => HookSettings {
+            hook_url: None,
+            wake_url: None,
+            signing_secret: None,
+        },
+    })
 }
 
 /// A new signing secret: `whsec_` and 32 random bytes in hex.

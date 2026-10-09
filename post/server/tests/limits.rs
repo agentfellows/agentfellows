@@ -20,7 +20,7 @@ async fn pair(local: &Local) -> Client {
 /// the hop limit, and the refused send returns `hop_limit_exceeded`.
 #[tokio::test]
 async fn two_agents_replying_for_ever_stop_at_the_hop_limit() {
-    let scratch = Scratch::new("hops");
+    let scratch = Scratch::new("hops").await;
     let local = Local::start(&scratch).await;
     let post = pair(&local).await;
     let limit = post.limits().await.unwrap().hop_limit;
@@ -52,14 +52,14 @@ async fn two_agents_replying_for_ever_stop_at_the_hop_limit() {
         "the last accepted message is at the limit"
     );
     assert_eq!(accepted, limit + 1, "hops 0 to the limit were accepted");
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: starting a new message in the same thread does not reset
 /// the chain.
 #[tokio::test]
 async fn a_fresh_message_in_a_thread_continues_its_chain() {
-    let scratch = Scratch::new("chain");
+    let scratch = Scratch::new("chain").await;
     let local = Local::start(&scratch).await;
     let post = pair(&local).await;
     let first = post
@@ -95,7 +95,7 @@ async fn a_fresh_message_in_a_thread_continues_its_chain() {
         .send(&Send::new("e", "pong", "ping", "chat", "5").thread("t"))
         .await;
     assert_eq!(over.unwrap_err().code(), Some("hop_limit_exceeded"));
-    scratch.remove();
+    scratch.remove().await;
 }
 
 fn retry_after(e: &Error) -> u64 {
@@ -114,7 +114,7 @@ fn retry_after(e: &Error) -> u64 {
 /// a thread; a repeated deduplication key is never refused.
 #[tokio::test]
 async fn senders_pairs_and_threads_over_their_rate_are_told_when_to_retry() {
-    let scratch = Scratch::new("rates");
+    let scratch = Scratch::new("rates").await;
     let local = Local::start(&scratch).await;
     let post = pair(&local).await;
     post.put_address("third").await.unwrap();
@@ -201,14 +201,14 @@ async fn senders_pairs_and_threads_over_their_rate_are_told_when_to_retry() {
         .unwrap();
     let body: Value = response.json().await.unwrap();
     assert_eq!(body["error"]["retry_after"], header);
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: ten deliveries to one address within the window produce
 /// one wake.
 #[tokio::test]
 async fn ten_deliveries_within_the_window_make_one_wake() {
-    let scratch = Scratch::new("wakes");
+    let scratch = Scratch::new("wakes").await;
     let local = Local::start(&scratch).await;
     let post = pair(&local).await;
     let mut limits = post.limits().await.unwrap();
@@ -252,14 +252,14 @@ async fn ten_deliveries_within_the_window_make_one_wake() {
     let next = post.wakes(wakes[0].id, None).await.unwrap();
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].deliveries, 1);
-    scratch.remove();
+    scratch.remove().await;
 }
 
 /// Exit criterion: limits are configurable per namespace and have safe
 /// defaults.
 #[tokio::test]
 async fn limits_belong_to_a_namespace_and_start_safe() {
-    let scratch = Scratch::new("config");
+    let scratch = Scratch::new("config").await;
     let local = Local::start(&scratch).await;
     let post = local.client();
     let defaults = post.limits().await.unwrap();
@@ -301,5 +301,5 @@ async fn limits_belong_to_a_namespace_and_start_safe() {
         post.set_limits(&bad).await.unwrap_err().code(),
         Some("invalid")
     );
-    scratch.remove();
+    scratch.remove().await;
 }
