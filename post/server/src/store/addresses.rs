@@ -12,6 +12,7 @@ impl Store {
         crate::model::address(address)?;
         let (ns, address) = (ns.to_string(), address.to_string());
         self.with(move |c| {
+            name_free(c, &ns, &address, "channel")?;
             let n = c.execute(
                 "INSERT INTO addresses (namespace, address, created_at) VALUES (?1, ?2, ?3)
                  ON CONFLICT DO NOTHING",
@@ -60,4 +61,21 @@ pub(super) fn known_address(c: &Connection, ns: &str, address: &str) -> Result<(
             "no address {address:?} in this namespace"
         )))
     }
+}
+
+/// Addresses and channels share names, so that a recipient is never
+/// ambiguous. Refuses `name` if a row of `other` (`address` or `channel`)
+/// has it.
+pub(super) fn name_free(c: &Connection, ns: &str, name: &str, other: &str) -> Result<(), Error> {
+    let sql = match other {
+        "channel" => "SELECT EXISTS (SELECT 1 FROM channels WHERE namespace = ?1 AND name = ?2)",
+        _ => "SELECT EXISTS (SELECT 1 FROM addresses WHERE namespace = ?1 AND address = ?2)",
+    };
+    let taken: bool = c.query_row(sql, params![ns, name], |r| r.get(0))?;
+    if taken {
+        return Err(Error::NameTaken(format!(
+            "{name:?} is already the name of a {other}"
+        )));
+    }
+    Ok(())
 }

@@ -6,7 +6,28 @@ use crate::Error;
 use crate::model::now;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-const MIGRATIONS: &[&str] = &[V1];
+const MIGRATIONS: &[&str] = &[V1, V2];
+
+/// Version 2: channels and their members (M2). A message to a channel is
+/// marked, and has one delivery per member at the moment it was sent.
+const V2: &str = "
+CREATE TABLE channels (
+    namespace  TEXT NOT NULL REFERENCES namespaces (id),
+    name       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (namespace, name)
+);
+CREATE TABLE channel_members (
+    namespace TEXT NOT NULL,
+    channel   TEXT NOT NULL,
+    address   TEXT NOT NULL,
+    added_at  TEXT NOT NULL,
+    PRIMARY KEY (namespace, channel, address),
+    FOREIGN KEY (namespace, channel) REFERENCES channels (namespace, name),
+    FOREIGN KEY (namespace, address) REFERENCES addresses (namespace, address)
+);
+ALTER TABLE messages ADD COLUMN to_channel INTEGER NOT NULL DEFAULT 0;
+";
 
 /// Version 1: namespaces, keys, addresses, messages, deliveries (RFC 0001, M1).
 const V1: &str = "

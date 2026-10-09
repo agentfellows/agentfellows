@@ -29,6 +29,13 @@ pub fn router(store: Store) -> Router {
         .route("/v1/addresses/{address}/inbox", get(list_inbox))
         .route("/v1/addresses/{address}/inbox/fetch", post(fetch))
         .route("/v1/addresses/{address}/inbox/ack", post(ack))
+        .route("/v1/channels", get(list_channels))
+        .route("/v1/channels/{name}", put(put_channel).get(get_channel))
+        .route(
+            "/v1/channels/{name}/members/{address}",
+            put(add_member).delete(remove_member),
+        )
+        .route("/v1/threads/{thread}", get(get_thread))
         .route("/v1/messages", post(send))
         .route("/v1/messages/{id}", get(get_message))
         .route_layer(middleware::from_fn_with_state(store.clone(), authenticate));
@@ -53,6 +60,7 @@ impl IntoResponse for ApiError {
         let status = match self.0 {
             Error::Invalid(_) => StatusCode::BAD_REQUEST,
             Error::NotFound(_) => StatusCode::NOT_FOUND,
+            Error::NameTaken(_) => StatusCode::CONFLICT,
             Error::UnknownRecipient(_) | Error::UnknownSender(_) | Error::UnknownReply(_) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
@@ -160,6 +168,75 @@ async fn get_message(
     Ok(Json(
         json!({ "message": message, "deliveries": deliveries }),
     ))
+}
+
+async fn list_channels(
+    State(store): State<Store>,
+    Extension(Namespace(ns)): Extension<Namespace>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({ "channels": store.channels(&ns).await? })))
+}
+
+async fn put_channel(
+    State(store): State<Store>,
+    Extension(Namespace(ns)): Extension<Namespace>,
+    Path(name): Path<String>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let created = store.put_channel(&ns, &name).await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(json!({ "channel": name, "created": created }))))
+}
+
+async fn get_channel(
+    State(store): State<Store>,
+    Extension(Namespace(ns)): Extension<Namespace>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({ "channel": store.channel(&ns, &name).await? })))
+}
+
+async fn add_member(
+    State(store): State<Store>,
+    Extension(Namespace(ns)): Extension<Namespace>,
+    Path((name, address)): Path<(String, String)>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let added = store.add_member(&ns, &name, &address).await?;
+    let status = if added {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(json!({ "added": added }))))
+}
+
+async fn remove_member(
+    State(store): State<Store>,
+    Extension(Namespace(ns)): Extension<Namespace>,
+    Path((name, address)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let removed = store.remove_member(&ns, &name, &address).await?;
+    Ok(Json(json!({ "removed": removed })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LimitQuery {
+    limit: Option<i64>,
+}
+
+async fn get_thread(
+    State(store): State<Store>,
+    Extension(Namespace(ns)): Extension<Namespace>,
+    Path(thread): Path<String>,
+    query: Result<Query<LimitQuery>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let Query(q) = query.map_err(|e| Error::Invalid(e.body_text()))?;
+    let messages = store.thread(&ns, &thread, limit(q.limit)?).await?;
+    Ok(Json(json!({ "thread": thread, "messages": messages })))
 }
 
 #[derive(Deserialize)]

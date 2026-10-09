@@ -20,6 +20,9 @@ pub struct Message {
     pub labels: Option<Map<String, Value>>,
     /// How many replies led to this message. Computed by the server.
     pub hops: i64,
+    /// Whether `recipient` is a channel: then every member but the sender
+    /// got a delivery of its own.
+    pub to_channel: bool,
     pub accepted_at: String,
 }
 
@@ -80,6 +83,14 @@ pub struct AddressInfo {
     pub unread: i64,
     /// Deliveries not yet acknowledged, fetched or not.
     pub unacknowledged: i64,
+}
+
+/// A channel and its members.
+#[derive(Clone, Debug, Serialize)]
+pub struct ChannelInfo {
+    pub name: String,
+    pub created_at: String,
+    pub members: Vec<String>,
 }
 
 /// A send, as the caller writes it. `deny_unknown_fields` refuses a field

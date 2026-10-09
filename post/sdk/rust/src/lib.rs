@@ -93,6 +93,8 @@ pub struct Message {
     pub labels: Option<Map<String, Value>>,
     pub hops: i64,
     pub accepted_at: String,
+    /// Whether `recipient` is a channel.
+    pub to_channel: bool,
 }
 
 /// One message in one inbox, with its state: `delivered`, `read` or
@@ -123,6 +125,14 @@ pub struct AddressInfo {
     pub created_at: String,
     pub unread: i64,
     pub unacknowledged: i64,
+}
+
+/// A channel and its members.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ChannelInfo {
+    pub name: String,
+    pub created_at: String,
+    pub members: Vec<String>,
 }
 
 /// What a send returned: the message, and whether it had been sent before
@@ -223,6 +233,51 @@ impl Client {
         field(v, "addresses")
     }
 
+    /// Creates a channel. Returns whether it was new. Channels and addresses
+    /// share names: a name either has is refused with `name_taken`.
+    pub async fn put_channel(&self, name: &str) -> Result<bool, Error> {
+        let v: Value = self
+            .call(reqwest::Method::PUT, &format!("/v1/channels/{name}"), None)
+            .await?;
+        Ok(v["created"].as_bool().unwrap_or(false))
+    }
+
+    pub async fn channels(&self) -> Result<Vec<ChannelInfo>, Error> {
+        let v: Value = self
+            .call(reqwest::Method::GET, "/v1/channels", None)
+            .await?;
+        field(v, "channels")
+    }
+
+    pub async fn channel(&self, name: &str) -> Result<ChannelInfo, Error> {
+        let v: Value = self
+            .call(reqwest::Method::GET, &format!("/v1/channels/{name}"), None)
+            .await?;
+        field(v, "channel")
+    }
+
+    /// Adds an address to a channel. It receives what is sent from now on.
+    pub async fn add_member(&self, channel: &str, address: &str) -> Result<bool, Error> {
+        let path = format!("/v1/channels/{channel}/members/{address}");
+        let v: Value = self.call(reqwest::Method::PUT, &path, None).await?;
+        Ok(v["added"].as_bool().unwrap_or(false))
+    }
+
+    pub async fn remove_member(&self, channel: &str, address: &str) -> Result<bool, Error> {
+        let path = format!("/v1/channels/{channel}/members/{address}");
+        let v: Value = self.call(reqwest::Method::DELETE, &path, None).await?;
+        Ok(v["removed"].as_bool().unwrap_or(false))
+    }
+
+    /// A thread's messages, in the order they were accepted.
+    pub async fn thread(&self, thread: &str, limit: Option<i64>) -> Result<Vec<Message>, Error> {
+        let path = format!("/v1/threads/{thread}?limit={}", limit.unwrap_or(50));
+        let v: Value = self.call(reqwest::Method::GET, &path, None).await?;
+        field(v, "messages")
+    }
+
+    /// Sends a message to an address, or to a channel: then each member but
+    /// the sender gets a delivery of its own.
     pub async fn send(&self, message: &Send) -> Result<Sent, Error> {
         let body = serde_json::to_value(message).map_err(|e| Error::Transport(e.to_string()))?;
         self.call(reqwest::Method::POST, "/v1/messages", Some(body))

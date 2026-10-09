@@ -6,10 +6,11 @@
 //! serial transaction.
 //!
 //! The store is split by topic: `schema` (the tables and migrating them),
-//! `addresses`, and `messages` (send, read, acknowledge). Each adds methods
+//! `addresses`, `channels`, and `messages` (send, read, acknowledge). Each adds methods
 //! to the one `Store` type.
 
 mod addresses;
+mod channels;
 mod messages;
 mod schema;
 

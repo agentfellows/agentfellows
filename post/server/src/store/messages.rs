@@ -5,11 +5,12 @@ use serde_json::{Map, Value};
 
 use super::Store;
 use super::addresses::known_address;
+use super::channels::{is_channel, members};
 use crate::Error;
 use crate::model::{Delivery, Message, NewMessage, Recipient, State, new_id, now};
 
 impl Store {
-    /// Sends a message (RFC 0001): stored with its delivery in one
+    /// Sends a message (RFC 0001): stored with its deliveries in one
     /// transaction, or, if the deduplication key was used, the first message
     /// returned and nothing stored. Returns the message and whether it was a
     /// duplicate.
@@ -23,21 +24,32 @@ impl Store {
             if let Some(first) = message_where(&tx, &ns, "dedup_key", &m.dedup_key)? {
                 return Ok((first, true));
             }
-            for (who, error) in [(&m.sender, "sender"), (&m.recipient, "recipient")] {
-                let exists: bool = tx.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM addresses WHERE namespace = ?1 AND address = ?2)",
-                    params![ns, who],
-                    |r| r.get(0),
-                )?;
-                if !exists {
-                    let text = format!("no address {who:?} in this namespace");
-                    return Err(if error == "sender" {
-                        Error::UnknownSender(text)
-                    } else {
-                        Error::UnknownRecipient(text)
-                    });
-                }
+            let sender_exists: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM addresses WHERE namespace = ?1 AND address = ?2)",
+                params![ns, m.sender],
+                |r| r.get(0),
+            )?;
+            if !sender_exists {
+                return Err(Error::UnknownSender(format!(
+                    "no address {:?} in this namespace",
+                    m.sender
+                )));
             }
+            // The recipient is an address, or a channel: then one delivery to
+            // each member at this moment, except the sender.
+            let to_channel = is_channel(&tx, &ns, &m.recipient)?;
+            let recipients = if to_channel {
+                let mut list = members(&tx, &ns, &m.recipient)?;
+                list.retain(|a| *a != m.sender);
+                list
+            } else if known_address(&tx, &ns, &m.recipient).is_ok() {
+                vec![m.recipient.clone()]
+            } else {
+                return Err(Error::UnknownRecipient(format!(
+                    "no address or channel {:?} in this namespace",
+                    m.recipient
+                )));
+            };
             // A reply joins its original's thread unless it names one, and is
             // one hop further along the chain.
             let (thread, hops) = match &m.in_reply_to {
@@ -62,6 +74,7 @@ impl Store {
                 in_reply_to: m.in_reply_to,
                 labels: m.labels,
                 hops,
+                to_channel,
                 accepted_at: now(),
             };
             let labels = message
@@ -70,8 +83,8 @@ impl Store {
                 .map(|l| Value::Object(l.clone()).to_string());
             tx.execute(
                 "INSERT INTO messages (id, namespace, sender, recipient, thread, kind, body,
-                     in_reply_to, labels, hops, dedup_key, accepted_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                     in_reply_to, labels, hops, dedup_key, accepted_at, to_channel)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     message.id,
                     ns,
@@ -84,15 +97,18 @@ impl Store {
                     labels,
                     message.hops,
                     m.dedup_key,
-                    message.accepted_at
+                    message.accepted_at,
+                    message.to_channel
                 ],
             )?;
             let seq = tx.last_insert_rowid();
-            tx.execute(
-                "INSERT INTO deliveries (message_seq, namespace, address, state, delivered_at)
-                 VALUES (?1, ?2, ?3, 'delivered', ?4)",
-                params![seq, ns, message.recipient, message.accepted_at],
-            )?;
+            for address in &recipients {
+                tx.execute(
+                    "INSERT INTO deliveries (message_seq, namespace, address, state, delivered_at)
+                     VALUES (?1, ?2, ?3, 'delivered', ?4)",
+                    params![seq, ns, address, message.accepted_at],
+                )?;
+            }
             tx.commit()?;
             Ok((message, false))
         })
@@ -190,9 +206,32 @@ impl Store {
         })
         .await
     }
+
+    /// A thread's messages, in the order they were accepted, or `not_found`
+    /// if no message in this namespace is in it.
+    pub async fn thread(&self, ns: &str, thread: &str, limit: i64) -> Result<Vec<Message>, Error> {
+        let (ns, thread) = (ns.to_string(), thread.to_string());
+        self.with(move |c| {
+            let sql = format!(
+                "SELECT {MESSAGE_COLUMNS} FROM messages m
+                 WHERE m.namespace = ?1 AND m.thread = ?2 ORDER BY m.seq LIMIT ?3"
+            );
+            let messages: Vec<Message> = c
+                .prepare(&sql)?
+                .query_map(params![ns, thread, limit], |r| message(r, 0))?
+                .collect::<Result<_, _>>()?;
+            if messages.is_empty() {
+                return Err(Error::NotFound(format!(
+                    "no thread {thread:?} in this namespace"
+                )));
+            }
+            Ok(messages)
+        })
+        .await
+    }
 }
 
-const MESSAGE_COLUMNS: &str = "m.id, m.sender, m.recipient, m.thread, m.kind, m.body, m.in_reply_to, m.labels, m.hops, m.accepted_at";
+const MESSAGE_COLUMNS: &str = "m.id, m.sender, m.recipient, m.thread, m.kind, m.body, m.in_reply_to, m.labels, m.hops, m.accepted_at, m.to_channel";
 
 /// One message found by a column (`id` or `dedup_key`) in a namespace.
 fn message_where(
@@ -233,10 +272,10 @@ fn inbox(
     let rows = stmt.query_map(params![ns, address, limit], |r| {
         Ok(Delivery {
             message: message(r, 0)?,
-            state: state(r.get::<_, String>(10)?),
-            delivered_at: r.get(11)?,
-            read_at: r.get(12)?,
-            acknowledged_at: r.get(13)?,
+            state: state(r.get::<_, String>(11)?),
+            delivered_at: r.get(12)?,
+            read_at: r.get(13)?,
+            acknowledged_at: r.get(14)?,
         })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -256,6 +295,7 @@ fn message(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Message> {
         labels: labels.and_then(|l| serde_json::from_str::<Map<String, Value>>(&l).ok()),
         hops: r.get(at + 8)?,
         accepted_at: r.get(at + 9)?,
+        to_channel: r.get(at + 10)?,
     })
 }
 

@@ -9,6 +9,8 @@ pub enum Error {
     Invalid(String),
     /// No such message or address in this namespace.
     NotFound(String),
+    /// A name an address or a channel already has.
+    NameTaken(String),
     UnknownRecipient(String),
     UnknownSender(String),
     UnknownReply(String),
@@ -22,6 +24,7 @@ impl Error {
         match self {
             Error::Invalid(_) => "invalid",
             Error::NotFound(_) => "not_found",
+            Error::NameTaken(_) => "name_taken",
             Error::UnknownRecipient(_) => "unknown_recipient",
             Error::UnknownSender(_) => "unknown_sender",
             Error::UnknownReply(_) => "unknown_reply",
@@ -35,6 +38,7 @@ impl fmt::Display for Error {
         match self {
             Error::Invalid(m)
             | Error::NotFound(m)
+            | Error::NameTaken(m)
             | Error::UnknownRecipient(m)
             | Error::UnknownSender(m)
             | Error::UnknownReply(m)

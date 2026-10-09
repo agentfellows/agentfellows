@@ -8,6 +8,9 @@
 //! Client commands go through the API, with AGENT_POST_URL (default
 //! http://127.0.0.1:7340) and AGENT_POST_KEY:
 //!   agent-post address add ADDRESS | address list
+//!   agent-post channel add NAME | channel list | channel join NAME ADDRESS
+//!                   | channel leave NAME ADDRESS
+//!   agent-post thread THREAD                       a thread's messages, in order
 //!   agent-post send --from A --to B --body TEXT [--kind KIND] [--key DEDUP]
 //!                   [--thread T] [--reply-to MSG]
 //!   agent-post inbox ADDRESS [--state STATE]       list, changing nothing
@@ -43,6 +46,17 @@ async fn main() -> ExitCode {
             })
             .await
         }
+        ["channel", "add", name] => client(|c| async move { Ok(json!({ "created": c.put_channel(name).await? })) }).await,
+        ["channel", "list"] => client(|c| async move {
+            Ok(json!(c.channels().await?.iter().map(|ch| json!({ "name": ch.name, "members": ch.members })).collect::<Vec<_>>()))
+        }).await,
+        ["channel", "join", name, address] => client(|c| async move { Ok(json!({ "added": c.add_member(name, address).await? })) }).await,
+        ["channel", "leave", name, address] => client(|c| async move { Ok(json!({ "removed": c.remove_member(name, address).await? })) }).await,
+        ["thread", thread] => client(|c| async move {
+            Ok(json!(c.thread(thread, Some(500)).await?.iter().map(|m| json!({
+                "id": m.id, "from": m.sender, "to": m.recipient, "kind": m.kind, "body": m.body, "hops": m.hops, "accepted_at": m.accepted_at
+            })).collect::<Vec<_>>()))
+        }).await,
         ["send", rest @ ..] => send(rest).await,
         ["inbox", address, rest @ ..] => {
             let state = flag(rest, "--state");
@@ -73,7 +87,8 @@ async fn main() -> ExitCode {
 }
 
 const USAGE: &str =
-    "usage: agent-post init | key create | serve | address add|list | send | inbox | fetch | ack
+    "usage: agent-post init | key create | serve | address add|list | channel add|list|join|leave
+       | thread | send | inbox | fetch | ack
 (see the top of server/src/main.rs, or the README, for the flags)";
 
 /// The value after `name` in `args`, if given.
