@@ -55,12 +55,17 @@ pub enum Rule {
         message: String,
     },
     /// Every number in the argument must appear in the source that the
-    /// `require_source` rule `source` found for this call.
+    /// `require_source` rule `source` found for this call. `fields`, when
+    /// given, names the source's fields that state facts, such as `text`:
+    /// only their numbers count, so the digits of an id or a hash in the
+    /// same record do not.
     NumbersFromSource {
         id: String,
         tool: String,
         argument: String,
         source: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fields: Vec<String>,
         #[serde(default)]
         message: String,
     },
@@ -316,13 +321,24 @@ impl Policy {
                 }
             }
             Rule::NumbersFromSource {
-                argument, source, ..
+                argument,
+                source,
+                fields,
+                ..
             } => {
                 // The source rule ran first; if it found nothing it denied.
                 let Some(found) = sources.iter().find(|s| s.rule == *source) else {
                     return Ok(());
                 };
-                let known = numbers::in_value(&found.record);
+                let known = if fields.is_empty() {
+                    numbers::in_value(&found.record)
+                } else {
+                    fields
+                        .iter()
+                        .filter_map(|f| found.record.get(f))
+                        .flat_map(numbers::in_value)
+                        .collect()
+                };
                 let mut unknown: Vec<String> = numbers::in_text(&text_of(arguments, argument))
                     .into_iter()
                     .filter(|n| !known.contains(n))

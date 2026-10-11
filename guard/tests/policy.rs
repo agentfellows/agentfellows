@@ -183,3 +183,36 @@ fn bad_policies_are_refused() {
         assert!(Policy::from_json(case).is_err(), "{case}");
     }
 }
+
+/// A record's id or hash has digits that are not claims. With `fields`,
+/// only the fields named count as the source's numbers.
+#[test]
+fn numbers_can_come_from_named_fields_only() {
+    let rules = |fields: &str| {
+        Policy::from_json(&format!(
+            r#"{{"rules": [
+              {{"kind": "require_source", "id": "cited", "tool": "draft_note", "argument": "source_url",
+                "from": ["news_search"], "path": "stories[].url"}},
+              {{"kind": "numbers_from_source", "id": "numbers", "tool": "draft_note", "argument": "text",
+                "source": "cited"{fields}}}
+            ]}}"#
+        ))
+        .unwrap()
+    };
+    let history = vec![Call {
+        tool: "news_search".into(),
+        arguments: json!({ "query": "tools" }),
+        result: Some(json!({ "stories": [{
+            "url": "https://news.example/a", "id": "c4d-77", "text": "Tool A starts in 40 ms",
+        }]})),
+    }];
+    let draft = note("Tool A starts in 4 ms", "https://news.example/a");
+    // Every field: the id's "4" lets the wrong number through.
+    let all = rules("").check(&history, "draft_note", &draft);
+    assert_eq!(denied_by(&all), "allowed");
+    let named = rules(r#", "fields": ["text"]"#).check(&history, "draft_note", &draft);
+    assert_eq!(denied_by(&named), "numbers");
+    let right = note("Tool A starts in 40 ms", "https://news.example/a");
+    let ok = rules(r#", "fields": ["text"]"#).check(&history, "draft_note", &right);
+    assert_eq!(denied_by(&ok), "allowed");
+}

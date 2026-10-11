@@ -10,7 +10,7 @@ An agent can be told not to invent facts or mention people, and still do it. age
 | `max_length` | an argument longer than a number of characters |
 | `max_calls` | a tool called more than a number of times in one run |
 | `require_source` | an argument that is not a value an earlier tool returned in the same run, such as a link the agent never actually found |
-| `numbers_from_source` | a number in a draft that its source does not state |
+| `numbers_from_source` | a number in a draft that its source does not state; `fields` limits the source to the fields that state facts, so ids and hashes do not count |
 
 ## Use
 
