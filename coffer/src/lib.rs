@@ -5,9 +5,10 @@
 //! agent, such as a prompt injection in a web page it reads, can steer them
 //! out. agent-coffer keeps credentials outside the agent:
 //!
-//! - A [`Store`] holds the secrets at rest. [`FileStore`] is the first one:
-//!   a plain file only its owner can read, for development and a single
-//!   machine. Managed stores come next, behind the same trait.
+//! - A [`Store`] holds the secrets at rest. [`FileStore`] is a plain file
+//!   only its owner can read, for development and a single machine.
+//!   `GoogleStore`, with the `google` feature, reads Google Cloud Secret
+//!   Manager.
 //! - A [`Grant`] says that one holder (a run of an agent, chosen by the
 //!   application) may use one secret through one tool, for one purpose,
 //!   for a short time. Grants live in the application's Postgres.
@@ -23,6 +24,8 @@
 
 mod error;
 mod file;
+#[cfg(feature = "google")]
+mod google;
 mod grants;
 pub mod schema;
 mod secret;
@@ -30,6 +33,8 @@ mod store;
 
 pub use error::Error;
 pub use file::FileStore;
+#[cfg(feature = "google")]
+pub use google::{Credentials, Endpoints, GoogleStore};
 pub use grants::{Coffer, Grant, GrantRequest, MAX_TTL};
 pub use secret::Secret;
 pub use store::{Store, valid_name};
