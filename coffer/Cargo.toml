@@ -18,9 +18,16 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 
+# The macOS Keychain store, only with the `keychain` feature, on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3", optional = true }
+
 [features]
 # GoogleStore: secrets in Google Cloud Secret Manager (ADR 0004).
 google = ["dep:reqwest", "dep:serde", "dep:serde_json"]
+# KeychainStore: secrets in the macOS Keychain (ADR 0005). `rt` runs its
+# blocking calls off the async threads.
+keychain = ["dep:security-framework", "tokio/rt"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net"] }

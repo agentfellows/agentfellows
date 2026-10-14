@@ -42,6 +42,7 @@ The agent does not need the key. It needs the action the key allows.
 | Store | Status | Protection |
 |---|---|---|
 | `FileStore`: a `name = value` file | Available | The operating system's: it refuses a file others can read (`chmod 600`). Every program running as the file's owner can still read it, and it is plaintext on disk. For development and a single machine you control. |
+| `KeychainStore`: the macOS Keychain, with the `keychain` feature | Available on macOS | The operating system's: encrypted at rest, locked when the user is logged out, and readable without asking only by the program that put the secret there, so it can `put` as well as read. Needs no setup. A program known by a developer signature keeps access across updates; an unsigned build is asked about again after every build. |
 | `GoogleStore`: Google Cloud Secret Manager, with the `google` feature | Available | Google's: encrypted at rest, versioned, every read in the project's access log. Signs in as a person with `gcloud auth application-default login` on a workstation, or as the machine's own service account on Google Cloud; service account key files are refused. Values are never cached. |
 
 ## Use
@@ -72,6 +73,17 @@ audit.record("secret.used", &grant.id);
 
 // When the run ends, or its agent is stopped:
 coffer.revoke_holder("run-7", "run ended").await?;
+```
+
+### The macOS Keychain
+
+```rust,ignore
+use agent_coffer::{Coffer, KeychainStore, Secret};
+
+let store = KeychainStore::new("com.example.support-desk");
+// From your own settings form, never from an agent:
+store.put("support_mailbox", &Secret::new(typed_in)).await?;
+let coffer = Coffer::new(store, pool);
 ```
 
 ### Google Cloud Secret Manager
