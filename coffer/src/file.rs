@@ -51,34 +51,40 @@ impl FileStore {
                 .await
                 .map_err(|e| Error::Store(format!("{shown}: {e}")))?,
         );
-        let mut entries: Vec<(String, Secret)> = Vec::new();
-        for (i, line) in text.expose().lines().enumerate() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            // Messages give the line number and never the line: it holds a
-            // secret.
-            let at = format!("{shown}: line {}", i + 1);
-            let Some((name, value)) = line.split_once('=') else {
-                return Err(Error::Store(format!("{at}: expected name = value")));
-            };
-            let (name, value) = (name.trim(), value.trim());
-            if !valid_name(name) {
-                return Err(Error::Store(format!(
-                    "{at}: a name is 1 to 255 letters, digits, _ or -"
-                )));
-            }
-            if value.is_empty() {
-                return Err(Error::Store(format!("{at}: {name} has no value")));
-            }
-            if entries.iter().any(|(n, _)| n == name) {
-                return Err(Error::Store(format!("{at}: {name} is set twice")));
-            }
-            entries.push((name.to_string(), Secret::new(value)));
-        }
-        Ok(entries)
+        parse(text.expose(), &shown.to_string())
     }
+}
+
+/// Reads `name = value` lines, skipping blank lines and `#` comments. `shown`
+/// names where the text came from, for messages, which give a line number
+/// and never the line: it holds a secret. The Keychain store's bundle uses
+/// the same text (ADR 0006).
+pub(crate) fn parse(text: &str, shown: &str) -> Result<Vec<(String, Secret)>, Error> {
+    let mut entries: Vec<(String, Secret)> = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let at = format!("{shown}: line {}", i + 1);
+        let Some((name, value)) = line.split_once('=') else {
+            return Err(Error::Store(format!("{at}: expected name = value")));
+        };
+        let (name, value) = (name.trim(), value.trim());
+        if !valid_name(name) {
+            return Err(Error::Store(format!(
+                "{at}: a name is 1 to 255 letters, digits, _ or -"
+            )));
+        }
+        if value.is_empty() {
+            return Err(Error::Store(format!("{at}: {name} has no value")));
+        }
+        if entries.iter().any(|(n, _)| n == name) {
+            return Err(Error::Store(format!("{at}: {name} is set twice")));
+        }
+        entries.push((name.to_string(), Secret::new(value)));
+    }
+    Ok(entries)
 }
 
 /// Refuses a path that is not a regular file, or that its group or other
