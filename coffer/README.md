@@ -42,7 +42,7 @@ The agent does not need the key. It needs the action the key allows.
 | Store | Status | Protection |
 |---|---|---|
 | `FileStore`: a `name = value` file | Available | The operating system's: it refuses a file others can read (`chmod 600`). Every program running as the file's owner can still read it, and it is plaintext on disk. For development and a single machine you control. |
-| Google Cloud Secret Manager | Next | Encryption at rest, versions, an access log, read as a read-only service account. |
+| `GoogleStore`: Google Cloud Secret Manager, with the `google` feature | Available | Google's: encrypted at rest, versioned, every read in the project's access log. Signs in as a person with `gcloud auth application-default login` on a workstation, or as the machine's own service account on Google Cloud; service account key files are refused. Values are never cached. |
 
 ## Use
 
@@ -74,11 +74,29 @@ audit.record("secret.used", &grant.id);
 coffer.revoke_holder("run-7", "run ended").await?;
 ```
 
+### Google Cloud Secret Manager
+
+```toml
+agent-coffer = { version = "0.0", features = ["google"] }
+```
+
+```rust,ignore
+use agent_coffer::{Coffer, Credentials, GoogleStore};
+
+// The person's own sign-in on a workstation (gcloud auth application-default
+// login), or the machine's service account on Google Cloud.
+let store = GoogleStore::new("acme-support", Credentials::find().await?);
+store.names().await?; // at start: reachable, and what it holds
+let coffer = Coffer::new(store, pool);
+```
+
+The secret `support_mailbox` is the latest version of `projects/acme-support/secrets/support_mailbox`. Put one there with `printf %s "$VALUE" | gcloud secrets create support_mailbox --data-file=-`. The account that reads needs the role Secret Manager Secret Accessor, and Secret Manager Viewer for `names()`.
+
 ## Develop
 
 ```sh
 docker compose up -d --wait   # Postgres for the tests, on 127.0.0.1:5436
-cargo test
+cargo test --all-features
 ```
 
 Design records are in [docs/decisions/](docs/decisions/). License: Apache 2.0.
