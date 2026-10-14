@@ -44,21 +44,7 @@ impl FileStore {
 
     async fn load(&self) -> Result<Vec<(String, Secret)>, Error> {
         let shown = self.path.display();
-        let meta = tokio::fs::metadata(&self.path)
-            .await
-            .map_err(|e| Error::Store(format!("{shown}: {e}")))?;
-        if !meta.is_file() {
-            return Err(Error::Store(format!("{shown}: not a regular file")));
-        }
-        // The low nine bits of the mode are read, write and execute for the
-        // owner, the group and everyone else. 0o077 is the group's and
-        // everyone else's.
-        let mode = meta.permissions().mode() & 0o777;
-        if mode & 0o077 != 0 {
-            return Err(Error::Store(format!(
-                "{shown}: other users can reach it (mode {mode:o}); run: chmod 600 {shown}"
-            )));
-        }
+        check_private(&self.path).await?;
         // Held as a Secret, so the whole text is overwritten when dropped.
         let text = Secret::new(
             tokio::fs::read_to_string(&self.path)
@@ -93,6 +79,28 @@ impl FileStore {
         }
         Ok(entries)
     }
+}
+
+/// Refuses a path that is not a regular file, or that its group or other
+/// users can read or write: a file holding a secret is its owner's alone.
+pub(crate) async fn check_private(path: &Path) -> Result<(), Error> {
+    let shown = path.display();
+    let meta = tokio::fs::metadata(path)
+        .await
+        .map_err(|e| Error::Store(format!("{shown}: {e}")))?;
+    if !meta.is_file() {
+        return Err(Error::Store(format!("{shown}: not a regular file")));
+    }
+    // The low nine bits of the mode are read, write and execute for the
+    // owner, the group and everyone else. 0o077 is the group's and
+    // everyone else's.
+    let mode = meta.permissions().mode() & 0o777;
+    if mode & 0o077 != 0 {
+        return Err(Error::Store(format!(
+            "{shown}: other users can reach it (mode {mode:o}); run: chmod 600 {shown}"
+        )));
+    }
+    Ok(())
 }
 
 impl Store for FileStore {
