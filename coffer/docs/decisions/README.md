@@ -7,3 +7,4 @@ Each ADR records one decision and why. Accepted ADRs are not edited; a new one s
 | [0001](0001-record-architecture-decisions.md) | Record decisions as ADRs | Accepted |
 | [0002](0002-a-broker-not-a-vault.md) | A broker, not a vault: agents never hold secrets | Accepted |
 | [0003](0003-the-file-store-first.md) | The file store first, managed stores next | Accepted |
+| [0004](0004-google-secret-manager-store.md) | A Google Cloud Secret Manager store, signed in without key files | Accepted |
