@@ -11,7 +11,10 @@ use crate::{Error, numbers, path};
 /// One rule. Each has an `id` the application records when the rule denies
 /// a call, the `tool` it applies to, and, where it reads one, the call's
 /// `argument`. `message`, when given, is what the agent is told instead of
-/// the rule's own reason.
+/// the rule's own reason. `stop_after`, when given, makes the rule's nth
+/// refusal in a run ask the application to stop the run (ADR 0003).
+///
+/// `max_calls` and `max_repeats` may name the tool `*`, for every tool.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 // The JSON form names the kind in a `kind` field: {"kind": "max_calls", ...}.
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -24,6 +27,8 @@ pub enum Rule {
         pattern: String,
         #[serde(default)]
         message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop_after: Option<usize>,
     },
     /// The argument is at most `chars` characters.
     MaxLength {
@@ -33,14 +38,30 @@ pub enum Rule {
         chars: usize,
         #[serde(default)]
         message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop_after: Option<usize>,
     },
-    /// The tool may be called at most `per_run` times in a run.
+    /// The tool may be called at most `per_run` times in a run; with the
+    /// tool `*`, all tools together.
     MaxCalls {
         id: String,
         tool: String,
         per_run: usize,
         #[serde(default)]
         message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop_after: Option<usize>,
+    },
+    /// The same tool with the same arguments may be called at most `times`
+    /// times in a run: an agent repeating itself is caught in a loop.
+    MaxRepeats {
+        id: String,
+        tool: String,
+        times: usize,
+        #[serde(default)]
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop_after: Option<usize>,
     },
     /// The argument is required, and must be a value that an earlier call
     /// of one of the `from` tools returned, at `path` in its result. The
@@ -53,6 +74,8 @@ pub enum Rule {
         path: String,
         #[serde(default)]
         message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop_after: Option<usize>,
     },
     /// Every number in the argument must appear in the source that the
     /// `require_source` rule `source` found for this call. `fields`, when
@@ -68,6 +91,8 @@ pub enum Rule {
         fields: Vec<String>,
         #[serde(default)]
         message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop_after: Option<usize>,
     },
 }
 
@@ -77,6 +102,7 @@ impl Rule {
             Rule::DenyPattern { id, .. }
             | Rule::MaxLength { id, .. }
             | Rule::MaxCalls { id, .. }
+            | Rule::MaxRepeats { id, .. }
             | Rule::RequireSource { id, .. }
             | Rule::NumbersFromSource { id, .. } => id,
         }
@@ -87,6 +113,7 @@ impl Rule {
             Rule::DenyPattern { tool, .. }
             | Rule::MaxLength { tool, .. }
             | Rule::MaxCalls { tool, .. }
+            | Rule::MaxRepeats { tool, .. }
             | Rule::RequireSource { tool, .. }
             | Rule::NumbersFromSource { tool, .. } => tool,
         }
@@ -97,20 +124,65 @@ impl Rule {
             Rule::DenyPattern { message, .. }
             | Rule::MaxLength { message, .. }
             | Rule::MaxCalls { message, .. }
+            | Rule::MaxRepeats { message, .. }
             | Rule::RequireSource { message, .. }
             | Rule::NumbersFromSource { message, .. } => message,
         }
     }
+
+    /// After how many refusals in a run the rule asks to stop the run.
+    pub fn stop_after(&self) -> Option<usize> {
+        match self {
+            Rule::DenyPattern { stop_after, .. }
+            | Rule::MaxLength { stop_after, .. }
+            | Rule::MaxCalls { stop_after, .. }
+            | Rule::MaxRepeats { stop_after, .. }
+            | Rule::RequireSource { stop_after, .. }
+            | Rule::NumbersFromSource { stop_after, .. } => *stop_after,
+        }
+    }
+
+    /// Whether the rule applies to a call of `tool`.
+    fn covers(&self, tool: &str) -> bool {
+        self.tool() == tool || self.tool() == "*"
+    }
 }
 
-/// A call a run has made, and what it returned. The application keeps a
-/// run's calls, oldest first, and passes them to every check.
+/// A call a run has made or tried, and what it returned. The application
+/// keeps a run's calls, oldest first, and passes them to every check. It
+/// keeps refused attempts too, with the rule that refused them: rules count
+/// only the calls that ran, and `stop_after` counts refusals (ADR 0003).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Call {
     pub tool: String,
     pub arguments: Value,
-    /// `None` when the call failed or has not returned.
+    /// `None` when the call failed, was refused or has not returned.
     pub result: Option<Value>,
+    /// The id of the rule that refused it; `None` when it ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused_by: Option<String>,
+}
+
+impl Call {
+    /// A call that ran, and what it returned.
+    pub fn ran(tool: &str, arguments: Value, result: Option<Value>) -> Call {
+        Call {
+            tool: tool.to_string(),
+            arguments,
+            result,
+            refused_by: None,
+        }
+    }
+
+    /// An attempt that `rule` refused.
+    pub fn refused(tool: &str, arguments: Value, rule: &str) -> Call {
+        Call {
+            tool: tool.to_string(),
+            arguments,
+            result: None,
+            refused_by: Some(rule.to_string()),
+        }
+    }
 }
 
 /// What a call relies on: the value a `require_source` rule matched, and
@@ -130,8 +202,14 @@ pub enum Verdict {
     /// application to keep with what the call produces.
     Allow { sources: Vec<Source> },
     /// The call may not run: `rule` is the rule's id, `reason` is for the
-    /// agent, so it can correct the call.
-    Deny { rule: String, reason: String },
+    /// agent, so it can correct the call. `stop` asks the application to
+    /// stop the run: the rule has refused `stop_after` times.
+    Deny {
+        rule: String,
+        reason: String,
+        #[serde(default)]
+        stop: bool,
+    },
 }
 
 /// A checked set of rules.
@@ -191,7 +269,26 @@ impl Policy {
                         "{id}: per_run of 0 would forbid the tool; leave the tool out instead"
                     )));
                 }
+                Rule::MaxRepeats { id, times, .. } if *times == 0 => {
+                    return Err(Error::Invalid(format!(
+                        "{id}: times of 0 would forbid the tool; leave the tool out instead"
+                    )));
+                }
                 _ => {}
+            }
+            if rule.tool() == "*"
+                && !matches!(rule, Rule::MaxCalls { .. } | Rule::MaxRepeats { .. })
+            {
+                return Err(Error::Invalid(format!(
+                    "{}: only max_calls and max_repeats may name the tool *",
+                    rule.id()
+                )));
+            }
+            if rule.stop_after() == Some(0) {
+                return Err(Error::Invalid(format!(
+                    "{}: stop_after counts refusals, from 1",
+                    rule.id()
+                )));
             }
         }
         for rule in &rules {
@@ -217,8 +314,8 @@ impl Policy {
     }
 
     /// Decides whether a call of `tool` with `arguments` may run, given the
-    /// calls the run has already made. Rules are checked in the order the
-    /// policy lists them; the first that refuses decides.
+    /// calls the run has already made or tried. Rules are checked in the
+    /// order the policy lists them; the first that refuses decides.
     pub fn check(&self, history: &[Call], tool: &str, arguments: &Value) -> Verdict {
         let mut sources: Vec<Source> = Vec::new();
         // Source rules run first, so a numbers rule listed before its
@@ -226,24 +323,30 @@ impl Policy {
         let ordered = self
             .rules
             .iter()
-            .filter(|r| r.tool() == tool)
+            .filter(|r| r.covers(tool))
             .filter(|r| matches!(r, Rule::RequireSource { .. }))
             .chain(
                 self.rules
                     .iter()
-                    .filter(|r| r.tool() == tool)
+                    .filter(|r| r.covers(tool))
                     .filter(|r| !matches!(r, Rule::RequireSource { .. })),
             );
         for rule in ordered {
-            if let Err(reason) = self.one(rule, history, arguments, &mut sources) {
+            if let Err(reason) = self.one(rule, history, tool, arguments, &mut sources) {
                 let reason = if rule.message().is_empty() {
                     reason
                 } else {
                     rule.message().to_string()
                 };
+                // This refusal, and those before it in the run.
+                let refusals = 1 + history
+                    .iter()
+                    .filter(|c| c.refused_by.as_deref() == Some(rule.id()))
+                    .count();
                 return Verdict::Deny {
                     rule: rule.id().to_string(),
                     reason,
+                    stop: rule.stop_after().is_some_and(|n| refusals >= n),
                 };
             }
         }
@@ -254,9 +357,12 @@ impl Policy {
         &self,
         rule: &Rule,
         history: &[Call],
+        called: &str,
         arguments: &Value,
         sources: &mut Vec<Source>,
     ) -> Result<(), String> {
+        // Only calls that ran count towards limits and sources.
+        let ran = || history.iter().filter(|c| c.refused_by.is_none());
         match rule {
             Rule::DenyPattern { id, argument, .. } => {
                 let text = text_of(arguments, argument);
@@ -276,10 +382,26 @@ impl Policy {
                 }
             }
             Rule::MaxCalls { tool, per_run, .. } => {
-                let made = history.iter().filter(|c| c.tool == *tool).count();
-                if made >= *per_run {
+                let made = ran().filter(|c| tool == "*" || c.tool == *tool).count();
+                if made < *per_run {
+                    Ok(())
+                } else if tool == "*" {
+                    Err(format!(
+                        "this run has made {made} tool calls, its limit; finish with what you have"
+                    ))
+                } else {
                     Err(format!(
                         "this run has called {tool} {made} times, its limit; work with what you have"
+                    ))
+                }
+            }
+            Rule::MaxRepeats { times, .. } => {
+                let same = ran()
+                    .filter(|c| c.tool == called && c.arguments == *arguments)
+                    .count();
+                if same >= *times {
+                    Err(format!(
+                        "this run has already called {called} with these arguments {same} times; repeating it will not change the answer, so try something else"
                     ))
                 } else {
                     Ok(())
@@ -299,8 +421,7 @@ impl Policy {
                         from.join(" or ")
                     ));
                 }
-                let found = history
-                    .iter()
+                let found = ran()
                     .filter(|c| from.contains(&c.tool))
                     .filter_map(|c| c.result.as_ref())
                     .flat_map(|r| path::select(r, path))

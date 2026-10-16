@@ -20,14 +20,14 @@ fn policy() -> Policy {
 }
 
 fn search_result() -> Call {
-    Call {
-        tool: "news_search".into(),
-        arguments: json!({ "query": "open source" }),
-        result: Some(json!({ "stories": [
+    Call::ran(
+        "news_search",
+        json!({ "query": "open source" }),
+        Some(json!({ "stories": [
             { "url": "https://news.example/a", "text": "Tool A reaches 1,200 users", "likes": 4 },
             { "url": "https://news.example/b", "text": "Tool B ships version 2.5" }
         ]})),
-    }
+    )
 }
 
 fn denied_by(v: &Verdict) -> &str {
@@ -92,7 +92,7 @@ fn numbers_must_be_the_sources() {
         &note("Tool A has 14 likes.", "https://news.example/a"),
     );
     match v {
-        Verdict::Deny { rule, reason } => {
+        Verdict::Deny { rule, reason, .. } => {
             assert_eq!(rule, "numbers");
             assert!(reason.contains("14"), "{reason}");
         }
@@ -118,7 +118,8 @@ fn a_pattern_denies_with_its_message() {
         v,
         Verdict::Deny {
             rule: "no-mentions".into(),
-            reason: "notes may not mention accounts; rewrite without the @handle".into()
+            reason: "notes may not mention accounts; rewrite without the @handle".into(),
+            stop: false,
         }
     );
     // An email address is not a mention.
@@ -199,13 +200,13 @@ fn numbers_can_come_from_named_fields_only() {
         ))
         .unwrap()
     };
-    let history = vec![Call {
-        tool: "news_search".into(),
-        arguments: json!({ "query": "tools" }),
-        result: Some(json!({ "stories": [{
+    let history = vec![Call::ran(
+        "news_search",
+        json!({ "query": "tools" }),
+        Some(json!({ "stories": [{
             "url": "https://news.example/a", "id": "c4d-77", "text": "Tool A starts in 40 ms",
         }]})),
-    }];
+    )];
     let draft = note("Tool A starts in 4 ms", "https://news.example/a");
     // Every field: the id's "4" lets the wrong number through.
     let all = rules("").check(&history, "draft_note", &draft);
@@ -215,4 +216,89 @@ fn numbers_can_come_from_named_fields_only() {
     let right = note("Tool A starts in 40 ms", "https://news.example/a");
     let ok = rules(r#", "fields": ["text"]"#).check(&history, "draft_note", &right);
     assert_eq!(denied_by(&ok), "allowed");
+}
+
+/// ADR 0003: an agent calling the same tool with the same arguments again
+/// and again is in a loop. It is refused, and after enough refusals the
+/// verdict asks to stop the run; the refused attempts are in the history.
+#[test]
+fn a_repeated_call_is_refused_then_stops_the_run() {
+    let policy = Policy::from_json(
+        r#"{"rules": [
+          {"kind": "max_repeats", "id": "same-call", "tool": "*", "times": 2, "stop_after": 3}
+        ]}"#,
+    )
+    .unwrap();
+    let args = json!({ "query": "open source" });
+    let mut history = vec![
+        Call::ran("news_search", args.clone(), None),
+        Call::ran("news_search", args.clone(), None),
+    ];
+    // Different arguments, or another tool, are not a repeat.
+    let other = json!({ "query": "closed source" });
+    assert_eq!(
+        denied_by(&policy.check(&history, "news_search", &other)),
+        "allowed"
+    );
+    assert_eq!(
+        denied_by(&policy.check(&history, "draft_note", &args)),
+        "allowed"
+    );
+
+    // The third and fourth tries are refused, the fifth stops the run.
+    for attempt in 3..=5 {
+        match policy.check(&history, "news_search", &args) {
+            Verdict::Deny { rule, reason, stop } => {
+                assert_eq!(rule, "same-call");
+                assert!(reason.contains("2 times"), "{reason}");
+                assert_eq!(stop, attempt == 5, "attempt {attempt}");
+            }
+            other => panic!("attempt {attempt}: {other:?}"),
+        }
+        history.push(Call::refused("news_search", args.clone(), "same-call"));
+    }
+}
+
+/// The tool `*` counts every tool together, and refused attempts never
+/// count towards a limit.
+#[test]
+fn every_tool_can_share_one_limit() {
+    let policy = Policy::from_json(
+        r#"{"rules": [
+          {"kind": "max_calls", "id": "calls", "tool": "*", "per_run": 3, "stop_after": 1}
+        ]}"#,
+    )
+    .unwrap();
+    let history = vec![
+        Call::ran("news_search", json!({ "query": "a" }), None),
+        Call::refused("draft_note", json!({ "text": "x" }), "short"),
+        Call::ran("draft_note", json!({ "text": "y" }), None),
+    ];
+    assert_eq!(
+        denied_by(&policy.check(&history, "news_search", &json!({ "query": "b" }))),
+        "allowed",
+        "a refused attempt is not a call"
+    );
+    let mut more = history.clone();
+    more.push(Call::ran("news_search", json!({ "query": "b" }), None));
+    match policy.check(&more, "draft_note", &json!({ "text": "z" })) {
+        Verdict::Deny { rule, reason, stop } => {
+            assert_eq!(rule, "calls");
+            assert!(reason.contains("3 tool calls"), "{reason}");
+            assert!(stop, "stop_after 1 stops at the first refusal");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn only_counting_rules_may_name_every_tool() {
+    for bad in [
+        r#"{"kind": "max_length", "id": "x", "tool": "*", "argument": "text", "chars": 5}"#,
+        r#"{"kind": "max_repeats", "id": "x", "tool": "*", "times": 0}"#,
+        r#"{"kind": "max_calls", "id": "x", "tool": "a", "per_run": 2, "stop_after": 0}"#,
+    ] {
+        let text = format!(r#"{{"rules": [{bad}]}}"#);
+        assert!(Policy::from_json(&text).is_err(), "{bad}");
+    }
 }
