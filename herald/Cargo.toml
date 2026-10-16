@@ -1,0 +1,18 @@
+[package]
+name = "agent-herald"
+version = "0.0.0"
+description = "Notices from agent systems to the people they work for: an outbox in the application's transaction, routes as data, channels such as ntfy"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/kannandreams/agent-herald"
+publish = false # until v0.1.0
+
+[dependencies]
+
+[profile.dev]
+# Less debug information: less to generate and link, cooler builds.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies are compiled once with optimisations; our own code stays quick to build.
+opt-level = 1
