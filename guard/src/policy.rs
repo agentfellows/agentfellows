@@ -55,10 +55,11 @@ pub enum Rule {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stop_after: Option<usize>,
     },
-    /// The same tool with the same arguments may be called at most `times`
-    /// times in a run: an agent repeating itself is caught in a loop. A tool
-    /// whose same call is a fair retry after something changed, such as
-    /// starting a task again, belongs in `except`.
+    /// The same tool with the same arguments, getting the same answer, may
+    /// be called at most `times` times in a row in a run: an agent asking
+    /// again and learning nothing new is caught in a loop. A call whose
+    /// answer changed, such as a list read again after an update, is not a
+    /// repeat. `except` leaves out tools on `*` whose repeat is always fair.
     MaxRepeats {
         id: String,
         tool: String,
@@ -421,12 +422,17 @@ impl Policy {
                 }
             }
             Rule::MaxRepeats { times, .. } => {
-                let same = ran()
+                let same: Vec<&Call> = ran()
                     .filter(|c| c.tool == called && c.arguments == *arguments)
-                    .count();
-                if same >= *times {
+                    .collect();
+                // The last `times` of them, if they all got the same answer.
+                let looping = same.len() >= *times
+                    && same[same.len() - times..]
+                        .windows(2)
+                        .all(|w| w[0].result == w[1].result);
+                if looping {
                     Err(format!(
-                        "this run has already called {called} with these arguments {same} times; repeating it will not change the answer, so try something else"
+                        "this run has called {called} with these arguments {times} times and got the same answer; repeating it will not change the answer, so try something else"
                     ))
                 } else {
                     Ok(())

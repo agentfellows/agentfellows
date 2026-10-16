@@ -328,3 +328,32 @@ fn a_rule_on_every_tool_can_leave_some_out() {
     let bad = r#"{"rules": [{"kind": "max_calls", "id": "x", "tool": "a", "per_run": 2, "except": ["b"]}]}"#;
     assert!(Policy::from_json(bad).is_err(), "except needs the tool *");
 }
+
+/// A call whose answer changed is not a loop: the agent learned something.
+#[test]
+fn a_repeat_with_a_new_answer_is_not_a_loop() {
+    let policy = Policy::from_json(
+        r#"{"rules": [{"kind": "max_repeats", "id": "same-call", "tool": "*", "times": 2}]}"#,
+    )
+    .unwrap();
+    let list = json!({});
+    let changed = vec![
+        Call::ran("queue_list", list.clone(), Some(json!({ "items": [1] }))),
+        Call::ran("queue_list", list.clone(), Some(json!({ "items": [] }))),
+    ];
+    assert_eq!(
+        denied_by(&policy.check(&changed, "queue_list", &list)),
+        "allowed"
+    );
+    let mut same = changed.clone();
+    same.push(Call::ran(
+        "queue_list",
+        list.clone(),
+        Some(json!({ "items": [] })),
+    ));
+    assert_eq!(
+        denied_by(&policy.check(&same, "queue_list", &list)),
+        "same-call",
+        "the last two got the same answer"
+    );
+}
