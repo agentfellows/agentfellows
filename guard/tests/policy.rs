@@ -302,3 +302,29 @@ fn only_counting_rules_may_name_every_tool() {
         assert!(Policy::from_json(&text).is_err(), "{bad}");
     }
 }
+
+/// A rule on `*` can leave tools out: starting the same task again after it
+/// was sent back is a fair retry, not a loop.
+#[test]
+fn a_rule_on_every_tool_can_leave_some_out() {
+    let policy = Policy::from_json(
+        r#"{"rules": [
+          {"kind": "max_repeats", "id": "same-call", "tool": "*", "times": 1, "except": ["task_start"]}
+        ]}"#,
+    )
+    .unwrap();
+    let start = json!({ "task": "t1" });
+    let history = vec![Call::ran("task_start", start.clone(), None)];
+    assert_eq!(
+        denied_by(&policy.check(&history, "task_start", &start)),
+        "allowed"
+    );
+    let search = json!({ "query": "a" });
+    let history = vec![Call::ran("news_search", search.clone(), None)];
+    assert_eq!(
+        denied_by(&policy.check(&history, "news_search", &search)),
+        "same-call"
+    );
+    let bad = r#"{"rules": [{"kind": "max_calls", "id": "x", "tool": "a", "per_run": 2, "except": ["b"]}]}"#;
+    assert!(Policy::from_json(bad).is_err(), "except needs the tool *");
+}

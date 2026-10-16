@@ -9,7 +9,7 @@ An agent can be told not to invent facts or mention people, and still do it. age
 | `deny_pattern` | an argument matching a regular expression, such as an `@handle` in a post |
 | `max_length` | an argument longer than a number of characters |
 | `max_calls` | a tool called more than a number of times in one run; with the tool `*`, all tools together |
-| `max_repeats` | the same tool called with the same arguments more than a number of times in one run: an agent caught in a loop |
+| `max_repeats` | the same tool called with the same arguments more than a number of times in one run: an agent caught in a loop. On `*`, `except` leaves out tools whose repeat is a fair retry |
 | `require_source` | an argument that is not a value an earlier tool returned in the same run, such as a link the agent never actually found |
 | `numbers_from_source` | a number in a draft that its source does not state; `fields` limits the source to the fields that state facts, so ids and hashes do not count |
 

@@ -12,7 +12,7 @@ An agent can get stuck: it calls the same tool with the same arguments again and
 We will add three general features.
 
 - **`max_repeats`:** the same tool with the same arguments may be called at most `times` times in a run. Arguments are compared as JSON values, so key order does not matter.
-- **The tool `*`** on `max_calls` and `max_repeats`, for every tool: `max_calls` then limits all of a run's calls together, and `max_repeats` catches a loop in any tool. Other rules read a tool's own arguments, so they keep naming one tool.
+- **The tool `*`** on `max_calls` and `max_repeats`, for every tool: `max_calls` then limits all of a run's calls together, and `max_repeats` catches a loop in any tool. `except` lists tools such a rule leaves out: starting the same task again after it was sent back is a fair retry, not a loop. Other rules read a tool's own arguments, so they keep naming one tool.
 - **Refused attempts in the history, and `stop_after`.** A `Call` carries `refused_by`, the id of the rule that refused it. Limits and sources count only the calls that ran. Any rule may take `stop_after: n`: its nth refusal in a run is a `Deny` with `stop: true`, and the application ends the run. agent-guard still keeps no state; the application keeps the attempts it was refused.
 
 ## Consequences

@@ -14,7 +14,8 @@ use crate::{Error, numbers, path};
 /// the rule's own reason. `stop_after`, when given, makes the rule's nth
 /// refusal in a run ask the application to stop the run (ADR 0003).
 ///
-/// `max_calls` and `max_repeats` may name the tool `*`, for every tool.
+/// `max_calls` and `max_repeats` may name the tool `*`, for every tool, and
+/// then list in `except` the tools they leave out.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 // The JSON form names the kind in a `kind` field: {"kind": "max_calls", ...}.
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -47,17 +48,23 @@ pub enum Rule {
         id: String,
         tool: String,
         per_run: usize,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        except: Vec<String>,
         #[serde(default)]
         message: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stop_after: Option<usize>,
     },
     /// The same tool with the same arguments may be called at most `times`
-    /// times in a run: an agent repeating itself is caught in a loop.
+    /// times in a run: an agent repeating itself is caught in a loop. A tool
+    /// whose same call is a fair retry after something changed, such as
+    /// starting a task again, belongs in `except`.
     MaxRepeats {
         id: String,
         tool: String,
         times: usize,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        except: Vec<String>,
         #[serde(default)]
         message: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -142,9 +149,17 @@ impl Rule {
         }
     }
 
+    /// Tools a rule on `*` leaves out.
+    fn except(&self) -> &[String] {
+        match self {
+            Rule::MaxCalls { except, .. } | Rule::MaxRepeats { except, .. } => except,
+            _ => &[],
+        }
+    }
+
     /// Whether the rule applies to a call of `tool`.
     fn covers(&self, tool: &str) -> bool {
-        self.tool() == tool || self.tool() == "*"
+        self.tool() == tool || (self.tool() == "*" && !self.except().iter().any(|t| t == tool))
     }
 }
 
@@ -284,6 +299,12 @@ impl Policy {
                     rule.id()
                 )));
             }
+            if !rule.except().is_empty() && rule.tool() != "*" {
+                return Err(Error::Invalid(format!(
+                    "{}: except lists tools left out of a rule on *",
+                    rule.id()
+                )));
+            }
             if rule.stop_after() == Some(0) {
                 return Err(Error::Invalid(format!(
                     "{}: stop_after counts refusals, from 1",
@@ -382,7 +403,11 @@ impl Policy {
                 }
             }
             Rule::MaxCalls { tool, per_run, .. } => {
-                let made = ran().filter(|c| tool == "*" || c.tool == *tool).count();
+                let made = ran()
+                    .filter(|c| {
+                        (tool == "*" && !rule.except().contains(&c.tool)) || c.tool == *tool
+                    })
+                    .count();
                 if made < *per_run {
                     Ok(())
                 } else if tool == "*" {
