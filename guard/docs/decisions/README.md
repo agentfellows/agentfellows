@@ -6,3 +6,4 @@ Each ADR records one decision and why. Accepted ADRs are not edited; a new one s
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record decisions as ADRs | Accepted |
 | [0002](0002-deterministic-rules-as-data.md) | Deterministic rules, as data, checked against the run's own history | Accepted |
+| [0003](0003-loops-and-stopping-a-run.md) | Loops, and asking to stop a run | Accepted |
