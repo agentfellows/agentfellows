@@ -1,6 +1,6 @@
 # ADR 0003: Channels behind one trait, ntfy first
 
-- **Status:** Accepted
+- **Status:** Accepted; its first adapter, ntfy, superseded by [ADR 0004](0004-a-feed-channel-first.md)
 - **Date:** 2026-10-16
 
 ## Context
