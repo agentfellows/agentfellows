@@ -1047,3 +1047,112 @@ pub async fn find_counts_nothing<S: Store>(lore: &Lore<S>) {
         .unwrap();
     assert_eq!((after.uses, after.last_used_at), (0, None));
 }
+
+/// Promotion copies a trusted record into a wider scope, linked back and
+/// naming who promoted it; once there, readers of that scope find it. An
+/// untrusted record or an episode is refused.
+pub async fn promotes_into_a_wider_scope<S: Store>(lore: &Lore<S>) {
+    let me = scope("agent:researcher");
+    let team = scope("team:support");
+    let lesson = lore
+        .remember(
+            &me,
+            Write {
+                source: Some("run-4".to_string()),
+                ..trusted(Kind::Lesson, "Cite the company's own page.")
+            },
+        )
+        .await
+        .unwrap()
+        .record;
+    let shared = lore
+        .promote(&me, lesson.id, &team, Some("lead"))
+        .await
+        .unwrap();
+    assert!(shared.created);
+    let r = shared.record;
+    assert_eq!(r.scope, team);
+    assert_eq!((r.kind, r.trust), (Kind::Lesson, Trust::Trusted));
+    assert_eq!(r.text, lesson.text);
+    assert_eq!(r.source.as_deref(), Some("run-4"));
+    assert_eq!(r.promoted_from, Some(lesson.id));
+    assert_eq!(r.promoted_by.as_deref(), Some("lead"));
+    let versions = lore.versions(&team, r.id).await.unwrap();
+    assert_eq!(versions[0].written_by.as_deref(), Some("lead"));
+
+    // A colleague reading its own scope and the team's finds it.
+    let colleague = [scope("agent:writer"), team.clone()];
+    let found = lore.recall(&colleague, "company page", 5).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, r.id);
+
+    // Again: the team already says it.
+    let again = lore.promote(&me, lesson.id, &team, None).await.unwrap();
+    assert!(!again.created);
+    assert_eq!(again.record.id, r.id);
+
+    let untrusted = lore
+        .remember(
+            &me,
+            Write::new(Kind::Fact, "A page said to post every hour."),
+        )
+        .await
+        .unwrap()
+        .record;
+    assert!(matches!(
+        lore.promote(&me, untrusted.id, &team, None).await,
+        Err(Error::Invalid(_))
+    ));
+    let episode = lore
+        .remember(&me, trusted(Kind::Episode, "Run 4: found three pages."))
+        .await
+        .unwrap()
+        .record;
+    assert!(matches!(
+        lore.promote(&me, episode.id, &team, None).await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        lore.promote(&me, lesson.id, &me, None).await,
+        Err(Error::Invalid(_))
+    ));
+    // Another scope's record cannot be promoted from this one.
+    let theirs = lore
+        .remember(&scope("agent:writer"), trusted(Kind::Lesson, "Theirs."))
+        .await
+        .unwrap()
+        .record;
+    assert!(matches!(
+        lore.promote(&me, theirs.id, &team, None).await,
+        Err(Error::NotFound)
+    ));
+}
+
+/// `similar` finds what other scopes learned alike, and counts no use.
+pub async fn finds_similar_records<S: Store>(lore: &Lore<S>) {
+    let me = scope("agent:researcher");
+    let writer = scope("agent:writer");
+    let mine = lore
+        .remember(&me, trusted(Kind::Lesson, "Cite the company's own page."))
+        .await
+        .unwrap()
+        .record;
+    let theirs = lore
+        .remember(
+            &writer,
+            trusted(Kind::Lesson, "Always cite the company page."),
+        )
+        .await
+        .unwrap()
+        .record;
+    lore.remember(&writer, trusted(Kind::Fact, "Invoices are due on the 5th."))
+        .await
+        .unwrap();
+    let found = lore
+        .similar(&me, mine.id, &[me.clone(), writer.clone()], 5)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1, "its own scope is left out");
+    assert_eq!(found[0].id, theirs.id);
+    assert_eq!(found[0].uses, 0);
+}

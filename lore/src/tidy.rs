@@ -146,6 +146,8 @@ mod tests {
             updated_at: at,
             last_used_at: None,
             uses,
+            promoted_from: None,
+            promoted_by: None,
         }
     }
 

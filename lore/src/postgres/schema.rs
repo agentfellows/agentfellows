@@ -10,10 +10,10 @@ use tokio_postgres::Client;
 use crate::Error;
 
 /// The schema version this release of agent-lore expects.
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
 
 /// Version 1: records, their versions, and row-level security (RFC 0001).
 const V1: &str = r#"
@@ -128,6 +128,13 @@ ALTER TABLE agent_lore.records NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE agent_lore.versions NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE agent_lore.packs NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE agent_lore.pack_records NO FORCE ROW LEVEL SECURITY;
+"#;
+
+/// Version 4: promotion (RFC 0001 step 5): a shared record links back to
+/// the one it was promoted from, and keeps who promoted it.
+const V4: &str = r#"
+ALTER TABLE agent_lore.records ADD COLUMN promoted_from bigint REFERENCES agent_lore.records (id);
+ALTER TABLE agent_lore.records ADD COLUMN promoted_by text;
 "#;
 
 /// The statements that create the schema and the table recording its version.

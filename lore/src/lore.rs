@@ -205,6 +205,82 @@ impl<S: Store> Lore<S> {
         self.store.versions(scope, id).await
     }
 
+    /// Shares a record: copies it from `from` into the wider scope `to`, as
+    /// a trusted record that links back to it ([`Record::promoted_from`])
+    /// and names `by` ([`Record::promoted_by`]). If `to` already says the
+    /// same thing, that record is returned with `created: false`.
+    ///
+    /// Who may promote into which scope is the application's rule; agent-lore
+    /// keeps two of its own (RFC 0001): an untrusted record is refused, since
+    /// shared memory spreads and a planted instruction must stop at the agent
+    /// that read it; and so is an episode, which is what happened in one run:
+    /// promote the lesson learned from it instead.
+    pub async fn promote(
+        &self,
+        from: &Scope,
+        id: i64,
+        to: &Scope,
+        by: Option<&str>,
+    ) -> Result<Remembered, Error> {
+        if let Some(by) = by {
+            check_name("who promoted it", by)?;
+        }
+        if from == to {
+            return Err(Error::Invalid(
+                "a record is promoted into another scope".to_string(),
+            ));
+        }
+        let record = self
+            .store
+            .get(std::slice::from_ref(from), id)
+            .await?
+            .ok_or(Error::NotFound)?;
+        if record.replaced_by.is_some() {
+            return Err(Error::Invalid(format!(
+                "record {id} was replaced; promote the one that replaced it"
+            )));
+        }
+        if record.trust == Trust::Untrusted {
+            return Err(Error::Invalid(format!(
+                "record {id} is untrusted; a person must mark it trusted before it is shared"
+            )));
+        }
+        if record.kind == Kind::Episode {
+            return Err(Error::Invalid(format!(
+                "record {id} is an episode, what happened in one run; promote what was learned from it"
+            )));
+        }
+        self.store
+            .promote(from, id, to, by.map(str::to_string))
+            .await
+    }
+
+    /// Records in `others` that say nearly what record `id` in `scope` says,
+    /// best first, at most `limit`: found by searching its words, so an
+    /// application can suggest sharing what several agents learned apart.
+    /// Nothing is counted as used.
+    pub async fn similar(
+        &self,
+        scope: &Scope,
+        id: i64,
+        others: &[Scope],
+        limit: usize,
+    ) -> Result<Vec<Record>, Error> {
+        let record = self
+            .store
+            .get(std::slice::from_ref(scope), id)
+            .await?
+            .ok_or(Error::NotFound)?;
+        let others: Vec<Scope> = others.iter().filter(|s| *s != scope).cloned().collect();
+        let words = search_words(&record.text);
+        if others.is_empty() || words.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        self.store
+            .search(&others, &words, limit.min(MAX_LIMIT))
+            .await
+    }
+
     /// Keeps `scope` within `policy`: forgets its episodes not used for
     /// [`Policy::episode_age`] beyond the newest of each thread, then, if it
     /// still holds more than [`Policy::max_records`], the least used. Each

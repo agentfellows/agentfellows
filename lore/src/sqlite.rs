@@ -19,7 +19,7 @@ use crate::{
 
 /// The schema version this release of agent-lore expects, kept in SQLite's
 /// `user_version`.
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 
 /// Version 1: records, their versions, and a full-text index (RFC 0001).
 /// Times are milliseconds since 1970 in UTC.
@@ -101,9 +101,16 @@ CREATE TABLE pack_records (
 ) STRICT;
 "#;
 
+/// Version 3: promotion (RFC 0001 step 5): a shared record links back to
+/// the one it was promoted from, and keeps who promoted it.
+const V3: &str = r#"
+ALTER TABLE records ADD COLUMN promoted_from INTEGER REFERENCES records (id);
+ALTER TABLE records ADD COLUMN promoted_by TEXT;
+"#;
+
 /// The columns a [`Record`] is read from, in [`record`]'s order.
 const COLUMNS: &str = "id, scope, kind, text, thread, trust, source, version, replaced_by, \
-                       created_at, updated_at, last_used_at, uses";
+                       created_at, updated_at, last_used_at, uses, promoted_from, promoted_by";
 
 /// Records in a SQLite file. Cloning it shares the connection.
 #[derive(Clone)]
@@ -164,7 +171,7 @@ fn migrate(conn: &mut Connection) -> Result<(), Error> {
         )));
     }
     // Each missing version in its own transaction, with the version number.
-    for (version, sql) in [(1, V1), (2, V2)] {
+    for (version, sql) in [(1, V1), (2, V2), (3, V3)] {
         if current < version {
             let tx = conn.transaction()?;
             tx.execute_batch(sql)?;
@@ -235,6 +242,18 @@ impl Store for SqliteStore {
         let scopes = scopes.to_vec();
         let run = run.to_string();
         self.run(move |conn| pack_of(conn, &scopes, &run)).await
+    }
+
+    async fn promote(
+        &self,
+        from: &Scope,
+        id: i64,
+        to: &Scope,
+        by: Option<String>,
+    ) -> Result<Remembered, Error> {
+        let (from, to) = (from.clone(), to.clone());
+        self.run(move |conn| promote(conn, &from, id, &to, by))
+            .await
     }
 }
 
@@ -510,6 +529,76 @@ fn versions(conn: &mut Connection, scope: &Scope, id: i64) -> Result<Vec<Version
     Ok(versions)
 }
 
+fn promote(
+    conn: &mut Connection,
+    from: &Scope,
+    id: i64,
+    to: &Scope,
+    by: Option<String>,
+) -> Result<Remembered, Error> {
+    let tx = conn.transaction()?;
+    // Only an active, trusted record is copied; checked again here, in the
+    // transaction, whatever the caller saw before.
+    let original = tx
+        .query_row(
+            &format!(
+                "SELECT {COLUMNS} FROM records
+                 WHERE id = ?1 AND scope = ?2 AND status = 'active' AND trust = 'trusted'"
+            ),
+            params![id, from.as_str()],
+            record,
+        )
+        .optional()?
+        .ok_or(Error::NotFound)?;
+    let norm = normalize(&original.text);
+    let existing = tx
+        .query_row(
+            &format!(
+                "SELECT {COLUMNS} FROM records WHERE scope = ?1 AND norm = ?2 AND status = 'active'"
+            ),
+            params![to.as_str(), norm],
+            record,
+        )
+        .optional()?;
+    if let Some(record) = existing {
+        tx.commit()?;
+        return Ok(Remembered {
+            record,
+            created: false,
+        });
+    }
+    let now = millis(SystemTime::now());
+    let record = tx.query_row(
+        &format!(
+            "INSERT INTO records (scope, kind, trust, source, text, norm, created_at, updated_at,
+                                  promoted_from, promoted_by)
+             VALUES (?1, ?2, 'trusted', ?3, ?4, ?5, ?6, ?6, ?7, ?8)
+             RETURNING {COLUMNS}"
+        ),
+        params![
+            to.as_str(),
+            original.kind.as_str(),
+            original.source,
+            original.text,
+            norm,
+            now,
+            id,
+            by
+        ],
+        record,
+    )?;
+    tx.execute(
+        "INSERT INTO versions (record_id, version, scope, text, trust, written_at, written_by)
+         VALUES (?1, 1, ?2, ?3, 'trusted', ?4, ?5)",
+        params![record.id, to.as_str(), record.text, now, by],
+    )?;
+    tx.commit()?;
+    Ok(Remembered {
+        record,
+        created: true,
+    })
+}
+
 fn log_pack(conn: &mut Connection, scopes: &[Scope], log: NewPackLog) -> Result<i64, Error> {
     let tx = conn.transaction()?;
     let joined = scopes
@@ -651,6 +740,8 @@ fn record(row: &Row) -> rusqlite::Result<Record> {
         updated_at: at(row.get(10)?),
         last_used_at: row.get::<_, Option<i64>>(11)?.map(at),
         uses: row.get(12)?,
+        promoted_from: row.get(13)?,
+        promoted_by: row.get(14)?,
     })
 }
 

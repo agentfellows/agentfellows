@@ -96,4 +96,16 @@ pub trait Store {
         scopes: &[Scope],
         run: &str,
     ) -> impl Future<Output = Result<Vec<PackLog>, Error>> + Send;
+
+    /// Copies an active, trusted record from `from` into `to` as a new
+    /// trusted record that links back to it and names `by`, or returns the
+    /// record in `to` that already says the same thing.
+    /// [`Error::NotFound`] if there is no such record, or it is untrusted.
+    fn promote(
+        &self,
+        from: &Scope,
+        id: i64,
+        to: &Scope,
+        by: Option<String>,
+    ) -> impl Future<Output = Result<Remembered, Error>> + Send;
 }

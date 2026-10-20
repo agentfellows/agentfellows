@@ -90,6 +90,16 @@ async fn find_counts_nothing() {
     behaviour::find_counts_nothing(&lore()).await;
 }
 
+#[tokio::test]
+async fn promotes_into_a_wider_scope() {
+    behaviour::promotes_into_a_wider_scope(&lore()).await;
+}
+
+#[tokio::test]
+async fn finds_similar_records() {
+    behaviour::finds_similar_records(&lore()).await;
+}
+
 /// A file keeps its records when it is opened again, and the schema is not
 /// applied twice.
 #[tokio::test]

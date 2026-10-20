@@ -163,6 +163,11 @@ pub struct Record {
     pub last_used_at: Option<SystemTime>,
     /// How many times it was recalled or packed.
     pub uses: i32,
+    /// The record in a narrower scope this one was promoted from, if it
+    /// was (RFC 0001 step 5).
+    pub promoted_from: Option<i64>,
+    /// Who promoted it, as the application names people.
+    pub promoted_by: Option<String>,
 }
 
 /// What [`Lore::remember`](crate::Lore::remember) did.

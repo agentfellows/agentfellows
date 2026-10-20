@@ -26,7 +26,10 @@
 //!    exactly what it was shown.
 //! 5. On Postgres, write inside your own transaction with [`PgTx`], so a
 //!    record is kept if and only if your change commits.
-//! 6. Now and then, say daily, call [`Lore::tidy`] on each scope: old
+//! 6. To share what one agent learned, [`Lore::promote`] copies a trusted
+//!    record into a wider scope, such as its team's; [`Lore::similar`]
+//!    finds what other agents learned alike, to suggest it.
+//! 7. Now and then, say daily, call [`Lore::tidy`] on each scope: old
 //!    episodes fade and a scope keeps at most so many records, as the
 //!    [`Policy`] you give says.
 

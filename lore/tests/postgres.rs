@@ -92,6 +92,16 @@ async fn find_counts_nothing() {
     behaviour::find_counts_nothing(&lore().await).await;
 }
 
+#[tokio::test]
+async fn promotes_into_a_wider_scope() {
+    behaviour::promotes_into_a_wider_scope(&lore().await).await;
+}
+
+#[tokio::test]
+async fn finds_similar_records() {
+    behaviour::finds_similar_records(&lore().await).await;
+}
+
 fn trusted(text: &str) -> Write {
     Write {
         trust: Trust::Trusted,

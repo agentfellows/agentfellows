@@ -156,6 +156,20 @@ impl Store for PgStore {
         tx.commit().await?;
         Ok(logs)
     }
+
+    async fn promote(
+        &self,
+        from: &Scope,
+        id: i64,
+        to: &Scope,
+        by: Option<String>,
+    ) -> Result<Remembered, Error> {
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        let done = promote(&tx, from, id, to, by).await?;
+        tx.commit().await?;
+        Ok(done)
+    }
 }
 
 impl Store for PgTx<'_> {
@@ -202,11 +216,21 @@ impl Store for PgTx<'_> {
     async fn pack_of(&self, scopes: &[Scope], run: &str) -> Result<Vec<PackLog>, Error> {
         pack_of(self.tx, scopes, run).await
     }
+
+    async fn promote(
+        &self,
+        from: &Scope,
+        id: i64,
+        to: &Scope,
+        by: Option<String>,
+    ) -> Result<Remembered, Error> {
+        promote(self.tx, from, id, to, by).await
+    }
 }
 
 /// The columns a [`Record`] is read from, in [`record`]'s order.
 const COLUMNS: &str = "id, scope, kind, text, thread, trust, source, version, replaced_by, \
-                       created_at, updated_at, last_used_at, uses";
+                       created_at, updated_at, last_used_at, uses, promoted_from, promoted_by";
 
 /// The scopes' names, as the queries take them.
 fn names(scopes: &[Scope]) -> Vec<&str> {
@@ -500,6 +524,82 @@ async fn versions(tx: &Transaction<'_>, scope: &Scope, id: i64) -> Result<Vec<Ve
         .collect()
 }
 
+async fn promote(
+    tx: &Transaction<'_>,
+    from: &Scope,
+    id: i64,
+    to: &Scope,
+    by: Option<String>,
+) -> Result<Remembered, Error> {
+    // Both scopes: the original is read in one, the copy written in the other.
+    allow(tx, &[from.clone(), to.clone()]).await?;
+    // Only an active, trusted record is copied; checked again here, in the
+    // transaction, whatever the caller saw before.
+    let original = tx
+        .query_opt(
+            &format!(
+                "SELECT {COLUMNS} FROM agent_lore.records
+                 WHERE id = $1 AND scope = $2 AND status = 'active' AND trust = 'trusted'"
+            ),
+            &[&id, &from.as_str()],
+        )
+        .await?
+        .ok_or(Error::NotFound)?;
+    let original = record(&original)?;
+    let norm = normalize(&original.text);
+    let inserted = tx
+        .query_opt(
+            &format!(
+                "INSERT INTO agent_lore.records
+                     (scope, kind, trust, source, text, norm, promoted_from, promoted_by)
+                 VALUES ($1, $2, 'trusted', $3, $4, $5, $6, $7)
+                 ON CONFLICT (scope, norm) WHERE status = 'active' DO NOTHING
+                 RETURNING {COLUMNS}"
+            ),
+            &[
+                &to.as_str(),
+                &original.kind.as_str(),
+                &original.source,
+                &original.text,
+                &norm,
+                &id,
+                &by,
+            ],
+        )
+        .await?;
+    match inserted {
+        Some(row) => {
+            let record = record(&row)?;
+            tx.execute(
+                "INSERT INTO agent_lore.versions (record_id, version, scope, text, trust, written_by)
+                 VALUES ($1, 1, $2, $3, 'trusted', $4)",
+                &[&record.id, &to.as_str(), &record.text, &by],
+            )
+            .await?;
+            Ok(Remembered {
+                record,
+                created: true,
+            })
+        }
+        // The wider scope already says this: that record is the answer.
+        None => {
+            let row = tx
+                .query_one(
+                    &format!(
+                        "SELECT {COLUMNS} FROM agent_lore.records
+                         WHERE scope = $1 AND norm = $2 AND status = 'active'"
+                    ),
+                    &[&to.as_str(), &norm],
+                )
+                .await?;
+            Ok(Remembered {
+                record: record(&row)?,
+                created: false,
+            })
+        }
+    }
+}
+
 async fn log_pack(tx: &Transaction<'_>, scopes: &[Scope], log: NewPackLog) -> Result<i64, Error> {
     allow(tx, scopes).await?;
     let id: i64 = tx
@@ -609,6 +709,8 @@ fn record(row: &Row) -> Result<Record, Error> {
         updated_at: row.get("updated_at"),
         last_used_at: row.get("last_used_at"),
         uses: row.get("uses"),
+        promoted_from: row.get("promoted_from"),
+        promoted_by: row.get("promoted_by"),
     })
 }
 
