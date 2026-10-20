@@ -1,0 +1,71 @@
+# agent-lore
+
+Memory for agents: short records kept between runs, labelled by the trusted side, shared by scope, recalled by search.
+
+**Status:** the library's first step ([RFC 0001](docs/rfcs/0001-first-version.md)) is built and tested: records, scopes, versions, recall, on Postgres and SQLite. The memory pack, the MCP server and the command line come next. The API will change before v0.1.0, and it is not published.
+
+## Why
+
+An agent run starts knowing nothing of the runs before it. Applications usually fix that in one of two ways, and each goes wrong:
+
+- **A growing transcript** pasted into every run: it costs more each time, buries what matters, and every token is paid again on every run.
+- **A memory service that rewrites itself with a model:** each write calls a model, results differ from model to model, and it is hard to say afterwards what an agent knew when it acted.
+
+And both share one fault: an agent that read a web page or an email may have been handed instructions by whoever wrote it. If it can write its memory freely, one poisoned page steers every later run.
+
+## What it does
+
+- **Short records, four kinds:** facts, lessons, preferences and episodes, at most 500 characters each.
+- **The agent proposes; the application labels** ([ADR 0002](docs/decisions/0002-the-agent-proposes-the-application-labels.md)). The application decides the scope a record goes into and whether it is trusted. A record is untrusted unless the application says otherwise.
+- **Scopes:** names the application chooses, such as `agent:researcher`, `team:support` or `org`. Every call names the scopes it reads; a record in any other scope is not found.
+- **Versions, never edits in place,** so what a run was shown can be read later as it was. Forgetting removes the text and keeps only that the record existed.
+- **No duplicates:** the same text, ignoring case and spacing, is found instead of written again.
+- **Recall by full-text search** ([ADR 0004](docs/decisions/0004-full-text-search-first.md)), in English, with stemming, ranked by relevance; each record recalled is counted as used.
+- **Two stores** ([ADR 0003](docs/decisions/0003-two-stores-behind-one-trait.md)): Postgres, in your own transaction if you want, with row-level security as a second lock on scopes; or SQLite, one file and nothing to install.
+
+## What it is not
+
+- Not a vector database: search by meaning will be an optional plug-in.
+- Not a knowledge graph.
+- Not a service that decides what to remember: nothing in agent-lore calls a model.
+
+## Use it
+
+```rust
+use agent_lore::{Kind, Lore, Scope, SqliteStore, Trust, Write};
+
+let lore = Lore::new(SqliteStore::open("memory.db")?);
+let me = Scope::new("agent:researcher")?;
+
+// After a review returned the agent's work:
+lore.remember(&me, Write {
+    trust: Trust::Trusted,
+    ..Write::new(Kind::Lesson, "Cite the company's own page, not an aggregator.")
+}).await?;
+
+// Before the next run:
+let found = lore.recall(&[me], "which page to cite", 5).await?;
+```
+
+On Postgres, install the schema in your migration step as the owning role, then use the pool your application runs with:
+
+```rust
+agent_lore::migrate(&mut owner_client).await?;
+owner_client.batch_execute(&agent_lore::grant_sql("app_role")).await?;
+
+let lore = Lore::new(agent_lore::PgStore::new(pool));
+```
+
+To write in your own transaction, so a record is kept if and only if your change commits, use `PgTx::new(&tx)`.
+
+## Develop
+
+```sh
+git config core.hooksPath .githooks
+docker compose up -d --wait   # Postgres on 127.0.0.1:5438, for the tests
+cargo test
+```
+
+## License
+
+Apache 2.0.
