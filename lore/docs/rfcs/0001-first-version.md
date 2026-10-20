@@ -1,6 +1,6 @@
 # RFC 0001: The first version
 
-- **Status:** Accepted on 2026-10-20; steps 1 to 3 built
+- **Status:** Accepted on 2026-10-20; steps 1 to 4 built
 - **Date:** 2026-10-20
 
 ## Summary
@@ -91,7 +91,7 @@ Postgres, with row-level security, and SQLite, behind one `Store` trait ([ADR 00
 1. **The library:** records, scopes, versions, `remember`, `recall`, `list`, `get`, `revise`, `forget`, `versions`, on Postgres with row-level security and on SQLite, with full-text search and isolation tests. **Built on 2026-10-20.**
 2. **The pack:** budget, the two parts, ranking, the pack log and `pack_of`. **Built on 2026-10-20.**
 3. **The MCP server and the command line,** with scope and trust fixed by configuration. **Built on 2026-10-20,** the HTTP API left for when an adopter needs it; checked with OpenCode ([Using agent-lore from an agent harness](../harnesses.md)).
-4. **Tidying.**
+4. **Tidying.** **Built on 2026-10-20:** `tidy` and `tidy_preview` (the RFC's dry run) with a `Policy`, deciding in plain Rust over the scope's active records so both stores choose alike, and forgetting as `forget` does; replaced records are history and not counted. With it, for people looking after memory: `find`, a search that counts nothing as used, and `relabel`, which changes only the trust label.
 5. **Shared memory:** `promote` and `similar`.
 
 ## Exit criteria

@@ -2,7 +2,7 @@
 
 Memory for agents: short records kept between runs, labelled by the trusted side, shared by scope, recalled by search.
 
-**Status:** the first three steps of [RFC 0001](docs/rfcs/0001-first-version.md) are built and tested: records, scopes, versions, recall, the memory pack with its log, on Postgres and SQLite; and the `agent-lore` program, an MCP server for agent harnesses and a command line. Tidying and shared memory come next. The API will change before v0.1.0, and it is not published.
+**Status:** the first four steps of [RFC 0001](docs/rfcs/0001-first-version.md) are built and tested: records, scopes, versions, recall, the memory pack with its log, and tidying, on Postgres and SQLite; and the `agent-lore` program, an MCP server for agent harnesses and a command line. Shared memory comes next. The API will change before v0.1.0, and it is not published.
 
 ## Why
 
@@ -22,8 +22,10 @@ And both share one fault: an agent that read a web page or an email may have bee
 - **No duplicates:** the same text, ignoring case and spacing, is found instead of written again.
 - **Recall by full-text search** ([ADR 0004](docs/decisions/0004-full-text-search-first.md)), in English, with stemming, ranked by relevance; each record recalled is counted as used.
 - **A memory pack for each run,** within a budget of tokens (600 by default): the thread's newest episodes, then the records that best fit the task. Its text marks it as memory, not instructions, and labels untrusted notes. Each pack is logged, so the application can say later exactly which version of which record a run was shown.
+- **Tidying,** `Lore::tidy` with a `Policy`: episodes not used for 30 days fade, beyond the newest 20 of each thread, and a scope keeps at most 1,000 records, the least used going first. `tidy_preview` lists what would go and forgets nothing. Call it now and then, say daily.
+- **Looking after memory by hand:** `find` searches without counting a record as used, so reading an agent's memory does not change what it is given; `relabel` changes only a record's trust label, as a new version that keeps who did it.
 - **An MCP server,** `agent-lore mcp`, for any agent harness: `memory_remember`, `memory_recall` and `memory_forget`, with the scope, the scopes read and the trust label fixed by how the server was started, never by the agent. See [Using agent-lore from an agent harness](docs/harnesses.md).
-- **A command line** for people and scripts: `remember`, `recall`, `list`, `get`, `revise`, `forget`, `versions`, `pack`, `pack-of`, `export`, `migrate`. `agent-lore help` lists them.
+- **A command line** for people and scripts: `remember`, `recall`, `find`, `list`, `get`, `revise`, `relabel`, `forget`, `versions`, `pack`, `pack-of`, `tidy`, `tidy-preview`, `export`, `migrate`. `agent-lore help` lists them.
 - **Two stores** ([ADR 0003](docs/decisions/0003-two-stores-behind-one-trait.md)): Postgres, in your own transaction if you want, with row-level security as a second lock on scopes; or SQLite, one file and nothing to install.
 
 ## What it is not
