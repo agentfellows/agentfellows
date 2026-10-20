@@ -19,7 +19,7 @@ This repository will be public. It must never name, describe or link to the priv
 ## Conventions
 
 - Record decisions in `docs/decisions/` as ADRs (immutable once accepted; supersede instead), and designs still being decided in `docs/rfcs/`. Update the index tables.
-- Rust, edition 2024, one crate, features `postgres` and `sqlite` (both default). Tests: `docker compose up -d --wait` starts Postgres on 127.0.0.1:5438; `cargo test`. Each Postgres test makes a database of its own; SQLite tests run in memory. Behaviours every store must have are written once in `tests/common/behaviour.rs` and run on both.
+- Rust, edition 2024, one crate, features `postgres`, `sqlite` and `cli` (all default); `cli` builds the `agent-lore` program in `src/bin/agent-lore/` (the MCP server and the command line), whose arguments and JSON-RPC are written by hand with `serde_json`. Tests: `docker compose up -d --wait` starts Postgres on 127.0.0.1:5438; `cargo test`. Each Postgres test makes a database of its own; SQLite tests run in memory. Behaviours every store must have are written once in `tests/common/behaviour.rs` and run on both.
 - License: Apache 2.0.
 
 ## Commit messages
@@ -40,5 +40,5 @@ The maintainer reads this code to learn Rust:
 - Idiomatic Rust, kept plain: `Result` and `?`, enums with `match`, `Option`, iterators, derives, the standard traits, and a trait where callers must plug something in (`Store`). No generic abstractions, trait hierarchies or macros of our own until a second real use needs them.
 - Explicit types at public boundaries. Small modules. No `unsafe`.
 - Comments say why, and explain a construct a newcomer may not know the first time a file uses it.
-- Few dependencies with minimal features: `tokio`, `tokio-postgres`, `deadpool-postgres`, `rusqlite` (bundled, for FTS5). No compile-time-checked SQL macros.
+- Few dependencies with minimal features: `tokio`, `tokio-postgres`, `deadpool-postgres`, `rusqlite` (bundled, for FTS5), `sha2` for the pack log's hash, `serde_json` for the program. No compile-time-checked SQL macros.
 - Before finishing: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. Builds are capped at 4 parallel jobs in `.cargo/config.toml`.

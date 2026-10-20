@@ -2,7 +2,7 @@
 
 Memory for agents: short records kept between runs, labelled by the trusted side, shared by scope, recalled by search.
 
-**Status:** the library's first two steps ([RFC 0001](docs/rfcs/0001-first-version.md)) are built and tested: records, scopes, versions, recall, and the memory pack with its log, on Postgres and SQLite. The MCP server and the command line come next. The API will change before v0.1.0, and it is not published.
+**Status:** the first three steps of [RFC 0001](docs/rfcs/0001-first-version.md) are built and tested: records, scopes, versions, recall, the memory pack with its log, on Postgres and SQLite; and the `agent-lore` program, an MCP server for agent harnesses and a command line. Tidying and shared memory come next. The API will change before v0.1.0, and it is not published.
 
 ## Why
 
@@ -22,6 +22,8 @@ And both share one fault: an agent that read a web page or an email may have bee
 - **No duplicates:** the same text, ignoring case and spacing, is found instead of written again.
 - **Recall by full-text search** ([ADR 0004](docs/decisions/0004-full-text-search-first.md)), in English, with stemming, ranked by relevance; each record recalled is counted as used.
 - **A memory pack for each run,** within a budget of tokens (600 by default): the thread's newest episodes, then the records that best fit the task. Its text marks it as memory, not instructions, and labels untrusted notes. Each pack is logged, so the application can say later exactly which version of which record a run was shown.
+- **An MCP server,** `agent-lore mcp`, for any agent harness: `memory_remember`, `memory_recall` and `memory_forget`, with the scope, the scopes read and the trust label fixed by how the server was started, never by the agent. See [Using agent-lore from an agent harness](docs/harnesses.md).
+- **A command line** for people and scripts: `remember`, `recall`, `list`, `get`, `revise`, `forget`, `versions`, `pack`, `pack-of`, `export`, `migrate`. `agent-lore help` lists them.
 - **Two stores** ([ADR 0003](docs/decisions/0003-two-stores-behind-one-trait.md)): Postgres, in your own transaction if you want, with row-level security as a second lock on scopes; or SQLite, one file and nothing to install.
 
 ## What it is not
@@ -31,6 +33,15 @@ And both share one fault: an agent that read a web page or an email may have bee
 - Not a service that decides what to remember: nothing in agent-lore calls a model.
 
 ## Use it
+
+From an agent harness, such as OpenCode or Claude Code:
+
+```sh
+cargo install --path .
+claude mcp add lore -- agent-lore mcp --db ~/.agent-lore/memory.db --scope agent:me
+```
+
+From Rust:
 
 ```rust
 use agent_lore::{Kind, Lore, Scope, SqliteStore, Trust, Write};
