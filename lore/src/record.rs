@@ -265,6 +265,138 @@ pub(crate) fn check_optional(what: &str, name: &Option<String>) -> Result<(), Er
     }
 }
 
+/// English words too common to search by: the Snowball list Postgres's
+/// `english` configuration uses.
+const STOP_WORDS: &[&str] = &[
+    "i",
+    "me",
+    "my",
+    "myself",
+    "we",
+    "our",
+    "ours",
+    "ourselves",
+    "you",
+    "your",
+    "yours",
+    "yourself",
+    "yourselves",
+    "he",
+    "him",
+    "his",
+    "himself",
+    "she",
+    "her",
+    "hers",
+    "herself",
+    "it",
+    "its",
+    "itself",
+    "they",
+    "them",
+    "their",
+    "theirs",
+    "themselves",
+    "what",
+    "which",
+    "who",
+    "whom",
+    "this",
+    "that",
+    "these",
+    "those",
+    "am",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "been",
+    "being",
+    "have",
+    "has",
+    "had",
+    "having",
+    "do",
+    "does",
+    "did",
+    "doing",
+    "a",
+    "an",
+    "the",
+    "and",
+    "but",
+    "if",
+    "or",
+    "because",
+    "as",
+    "until",
+    "while",
+    "of",
+    "at",
+    "by",
+    "for",
+    "with",
+    "about",
+    "against",
+    "between",
+    "into",
+    "through",
+    "during",
+    "before",
+    "after",
+    "above",
+    "below",
+    "to",
+    "from",
+    "up",
+    "down",
+    "in",
+    "out",
+    "on",
+    "off",
+    "over",
+    "under",
+    "again",
+    "further",
+    "then",
+    "once",
+    "here",
+    "there",
+    "when",
+    "where",
+    "why",
+    "how",
+    "all",
+    "any",
+    "both",
+    "each",
+    "few",
+    "more",
+    "most",
+    "other",
+    "some",
+    "such",
+    "no",
+    "nor",
+    "not",
+    "only",
+    "own",
+    "same",
+    "so",
+    "than",
+    "too",
+    "very",
+    "s",
+    "t",
+    "can",
+    "will",
+    "just",
+    "don",
+    "should",
+    "now",
+];
+
 /// The words of a search, lower case, letters and digits only, at most 32.
 /// Any of them may match: each store ranks records that match more, or
 /// match rarer words, higher.
@@ -273,8 +405,10 @@ pub(crate) fn search_words(query: &str) -> Vec<String> {
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
-        // "or" and "and" are operators in Postgres's web search syntax.
-        .filter(|w| w != "or" && w != "and")
+        // Common words match everything; Postgres's English search drops
+        // them, and SQLite's does not, so they are dropped here for both.
+        // "or" and "and" are also operators in Postgres's web search syntax.
+        .filter(|w| !STOP_WORDS.contains(&w.as_str()))
         .take(32)
         .collect()
 }
@@ -311,7 +445,7 @@ mod tests {
     #[test]
     fn search_words_drop_operators_and_punctuation() {
         assert_eq!(
-            search_words("Company page OR \"citations\", and -aggregators"),
+            search_words("The company page OR \"citations\", and -aggregators"),
             vec!["company", "page", "citations", "aggregators"]
         );
         assert!(search_words(" !! ").is_empty());
