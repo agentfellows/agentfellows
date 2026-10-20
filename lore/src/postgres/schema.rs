@@ -10,10 +10,10 @@ use tokio_postgres::Client;
 use crate::Error;
 
 /// The schema version this release of agent-lore expects.
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3];
 
 /// Version 1: records, their versions, and row-level security (RFC 0001).
 const V1: &str = r#"
@@ -116,6 +116,18 @@ ALTER TABLE agent_lore.pack_records FORCE ROW LEVEL SECURITY;
 CREATE POLICY in_scopes ON agent_lore.pack_records
     USING (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')))
     WITH CHECK (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')));
+"#;
+
+/// Version 3: row-level security binds the application's role, not the
+/// tables' owner, so the owner can back the tables up (ADR 0005).
+const V3: &str = r#"
+-- Forced, the policies applied to the owner too, and pg_dump run as the
+-- owner failed: "query would be affected by row-level security policy".
+-- The application's role is not the owner, so the policies still bind it.
+ALTER TABLE agent_lore.records NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE agent_lore.versions NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE agent_lore.packs NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE agent_lore.pack_records NO FORCE ROW LEVEL SECURITY;
 "#;
 
 /// The statements that create the schema and the table recording its version.

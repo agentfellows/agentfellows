@@ -1,6 +1,6 @@
 # ADR 0003: Two stores behind one trait: Postgres and SQLite
 
-- **Status:** Accepted
+- **Status:** Accepted; forcing row-level security superseded by [ADR 0005](0005-row-level-security-binds-the-application.md)
 - **Date:** 2026-10-20
 
 ## Context

@@ -3,7 +3,7 @@
 
 mod common;
 
-use agent_lore::{Kind, Lore, PgStore, PgTx, Scope, Trust, Write};
+use agent_lore::{Kind, Lore, PackRequest, PgStore, PgTx, Scope, Trust, Write};
 
 use common::{TestDb, behaviour};
 
@@ -184,6 +184,51 @@ async fn writes_join_the_applications_transaction() {
         .map(|r| r.text)
         .collect();
     assert_eq!(texts, vec!["Committed with its run."]);
+}
+
+/// The owner reads every row with row-level security off, as `pg_dump`
+/// does, so the tables can be backed up by the role that owns them
+/// (ADR 0005); the application's role still sees nothing unscoped.
+#[tokio::test]
+async fn the_owner_can_back_up_every_scope() {
+    let db = TestDb::new().await;
+    let lore = Lore::new(PgStore::new(db.pool()));
+    let a = Scope::new("agent:researcher").unwrap();
+    let b = Scope::new("agent:writer").unwrap();
+    lore.remember(&a, trusted("Lesson for a.")).await.unwrap();
+    lore.remember(&b, trusted("Lesson for b.")).await.unwrap();
+    lore.pack(
+        std::slice::from_ref(&a),
+        &PackRequest {
+            run: Some("run-1".to_string()),
+            ..PackRequest::new("lesson")
+        },
+    )
+    .await
+    .unwrap();
+
+    let owner = common::connect(&db.owner_url).await;
+    owner.batch_execute("SET row_security = off").await.unwrap();
+    for (table, rows) in [
+        ("records", 2),
+        ("versions", 2),
+        ("packs", 1),
+        ("pack_records", 1),
+    ] {
+        let seen: i64 = owner
+            .query_one(&format!("SELECT count(*) FROM agent_lore.{table}"), &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(seen, rows, "{table}");
+    }
+    let app = db.app().await;
+    let seen: i64 = app
+        .query_one("SELECT count(*) FROM agent_lore.records", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(seen, 0);
 }
 
 /// Migrating again changes nothing; the schema is at the expected version.
