@@ -1,9 +1,11 @@
 //! What every store must do (RFC 0001). Each function is run once on
 //! SQLite and once on Postgres, on an empty store.
 
+use std::time::Duration;
+
 use agent_lore::{
-    ApproxTokens, Error, Filter, Kind, Lore, Pack, PackRequest, Part, Revision, Scope, Store,
-    Tokens, Trust, Write,
+    ApproxTokens, Error, Filter, Kind, Lore, Pack, PackRequest, Part, Policy, Reason, Revision,
+    Scope, Store, Tokens, Trust, Write,
 };
 
 fn scope(name: &str) -> Scope {
@@ -885,4 +887,163 @@ pub async fn packs_respect_scopes<S: Store>(lore: &Lore<S>) {
             .records
             .is_empty()
     );
+}
+
+/// Tidying forgets old episodes beyond the newest of each thread, then the
+/// least used past the ceiling; a preview forgets nothing.
+pub async fn tidies_a_scope<S: Store>(lore: &Lore<S>) {
+    let me = scope("agent:researcher");
+    let other = scope("agent:writer");
+    let episode = |thread: &str, text: &str| Write {
+        thread: Some(thread.to_string()),
+        ..Write::new(Kind::Episode, text)
+    };
+    let mut ids = Vec::new();
+    for text in ["First run.", "Second run.", "Third run."] {
+        ids.push(
+            lore.remember(&me, episode("ticket-1", text))
+                .await
+                .unwrap()
+                .record
+                .id,
+        );
+    }
+    let lesson = lore
+        .remember(&me, trusted(Kind::Lesson, "Cite the company's own page."))
+        .await
+        .unwrap()
+        .record;
+    let fact = lore
+        .remember(&me, trusted(Kind::Fact, "Invoices are due on the 5th."))
+        .await
+        .unwrap()
+        .record;
+    // The lesson and the newest episode have been of use; the fact has not.
+    for query in ["company page", "third"] {
+        lore.recall(std::slice::from_ref(&me), query, 5)
+            .await
+            .unwrap();
+    }
+    let theirs = lore
+        .remember(&other, episode("ticket-1", "Their run."))
+        .await
+        .unwrap()
+        .record;
+
+    // Every episode is old enough to fade at once; the newest of the
+    // thread stays; two records at most.
+    let policy = Policy {
+        episode_age: Duration::ZERO,
+        keep_episodes: 1,
+        max_records: 2,
+    };
+    let preview = lore.tidy_preview(&me, &policy).await.unwrap();
+    let mut seen: Vec<(i64, Reason)> = preview.iter().map(|t| (t.record.id, t.reason)).collect();
+    seen.sort_unstable_by_key(|(id, _)| *id);
+    assert_eq!(
+        seen,
+        vec![
+            (ids[0], Reason::Faded),
+            (ids[1], Reason::Faded),
+            (fact.id, Reason::OverCeiling),
+        ]
+    );
+    assert!(
+        !preview[0].record.text.is_empty(),
+        "a preview shows the text"
+    );
+    assert!(
+        lore.get(std::slice::from_ref(&me), ids[0])
+            .await
+            .unwrap()
+            .is_some(),
+        "a preview forgets nothing"
+    );
+
+    let gone = lore.tidy(&me, &policy, Some("tidy")).await.unwrap();
+    assert_eq!(gone.len(), 3);
+    let left: Vec<i64> = lore
+        .list(std::slice::from_ref(&me), &Filter::default())
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(left, vec![lesson.id, ids[2]]);
+    // Forgotten as `forget` does: the versions keep no text.
+    let versions = lore.versions(&me, ids[0]).await.unwrap();
+    assert!(versions.iter().all(|v| v.text.is_none()));
+    // Another scope is untouched.
+    assert!(
+        lore.get(std::slice::from_ref(&other), theirs.id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    // Tidy again: nothing more to do.
+    assert!(lore.tidy(&me, &policy, None).await.unwrap().is_empty());
+
+    let none = Policy {
+        max_records: 0,
+        ..Policy::default()
+    };
+    assert!(matches!(
+        lore.tidy(&me, &none, None).await,
+        Err(Error::Invalid(_))
+    ));
+}
+
+/// Relabelling changes only the trust label, as a new version that says who.
+pub async fn relabels_a_record<S: Store>(lore: &Lore<S>) {
+    let me = scope("agent:researcher");
+    let r = lore
+        .remember(&me, Write::new(Kind::Fact, "The fund closed in March."))
+        .await
+        .unwrap()
+        .record;
+    let marked = lore
+        .relabel(&me, r.id, Trust::Trusted, Some("owner"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (marked.text.as_str(), marked.trust, marked.version),
+        ("The fund closed in March.", Trust::Trusted, 2)
+    );
+    let versions = lore.versions(&me, r.id).await.unwrap();
+    assert_eq!(versions[0].trust, Trust::Untrusted);
+    assert_eq!(
+        (versions[1].trust, versions[1].written_by.as_deref()),
+        (Trust::Trusted, Some("owner"))
+    );
+    // A record in another scope cannot be relabelled from this one.
+    let theirs = lore
+        .remember(&scope("agent:writer"), Write::new(Kind::Fact, "Other."))
+        .await
+        .unwrap()
+        .record;
+    assert!(matches!(
+        lore.relabel(&me, theirs.id, Trust::Trusted, None).await,
+        Err(Error::NotFound)
+    ));
+}
+
+/// `find` searches as `recall` does, but counts nothing as used.
+pub async fn find_counts_nothing<S: Store>(lore: &Lore<S>) {
+    let me = scope("agent:researcher");
+    let r = lore
+        .remember(&me, trusted(Kind::Lesson, "Cite the company's own page."))
+        .await
+        .unwrap()
+        .record;
+    let found = lore
+        .find(std::slice::from_ref(&me), "company", 5)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    let after = lore
+        .get(std::slice::from_ref(&me), r.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((after.uses, after.last_used_at), (0, None));
 }

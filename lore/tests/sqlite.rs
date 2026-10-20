@@ -75,6 +75,21 @@ async fn packs_respect_scopes() {
     behaviour::packs_respect_scopes(&lore()).await;
 }
 
+#[tokio::test]
+async fn tidies_a_scope() {
+    behaviour::tidies_a_scope(&lore()).await;
+}
+
+#[tokio::test]
+async fn relabels_a_record() {
+    behaviour::relabels_a_record(&lore()).await;
+}
+
+#[tokio::test]
+async fn find_counts_nothing() {
+    behaviour::find_counts_nothing(&lore()).await;
+}
+
 /// A file keeps its records when it is opened again, and the schema is not
 /// applied twice.
 #[tokio::test]

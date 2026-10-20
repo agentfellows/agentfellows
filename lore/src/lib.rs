@@ -26,6 +26,9 @@
 //!    exactly what it was shown.
 //! 5. On Postgres, write inside your own transaction with [`PgTx`], so a
 //!    record is kept if and only if your change commits.
+//! 6. Now and then, say daily, call [`Lore::tidy`] on each scope: old
+//!    episodes fade and a scope keeps at most so many records, as the
+//!    [`Policy`] you give says.
 
 // Each module is one part of the design; `pub use` below is the public API.
 mod error;
@@ -37,6 +40,7 @@ mod record;
 #[cfg(feature = "sqlite")]
 mod sqlite;
 mod store;
+mod tidy;
 
 pub use error::Error;
 pub use lore::Lore;
@@ -53,3 +57,4 @@ pub use record::{
 #[cfg(feature = "sqlite")]
 pub use sqlite::SqliteStore;
 pub use store::Store;
+pub use tidy::{Policy, Reason, Tidied};

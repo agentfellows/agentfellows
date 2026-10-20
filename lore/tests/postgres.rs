@@ -77,6 +77,21 @@ async fn packs_respect_scopes() {
     behaviour::packs_respect_scopes(&lore().await).await;
 }
 
+#[tokio::test]
+async fn tidies_a_scope() {
+    behaviour::tidies_a_scope(&lore().await).await;
+}
+
+#[tokio::test]
+async fn relabels_a_record() {
+    behaviour::relabels_a_record(&lore().await).await;
+}
+
+#[tokio::test]
+async fn find_counts_nothing() {
+    behaviour::find_counts_nothing(&lore().await).await;
+}
+
 fn trusted(text: &str) -> Write {
     Write {
         trust: Trust::Trusted,

@@ -5,9 +5,11 @@ use std::time::SystemTime;
 
 use crate::pack::{CANDIDATES, Candidate, THREAD_EPISODES, hash, render, score};
 use crate::record::{check_name, check_optional, check_text, search_words};
+use crate::tidy;
 use crate::{
     ApproxTokens, Error, Filter, Kind, MAX_LIMIT, NewPackLog, Pack, PackLog, PackRequest, Packed,
-    Part, Record, Remembered, Revision, Scope, Store, Tokens, Trust, Version, Write,
+    Part, Policy, Record, Remembered, Revision, Scope, Store, Tidied, Tokens, Trust, Version,
+    Write,
 };
 
 /// Memory for agents, kept in a [`Store`].
@@ -104,6 +106,25 @@ impl<S: Store> Lore<S> {
         Ok(())
     }
 
+    /// The records in `scopes` that best match `query`, as [`Lore::recall`]
+    /// finds them, but counting none as used: for a person looking through
+    /// an agent's memory, whose reading must not change what the agent is
+    /// given or what tidying keeps.
+    pub async fn find(
+        &self,
+        scopes: &[Scope],
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<Record>, Error> {
+        let words = search_words(query);
+        if scopes.is_empty() || words.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        self.store
+            .search(scopes, &words, limit.min(MAX_LIMIT))
+            .await
+    }
+
     /// The records in `scopes` that `filter` selects, newest first, leaving
     /// out replaced and forgotten ones.
     pub async fn list(&self, scopes: &[Scope], filter: &Filter) -> Result<Vec<Record>, Error> {
@@ -143,6 +164,33 @@ impl<S: Store> Lore<S> {
             .await
     }
 
+    /// Changes only a record's trust label, as a new version with the same
+    /// text: a person who has read an untrusted record and judged it sound
+    /// marks it trusted, and its versions keep who did and when.
+    pub async fn relabel(
+        &self,
+        scope: &Scope,
+        id: i64,
+        trust: Trust,
+        by: Option<&str>,
+    ) -> Result<Record, Error> {
+        let record = self
+            .store
+            .get(std::slice::from_ref(scope), id)
+            .await?
+            .ok_or(Error::NotFound)?;
+        self.revise(
+            scope,
+            id,
+            Revision {
+                text: record.text,
+                trust,
+                by: by.map(str::to_string),
+            },
+        )
+        .await
+    }
+
     /// Forgets a record: its text and every earlier version's are removed,
     /// and only that it existed, when and by whom it was forgotten remain.
     pub async fn forget(&self, scope: &Scope, id: i64, by: Option<&str>) -> Result<(), Error> {
@@ -155,6 +203,61 @@ impl<S: Store> Lore<S> {
     /// A record's versions, oldest first.
     pub async fn versions(&self, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {
         self.store.versions(scope, id).await
+    }
+
+    /// Keeps `scope` within `policy`: forgets its episodes not used for
+    /// [`Policy::episode_age`] beyond the newest of each thread, then, if it
+    /// still holds more than [`Policy::max_records`], the least used. Each
+    /// is forgotten as [`Lore::forget`] does, by `by`. Returns what went.
+    /// Replaced records are not counted: they are kept as history.
+    pub async fn tidy(
+        &self,
+        scope: &Scope,
+        policy: &Policy,
+        by: Option<&str>,
+    ) -> Result<Vec<Tidied>, Error> {
+        if let Some(by) = by {
+            check_name("who tidied it", by)?;
+        }
+        let gone = self.tidy_preview(scope, policy).await?;
+        let mut done = Vec::with_capacity(gone.len());
+        for t in gone {
+            match self
+                .store
+                .forget(scope, t.record.id, by.map(str::to_string))
+                .await
+            {
+                Ok(()) => done.push(t),
+                // Forgotten by someone else since it was chosen.
+                Err(Error::NotFound) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(done)
+    }
+
+    /// What [`Lore::tidy`] would forget in `scope`, forgetting nothing.
+    pub async fn tidy_preview(&self, scope: &Scope, policy: &Policy) -> Result<Vec<Tidied>, Error> {
+        tidy::check(policy)?;
+        let scopes = std::slice::from_ref(scope);
+        let mut records = Vec::new();
+        let mut before = None;
+        // Every active record, a page at a time, newest first.
+        loop {
+            let filter = Filter {
+                before,
+                limit: MAX_LIMIT,
+                ..Filter::default()
+            };
+            let page = self.store.list(scopes, &filter).await?;
+            let full = page.len() == MAX_LIMIT;
+            before = page.last().map(|r| r.id);
+            records.extend(page);
+            if !full {
+                break;
+            }
+        }
+        Ok(tidy::choose(records, policy, SystemTime::now()))
     }
 
     /// A memory pack for a run: records from `scopes` chosen for the task,
