@@ -167,6 +167,39 @@ fn every_command(db: &str) {
     assert_eq!(records[0]["kind"], "episode");
     assert_eq!(records[0]["source"], "run-1");
     assert!(records[0]["created_at"].as_str().unwrap().ends_with('Z'));
+    let episode = records[0]["id"].to_string();
+
+    // Looking counts nothing as used; relabelling keeps the text.
+    let found = ok(db, &[&["find"][..], &me, &["suppliers"]].concat());
+    assert!(
+        found.starts_with(&format!("{episode}\tepisode\tuntrusted")),
+        "{found}"
+    );
+    let relabelled = ok(
+        db,
+        &[
+            &["relabel", "--trust", "trusted", "--by", "owner"][..],
+            &me,
+            &[episode.as_str()],
+        ]
+        .concat(),
+    );
+    assert!(
+        relabelled.contains("\tepisode\ttrusted\tagent:researcher\tv2\tRun 1:"),
+        "{relabelled}"
+    );
+
+    // Tidying: a preview first, then the real thing, then nothing left.
+    let now = ["--episode-days", "0", "--keep-episodes", "0"];
+    let preview = ok(db, &[&["tidy-preview"][..], &me, &now].concat());
+    assert!(
+        preview.starts_with(&format!("faded\t{episode}\t")),
+        "{preview}"
+    );
+    assert_eq!(ok(db, &[&["list"][..], &me].concat()).lines().count(), 1);
+    let tidied = ok(db, &[&["tidy", "--by", "tidy"][..], &me, &now].concat());
+    assert_eq!(tidied.lines().count(), 1);
+    assert_eq!(ok(db, &[&["list"][..], &me].concat()), "");
 }
 
 #[test]
@@ -185,11 +218,11 @@ async fn every_command_on_postgres() {
     let out = tokio::task::spawn_blocking(move || {
         ok(&owner, &["migrate", "--grant", common::APP]);
         every_command(&app);
-        ok(&app, &["list", "--scope", "agent:researcher"])
+        ok(&app, &["export", "--scope", "agent:researcher"])
     })
     .await
     .unwrap();
-    assert_eq!(out.lines().count(), 1);
+    assert_eq!(out, "", "tidying left nothing");
 }
 
 #[test]
@@ -212,5 +245,9 @@ fn mistakes_are_explained() {
     assert!(fails(&db, &["get", "--scope", "a", "99"]).contains("no record 99"));
     assert!(fails(&db, &["frobnicate"]).contains("no command"));
     let help = ok(&db, &["help"]);
-    assert!(help.contains("mcp") && help.contains("pack-of"));
+    assert!(help.contains("mcp") && help.contains("pack-of") && help.contains("tidy"));
+    assert!(fails(&db, &["relabel", "--scope", "a", "1"]).contains("relabel needs --trust"));
+    assert!(
+        fails(&db, &["tidy-preview", "--scope", "a", "--by", "me"]).contains("does not take --by")
+    );
 }

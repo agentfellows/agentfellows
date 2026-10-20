@@ -7,8 +7,11 @@ mod show;
 
 use std::process::ExitCode;
 
+use std::time::Duration;
+
 use agent_lore::{
-    Filter, Kind, Lore, PackRequest, PgStore, Revision, Scope, SqliteStore, Store, Trust, Write,
+    Filter, Kind, Lore, PackRequest, PgStore, Policy, Revision, Scope, SqliteStore, Store, Trust,
+    Write,
 };
 use tokio::runtime::Runtime;
 
@@ -28,14 +31,23 @@ environment variable AGENT_LORE_DB). Commands that read take one or more
   remember  --scope S --kind fact|lesson|preference|episode [--trust T]
             [--thread T] [--source NAME] [--replaces ID] TEXT
   recall    --scope S... [--limit N] QUERY
+  find      --scope S... [--limit N] QUERY
+            As recall, but counts nothing as used: for looking, not for a run.
   list      --scope S... [--kind K]... [--thread T] [--before ID] [--limit N]
   get       --scope S... ID
   revise    --scope S [--trust T] [--by NAME] ID TEXT
+  relabel   --scope S --trust trusted|untrusted [--by NAME] ID
+            Change only a record's trust label, as a new version.
   forget    --scope S [--by NAME] ID
   versions  --scope S ID
   pack      --scope S... --task TEXT [--thread T] [--budget N] [--run NAME]
             Print the memory pack's text, for a hook to put before a session.
   pack-of   --scope S... RUN
+  tidy      --scope S [--episode-days N] [--keep-episodes N] [--max-records N]
+            [--by NAME]
+            Forget episodes not used for N days (30) beyond each thread's
+            newest N (20), then the least used past N records (1000).
+  tidy-preview  the same flags but --by: list what tidy would forget.
   export    --scope S...
             Every record, one JSON object per line.
   migrate   [--grant ROLE]
@@ -109,6 +121,10 @@ fn command<S: Store>(rt: &Runtime, lore: &Lore<S>, args: &Args) -> Result<(), St
         }
         "remember" => rt.block_on(remember(lore, args)),
         "recall" => rt.block_on(recall(lore, args)),
+        "find" => rt.block_on(find(lore, args)),
+        "relabel" => rt.block_on(relabel(lore, args)),
+        "tidy" => rt.block_on(tidy(lore, args, false)),
+        "tidy-preview" => rt.block_on(tidy(lore, args, true)),
         "list" => rt.block_on(list(lore, args)),
         "get" => rt.block_on(get(lore, args)),
         "revise" => rt.block_on(revise(lore, args)),
@@ -153,6 +169,72 @@ async fn recall<S: Store>(lore: &Lore<S>, args: &Args) -> Result<(), String> {
     for r in &found {
         println!("{}", show::row(r));
     }
+    Ok(())
+}
+
+async fn find<S: Store>(lore: &Lore<S>, args: &Args) -> Result<(), String> {
+    args.only(&["db", "scope", "limit"])?;
+    let limit = args.number("limit")?.unwrap_or(10);
+    let found = lore
+        .find(&scopes(args)?, args.positional_one("a query")?, limit)
+        .await
+        .map_err(|e| e.to_string())?;
+    for r in &found {
+        println!("{}", show::row(r));
+    }
+    Ok(())
+}
+
+async fn relabel<S: Store>(lore: &Lore<S>, args: &Args) -> Result<(), String> {
+    args.only(&["db", "scope", "trust", "by"])?;
+    let id = id(args.positional_one("a record's id")?)?;
+    // Required here, unlike elsewhere: relabelling is saying which.
+    let trust = Trust::parse(args.required("trust")?).ok_or("--trust is trusted or untrusted")?;
+    let r = lore
+        .relabel(&one_scope(args)?, id, trust, args.one("by"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("{}", show::row(&r));
+    Ok(())
+}
+
+/// `tidy`, or with `preview`, `tidy-preview`: one line per record, the
+/// reason first.
+async fn tidy<S: Store>(lore: &Lore<S>, args: &Args, preview: bool) -> Result<(), String> {
+    let mut allowed = vec![
+        "db",
+        "scope",
+        "episode-days",
+        "keep-episodes",
+        "max-records",
+    ];
+    if !preview {
+        allowed.push("by");
+    }
+    args.only(&allowed)?;
+    let defaults = Policy::default();
+    let policy = Policy {
+        episode_age: match args.number::<u64>("episode-days")? {
+            Some(days) => Duration::from_secs(days * 24 * 60 * 60),
+            None => defaults.episode_age,
+        },
+        keep_episodes: args
+            .number("keep-episodes")?
+            .unwrap_or(defaults.keep_episodes),
+        max_records: args.number("max-records")?.unwrap_or(defaults.max_records),
+    };
+    let scope = one_scope(args)?;
+    let gone = if preview {
+        lore.tidy_preview(&scope, &policy).await
+    } else {
+        lore.tidy(&scope, &policy, args.one("by")).await
+    }
+    .map_err(|e| e.to_string())?;
+    for t in &gone {
+        println!("{}\t{}", t.reason.as_str(), show::row(&t.record));
+    }
+    let verb = if preview { "would forget" } else { "forgot" };
+    eprintln!("{verb} {} record(s)", gone.len());
     Ok(())
 }
 
