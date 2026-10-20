@@ -18,7 +18,8 @@ pub use schema::{MIGRATIONS, SCHEMA_VERSION, grant_sql, migrate, migration_sql};
 
 use crate::record::normalize;
 use crate::{
-    Error, Filter, Kind, Record, Remembered, Revision, Scope, Store, Trust, Version, Write,
+    Error, Filter, Kind, NewPackLog, PackEntry, PackLog, Part, Record, Remembered, Revision, Scope,
+    Store, Trust, Version, Write,
 };
 
 /// Records on Postgres, each call in a transaction of its own from `pool`.
@@ -80,7 +81,7 @@ impl Store for PgStore {
         Ok(done)
     }
 
-    async fn recall(
+    async fn search(
         &self,
         scopes: &[Scope],
         words: &[String],
@@ -88,11 +89,18 @@ impl Store for PgStore {
     ) -> Result<Vec<Record>, Error> {
         let mut client = self.pool.get().await?;
         let tx = client.transaction().await?;
-        let found = recall(&tx, scopes, words, limit).await?;
+        let found = search(&tx, scopes, words, limit).await?;
         tx.commit().await?;
         Ok(found)
     }
 
+    async fn touch(&self, scopes: &[Scope], ids: &[i64]) -> Result<(), Error> {
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        touch(&tx, scopes, ids).await?;
+        tx.commit().await?;
+        Ok(())
+    }
     async fn list(&self, scopes: &[Scope], filter: &Filter) -> Result<Vec<Record>, Error> {
         let mut client = self.pool.get().await?;
         let tx = client.transaction().await?;
@@ -132,6 +140,22 @@ impl Store for PgStore {
         tx.commit().await?;
         Ok(versions)
     }
+
+    async fn log_pack(&self, scopes: &[Scope], log: NewPackLog) -> Result<i64, Error> {
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        let id = log_pack(&tx, scopes, log).await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    async fn pack_of(&self, scopes: &[Scope], run: &str) -> Result<Vec<PackLog>, Error> {
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        let logs = pack_of(&tx, scopes, run).await?;
+        tx.commit().await?;
+        Ok(logs)
+    }
 }
 
 impl Store for PgTx<'_> {
@@ -139,15 +163,18 @@ impl Store for PgTx<'_> {
         remember(self.tx, scope, write).await
     }
 
-    async fn recall(
+    async fn search(
         &self,
         scopes: &[Scope],
         words: &[String],
         limit: usize,
     ) -> Result<Vec<Record>, Error> {
-        recall(self.tx, scopes, words, limit).await
+        search(self.tx, scopes, words, limit).await
     }
 
+    async fn touch(&self, scopes: &[Scope], ids: &[i64]) -> Result<(), Error> {
+        touch(self.tx, scopes, ids).await
+    }
     async fn list(&self, scopes: &[Scope], filter: &Filter) -> Result<Vec<Record>, Error> {
         list(self.tx, scopes, filter).await
     }
@@ -166,6 +193,14 @@ impl Store for PgTx<'_> {
 
     async fn versions(&self, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {
         versions(self.tx, scope, id).await
+    }
+
+    async fn log_pack(&self, scopes: &[Scope], log: NewPackLog) -> Result<i64, Error> {
+        log_pack(self.tx, scopes, log).await
+    }
+
+    async fn pack_of(&self, scopes: &[Scope], run: &str) -> Result<Vec<PackLog>, Error> {
+        pack_of(self.tx, scopes, run).await
     }
 }
 
@@ -268,7 +303,7 @@ async fn remember(tx: &Transaction<'_>, scope: &Scope, write: Write) -> Result<R
     Ok(Remembered { record, created })
 }
 
-async fn recall(
+async fn search(
     tx: &Transaction<'_>,
     scopes: &[Scope],
     words: &[String],
@@ -281,38 +316,27 @@ async fn recall(
     let rows = tx
         .query(
             &format!(
-                "WITH found AS (
-                     SELECT id, ts_rank(search, q) AS rank
-                     FROM agent_lore.records, websearch_to_tsquery('english', $2) AS q
-                     WHERE scope = ANY($1) AND status = 'active' AND search @@ q
-                     ORDER BY rank DESC, id DESC
-                     LIMIT $3
-                 )
-                 UPDATE agent_lore.records AS r SET uses = r.uses + 1, last_used_at = now()
-                 FROM found WHERE r.id = found.id
-                 RETURNING {}, found.rank",
-                prefixed("r")
+                "SELECT {COLUMNS}
+                 FROM agent_lore.records, websearch_to_tsquery('english', $2) AS q
+                 WHERE scope = ANY($1) AND status = 'active' AND search @@ q
+                 ORDER BY ts_rank(search, q) DESC, id DESC
+                 LIMIT $3"
             ),
             &[&names(scopes), &query, &(limit as i64)],
         )
         .await?;
-    // UPDATE ... RETURNING gives rows in no set order; put them back in rank order.
-    let mut ranked = Vec::with_capacity(rows.len());
-    for row in &rows {
-        let rank: f32 = row.get("rank");
-        ranked.push((rank, record(row)?));
-    }
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
-    Ok(ranked.into_iter().map(|(_, r)| r).collect())
+    rows.iter().map(record).collect()
 }
 
-/// [`COLUMNS`] with each name prefixed by a table alias.
-fn prefixed(alias: &str) -> String {
-    COLUMNS
-        .split(", ")
-        .map(|c| format!("{alias}.{}", c.trim()))
-        .collect::<Vec<_>>()
-        .join(", ")
+async fn touch(tx: &Transaction<'_>, scopes: &[Scope], ids: &[i64]) -> Result<(), Error> {
+    allow(tx, scopes).await?;
+    tx.execute(
+        "UPDATE agent_lore.records SET uses = uses + 1, last_used_at = now()
+         WHERE id = ANY($1) AND scope = ANY($2)",
+        &[&ids, &names(scopes)],
+    )
+    .await?;
+    Ok(())
 }
 
 async fn list(
@@ -474,6 +498,97 @@ async fn versions(tx: &Transaction<'_>, scope: &Scope, id: i64) -> Result<Vec<Ve
             })
         })
         .collect()
+}
+
+async fn log_pack(tx: &Transaction<'_>, scopes: &[Scope], log: NewPackLog) -> Result<i64, Error> {
+    allow(tx, scopes).await?;
+    let id: i64 = tx
+        .query_one(
+            "INSERT INTO agent_lore.packs (run, scopes, tokens, hash, untrusted)
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
+            &[
+                &log.run,
+                &names(scopes),
+                &(log.tokens as i32),
+                &log.hash,
+                &log.untrusted,
+            ],
+        )
+        .await?
+        .get(0);
+    for (position, (part, record_id, version, scope)) in log.entries.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO agent_lore.pack_records (pack_id, position, part, record_id, version, scope)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+            &[
+                &id,
+                &(position as i32),
+                &part.as_str(),
+                record_id,
+                version,
+                &scope.as_str(),
+            ],
+        )
+        .await?;
+    }
+    Ok(id)
+}
+
+async fn pack_of(tx: &Transaction<'_>, scopes: &[Scope], run: &str) -> Result<Vec<PackLog>, Error> {
+    allow(tx, scopes).await?;
+    let packs = tx
+        .query(
+            "SELECT id, run, scopes, tokens, hash, untrusted, created_at
+             FROM agent_lore.packs WHERE run = $1 AND scopes <@ $2::text[]
+             ORDER BY id",
+            &[&run, &names(scopes)],
+        )
+        .await?;
+    let mut logs = Vec::with_capacity(packs.len());
+    for pack in &packs {
+        let id: i64 = pack.get("id");
+        let rows = tx
+            .query(
+                "SELECT p.part, p.record_id, p.version, r.kind, v.trust, v.text
+                 FROM agent_lore.pack_records AS p
+                 JOIN agent_lore.versions AS v USING (record_id, version)
+                 JOIN agent_lore.records AS r ON r.id = p.record_id
+                 WHERE p.pack_id = $1
+                 ORDER BY p.position",
+                &[&id],
+            )
+            .await?;
+        let mut entries = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let part: &str = row.get("part");
+            let kind: &str = row.get("kind");
+            entries.push(PackEntry {
+                part: Part::parse(part)
+                    .ok_or_else(|| Error::Schema(format!("a pack part {part:?}")))?,
+                record_id: row.get("record_id"),
+                version: row.get("version"),
+                kind: Kind::parse(kind)
+                    .ok_or_else(|| Error::Schema(format!("a record of unknown kind {kind:?}")))?,
+                trust: trust(row.get("trust"))?,
+                text: row.get("text"),
+            });
+        }
+        let pack_scopes: Vec<String> = pack.get("scopes");
+        logs.push(PackLog {
+            id,
+            run: pack.get("run"),
+            scopes: pack_scopes
+                .iter()
+                .map(|s| Scope::new(s))
+                .collect::<Result<_, _>>()?,
+            tokens: pack.get("tokens"),
+            hash: pack.get("hash"),
+            untrusted: pack.get("untrusted"),
+            created_at: pack.get("created_at"),
+            entries,
+        });
+    }
+    Ok(logs)
 }
 
 /// A record from a row with [`COLUMNS`].

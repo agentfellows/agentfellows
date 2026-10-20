@@ -5,7 +5,9 @@
 //! application, the trusted side, decides whose memory a record is in (its
 //! scope) and whether it may be believed (its trust label); the agent only
 //! proposes text (ADR 0002). Records are versioned, never edited in place,
-//! and recalled by full-text search (ADR 0004).
+//! and recalled by full-text search (ADR 0004). Before a run, a pack of the
+//! few records that best fit its task, within a budget of tokens, is the
+//! part of memory the run is given, and is logged.
 //!
 //! **Not ready for use:** the API will change before v0.1.0.
 //!
@@ -19,12 +21,16 @@
 //! 3. Write with [`Lore::remember`], find with [`Lore::recall`] and
 //!    [`Lore::list`], change with [`Lore::revise`], and remove with
 //!    [`Lore::forget`]. Every call names its scopes.
-//! 4. On Postgres, write inside your own transaction with [`PgTx`], so a
+//! 4. Before each run, ask [`Lore::pack`] for a memory pack and put its
+//!    text in the run's task; name the run, and [`Lore::pack_of`] says later
+//!    exactly what it was shown.
+//! 5. On Postgres, write inside your own transaction with [`PgTx`], so a
 //!    record is kept if and only if your change commits.
 
 // Each module is one part of the design; `pub use` below is the public API.
 mod error;
 mod lore;
+mod pack;
 #[cfg(feature = "postgres")]
 mod postgres;
 mod record;
@@ -34,6 +40,10 @@ mod store;
 
 pub use error::Error;
 pub use lore::Lore;
+pub use pack::{
+    ApproxTokens, DEFAULT_BUDGET, NewPackLog, Pack, PackEntry, PackLog, PackRequest, Packed, Part,
+    Tokens,
+};
 #[cfg(feature = "postgres")]
 pub use postgres::{MIGRATIONS, PgStore, PgTx, SCHEMA_VERSION, grant_sql, migrate, migration_sql};
 pub use record::{

@@ -57,6 +57,26 @@ async fn lists_filter_and_page() {
     behaviour::lists_filter_and_page(&lore().await).await;
 }
 
+#[tokio::test]
+async fn packs_thread_then_relevant() {
+    behaviour::packs_thread_then_relevant(&lore().await).await;
+}
+
+#[tokio::test]
+async fn packs_keep_to_budget() {
+    behaviour::packs_keep_to_budget(&lore().await).await;
+}
+
+#[tokio::test]
+async fn pack_logs_survive_changes() {
+    behaviour::pack_logs_survive_changes(&lore().await).await;
+}
+
+#[tokio::test]
+async fn packs_respect_scopes() {
+    behaviour::packs_respect_scopes(&lore().await).await;
+}
+
 fn trusted(text: &str) -> Write {
     Write {
         trust: Trust::Trusted,

@@ -55,6 +55,26 @@ async fn lists_filter_and_page() {
     behaviour::lists_filter_and_page(&lore()).await;
 }
 
+#[tokio::test]
+async fn packs_thread_then_relevant() {
+    behaviour::packs_thread_then_relevant(&lore()).await;
+}
+
+#[tokio::test]
+async fn packs_keep_to_budget() {
+    behaviour::packs_keep_to_budget(&lore()).await;
+}
+
+#[tokio::test]
+async fn pack_logs_survive_changes() {
+    behaviour::pack_logs_survive_changes(&lore()).await;
+}
+
+#[tokio::test]
+async fn packs_respect_scopes() {
+    behaviour::packs_respect_scopes(&lore()).await;
+}
+
 /// A file keeps its records when it is opened again, and the schema is not
 /// applied twice.
 #[tokio::test]

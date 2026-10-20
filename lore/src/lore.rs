@@ -1,7 +1,14 @@
 //! `Lore`, the API: it checks what it is given and hands it to a store.
 
+use std::collections::HashSet;
+use std::time::SystemTime;
+
+use crate::pack::{CANDIDATES, Candidate, THREAD_EPISODES, hash, render, score};
 use crate::record::{check_name, check_optional, check_text, search_words};
-use crate::{Error, Filter, MAX_LIMIT, Record, Remembered, Revision, Scope, Store, Version, Write};
+use crate::{
+    ApproxTokens, Error, Filter, Kind, MAX_LIMIT, NewPackLog, Pack, PackLog, PackRequest, Packed,
+    Part, Record, Remembered, Revision, Scope, Store, Tokens, Trust, Version, Write,
+};
 
 /// Memory for agents, kept in a [`Store`].
 ///
@@ -24,11 +31,25 @@ use crate::{Error, Filter, MAX_LIMIT, Record, Remembered, Revision, Scope, Store
 /// ```
 pub struct Lore<S> {
     store: S,
+    tokens: Box<dyn Tokens>,
 }
 
 impl<S: Store> Lore<S> {
+    /// Memory in `store`, counting a pack's tokens with [`ApproxTokens`].
     pub fn new(store: S) -> Lore<S> {
-        Lore { store }
+        Lore {
+            store,
+            tokens: Box::new(ApproxTokens),
+        }
+    }
+
+    /// Counts a pack's tokens with `tokens`, such as the model's own
+    /// tokenizer, instead of [`ApproxTokens`].
+    pub fn with_tokens(self, tokens: impl Tokens + 'static) -> Lore<S> {
+        Lore {
+            tokens: Box::new(tokens),
+            ..self
+        }
     }
 
     /// The store, for what only it offers, such as Postgres's transactions.
@@ -59,9 +80,28 @@ impl<S: Store> Lore<S> {
         if scopes.is_empty() || words.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        self.store
-            .recall(scopes, &words, limit.min(MAX_LIMIT))
-            .await
+        let mut found = self
+            .store
+            .search(scopes, &words, limit.min(MAX_LIMIT))
+            .await?;
+        self.used(scopes, &mut found.iter_mut().collect::<Vec<_>>())
+            .await?;
+        Ok(found)
+    }
+
+    /// Counts `records` as used, in the store and in the values returned.
+    async fn used(&self, scopes: &[Scope], records: &mut [&mut Record]) -> Result<(), Error> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<i64> = records.iter().map(|r| r.id).collect();
+        self.store.touch(scopes, &ids).await?;
+        let now = SystemTime::now();
+        for r in records.iter_mut() {
+            r.uses += 1;
+            r.last_used_at = Some(now);
+        }
+        Ok(())
     }
 
     /// The records in `scopes` that `filter` selects, newest first, leaving
@@ -115,5 +155,161 @@ impl<S: Store> Lore<S> {
     /// A record's versions, oldest first.
     pub async fn versions(&self, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {
         self.store.versions(scope, id).await
+    }
+
+    /// A memory pack for a run: records from `scopes` chosen for the task,
+    /// within `request.budget` tokens (RFC 0001). Put the most specific
+    /// scope first, such as the agent's own before its team's: at equal
+    /// merit the earlier scope's record is chosen.
+    ///
+    /// Up to half the budget goes to the thread's newest episodes, newest
+    /// first, stopping at the first that does not fit. The rest goes to the
+    /// records that best fit the task: search matches, and lessons and
+    /// preferences even when they do not match, ranked by how well they
+    /// match, how recently and how often they were used, their kind and
+    /// their scope. Each record packed is counted as used. When the request
+    /// names a run, the pack is logged.
+    pub async fn pack(&self, scopes: &[Scope], request: &PackRequest) -> Result<Pack, Error> {
+        check_optional("a thread", &request.thread)?;
+        check_optional("a run", &request.run)?;
+        let mut chosen: Vec<Packed> = Vec::new();
+        if !scopes.is_empty() && request.budget > 0 {
+            if let Some(thread) = &request.thread {
+                let episodes = self
+                    .store
+                    .list(
+                        scopes,
+                        &Filter {
+                            kinds: vec![Kind::Episode],
+                            thread: Some(thread.clone()),
+                            before: None,
+                            limit: THREAD_EPISODES,
+                        },
+                    )
+                    .await?;
+                for record in episodes {
+                    chosen.push(Packed {
+                        part: Part::Thread,
+                        record,
+                    });
+                    if self.tokens.count(&render(&chosen)) > request.budget / 2 {
+                        chosen.pop();
+                        break;
+                    }
+                }
+            }
+            for candidate in self.candidates(scopes, request, &chosen).await? {
+                chosen.push(Packed {
+                    part: Part::Relevant,
+                    record: candidate,
+                });
+                if self.tokens.count(&render(&chosen)) > request.budget {
+                    // Too long; a shorter one further down may still fit.
+                    chosen.pop();
+                }
+            }
+        }
+        let mut records: Vec<&mut Record> = chosen.iter_mut().map(|p| &mut p.record).collect();
+        self.used(scopes, &mut records).await?;
+
+        let text = render(&chosen);
+        let tokens = self.tokens.count(&text);
+        let untrusted = chosen.iter().any(|p| p.record.trust == Trust::Untrusted);
+        let log = match &request.run {
+            Some(run) => {
+                let entries = chosen
+                    .iter()
+                    .map(|p| {
+                        (
+                            p.part,
+                            p.record.id,
+                            p.record.version,
+                            p.record.scope.clone(),
+                        )
+                    })
+                    .collect();
+                let new = NewPackLog {
+                    run: run.clone(),
+                    tokens,
+                    hash: hash(&text),
+                    untrusted,
+                    entries,
+                };
+                Some(self.store.log_pack(scopes, new).await?)
+            }
+            None => None,
+        };
+        Ok(Pack {
+            records: chosen,
+            text,
+            tokens,
+            untrusted,
+            log,
+        })
+    }
+
+    /// The records that may fill a pack's second part, best first: search
+    /// matches for the task, then lessons and preferences that did not
+    /// match, leaving out what the thread's part already holds.
+    async fn candidates(
+        &self,
+        scopes: &[Scope],
+        request: &PackRequest,
+        chosen: &[Packed],
+    ) -> Result<Vec<Record>, Error> {
+        let words = search_words(&request.task);
+        let matches = if words.is_empty() {
+            Vec::new()
+        } else {
+            self.store.search(scopes, &words, CANDIDATES).await?
+        };
+        let guidance = self
+            .store
+            .list(
+                scopes,
+                &Filter {
+                    kinds: vec![Kind::Lesson, Kind::Preference],
+                    thread: None,
+                    before: None,
+                    limit: CANDIDATES,
+                },
+            )
+            .await?;
+        let mut seen: HashSet<i64> = chosen.iter().map(|p| p.record.id).collect();
+        let mut candidates = Vec::new();
+        let count = matches.len().max(1) as f64;
+        for (i, record) in matches.into_iter().enumerate() {
+            if seen.insert(record.id) {
+                let relevance = 1.0 - i as f64 / count;
+                candidates.push(Candidate { record, relevance });
+            }
+        }
+        for record in guidance {
+            if seen.insert(record.id) {
+                candidates.push(Candidate {
+                    record,
+                    relevance: 0.0,
+                });
+            }
+        }
+        let now = SystemTime::now();
+        let mut scored: Vec<(f64, Record)> = candidates
+            .into_iter()
+            .map(|c| (score(&c, scopes, now), c.record))
+            .collect();
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
+        Ok(scored.into_iter().map(|(_, r)| r).collect())
+    }
+
+    /// What `run` was given: every pack logged for it, oldest first, among
+    /// those drawn only from scopes within `scopes`. Each entry carries the
+    /// text of the version the run was shown, or none if it was forgotten
+    /// since.
+    pub async fn pack_of(&self, scopes: &[Scope], run: &str) -> Result<Vec<PackLog>, Error> {
+        check_name("a run", run)?;
+        if scopes.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.store.pack_of(scopes, run).await
     }
 }

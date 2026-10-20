@@ -10,10 +10,10 @@ use tokio_postgres::Client;
 use crate::Error;
 
 /// The schema version this release of agent-lore expects.
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1];
+pub const MIGRATIONS: &[&str] = &[V1, V2];
 
 /// Version 1: records, their versions, and row-level security (RFC 0001).
 const V1: &str = r#"
@@ -74,6 +74,46 @@ CREATE POLICY in_scopes ON agent_lore.records
 ALTER TABLE agent_lore.versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agent_lore.versions FORCE ROW LEVEL SECURITY;
 CREATE POLICY in_scopes ON agent_lore.versions
+    USING (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')))
+    WITH CHECK (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')));
+"#;
+
+/// Version 2: the pack log (RFC 0001 step 2).
+const V2: &str = r#"
+-- What each run was given. The pack's text is not kept, only its hash, so
+-- a forgotten record leaves no copy here.
+CREATE TABLE agent_lore.packs (
+    id         bigserial PRIMARY KEY,
+    run        text NOT NULL,
+    scopes     text[] NOT NULL,
+    tokens     integer NOT NULL,
+    hash       text NOT NULL,
+    untrusted  boolean NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX packs_run ON agent_lore.packs (run, id);
+
+-- Each record of a pack, at the version the run was shown.
+CREATE TABLE agent_lore.pack_records (
+    pack_id   bigint NOT NULL REFERENCES agent_lore.packs (id),
+    position  integer NOT NULL,
+    part      text NOT NULL CHECK (part IN ('thread', 'relevant')),
+    record_id bigint NOT NULL,
+    version   integer NOT NULL,
+    scope     text NOT NULL,
+    PRIMARY KEY (pack_id, position),
+    FOREIGN KEY (record_id, version) REFERENCES agent_lore.versions (record_id, version)
+);
+
+-- A pack is seen only by a transaction allowed every scope it was drawn from.
+ALTER TABLE agent_lore.packs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_lore.packs FORCE ROW LEVEL SECURITY;
+CREATE POLICY in_scopes ON agent_lore.packs
+    USING (scopes <@ string_to_array(current_setting('agent_lore.scopes', true), E'\n'))
+    WITH CHECK (scopes <@ string_to_array(current_setting('agent_lore.scopes', true), E'\n'));
+ALTER TABLE agent_lore.pack_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_lore.pack_records FORCE ROW LEVEL SECURITY;
+CREATE POLICY in_scopes ON agent_lore.pack_records
     USING (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')))
     WITH CHECK (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')));
 "#;
@@ -148,16 +188,17 @@ pub fn migration_sql() -> String {
 }
 
 /// The statements that let `role`, the role your application runs as, read,
-/// write and change records. It may not delete them: forgetting removes a
-/// record's text and keeps the row, so a log of what an agent was shown can
-/// still say a record existed. Run them as the owning role, after
-/// [`migrate`].
+/// write and change records, and read and write the pack log. It may not
+/// delete records, nor change the log: forgetting removes a record's text
+/// and keeps the row, so the log can still say a record existed. Run them as
+/// the owning role after every [`migrate`] that changed the schema.
 pub fn grant_sql(role: &str) -> String {
     let role = quote_ident(role);
     format!(
         "GRANT USAGE ON SCHEMA agent_lore TO {role};
          GRANT SELECT ON agent_lore.schema_version TO {role};
          GRANT SELECT, INSERT, UPDATE ON agent_lore.records, agent_lore.versions TO {role};
+         GRANT SELECT, INSERT ON agent_lore.packs, agent_lore.pack_records TO {role};
          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA agent_lore TO {role};"
     )
 }
@@ -181,5 +222,6 @@ mod tests {
         let sql = migration_sql();
         assert!(sql.contains("CREATE SCHEMA IF NOT EXISTS agent_lore"));
         assert!(sql.contains("VALUES (1);"));
+        assert!(sql.contains("VALUES (2);"));
     }
 }

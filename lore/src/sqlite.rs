@@ -13,12 +13,13 @@ use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 
 use crate::record::normalize;
 use crate::{
-    Error, Filter, Kind, Record, Remembered, Revision, Scope, Store, Trust, Version, Write,
+    Error, Filter, Kind, NewPackLog, PackEntry, PackLog, Part, Record, Remembered, Revision, Scope,
+    Store, Trust, Version, Write,
 };
 
 /// The schema version this release of agent-lore expects, kept in SQLite's
 /// `user_version`.
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 /// Version 1: records, their versions, and a full-text index (RFC 0001).
 /// Times are milliseconds since 1970 in UTC.
@@ -71,6 +72,33 @@ CREATE TRIGGER records_search_update AFTER UPDATE OF text ON records BEGIN
     INSERT INTO records_search (records_search, rowid, text) VALUES ('delete', old.id, coalesce(old.text, ''));
     INSERT INTO records_search (rowid, text) VALUES (new.id, coalesce(new.text, ''));
 END;
+"#;
+
+/// Version 2: the pack log (RFC 0001 step 2). A pack's scopes are kept one
+/// per line. Its text is not kept, only its hash, so a forgotten record
+/// leaves no copy here.
+const V2: &str = r#"
+CREATE TABLE packs (
+    id         INTEGER PRIMARY KEY,
+    run        TEXT NOT NULL,
+    scopes     TEXT NOT NULL,
+    tokens     INTEGER NOT NULL,
+    hash       TEXT NOT NULL,
+    untrusted  INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX packs_run ON packs (run, id);
+
+CREATE TABLE pack_records (
+    pack_id   INTEGER NOT NULL REFERENCES packs (id),
+    position  INTEGER NOT NULL,
+    part      TEXT NOT NULL CHECK (part IN ('thread', 'relevant')),
+    record_id INTEGER NOT NULL,
+    version   INTEGER NOT NULL,
+    scope     TEXT NOT NULL,
+    PRIMARY KEY (pack_id, position),
+    FOREIGN KEY (record_id, version) REFERENCES versions (record_id, version)
+) STRICT;
 "#;
 
 /// The columns a [`Record`] is read from, in [`record`]'s order.
@@ -135,11 +163,14 @@ fn migrate(conn: &mut Connection) -> Result<(), Error> {
             "the file is at version {current}, newer than this release of agent-lore ({SCHEMA_VERSION}); upgrade agent-lore"
         )));
     }
-    if current < 1 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(V1)?;
-        tx.pragma_update(None, "user_version", 1)?;
-        tx.commit()?;
+    // Each missing version in its own transaction, with the version number.
+    for (version, sql) in [(1, V1), (2, V2)] {
+        if current < version {
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", version)?;
+            tx.commit()?;
+        }
     }
     Ok(())
 }
@@ -150,7 +181,7 @@ impl Store for SqliteStore {
         self.run(move |conn| remember(conn, &scope, write)).await
     }
 
-    async fn recall(
+    async fn search(
         &self,
         scopes: &[Scope],
         words: &[String],
@@ -158,8 +189,14 @@ impl Store for SqliteStore {
     ) -> Result<Vec<Record>, Error> {
         let scopes = scopes.to_vec();
         let words = words.to_vec();
-        self.run(move |conn| recall(conn, &scopes, &words, limit))
+        self.run(move |conn| search(conn, &scopes, &words, limit))
             .await
+    }
+
+    async fn touch(&self, scopes: &[Scope], ids: &[i64]) -> Result<(), Error> {
+        let scopes = scopes.to_vec();
+        let ids = ids.to_vec();
+        self.run(move |conn| touch(conn, &scopes, &ids)).await
     }
 
     async fn list(&self, scopes: &[Scope], filter: &Filter) -> Result<Vec<Record>, Error> {
@@ -187,6 +224,17 @@ impl Store for SqliteStore {
     async fn versions(&self, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {
         let scope = scope.clone();
         self.run(move |conn| versions(conn, &scope, id)).await
+    }
+
+    async fn log_pack(&self, scopes: &[Scope], log: NewPackLog) -> Result<i64, Error> {
+        let scopes = scopes.to_vec();
+        self.run(move |conn| log_pack(conn, &scopes, log)).await
+    }
+
+    async fn pack_of(&self, scopes: &[Scope], run: &str) -> Result<Vec<PackLog>, Error> {
+        let scopes = scopes.to_vec();
+        let run = run.to_string();
+        self.run(move |conn| pack_of(conn, &scopes, &run)).await
     }
 }
 
@@ -264,13 +312,12 @@ fn remember(conn: &mut Connection, scope: &Scope, write: Write) -> Result<Rememb
     Ok(Remembered { record, created })
 }
 
-fn recall(
+fn search(
     conn: &mut Connection,
     scopes: &[Scope],
     words: &[String],
     limit: usize,
 ) -> Result<Vec<Record>, Error> {
-    let tx = conn.transaction()?;
     // FTS5 syntax: each word quoted, OR between them. The words hold only
     // letters and digits, so quoting them is safe.
     let query = words
@@ -289,22 +336,27 @@ fn recall(
     );
     let mut args: Vec<Value> = vec![Value::Text(query), Value::Integer(limit as i64)];
     args.extend(scopes.iter().map(|s| Value::Text(s.as_str().to_string())));
-    let mut found = {
-        let mut stmt = tx.prepare(&sql)?;
-        stmt.query_map(params_from_iter(args), record)?
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    let now = SystemTime::now();
-    for r in &mut found {
-        tx.execute(
-            "UPDATE records SET uses = uses + 1, last_used_at = ?1 WHERE id = ?2",
-            params![millis(now), r.id],
-        )?;
-        r.uses += 1;
-        r.last_used_at = Some(at(millis(now)));
+    let mut stmt = conn.prepare(&sql)?;
+    let found = stmt
+        .query_map(params_from_iter(args), record)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(found)
+}
+
+fn touch(conn: &mut Connection, scopes: &[Scope], ids: &[i64]) -> Result<(), Error> {
+    let tx = conn.transaction()?;
+    let now = millis(SystemTime::now());
+    let sql = format!(
+        "UPDATE records SET uses = uses + 1, last_used_at = ?1 WHERE id = ?2 AND scope IN ({})",
+        placeholders(3, scopes.len())
+    );
+    for id in ids {
+        let mut args = vec![Value::Integer(now), Value::Integer(*id)];
+        args.extend(scopes.iter().map(|s| Value::Text(s.as_str().to_string())));
+        tx.execute(&sql, params_from_iter(args))?;
     }
     tx.commit()?;
-    Ok(found)
+    Ok(())
 }
 
 fn list(conn: &mut Connection, scopes: &[Scope], filter: &Filter) -> Result<Vec<Record>, Error> {
@@ -456,6 +508,111 @@ fn versions(conn: &mut Connection, scope: &Scope, id: i64) -> Result<Vec<Version
         return Err(Error::NotFound);
     }
     Ok(versions)
+}
+
+fn log_pack(conn: &mut Connection, scopes: &[Scope], log: NewPackLog) -> Result<i64, Error> {
+    let tx = conn.transaction()?;
+    let joined = scopes
+        .iter()
+        .map(Scope::as_str)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let id: i64 = tx.query_row(
+        "INSERT INTO packs (run, scopes, tokens, hash, untrusted, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
+        params![
+            log.run,
+            joined,
+            log.tokens as i64,
+            log.hash,
+            log.untrusted,
+            millis(SystemTime::now())
+        ],
+        |row| row.get(0),
+    )?;
+    for (position, (part, record_id, version, scope)) in log.entries.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO pack_records (pack_id, position, part, record_id, version, scope)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                id,
+                position as i64,
+                part.as_str(),
+                record_id,
+                version,
+                scope.as_str()
+            ],
+        )?;
+    }
+    tx.commit()?;
+    Ok(id)
+}
+
+fn pack_of(conn: &mut Connection, scopes: &[Scope], run: &str) -> Result<Vec<PackLog>, Error> {
+    // SQLite has no row-level security: a pack is returned only if every
+    // scope it was drawn from is among `scopes`, checked here.
+    let mut stmt = conn.prepare(
+        "SELECT id, run, scopes, tokens, hash, untrusted, created_at
+         FROM packs WHERE run = ?1 ORDER BY id",
+    )?;
+    let packs = stmt
+        .query_map(params![run], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i32>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, bool>(5)?,
+                row.get::<_, i64>(6)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut entries_stmt = conn.prepare(
+        "SELECT p.part, p.record_id, p.version, r.kind, v.trust, v.text
+         FROM pack_records AS p
+         JOIN versions AS v ON v.record_id = p.record_id AND v.version = p.version
+         JOIN records AS r ON r.id = p.record_id
+         WHERE p.pack_id = ?1
+         ORDER BY p.position",
+    )?;
+    let mut logs = Vec::new();
+    for (id, run, joined, tokens, hash, untrusted, created_at) in packs {
+        let pack_scopes = joined
+            .split('\n')
+            .map(Scope::new)
+            .collect::<Result<Vec<_>, _>>()?;
+        if !pack_scopes.iter().all(|s| scopes.contains(s)) {
+            continue;
+        }
+        let entries = entries_stmt
+            .query_map(params![id], |row| {
+                let part: String = row.get(0)?;
+                let kind: String = row.get(3)?;
+                Ok(PackEntry {
+                    part: Part::parse(&part)
+                        .ok_or_else(|| invalid(0, format!("unknown part {part:?}")))?,
+                    record_id: row.get(1)?,
+                    version: row.get(2)?,
+                    kind: Kind::parse(&kind)
+                        .ok_or_else(|| invalid(3, format!("unknown kind {kind:?}")))?,
+                    trust: trust(row, 4)?,
+                    text: row.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        logs.push(PackLog {
+            id,
+            run,
+            scopes: pack_scopes,
+            tokens,
+            hash,
+            untrusted,
+            created_at: at(created_at),
+            entries,
+        });
+    }
+    Ok(logs)
 }
 
 /// `count` numbered placeholders from `?first`: "?3, ?4, ?5".

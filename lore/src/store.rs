@@ -3,7 +3,9 @@
 
 use std::future::Future;
 
-use crate::{Error, Filter, Record, Remembered, Revision, Scope, Version, Write};
+use crate::{
+    Error, Filter, NewPackLog, PackLog, Record, Remembered, Revision, Scope, Version, Write,
+};
 
 /// A place records are kept. [`Lore`](crate::Lore) checks every argument
 /// before it calls a store, so a store may trust what it is given; use the
@@ -24,13 +26,21 @@ pub trait Store {
     ) -> impl Future<Output = Result<Remembered, Error>> + Send;
 
     /// The records in `scopes` that match any of `words`, best first, at
-    /// most `limit`; each is counted as used.
-    fn recall(
+    /// most `limit`, replaced and forgotten ones left out. Nothing is
+    /// counted as used: the caller decides what it used, with [`Store::touch`].
+    fn search(
         &self,
         scopes: &[Scope],
         words: &[String],
         limit: usize,
     ) -> impl Future<Output = Result<Vec<Record>, Error>> + Send;
+
+    /// Counts each of `ids` in `scopes` as used once, now.
+    fn touch(
+        &self,
+        scopes: &[Scope],
+        ids: &[i64],
+    ) -> impl Future<Output = Result<(), Error>> + Send;
 
     /// The records in `scopes` that `filter` selects, newest first. Replaced
     /// and forgotten records are left out.
@@ -70,4 +80,20 @@ pub trait Store {
         scope: &Scope,
         id: i64,
     ) -> impl Future<Output = Result<Vec<Version>, Error>> + Send;
+
+    /// Logs what a run was given, for packs drawn from `scopes`; returns the
+    /// log's id.
+    fn log_pack(
+        &self,
+        scopes: &[Scope],
+        log: NewPackLog,
+    ) -> impl Future<Output = Result<i64, Error>> + Send;
+
+    /// The packs logged for `run`, oldest first, among those drawn only from
+    /// scopes within `scopes`.
+    fn pack_of(
+        &self,
+        scopes: &[Scope],
+        run: &str,
+    ) -> impl Future<Output = Result<Vec<PackLog>, Error>> + Send;
 }
