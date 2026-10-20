@@ -658,6 +658,7 @@ pub async fn packs_thread_then_relevant<S: Store>(lore: &Lore<S>) {
         .map(|p| (p.part, p.record.id, p.record.version))
         .collect();
     assert_eq!(logged, packed);
+    assert_eq!(log.text(), pack.text, "the log gives back the text shown");
 }
 
 /// A pack never passes its budget, the thread never takes more than half,
@@ -805,6 +806,14 @@ pub async fn pack_logs_survive_changes<S: Store>(lore: &Lore<S>) {
         (read_entry.text.as_deref(), read_entry.trust),
         (None, Trust::Untrusted)
     );
+    // The text as shown, the lesson as it was then, the forgotten fact
+    // without what it said.
+    let shown = log.text();
+    assert!(shown.contains(&format!(
+        "(lesson {lesson}) Quote supplier prices with tax."
+    )));
+    assert!(shown.contains(&format!("(fact {read}, untrusted) [forgotten]")));
+    assert!(!shown.contains("pay now"), "{shown}");
 }
 
 /// A pack draws only on its scopes, prefers the narrower scope at equal

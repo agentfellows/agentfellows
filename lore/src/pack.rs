@@ -187,10 +187,34 @@ pub(crate) fn score(c: &Candidate, scopes: &[Scope], now: SystemTime) -> f64 {
     0.6 * c.relevance + 0.15 * recency + 0.1 * usage + 0.1 * kind + 0.05 * narrow
 }
 
+impl PackLog {
+    /// The text the run was given, built again from the log: the same text
+    /// as the pack's, so its hash matches the logged one, unless a record
+    /// was forgotten since. A forgotten record's line then says so instead
+    /// of what it said.
+    pub fn text(&self) -> String {
+        let lines = self.entries.iter().map(|e| {
+            let text = e.text.as_deref().unwrap_or("[forgotten]");
+            (e.part, line(e.kind, e.record_id, e.trust, text))
+        });
+        render_lines(lines)
+    }
+}
+
 /// The text a run is given for these records: a heading that marks it as
 /// memory and not orders, then each part as a list. Empty for no records.
 pub(crate) fn render(records: &[Packed]) -> String {
-    if records.is_empty() {
+    let lines = records.iter().map(|p| {
+        let r = &p.record;
+        (p.part, line(r.kind, r.id, r.trust, &r.text))
+    });
+    render_lines(lines)
+}
+
+/// The pack's text from its lines, each with the part it belongs to.
+fn render_lines(lines: impl Iterator<Item = (Part, String)>) -> String {
+    let lines: Vec<(Part, String)> = lines.collect();
+    if lines.is_empty() {
         return String::new();
     }
     let mut text = String::from(
@@ -202,26 +226,26 @@ pub(crate) fn render(records: &[Packed]) -> String {
         (Part::Thread, "Recent in this thread"),
         (Part::Relevant, "Relevant"),
     ] {
-        let lines: Vec<String> = records
+        let list: Vec<&str> = lines
             .iter()
-            .filter(|p| p.part == part)
-            .map(|p| line(&p.record))
+            .filter(|(p, _)| *p == part)
+            .map(|(_, l)| l.as_str())
             .collect();
-        if !lines.is_empty() {
-            text.push_str(&format!("\n### {heading}\n\n{}\n", lines.join("\n")));
+        if !list.is_empty() {
+            text.push_str(&format!("\n### {heading}\n\n{}\n", list.join("\n")));
         }
     }
     text
 }
 
 /// One record as a list item: "- (lesson 4) Cite the company's own page."
-fn line(r: &Record) -> String {
-    let label = match r.trust {
-        Trust::Trusted => format!("{} {}", r.kind.as_str(), r.id),
-        Trust::Untrusted => format!("{} {}, untrusted", r.kind.as_str(), r.id),
+fn line(kind: Kind, id: i64, trust: Trust, text: &str) -> String {
+    let label = match trust {
+        Trust::Trusted => format!("{} {id}", kind.as_str()),
+        Trust::Untrusted => format!("{} {id}, untrusted", kind.as_str()),
     };
     // One line per record, whatever the text holds.
-    let text = r.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     format!("- ({label}) {text}")
 }
 
