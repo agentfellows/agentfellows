@@ -2,7 +2,7 @@
 
 Memory for agents: short records kept between runs, labelled by the trusted side, shared by scope, recalled by search.
 
-**Status:** the library's first step ([RFC 0001](docs/rfcs/0001-first-version.md)) is built and tested: records, scopes, versions, recall, on Postgres and SQLite. The memory pack, the MCP server and the command line come next. The API will change before v0.1.0, and it is not published.
+**Status:** the library's first two steps ([RFC 0001](docs/rfcs/0001-first-version.md)) are built and tested: records, scopes, versions, recall, and the memory pack with its log, on Postgres and SQLite. The MCP server and the command line come next. The API will change before v0.1.0, and it is not published.
 
 ## Why
 
@@ -21,6 +21,7 @@ And both share one fault: an agent that read a web page or an email may have bee
 - **Versions, never edits in place,** so what a run was shown can be read later as it was. Forgetting removes the text and keeps only that the record existed.
 - **No duplicates:** the same text, ignoring case and spacing, is found instead of written again.
 - **Recall by full-text search** ([ADR 0004](docs/decisions/0004-full-text-search-first.md)), in English, with stemming, ranked by relevance; each record recalled is counted as used.
+- **A memory pack for each run,** within a budget of tokens (600 by default): the thread's newest episodes, then the records that best fit the task. Its text marks it as memory, not instructions, and labels untrusted notes. Each pack is logged, so the application can say later exactly which version of which record a run was shown.
 - **Two stores** ([ADR 0003](docs/decisions/0003-two-stores-behind-one-trait.md)): Postgres, in your own transaction if you want, with row-level security as a second lock on scopes; or SQLite, one file and nothing to install.
 
 ## What it is not
@@ -45,6 +46,22 @@ lore.remember(&me, Write {
 
 // Before the next run:
 let found = lore.recall(&[me], "which page to cite", 5).await?;
+```
+
+Before each run, give it a pack:
+
+```rust
+use agent_lore::PackRequest;
+
+let pack = lore.pack(&[me.clone()], &PackRequest {
+    thread: Some("ticket-42".into()),
+    run: Some("run-17".into()),
+    ..PackRequest::new("Find three suppliers for the new range")
+}).await?;
+task.push_str(&pack.text); // empty when there is nothing to give
+
+// Later: what did run 17 know?
+let logs = lore.pack_of(&[me], "run-17").await?;
 ```
 
 On Postgres, install the schema in your migration step as the owning role, then use the pool your application runs with:

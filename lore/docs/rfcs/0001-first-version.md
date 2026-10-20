@@ -1,6 +1,6 @@
 # RFC 0001: The first version
 
-- **Status:** Accepted on 2026-10-20; step 1 built
+- **Status:** Accepted on 2026-10-20; steps 1 and 2 built
 - **Date:** 2026-10-20
 
 ## Summary
@@ -66,7 +66,9 @@ Before a run, the application asks for a pack: records from the run's scopes tha
 1. **The thread's recent episodes,** newest first, up to half the budget.
 2. **The most relevant records of any kind and readable scope,** for the rest, ranked by full-text relevance, how recently and how often each was used, lessons and preferences ahead of facts at equal relevance, and the narrower scope ahead of the wider.
 
-The pack is returned as records and as text under a heading that marks it as memory, with untrusted records labelled, and says whether it holds any untrusted record, so an application with guardrails can treat the run as having read outside content. Every pack is logged with its run, the record ids and versions it held, its size and a hash of its text; `pack_of(run)` returns it. Packed and recalled records have their use counted.
+Up to half the budget goes to the thread's episodes, stopping at the first that does not fit; the rest is filled in rank order, skipping a record too long for what is left. The weights are 0.6 for relevance (by search position), 0.15 for recency (halving every 30 days without use), 0.1 for use (rising with the first few uses), 0.1 for kind (lessons and preferences 1, facts 0.5, episodes 0) and 0.05 for scope (the first scope given is the narrowest). Facts and episodes enter the second part only by matching the task; lessons and preferences may enter without matching, since they are how to do any work. Common English words are dropped from the task before searching, as Postgres does and SQLite does not.
+
+The pack is returned as records and as text under a heading that marks it as memory, not instructions, with untrusted records labelled, and says whether it holds any untrusted record, so an application with guardrails can treat the run as having read outside content. Token counts come from the `Tokens` plug-in. Every pack is logged with its run, its scopes, the record ids and versions it held, its size and the SHA-256 of its text; the text itself is not kept, so forgetting a record leaves no copy in the log. `pack_of(run)` returns a run's packs to a caller given every scope they were drawn from. Packed and recalled records have their use counted.
 
 ## Keeping it tidy
 
@@ -87,7 +89,7 @@ Postgres, with row-level security, and SQLite, behind one `Store` trait ([ADR 00
 ## Order of building
 
 1. **The library:** records, scopes, versions, `remember`, `recall`, `list`, `get`, `revise`, `forget`, `versions`, on Postgres with row-level security and on SQLite, with full-text search and isolation tests. **Built on 2026-10-20.**
-2. **The pack:** budget, the two parts, ranking, the pack log and `pack_of`.
+2. **The pack:** budget, the two parts, ranking, the pack log and `pack_of`. **Built on 2026-10-20.**
 3. **The MCP server and the command line,** with scope and trust fixed by configuration.
 4. **Tidying.**
 5. **Shared memory:** `promote` and `similar`.
@@ -96,5 +98,5 @@ Postgres, with row-level security, and SQLite, behind one `Store` trait ([ADR 00
 
 - An example in this repository runs an agent harness through `agent-lore mcp` on SQLite with no Postgres, and the agent's second run recalls what its first remembered.
 - The isolation tests pass on both stores, including a query written without its scope filter, which row-level security stops on Postgres.
-- No pack exceeds its budget, and `pack_of` returns the exact text a run was given, even after the records were revised or forgotten.
+- No pack exceeds its budget, and `pack_of` returns the version of each record a run was shown, even after the record was revised; a record forgotten since shows that it was there and no more, and the hash of the pack's text still identifies it.
 - An untrusted record cannot be promoted.
