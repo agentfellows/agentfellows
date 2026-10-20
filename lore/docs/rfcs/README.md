@@ -4,4 +4,4 @@ Designs still being decided. Once decided, the decisions move into ADRs.
 
 | # | Proposal | Status |
 |---|---|---|
-| [0001](0001-first-version.md) | The first version: records, scopes, the pack, the MCP server | Accepted; steps 1 to 4 built |
+| [0001](0001-first-version.md) | The first version: records, scopes, the pack, the MCP server | Accepted; built |
