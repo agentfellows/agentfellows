@@ -189,6 +189,41 @@ fn every_command(db: &str) {
         "{relabelled}"
     );
 
+    // Sharing: a trusted lesson into the team, found from another scope.
+    let tip = first_id(&ok(
+        db,
+        &[
+            &["remember", "--kind", "lesson", "--trust", "trusted"][..],
+            &me,
+            &["Check two suppliers before quoting."],
+        ]
+        .concat(),
+    ));
+    let shared = ok(
+        db,
+        &[
+            &["promote", "--to", "team:buyers", "--by", "lead"][..],
+            &me,
+            &[tip.as_str()],
+        ]
+        .concat(),
+    );
+    assert!(shared.ends_with("\tcreated\n"), "{shared}");
+    let alike = ok(
+        db,
+        &[
+            &["similar", "--in", "team:buyers"][..],
+            &me,
+            &[tip.as_str()],
+        ]
+        .concat(),
+    );
+    assert!(alike.contains("\tteam:buyers\t"), "{alike}");
+    ok(
+        db,
+        &[&["forget", "--by", "owner"][..], &me, &[tip.as_str()]].concat(),
+    );
+
     // Tidying: a preview first, then the real thing, then nothing left.
     let now = ["--episode-days", "0", "--keep-episodes", "0"];
     let preview = ok(db, &[&["tidy-preview"][..], &me, &now].concat());
@@ -246,6 +281,7 @@ fn mistakes_are_explained() {
     assert!(fails(&db, &["frobnicate"]).contains("no command"));
     let help = ok(&db, &["help"]);
     assert!(help.contains("mcp") && help.contains("pack-of") && help.contains("tidy"));
+    assert!(fails(&db, &["similar", "--scope", "a", "1"]).contains("needs --in"));
     assert!(fails(&db, &["relabel", "--scope", "a", "1"]).contains("relabel needs --trust"));
     assert!(
         fails(&db, &["tidy-preview", "--scope", "a", "--by", "me"]).contains("does not take --by")

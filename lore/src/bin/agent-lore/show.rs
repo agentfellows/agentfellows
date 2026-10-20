@@ -49,6 +49,8 @@ pub fn record_json(r: &Record) -> Value {
         "updated_at": utc(r.updated_at),
         "last_used_at": r.last_used_at.map(utc),
         "uses": r.uses,
+        "promoted_from": r.promoted_from,
+        "promoted_by": r.promoted_by,
     })
 }
 

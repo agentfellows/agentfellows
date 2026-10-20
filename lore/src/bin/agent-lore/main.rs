@@ -40,6 +40,10 @@ environment variable AGENT_LORE_DB). Commands that read take one or more
             Change only a record's trust label, as a new version.
   forget    --scope S [--by NAME] ID
   versions  --scope S ID
+  promote   --scope S --to S [--by NAME] ID
+            Copy a trusted record into a wider scope, linked back to it.
+  similar   --scope S --in S... [--limit N] ID
+            Records in the --in scopes that say nearly what this one says.
   pack      --scope S... --task TEXT [--thread T] [--budget N] [--run NAME]
             Print the memory pack's text, for a hook to put before a session.
   pack-of   --scope S... RUN
@@ -130,6 +134,8 @@ fn command<S: Store>(rt: &Runtime, lore: &Lore<S>, args: &Args) -> Result<(), St
         "revise" => rt.block_on(revise(lore, args)),
         "forget" => rt.block_on(forget(lore, args)),
         "versions" => rt.block_on(versions(lore, args)),
+        "promote" => rt.block_on(promote(lore, args)),
+        "similar" => rt.block_on(similar(lore, args)),
         "pack" => rt.block_on(pack(lore, args)),
         "pack-of" => rt.block_on(pack_of(lore, args)),
         "export" => rt.block_on(export(lore, args)),
@@ -327,6 +333,41 @@ async fn versions<S: Store>(lore: &Lore<S>, args: &Args) -> Result<(), String> {
                 .map(show::one_line)
                 .unwrap_or("(forgotten)".to_string())
         );
+    }
+    Ok(())
+}
+
+async fn promote<S: Store>(lore: &Lore<S>, args: &Args) -> Result<(), String> {
+    args.only(&["db", "scope", "to", "by"])?;
+    let id = id(args.positional_one("a record's id")?)?;
+    let to = Scope::new(args.required("to")?).map_err(|e| e.to_string())?;
+    let done = lore
+        .promote(&one_scope(args)?, id, &to, args.one("by"))
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = if done.created { "created" } else { "existing" };
+    println!("{}\t{status}", done.record.id);
+    Ok(())
+}
+
+async fn similar<S: Store>(lore: &Lore<S>, args: &Args) -> Result<(), String> {
+    args.only(&["db", "scope", "in", "limit"])?;
+    let id = id(args.positional_one("a record's id")?)?;
+    let others = scopes_of(args.all("in"))?;
+    if others.is_empty() {
+        return Err("similar needs --in, the scopes to look in".to_string());
+    }
+    let found = lore
+        .similar(
+            &one_scope(args)?,
+            id,
+            &others,
+            args.number("limit")?.unwrap_or(10),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    for r in &found {
+        println!("{}", show::row(r));
     }
     Ok(())
 }
