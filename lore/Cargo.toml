@@ -1,0 +1,34 @@
+[package]
+name = "agent-lore"
+version = "0.0.0"
+description = "Memory for agents: short records kept between runs, labelled by the trusted side, shared by scope, recalled by search"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/kannandreams/agent-lore"
+publish = false # until v0.1.0
+
+[features]
+# Both stores by default; an application that needs one turns the other off
+# with `default-features = false, features = ["postgres"]`.
+default = ["postgres", "sqlite"]
+postgres = ["dep:tokio-postgres", "dep:deadpool-postgres"]
+sqlite = ["dep:rusqlite"]
+
+[dependencies]
+# spawn_blocking, to run SQLite's blocking calls off the async threads.
+tokio = { version = "1", features = ["rt"] }
+tokio-postgres = { version = "0.7", optional = true }
+deadpool-postgres = { version = "0.14", optional = true }
+# SQLite compiled in, with full-text search (FTS5), so there is nothing to install.
+rusqlite = { version = "0.37", features = ["bundled"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[profile.dev]
+# Less debug information: less to generate and link, cooler builds.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies are compiled once with optimisations; our own code stays quick to build.
+opt-level = 1

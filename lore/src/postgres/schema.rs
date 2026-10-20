@@ -1,0 +1,185 @@
+//! agent-lore's tables on Postgres, and how to install them.
+//!
+//! The application installs the schema in its own migration step, as the
+//! role that owns the database, with [`migrate`] or by applying
+//! [`migration_sql`] with its own tool. Then [`grant_sql`] gives the role
+//! the application runs as what it needs, and no more.
+
+use tokio_postgres::Client;
+
+use crate::Error;
+
+/// The schema version this release of agent-lore expects.
+pub const SCHEMA_VERSION: i32 = 1;
+
+/// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
+pub const MIGRATIONS: &[&str] = &[V1];
+
+/// Version 1: records, their versions, and row-level security (RFC 0001).
+const V1: &str = r#"
+-- One row per record. Its text is the latest version's; `norm` is the text
+-- in lower case with spacing made single, to find duplicates. Both are
+-- NULL once the record is forgotten.
+CREATE TABLE agent_lore.records (
+    id           bigserial PRIMARY KEY,
+    scope        text NOT NULL,
+    kind         text NOT NULL CHECK (kind IN ('fact', 'lesson', 'preference', 'episode')),
+    thread       text,
+    trust        text NOT NULL CHECK (trust IN ('trusted', 'untrusted')),
+    source       text,
+    text         text,
+    norm         text,
+    version      integer NOT NULL DEFAULT 1,
+    status       text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'replaced', 'forgotten')),
+    replaced_by  bigint REFERENCES agent_lore.records (id),
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    uses         integer NOT NULL DEFAULT 0,
+    forgotten_at timestamptz,
+    forgotten_by text,
+    -- For full-text search, in English: "citing" finds "cite".
+    search       tsvector GENERATED ALWAYS AS (to_tsvector('english', coalesce(text, ''))) STORED,
+    CHECK ((status = 'forgotten') = (text IS NULL))
+);
+-- One active record per text in a scope: a duplicate is found, not written.
+CREATE UNIQUE INDEX records_same_text ON agent_lore.records (scope, norm) WHERE status = 'active';
+CREATE INDEX records_scope ON agent_lore.records (scope, id) WHERE status = 'active';
+CREATE INDEX records_thread ON agent_lore.records (scope, thread, id) WHERE status = 'active';
+CREATE INDEX records_search ON agent_lore.records USING gin (search);
+
+-- Every version of every record, so what an agent was shown can be read
+-- later as it was. The scope is repeated here for row-level security.
+CREATE TABLE agent_lore.versions (
+    record_id  bigint NOT NULL REFERENCES agent_lore.records (id),
+    version    integer NOT NULL,
+    scope      text NOT NULL,
+    text       text,
+    trust      text NOT NULL CHECK (trust IN ('trusted', 'untrusted')),
+    written_at timestamptz NOT NULL DEFAULT now(),
+    written_by text,
+    PRIMARY KEY (record_id, version)
+);
+
+-- Row-level security (ADR 0003): a connection sees only the scopes agent-lore
+-- set for its transaction, in the setting agent_lore.scopes, one per line.
+-- With no setting it sees nothing. Every query also names its scopes; this
+-- is the second lock, for a query that forgot to. FORCE applies it to the
+-- tables' owner too.
+ALTER TABLE agent_lore.records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_lore.records FORCE ROW LEVEL SECURITY;
+CREATE POLICY in_scopes ON agent_lore.records
+    USING (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')))
+    WITH CHECK (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')));
+ALTER TABLE agent_lore.versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_lore.versions FORCE ROW LEVEL SECURITY;
+CREATE POLICY in_scopes ON agent_lore.versions
+    USING (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')))
+    WITH CHECK (scope = ANY (string_to_array(current_setting('agent_lore.scopes', true), E'\n')));
+"#;
+
+/// The statements that create the schema and the table recording its version.
+const PREAMBLE: &str = "
+CREATE SCHEMA IF NOT EXISTS agent_lore;
+CREATE TABLE IF NOT EXISTS agent_lore.schema_version (
+    version    integer PRIMARY KEY,
+    applied_at timestamptz NOT NULL DEFAULT now()
+);
+";
+
+/// Creates agent-lore's schema, or brings it up to date, on the database
+/// `client` is connected to. Run it as the role that owns the schema, in your
+/// migration step, never as the role your application runs as. It is safe to
+/// run again: only missing versions are applied, each in a transaction, and a
+/// lock keeps two migrations from running at once.
+pub async fn migrate(client: &mut Client) -> Result<(), Error> {
+    client
+        .batch_execute("SELECT pg_advisory_lock(hashtext('agent-lore migrate'))")
+        .await?;
+    let result = apply_missing(client).await;
+    // Released whatever happened; the connection may be reused.
+    client
+        .batch_execute("SELECT pg_advisory_unlock(hashtext('agent-lore migrate'))")
+        .await?;
+    result
+}
+
+async fn apply_missing(client: &mut Client) -> Result<(), Error> {
+    client.batch_execute(PREAMBLE).await?;
+    let current: i32 = client
+        .query_one(
+            "SELECT coalesce(max(version), 0) FROM agent_lore.schema_version",
+            &[],
+        )
+        .await?
+        .get(0);
+    if current > SCHEMA_VERSION {
+        return Err(Error::Schema(format!(
+            "the database is at version {current}, newer than this release of agent-lore ({SCHEMA_VERSION}); upgrade agent-lore"
+        )));
+    }
+    for version in (current + 1)..=SCHEMA_VERSION {
+        let tx = client.transaction().await?;
+        tx.batch_execute(MIGRATIONS[(version - 1) as usize]).await?;
+        tx.execute(
+            "INSERT INTO agent_lore.schema_version (version) VALUES ($1)",
+            &[&version],
+        )
+        .await?;
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
+/// The SQL [`migrate`] would run on an empty database, as one script, for
+/// migration tools that apply plain SQL. For an existing installation, use
+/// [`migrate`], which applies only what is missing.
+pub fn migration_sql() -> String {
+    let mut sql = String::from(PREAMBLE);
+    for (i, migration) in MIGRATIONS.iter().enumerate() {
+        sql.push_str(&format!("\n-- agent-lore schema version {}\n", i + 1));
+        sql.push_str(migration);
+        sql.push_str(&format!(
+            "INSERT INTO agent_lore.schema_version (version) VALUES ({});\n",
+            i + 1
+        ));
+    }
+    sql
+}
+
+/// The statements that let `role`, the role your application runs as, read,
+/// write and change records. It may not delete them: forgetting removes a
+/// record's text and keeps the row, so a log of what an agent was shown can
+/// still say a record existed. Run them as the owning role, after
+/// [`migrate`].
+pub fn grant_sql(role: &str) -> String {
+    let role = quote_ident(role);
+    format!(
+        "GRANT USAGE ON SCHEMA agent_lore TO {role};
+         GRANT SELECT ON agent_lore.schema_version TO {role};
+         GRANT SELECT, INSERT, UPDATE ON agent_lore.records, agent_lore.versions TO {role};
+         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA agent_lore TO {role};"
+    )
+}
+
+/// Quotes an identifier for SQL, doubling any quote inside it.
+fn quote_ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grant_quotes_the_role() {
+        assert!(grant_sql("app\"; DROP").contains("\"app\"\"; DROP\""));
+    }
+
+    #[test]
+    fn migration_sql_records_each_version() {
+        let sql = migration_sql();
+        assert!(sql.contains("CREATE SCHEMA IF NOT EXISTS agent_lore"));
+        assert!(sql.contains("VALUES (1);"));
+    }
+}
