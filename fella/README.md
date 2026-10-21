@@ -9,7 +9,7 @@ fella is the command-line tool of AgentFellows, open-source agent infrastructure
 - **A parts file,** `fella.toml`: each part's program, its folder and environment, the parts it starts after, and how to tell it is ready (a TCP port, a Unix socket, or an HTTP check answering 2xx). A part can run once, such as a migration, and a part can be optional.
 - **A supervisor** that starts each part when the parts before it are ready, restarts a part that fails with pauses that double up to a minute, gives up on a part after 5 failures in 10 minutes, and stops everything in reverse order: TERM to each part's process group, then KILL after its stop timeout.
 - **Logs and status:** one log file a part, and a status file (JSON) any other program can read.
-- **Starting at login on macOS,** as a launchd agent in your own session. `fella down` removes it, so a stopped system stays stopped.
+- **Starting at login on macOS,** as a launchd agent in your own session, carrying the `PATH` and language settings of the shell that ran `fella up` (launchd starts agents with almost none). `fella down` removes it, so a stopped system stays stopped.
 
 Linux runs the supervisor (`fella up --foreground`) under your own service manager; a systemd unit written by fella is not there yet.
 

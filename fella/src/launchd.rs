@@ -66,6 +66,20 @@ pub fn install(config: &Config, exe: &Path) -> Result<(), String> {
     if let Ok(root) = std::env::var("FELLA_HOME") {
         env.push(("FELLA_HOME".into(), root));
     }
+    // So does the language: with none, some programs fail at startup on
+    // macOS (Postgres: "postmaster became multithreaded during startup").
+    let mut locale = false;
+    for name in ["LANG", "LC_ALL", "LC_CTYPE"] {
+        if let Ok(value) = std::env::var(name)
+            && !value.is_empty()
+        {
+            env.push((name.to_string(), value));
+            locale = true;
+        }
+    }
+    if !locale {
+        env.push(("LANG".into(), "en_US.UTF-8".into()));
+    }
     let text = plist(
         &label(&config.name),
         exe,
