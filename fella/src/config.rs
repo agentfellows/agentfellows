@@ -148,7 +148,14 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
             ));
         }
         let ready = match &p.ready {
-            Some(r) => Some(Ready::parse(&tilde(r)).map_err(|e| format!("part {}: {e}", p.name))?),
+            // `~` may follow `unix://`, as in `unix://~/app/broker.sock`.
+            Some(r) => {
+                let r = match r.strip_prefix("unix://") {
+                    Some(path) => format!("unix://{}", tilde(path)),
+                    None => r.clone(),
+                };
+                Some(Ready::parse(&r).map_err(|e| format!("part {}: {e}", p.name))?)
+            }
             None => None,
         };
         let mut env = shared.clone();
@@ -304,6 +311,15 @@ mod tests {
         // The part's own value comes last, so it wins.
         assert_eq!(web.env.last().unwrap(), &("MODE".into(), "web".into()));
         assert_eq!(web.ready_timeout, Duration::from_secs(60));
+        let socket = config(
+            "name = \"d\"\n[[part]]\nname = \"b\"\nrun = [\"b\"]\nready = \"unix://~/b.sock\"",
+        )
+        .unwrap();
+        assert_eq!(
+            socket.parts[0].ready,
+            Some(Ready::Unix("/home/a/b.sock".into())),
+            "~ after unix:// is the home folder"
+        );
     }
 
     #[test]
