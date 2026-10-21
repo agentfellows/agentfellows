@@ -1,0 +1,288 @@
+//! fella: run an agent system's parts on one machine. The parts file,
+//! `fella.toml`, lists what to run; fella starts each part when the parts
+//! before it are ready, keeps it running, starts the whole system at login,
+//! and stops it cleanly (RFC 0001). Arguments are read by hand: there are
+//! few, and the help text below is the reference for them.
+
+mod config;
+mod launchd;
+mod logs;
+mod places;
+mod ready;
+mod status;
+mod supervise;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+use crate::config::Config;
+use crate::status::State;
+
+const HELP: &str = "fella: run an agent system's parts on one machine
+
+usage: fella <command> [options]
+
+commands:
+  up         start the system now and at every login (macOS); --foreground to run here
+  down       stop the system; it stays stopped until `fella up`
+  restart    down, then up
+  status     each part's state; --json for the status file as it is
+  logs       follow a part's log (fella's own when no part is named); -n LINES, --no-follow
+  check      read the parts file and show the order parts start in
+  supervise  run the supervisor in this terminal (what `up` asks the system to run)
+
+options:
+  -c, --config FILE   the parts file (default: ./fella.toml, or FELLA_CONFIG)
+
+environment:
+  FELLA_HOME   keep status and logs under this folder instead of the system's places
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("fella: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The options any command may take.
+struct Options {
+    config: PathBuf,
+    foreground: bool,
+    json: bool,
+    follow: bool,
+    lines: usize,
+    part: Option<String>,
+}
+
+fn options(args: &[String]) -> Result<Options, String> {
+    let mut o = Options {
+        config: std::env::var_os("FELLA_CONFIG")
+            .map(PathBuf::from)
+            .unwrap_or(PathBuf::from("fella.toml")),
+        foreground: false,
+        json: false,
+        follow: true,
+        lines: 40,
+        part: None,
+    };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-c" | "--config" => {
+                o.config = PathBuf::from(it.next().ok_or("--config needs a file")?);
+            }
+            "--foreground" => o.foreground = true,
+            "--json" => o.json = true,
+            "--no-follow" => o.follow = false,
+            "-n" => {
+                o.lines = it
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .ok_or("-n needs a number of lines")?;
+            }
+            s if s.starts_with('-') => return Err(format!("unknown option {s}; see fella help")),
+            s => {
+                if o.part.is_some() {
+                    return Err(format!("unexpected {s}; see fella help"));
+                }
+                o.part = Some(s.to_string());
+            }
+        }
+    }
+    Ok(o)
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let Some((command, rest)) = args.split_first() else {
+        print!("{HELP}");
+        return Ok(());
+    };
+    match command.as_str() {
+        "help" | "-h" | "--help" => {
+            print!("{HELP}");
+            Ok(())
+        }
+        "version" | "--version" | "-V" => {
+            println!("fella {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        command => {
+            let o = options(rest)?;
+            let config = config::load(&o.config)?;
+            match command {
+                "up" => up(&config, o.foreground),
+                "down" => down(&config),
+                "restart" => {
+                    down(&config)?;
+                    up(&config, false)
+                }
+                "status" => show_status(&config, o.json),
+                "logs" => {
+                    let part = o.part.unwrap_or("fella".into());
+                    if part != "fella" && !config.parts.iter().any(|p| p.name == part) {
+                        let names: Vec<&str> =
+                            config.parts.iter().map(|p| p.name.as_str()).collect();
+                        return Err(format!(
+                            "no part {part}; parts: fella, {}",
+                            names.join(", ")
+                        ));
+                    }
+                    logs::tail(
+                        &places::log_dir(&config.name).join(format!("{part}.log")),
+                        o.lines,
+                        o.follow,
+                    )
+                }
+                "check" => {
+                    println!(
+                        "{}: {} part(s), in starting order:",
+                        config.name,
+                        config.parts.len()
+                    );
+                    for p in &config.parts {
+                        let after = if p.after.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" after {}", p.after.join(", "))
+                        };
+                        let how = match (&p.ready, p.once) {
+                            (_, true) => " runs once".to_string(),
+                            (Some(r), _) => format!(" ready at {r}"),
+                            (None, _) => String::new(),
+                        };
+                        println!(
+                            "  {}{after}{how}{}",
+                            p.name,
+                            if p.optional { " (optional)" } else { "" }
+                        );
+                    }
+                    Ok(())
+                }
+                "supervise" => supervise_here(config),
+                other => Err(format!("unknown command {other}; see fella help")),
+            }
+        }
+    }
+}
+
+fn supervise_here(config: Config) -> Result<(), String> {
+    tokio::runtime::Runtime::new()
+        .map_err(|e| e.to_string())?
+        .block_on(supervise::run(config))
+}
+
+/// The supervisor's status, if it is running now.
+fn current(config: &Config) -> Result<Option<status::Status>, String> {
+    Ok(status::read(&places::status_file(&config.name))?
+        .filter(|s| !s.ended && status::alive(s.supervisor_pid)))
+}
+
+fn up(config: &Config, foreground: bool) -> Result<(), String> {
+    if foreground {
+        return supervise_here(config.clone());
+    }
+    if !cfg!(target_os = "macos") {
+        return Err(
+            "starting at login is for macOS for now; run `fella up --foreground` under your own service manager"
+                .into(),
+        );
+    }
+    if launchd::loaded(&config.name) || current(config)?.is_some() {
+        println!("{} is already running.", config.name);
+        return show_status(config, false);
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let began = status::now();
+    launchd::install(config, &exe)?;
+    println!("{}: starting, and at every login from now on", config.name);
+    wait_until_up(config, began)
+}
+
+/// Waits for every part that others need to be up, showing the status
+/// when it is, when a part fails, or after two minutes.
+fn wait_until_up(config: &Config, began: u64) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let file = places::status_file(&config.name);
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let Some(s) = status::read(&file)?.filter(|s| s.started >= began && !s.ended) else {
+            if Instant::now() > deadline {
+                return Err(format!(
+                    "the supervisor did not start; see fella logs -c {}",
+                    config.path.display()
+                ));
+            }
+            continue;
+        };
+        let up = s
+            .parts
+            .iter()
+            .all(|p| p.state.lets_others_start() || p.optional && p.state == State::Failed);
+        let failed: Vec<&str> = s
+            .parts
+            .iter()
+            .filter(|p| p.state == State::Failed && !p.optional)
+            .map(|p| p.name.as_str())
+            .collect();
+        if up || !failed.is_empty() || Instant::now() > deadline {
+            print!("\n{}", status::render(&s, true, status::now()));
+            if !failed.is_empty() {
+                return Err(format!(
+                    "{} failed; see fella logs {}",
+                    failed.join(", "),
+                    failed[0]
+                ));
+            }
+            return Ok(());
+        }
+    }
+}
+
+fn down(config: &Config) -> Result<(), String> {
+    let running = current(config)?;
+    if cfg!(target_os = "macos") && launchd::loaded(&config.name) {
+        launchd::remove(&config.name)?;
+    } else if let Some(s) = &running {
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &s.supervisor_pid.to_string()])
+            .status();
+    } else {
+        println!("{} is not running.", config.name);
+        return Ok(());
+    }
+    println!("{}: stopping", config.name);
+    // Wait for the supervisor to stop every part and finish.
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while Instant::now() < deadline {
+        if current(config)?.is_none() {
+            println!("{}: stopped", config.name);
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    Err("the supervisor has not stopped after two minutes; see fella logs".into())
+}
+
+fn show_status(config: &Config, json: bool) -> Result<(), String> {
+    let file = places::status_file(&config.name);
+    let Some(s) = status::read(&file)? else {
+        println!("{} has not been started with fella.", config.name);
+        return Ok(());
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
+    let running = !s.ended && status::alive(s.supervisor_pid);
+    print!("{}", status::render(&s, running, status::now()));
+    Ok(())
+}
