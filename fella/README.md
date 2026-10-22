@@ -9,6 +9,7 @@ fella is the command-line tool of AgentFellows, open-source agent infrastructure
 - **A parts file,** `fella.toml`: each part's program, its folder and environment, the parts it starts after, and how to tell it is ready (a TCP port, a Unix socket, or an HTTP check answering 2xx). A part can run once, such as a migration, and a part can be optional.
 - **A supervisor** that starts each part when the parts before it are ready, restarts a part that fails with pauses that double up to a minute, gives up on a part after 5 failures in 10 minutes, and stops everything in reverse order: TERM to each part's process group, then KILL after its stop timeout.
 - **Logs and status:** one log file a part, and a status file (JSON) any other program can read.
+- **Updates,** `fella update app/versions/<version>`: whole versions side by side with a link to the one that runs; the application's own drain, backup, check and resume commands run at the right moments; and the version before starts again if the new one does not come up healthy (RFC 0002).
 - **Starting at login on macOS,** as a launchd agent in your own session, carrying the `PATH` and language settings of the shell that ran `fella up` (launchd starts agents with almost none). `fella down` removes it, so a stopped system stays stopped.
 
 Linux runs the supervisor (`fella up --foreground`) under your own service manager; a systemd unit written by fella is not there yet.
@@ -61,9 +62,25 @@ fella restart
 fella status     each part's state; --json for the status file
 fella logs PART  follow a part's log; fella's own without a part; -n LINES, --no-follow
 fella check      read the parts file and show the starting order
+fella update DIR move the running system to the version in DIR, and back if it fails
 ```
 
 Each takes `-c FILE` (default `./fella.toml`, or `FELLA_CONFIG`). Status lives in `~/Library/Application Support/fella/<name>/status.json` and logs in `~/Library/Logs/fella/<name>/` on macOS; under `$XDG_STATE_HOME/fella/<name>/` elsewhere; `FELLA_HOME` moves both.
+
+## Updates
+
+Keep each version in its own folder, `app/versions/<version>/`, with its own `fella.toml`, and start the system from `app/current/fella.toml`, where `current` is a link to the version that runs. Then name your application's steps:
+
+```toml
+[update]
+keep = 3
+drain = ["bin/research-desk", "drain"]
+backup = ["bin/research-desk", "backup"]
+check = ["bin/research-desk", "health"]
+resume = ["bin/research-desk", "drain", "--end"]
+```
+
+`fella update app/versions/1.5.0` asks the running version to drain and back up, switches the link, starts the new version and runs its check. If the new version is not up in time or its check fails, the link goes back and the old version starts again. Each step is told `FELLA_UPDATE_FROM`, `FELLA_UPDATE_TO` and, when resuming, `FELLA_UPDATE_OUTCOME`. fella never touches your data: a new version's migrations should only add, so the version before still runs on them. See [RFC 0002](docs/rfcs/0002-updates.md).
 
 ## Build and test
 

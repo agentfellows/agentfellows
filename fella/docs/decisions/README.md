@@ -7,3 +7,4 @@ Each ADR records one decision and why. Accepted ADRs are not edited; a new one s
 | [0001](0001-record-architecture-decisions.md) | Record decisions as ADRs | Accepted |
 | [0002](0002-parts-are-data-run-in-the-foreground.md) | Parts are data, each run in the foreground under one supervisor | Accepted |
 | [0003](0003-the-operating-system-keeps-the-supervisor-alive.md) | The operating system keeps the supervisor alive: a launchd agent on macOS | Accepted |
+| [0004](0004-updates-switch-whole-versions.md) | Updates switch a link between whole versions; the application's steps are commands | Accepted |
