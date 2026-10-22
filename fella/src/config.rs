@@ -25,6 +25,30 @@ struct FileConfig {
     /// `[[part]]` in the file.
     #[serde(default, rename = "part")]
     parts: Vec<FilePart>,
+    /// `[update]`: how `fella update` moves the system to a new version.
+    #[serde(default)]
+    update: FileUpdate,
+}
+
+/// The `[update]` table as written. Each command is a program and its
+/// arguments, run with the parts' shared environment (RFC 0002).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileUpdate {
+    #[serde(default)]
+    keep: Option<usize>,
+    #[serde(default)]
+    wait: Option<u64>,
+    #[serde(default)]
+    prepare: Vec<String>,
+    #[serde(default)]
+    drain: Vec<String>,
+    #[serde(default)]
+    backup: Vec<String>,
+    #[serde(default)]
+    check: Vec<String>,
+    #[serde(default)]
+    resume: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -65,7 +89,31 @@ pub struct Config {
     pub name: String,
     /// The file itself, as an absolute path.
     pub path: PathBuf,
+    /// The variables every part gets: the env files, then `env`.
+    pub env: Vec<(String, String)>,
     pub parts: Vec<Part>,
+    pub update: Update,
+}
+
+/// How `fella update` treats this version of the system (RFC 0002). A
+/// command left out is a step skipped.
+#[derive(Debug, Clone, Default)]
+pub struct Update {
+    /// Old versions kept beside the current one.
+    pub keep: usize,
+    /// How long the system may take to be up after a switch.
+    pub wait: Duration,
+    /// Run from the new version before anything stops: proves it runs here.
+    pub prepare: Vec<String>,
+    /// Run from the running version: stop taking on work, let work end.
+    pub drain: Vec<String>,
+    /// Run from the running version once drained: keep a checked copy of
+    /// the data.
+    pub backup: Vec<String>,
+    /// Run once the new version is up: the system is healthy.
+    pub check: Vec<String>,
+    /// Run from whichever version runs at the end: take on work again.
+    pub resume: Vec<String>,
 }
 
 /// One part, ready to run.
@@ -177,10 +225,34 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
             stop_timeout: Duration::from_secs(p.stop_timeout),
         });
     }
+    let u = &file.update;
+    // A program given as a path relative to this file, such as
+    // `bin/desk`, is the one in this version's folder.
+    let command = |c: &[String]| -> Vec<String> {
+        let mut out: Vec<String> = c.iter().map(|a| tilde(a)).collect();
+        if let Some(program) = out.first_mut()
+            && program.contains('/')
+            && !program.starts_with('/')
+        {
+            *program = base.join(&*program).display().to_string();
+        }
+        out
+    };
+    let update = Update {
+        keep: u.keep.unwrap_or(3),
+        wait: Duration::from_secs(u.wait.unwrap_or(600)),
+        prepare: command(&u.prepare),
+        drain: command(&u.drain),
+        backup: command(&u.backup),
+        check: command(&u.check),
+        resume: command(&u.resume),
+    };
     Ok(Config {
         name: file.name,
         path: path.to_path_buf(),
+        env: shared,
         parts: in_order(parts)?,
+        update,
     })
 }
 
@@ -343,6 +415,35 @@ mod tests {
         assert!(
             bad("name=\"d\"\nport=1\n[[part]]\nname=\"a\"\nrun=[\"x\"]").contains("unknown field")
         );
+    }
+
+    #[test]
+    fn the_update_table_names_commands_and_has_defaults() {
+        let c = config(
+            r#"
+            name = "demo"
+            [update]
+            keep = 2
+            drain = ["~/bin/demo", "drain", "--wait", "10m"]
+            backup = ["demo", "backup"]
+            check = ["bin/demo", "health"]
+            [[part]]
+            name = "a"
+            run = ["a"]
+            "#,
+        )
+        .unwrap();
+        assert_eq!(c.update.keep, 2);
+        assert_eq!(c.update.drain[0], "/home/a/bin/demo");
+        assert_eq!(c.update.backup, ["demo", "backup"]);
+        assert_eq!(
+            c.update.check[0], "/x/bin/demo",
+            "relative to the file's folder"
+        );
+        assert!(c.update.resume.is_empty(), "a step left out is skipped");
+        assert_eq!(c.update.wait, Duration::from_secs(600));
+        let plain = config("name=\"d\"\n[[part]]\nname=\"a\"\nrun=[\"x\"]").unwrap();
+        assert_eq!(plain.update.keep, 3);
     }
 
     #[test]

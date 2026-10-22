@@ -11,6 +11,7 @@ mod places;
 mod ready;
 mod status;
 mod supervise;
+mod update;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -30,6 +31,8 @@ commands:
   status     each part's state; --json for the status file as it is
   logs       follow a part's log (fella's own when no part is named); -n LINES, --no-follow
   check      read the parts file and show the order parts start in
+  update DIR move the running system to the version in DIR (app/versions/<version>),
+             and back if it does not come up
   supervise  run the supervisor in this terminal (what `up` asks the system to run)
 
 options:
@@ -111,6 +114,12 @@ fn run(args: &[String]) -> Result<(), String> {
         "version" | "--version" | "-V" => {
             println!("fella {}", env!("CARGO_PKG_VERSION"));
             Ok(())
+        }
+        "update" => {
+            let [dir] = rest else {
+                return Err("usage: fella update app/versions/<version>".into());
+            };
+            update::run(std::path::Path::new(dir))
         }
         command => {
             let o = options(rest)?;
@@ -201,13 +210,13 @@ fn up(config: &Config, foreground: bool) -> Result<(), String> {
     let began = status::now();
     launchd::install(config, &exe)?;
     println!("{}: starting, and at every login from now on", config.name);
-    wait_until_up(config, began)
+    wait_until_up(config, began, Duration::from_secs(120))
 }
 
 /// Waits for every part that others need to be up, showing the status
-/// when it is, when a part fails, or after two minutes.
-fn wait_until_up(config: &Config, began: u64) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(120);
+/// when it is, when a part fails, or after `timeout`.
+fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + timeout;
     let file = places::status_file(&config.name);
     loop {
         std::thread::sleep(Duration::from_millis(500));
@@ -237,6 +246,12 @@ fn wait_until_up(config: &Config, began: u64) -> Result<(), String> {
                     "{} failed; see fella logs {}",
                     failed.join(", "),
                     failed[0]
+                ));
+            }
+            if !up {
+                return Err(format!(
+                    "not every part is up after {} seconds; see fella status",
+                    timeout.as_secs()
                 ));
             }
             return Ok(());
