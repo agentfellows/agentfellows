@@ -1,0 +1,22 @@
+[package]
+name = "agent-guard"
+version = "0.0.0"
+description = "Deterministic guardrails for AI agents' tool calls: rules as data, checked against what the agent's own run actually returned"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/kannandreams/agent-guard"
+publish = false # until v0.1.0
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Patterns in deny rules. Default features: Unicode classes such as \w.
+regex = "1"
+
+[profile.dev]
+# Less debug information: less to generate and link, cooler builds.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies are compiled once with optimisations; our own code stays quick to build.
+opt-level = 1
