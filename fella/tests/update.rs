@@ -69,7 +69,7 @@ ready_timeout = 15
     dir
 }
 
-fn serving(port: u16) -> String {
+fn serving(port: u16, home: &Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let out =
@@ -77,7 +77,11 @@ fn serving(port: u16) -> String {
         if out.status.success() {
             return String::from_utf8_lossy(&out.stdout).to_string();
         }
-        assert!(Instant::now() < deadline, "nothing serves on {port}");
+        assert!(
+            Instant::now() < deadline,
+            "nothing serves on {port}; the part's log:\n{}",
+            std::fs::read_to_string(home.join("logs/update-demo/web.log")).unwrap_or_default()
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -100,7 +104,7 @@ fn an_update_moves_the_link_and_a_failed_one_goes_back() {
         .arg(app.join("current/fella.toml"))
         .spawn()
         .unwrap();
-    assert_eq!(serving(port), "v1");
+    assert_eq!(serving(port, &home), "v1");
 
     let out = run(fella(&home).arg("update").arg(&v2));
     assert!(
@@ -110,7 +114,7 @@ fn an_update_moves_the_link_and_a_failed_one_goes_back() {
         String::from_utf8_lossy(&out.stderr)
     );
     let _ = supervisor.wait();
-    assert_eq!(serving(port), "v2");
+    assert_eq!(serving(port, &home), "v2");
     assert_eq!(
         std::fs::read_link(app.join("current")).unwrap(),
         PathBuf::from("versions/v2")
@@ -130,7 +134,7 @@ fn an_update_moves_the_link_and_a_failed_one_goes_back() {
         err.contains("check failed") && err.contains("went back to v2"),
         "{err}"
     );
-    assert_eq!(serving(port), "v2");
+    assert_eq!(serving(port, &home), "v2");
     assert_eq!(
         std::fs::read_link(app.join("current")).unwrap(),
         PathBuf::from("versions/v2")
