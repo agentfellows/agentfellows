@@ -1,9 +1,19 @@
-name: CI
+name: shift
 
 on:
   push:
     branches: [main]
+    paths:
+      - "shift/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/shift.yml
   pull_request:
+    paths:
+      - "shift/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/shift.yml
 
 permissions:
   contents: read
@@ -33,14 +43,16 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: shift
       - name: cargo fmt
-        run: cargo fmt --check
+        run: cargo fmt --check -p agent-shift -p system-tests
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy -p agent-shift -p system-tests --all-targets -- -D warnings
       - name: cargo test
-        run: cargo test --workspace
+        run: cargo test -p agent-shift -p system-tests
       # Restarts the Postgres service, so it runs alone, after everything else.
       - name: cargo test, with Postgres restarted in the middle of a shift
         env:
           AGENT_SHIFT_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
-        run: cargo test --test crash postgres_restarted -- --nocapture
+        run: cargo test -p system-tests --test crash postgres_restarted -- --nocapture

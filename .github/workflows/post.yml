@@ -1,9 +1,19 @@
-name: CI
+name: post
 
 on:
   push:
     branches: [main]
+    paths:
+      - "post/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/post.yml
   pull_request:
+    paths:
+      - "post/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/post.yml
 
 permissions:
   contents: read
@@ -31,18 +41,20 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: post
       - name: cargo fmt
-        run: cargo fmt --check
+        run: cargo fmt --check -p agent-post -p agent-post-client
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy -p agent-post -p agent-post-client --all-targets -- -D warnings
       - name: cargo test, on SQLite
-        run: cargo test --workspace
+        run: cargo test -p agent-post -p agent-post-client
       # The same tests on the Postgres store (RFC 0006), and the test of two
       # server processes on one database, which needs Postgres.
       - name: cargo test, on Postgres
         env:
           AGENT_POST_TEST_POSTGRES: postgres://postgres:postgres@127.0.0.1:5435/postgres
-        run: cargo test --workspace
+        run: cargo test -p agent-post -p agent-post-client
 
   # The console (RFC 0007): lint, type check, tests and build. The Rust job
   # does not need it built: without a build the server says how to make one.
@@ -50,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: console
+        working-directory: post/console
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -60,7 +72,7 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
-          cache-dependency-path: console/pnpm-lock.yaml
+          cache-dependency-path: post/console/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck

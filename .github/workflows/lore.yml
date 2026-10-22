@@ -1,9 +1,19 @@
-name: CI
+name: lore
 
 on:
   push:
     branches: [main]
+    paths:
+      - "lore/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/lore.yml
   pull_request:
+    paths:
+      - "lore/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/lore.yml
 
 permissions:
   contents: read
@@ -26,9 +36,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: lore
       - name: cargo fmt
-        run: cargo fmt --check
+        run: cargo fmt --check -p agent-lore
       - name: cargo clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy -p agent-lore --all-targets -- -D warnings
       - name: cargo test
-        run: cargo test
+        run: cargo test -p agent-lore

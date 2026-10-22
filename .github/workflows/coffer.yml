@@ -1,9 +1,19 @@
-name: CI
+name: coffer
 
 on:
   push:
     branches: [main]
+    paths:
+      - "coffer/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/coffer.yml
   pull_request:
+    paths:
+      - "coffer/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/coffer.yml
 
 permissions:
   contents: read
@@ -26,16 +36,20 @@ jobs:
           --health-timeout 2s
           --health-retries 30
     env:
-      AGENT_HERALD_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      AGENT_COFFER_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: coffer
       - name: cargo fmt
-        run: cargo fmt --check
+        run: cargo fmt --check -p agent-coffer
       - name: cargo clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy -p agent-coffer --all-targets --all-features -- -D warnings
+      - name: cargo clippy, without features
+        run: cargo clippy -p agent-coffer --all-targets -- -D warnings
       - name: cargo test
-        run: cargo test
+        run: cargo test -p agent-coffer --all-features

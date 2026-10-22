@@ -1,9 +1,19 @@
-name: CI
+name: fella
 
 on:
   push:
     branches: [main]
+    paths:
+      - "fella/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/fella.yml
   pull_request:
+    paths:
+      - "fella/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/fella.yml
 
 permissions:
   contents: read
@@ -20,9 +30,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: fella
       - name: cargo fmt
-        run: cargo fmt --check
+        run: cargo fmt --check -p fella
       - name: cargo clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy -p fella --all-targets -- -D warnings
       - name: cargo test
-        run: cargo test
+        run: cargo test -p fella
