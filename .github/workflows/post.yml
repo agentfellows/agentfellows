@@ -23,22 +23,15 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        # Docker Hub's official image, from Amazon's public mirror of it:
-        # Docker Hub limits anonymous pulls, and shared runners reach it.
-        image: public.ecr.aws/docker/library/postgres:18-alpine
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5435:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 2s
-          --health-timeout 2s
-          --health-retries 30
     steps:
       - uses: actions/checkout@v4
+      # The runner's own Postgres, already installed: pulling an image from
+      # a registry failed often on shared runners' limits.
+      - name: Start Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'postgres'"
+          psql --version
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -55,7 +48,7 @@ jobs:
       # server processes on one database, which needs Postgres.
       - name: cargo test, on Postgres
         env:
-          AGENT_POST_TEST_POSTGRES: postgres://postgres:postgres@127.0.0.1:5435/postgres
+          AGENT_POST_TEST_POSTGRES: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: cargo test -p agent-post -p agent-post-client
 
   # The console (RFC 0007): lint, type check, tests and build. The Rust job
