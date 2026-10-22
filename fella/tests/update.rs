@@ -55,7 +55,7 @@ resume = {resume}
 
 [[part]]
 name = "web"
-run = ["python3", "-m", "http.server", "{port}", "--bind", "127.0.0.1"]
+run = ["python3", "-u", "-m", "http.server", "{port}", "--bind", "127.0.0.1"]
 ready = "http://127.0.0.1:{port}/VERSION"
 ready_timeout = 15
 "#,
