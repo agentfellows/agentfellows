@@ -1,0 +1,26 @@
+[package]
+name = "agent-shift"
+version = "0.0.0"
+description = "Durable shifts for AI agents: the event-to-run layer for ambient agents, on your Postgres"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false # until v0.1.0
+
+[features]
+# Kill points and other switches the system tests use to simulate crashes.
+# Never enable this in an application.
+test-hooks = []
+
+[dependencies]
+tokio.workspace = true
+tokio-postgres.workspace = true
+deadpool-postgres.workspace = true
+serde_json.workspace = true
+# Time zones and times for schedules (RFC 0002): cron ticks are read in a
+# schedule's time zone.
+jiff.workspace = true
+
+[dev-dependencies]
+# The examples set up their schema with a plain connection.
+tokio-postgres.workspace = true

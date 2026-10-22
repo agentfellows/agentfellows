@@ -1,0 +1,27 @@
+{
+  "a": [
+    {
+      "status": "done",
+      "wakes": [
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "outcome": {
+        "answered": 3
+      }
+    }
+  ],
+  "b": [
+    {
+      "status": "done",
+      "wakes": [
+        "b1",
+        "b2"
+      ],
+      "outcome": {
+        "answered": 2
+      }
+    }
+  ]
+}

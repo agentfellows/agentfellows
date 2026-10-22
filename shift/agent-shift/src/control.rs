@@ -1,0 +1,271 @@
+//! Control (T12 and T13 of RFC 0002) and the records, read back.
+//!
+//! Pausing an agent keeps its wakes and starts no shift for it; resuming
+//! starts one shift answering all of them. Cancelling a running shift ends it
+//! at once in the record, and the worker running it stops its executor.
+
+use std::time::SystemTime;
+
+use serde_json::Value;
+use tokio_postgres::Row;
+
+use crate::runtime::CANCEL_CHANNEL;
+use crate::{Error, Executor, Gate, Runtime};
+
+/// Where a shift is in its life (RFC 0002's states).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Status {
+    /// Claimed, and with the gate or the executor now.
+    Running,
+    Done,
+    Failed,
+    /// The gate refused it.
+    Refused,
+    /// The gate put it off; its wakes went to the agent's next shift.
+    Deferred,
+    /// Ended waiting for a signal or a time.
+    Waiting,
+    Cancelled,
+}
+
+/// What the gate said about a shift.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GateAnswer {
+    Allow,
+    Refuse,
+    /// Try again at a time.
+    Retry,
+    /// The gate returned an error.
+    Error,
+}
+
+/// One shift, as recorded.
+#[derive(Clone, Debug)]
+pub struct ShiftRecord {
+    pub key: String,
+    pub agent: String,
+    pub status: Status,
+    pub attempt: i32,
+    /// `None` until the gate has answered.
+    pub gate: Option<GateAnswer>,
+    pub gate_reason: Option<String>,
+    /// What the executor returned, or why the shift failed, waited or was
+    /// cancelled.
+    pub outcome: Option<Value>,
+    /// The key of the wait it ended in, if any.
+    pub wait_key: Option<String>,
+    pub started_at: SystemTime,
+    pub ended_at: Option<SystemTime>,
+    /// The wakes this shift answered, oldest first. A deferred shift's wakes
+    /// moved on to the agent's next shift, so it shows none.
+    pub wakes: Vec<WakeRecord>,
+}
+
+/// One wake, as recorded.
+#[derive(Clone, Debug)]
+pub struct WakeRecord {
+    pub id: i64,
+    pub source: String,
+    pub reason: Value,
+    pub key: Option<String>,
+    pub created_at: SystemTime,
+}
+
+/// One agent, as agent-shift sees it.
+#[derive(Clone, Debug)]
+pub struct AgentRecord {
+    pub id: String,
+    pub paused: bool,
+    pub paused_reason: Option<String>,
+    /// When its next shift may start, if it has wakes waiting.
+    pub due_at: Option<SystemTime>,
+    /// How many of its wakes no shift has answered yet.
+    pub unanswered: i64,
+    /// The key of its running shift, if one is running.
+    pub running: Option<String>,
+}
+
+impl<G: Gate, E: Executor> Runtime<G, E> {
+    /// Pauses an agent (T13). Its wakes, timers and schedules keep arriving
+    /// and are kept, but no shift starts for it until it is resumed. A shift
+    /// already running carries on; to stop it, [`Runtime::cancel`] it.
+    pub async fn pause(&self, agent: &str, reason: &str) -> Result<(), Error> {
+        if agent.is_empty() {
+            return Err(Error::Invalid("pause needs an agent".into()));
+        }
+        let conn = self.inner.pool.get().await?;
+        conn.execute(
+            "INSERT INTO agent_shift.agents (id, paused, paused_reason) VALUES ($1, true, $2)
+             ON CONFLICT (id) DO UPDATE SET paused = true, paused_reason = excluded.paused_reason",
+            &[&agent, &reason],
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Resumes a paused agent (T13). If wakes arrived while it was paused, its
+    /// next shift is due at once and answers all of them. Returns whether it
+    /// was paused.
+    pub async fn resume(&self, agent: &str) -> Result<bool, Error> {
+        let mut conn = self.inner.pool.get().await?;
+        let tx = conn.transaction().await?;
+        let n = tx
+            .execute(
+                "UPDATE agent_shift.agents SET paused = false, paused_reason = NULL,
+                     due_at = CASE WHEN pending_since IS NULL THEN due_at ELSE clock_timestamp() END
+                 WHERE id = $1 AND paused",
+                &[&agent],
+            )
+            .await?;
+        tx.execute("SELECT pg_notify('agent_shift', $1)", &[&agent])
+            .await?;
+        tx.commit().await?;
+        Ok(n == 1)
+    }
+
+    /// Cancels a running shift (T12). The record says `cancelled` at once,
+    /// with the reason, and its wakes count as answered. The worker running
+    /// it hears of it within moments, drops the executor's run and calls
+    /// [`Executor::stop`] with the key. Returns whether the shift was
+    /// running: one that has ended cannot be cancelled.
+    pub async fn cancel(&self, key: &str, reason: &str) -> Result<bool, Error> {
+        let mut conn = self.inner.pool.get().await?;
+        let tx = conn.transaction().await?;
+        let row = tx
+            .query_opt(
+                "UPDATE agent_shift.shifts
+                 SET status = 'cancelled', outcome = jsonb_build_object('cancelled', $2::text),
+                     ended_at = clock_timestamp(), lease_until = NULL
+                 WHERE id = $1 AND status = 'running'
+                 RETURNING agent",
+                &[&key, &reason],
+            )
+            .await?;
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        let agent: String = row.get(0);
+        // The first tells the worker running it; the second tells every
+        // worker that a slot is free and the agent may have more wakes.
+        tx.execute("SELECT pg_notify($1, $2)", &[&CANCEL_CHANNEL, &key])
+            .await?;
+        tx.execute("SELECT pg_notify('agent_shift', $1)", &[&agent])
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// One shift's record, with the wakes it answered.
+    pub async fn shift(&self, key: &str) -> Result<Option<ShiftRecord>, Error> {
+        let conn = self.inner.pool.get().await?;
+        let rows = conn
+            .query(&format!("{SHIFT_COLUMNS} WHERE id = $1"), &[&key])
+            .await?;
+        let mut shifts = self.with_wakes(&rows).await?;
+        Ok(shifts.pop())
+    }
+
+    /// An agent's latest shifts, newest first, each with the wakes it answered.
+    pub async fn shifts(&self, agent: &str, limit: i64) -> Result<Vec<ShiftRecord>, Error> {
+        let conn = self.inner.pool.get().await?;
+        let rows = conn
+            .query(
+                &format!("{SHIFT_COLUMNS} WHERE agent = $1 ORDER BY created_at DESC, id LIMIT $2"),
+                &[&agent, &limit],
+            )
+            .await?;
+        self.with_wakes(&rows).await
+    }
+
+    /// An agent's state: paused or not, wakes waiting, a shift running.
+    /// `None` if agent-shift has never heard of it.
+    pub async fn agent(&self, agent: &str) -> Result<Option<AgentRecord>, Error> {
+        let conn = self.inner.pool.get().await?;
+        let row = conn
+            .query_opt(
+                "SELECT a.id, a.paused, a.paused_reason, a.due_at,
+                     (SELECT count(*) FROM agent_shift.wakes w WHERE w.agent = a.id AND w.shift_id IS NULL),
+                     (SELECT s.id FROM agent_shift.shifts s WHERE s.agent = a.id AND s.status = 'running')
+                 FROM agent_shift.agents a WHERE a.id = $1",
+                &[&agent],
+            )
+            .await?;
+        Ok(row.map(|r| AgentRecord {
+            id: r.get(0),
+            paused: r.get(1),
+            paused_reason: r.get(2),
+            due_at: r.get(3),
+            unanswered: r.get(4),
+            running: r.get(5),
+        }))
+    }
+
+    async fn with_wakes(&self, rows: &[Row]) -> Result<Vec<ShiftRecord>, Error> {
+        let mut shifts = rows
+            .iter()
+            .map(shift_record)
+            .collect::<Result<Vec<_>, _>>()?;
+        let keys: Vec<&str> = shifts.iter().map(|s| s.key.as_str()).collect();
+        let conn = self.inner.pool.get().await?;
+        let wakes = conn
+            .query(
+                "SELECT shift_id, id, source, reason, dedup_key, created_at FROM agent_shift.wakes
+                 WHERE shift_id = ANY($1) ORDER BY id",
+                &[&keys],
+            )
+            .await?;
+        for w in &wakes {
+            let shift_id: String = w.get(0);
+            if let Some(shift) = shifts.iter_mut().find(|s| s.key == shift_id) {
+                shift.wakes.push(WakeRecord {
+                    id: w.get(1),
+                    source: w.get(2),
+                    reason: w.get(3),
+                    key: w.get(4),
+                    created_at: w.get(5),
+                });
+            }
+        }
+        Ok(shifts)
+    }
+}
+
+const SHIFT_COLUMNS: &str =
+    "SELECT id, agent, status, attempt, gate_decision, gate_reason, outcome, wait_key,
+     started_at, ended_at FROM agent_shift.shifts";
+
+fn shift_record(r: &Row) -> Result<ShiftRecord, Error> {
+    let status: String = r.get(2);
+    let status = match status.as_str() {
+        "running" => Status::Running,
+        "done" => Status::Done,
+        "failed" => Status::Failed,
+        "refused" => Status::Refused,
+        "deferred" => Status::Deferred,
+        "waiting" => Status::Waiting,
+        "cancelled" => Status::Cancelled,
+        other => return Err(Error::Schema(format!("unknown shift status {other:?}"))),
+    };
+    let gate: Option<String> = r.get(4);
+    let gate = match gate.as_deref() {
+        None => None,
+        Some("allow") => Some(GateAnswer::Allow),
+        Some("refuse") => Some(GateAnswer::Refuse),
+        Some("retry") => Some(GateAnswer::Retry),
+        Some("error") => Some(GateAnswer::Error),
+        Some(other) => return Err(Error::Schema(format!("unknown gate decision {other:?}"))),
+    };
+    Ok(ShiftRecord {
+        key: r.get(0),
+        agent: r.get(1),
+        status,
+        attempt: r.get(3),
+        gate,
+        gate_reason: r.get(5),
+        outcome: r.get(6),
+        wait_key: r.get(7),
+        started_at: r.get(8),
+        ended_at: r.get(9),
+        wakes: Vec::new(),
+    })
+}

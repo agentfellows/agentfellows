@@ -1,0 +1,35 @@
+{
+  "late": [
+    {
+      "status": "deferred",
+      "wakes": [],
+      "gate_reason": "put off by the scenario"
+    },
+    {
+      "status": "deferred",
+      "wakes": [],
+      "gate_reason": "put off by the scenario"
+    },
+    {
+      "status": "done",
+      "wakes": [
+        "l1",
+        "l2"
+      ],
+      "outcome": {
+        "answered": 2
+      }
+    }
+  ],
+  "other": [
+    {
+      "status": "done",
+      "wakes": [
+        "o1"
+      ],
+      "outcome": {
+        "answered": 1
+      }
+    }
+  ]
+}

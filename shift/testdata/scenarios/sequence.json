@@ -1,0 +1,12 @@
+{
+  "merge_window_ms": 200, "merge_limit_ms": 2000, "max_shifts": 10,
+  "steps": [
+    {"wake": {"agent": "a", "id": "a1"}},
+    {"settle": true},
+    {"wake": {"agent": "a", "id": "a2"}},
+    {"wake": {"agent": "a", "id": "a3"}},
+    {"settle": true},
+    {"wake": {"agent": "a", "id": "a4"}},
+    {"settle": true}
+  ]
+}

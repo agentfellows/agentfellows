@@ -1,0 +1,254 @@
+//! agent-shift's tables, how to install them, and the check the runtime
+//! makes before it starts.
+//!
+//! The runtime never changes the schema. The application installs it in its
+//! own migration step, as the role that owns the database, with [`migrate`],
+//! or by applying [`migration_sql`] with its own migration tool. Then
+//! [`grant_sql`] gives the role the application runs as rows only.
+
+use tokio_postgres::Client;
+use tokio_postgres::error::SqlState;
+
+use crate::Error;
+
+/// The schema version this release of agent-shift expects.
+pub const SCHEMA_VERSION: i32 = 2;
+
+/// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
+pub const MIGRATIONS: &[&str] = &[V1, V2];
+
+/// Version 1: agents, shifts and wakes (RFC 0002).
+const V1: &str = r#"
+CREATE TABLE agent_shift.agents (
+    id            text PRIMARY KEY,
+    paused        boolean NOT NULL DEFAULT false,
+    paused_reason text,
+    -- When the oldest unanswered wake arrived. Cleared when a shift claims it.
+    pending_since timestamptz,
+    -- When the agent's next shift may start. NULL: nothing to do.
+    due_at        timestamptz,
+    created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX agents_due ON agent_shift.agents (due_at) WHERE due_at IS NOT NULL;
+
+CREATE TABLE agent_shift.shifts (
+    id            text PRIMARY KEY,
+    agent         text NOT NULL REFERENCES agent_shift.agents (id),
+    status        text NOT NULL CHECK (status IN
+                      ('running', 'done', 'failed', 'refused', 'deferred', 'waiting', 'cancelled')),
+    -- Raised each time another worker takes the shift over.
+    attempt       integer NOT NULL DEFAULT 1,
+    -- A running shift whose lease has passed belongs to a worker that stopped.
+    lease_until   timestamptz,
+    gate_decision text CHECK (gate_decision IN ('allow', 'refuse', 'retry', 'error')),
+    gate_reason   text,
+    outcome       jsonb,
+    wait_key      text,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    started_at    timestamptz NOT NULL DEFAULT now(),
+    ended_at      timestamptz
+);
+-- The database itself refuses a second running shift for one agent.
+CREATE UNIQUE INDEX shifts_one_running ON agent_shift.shifts (agent) WHERE status = 'running';
+CREATE INDEX shifts_lease ON agent_shift.shifts (lease_until) WHERE status = 'running';
+CREATE INDEX shifts_agent ON agent_shift.shifts (agent, created_at);
+
+CREATE TABLE agent_shift.wakes (
+    id         bigserial PRIMARY KEY,
+    agent      text NOT NULL REFERENCES agent_shift.agents (id),
+    source     text NOT NULL,
+    reason     jsonb NOT NULL DEFAULT 'null',
+    dedup_key  text,
+    shift_id   text REFERENCES agent_shift.shifts (id),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX wakes_dedup ON agent_shift.wakes (agent, dedup_key) WHERE dedup_key IS NOT NULL;
+CREATE INDEX wakes_unanswered ON agent_shift.wakes (agent, id) WHERE shift_id IS NULL;
+CREATE INDEX wakes_shift ON agent_shift.wakes (shift_id);
+"#;
+
+/// Version 2: waits, signals, timers and schedules (RFC 0002, M2).
+const V2: &str = r#"
+-- A shift that ended waiting for a signal. History is kept: a wait ends
+-- signalled or timed out, and only one wait per key is open at a time.
+CREATE TABLE agent_shift.waits (
+    id         bigserial PRIMARY KEY,
+    key        text NOT NULL,
+    agent      text NOT NULL REFERENCES agent_shift.agents (id),
+    shift_id   text NOT NULL REFERENCES agent_shift.shifts (id),
+    timeout_at timestamptz,
+    status     text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'signalled', 'timed_out')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    ended_at   timestamptz
+);
+CREATE UNIQUE INDEX waits_open_key ON agent_shift.waits (key) WHERE status = 'open';
+CREATE INDEX waits_timeout ON agent_shift.waits (timeout_at) WHERE status = 'open' AND timeout_at IS NOT NULL;
+
+-- A signal sent before its wait existed, kept until a wait takes it.
+CREATE TABLE agent_shift.signals (
+    key        text PRIMARY KEY,
+    payload    jsonb NOT NULL DEFAULT 'null',
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- One-off timers. owner 'agent' marks a timer an agent set for itself.
+CREATE TABLE agent_shift.timers (
+    agent      text NOT NULL REFERENCES agent_shift.agents (id),
+    key        text NOT NULL,
+    fire_at    timestamptz NOT NULL,
+    source     text NOT NULL,
+    reason     jsonb NOT NULL DEFAULT 'null',
+    owner      text NOT NULL CHECK (owner IN ('app', 'agent')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (agent, key)
+);
+CREATE INDEX timers_due ON agent_shift.timers (fire_at);
+
+-- Recurring schedules: a cron expression in a time zone, or an interval.
+CREATE TABLE agent_shift.schedules (
+    agent       text NOT NULL REFERENCES agent_shift.agents (id),
+    key         text NOT NULL,
+    cron        text,
+    time_zone   text NOT NULL DEFAULT 'UTC',
+    interval_ms bigint CHECK (interval_ms > 0),
+    backfill    text NOT NULL CHECK (backfill IN ('skip', 'all')),
+    next_at     timestamptz NOT NULL,
+    ends_at     timestamptz,
+    remaining   integer CHECK (remaining > 0),
+    reason      jsonb NOT NULL DEFAULT 'null',
+    owner       text NOT NULL CHECK (owner IN ('app', 'agent')),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (agent, key),
+    CHECK ((cron IS NULL) <> (interval_ms IS NULL))
+);
+CREATE INDEX schedules_due ON agent_shift.schedules (next_at);
+"#;
+
+/// The statements that create the schema and the table recording its version.
+const PREAMBLE: &str = "
+CREATE SCHEMA IF NOT EXISTS agent_shift;
+CREATE TABLE IF NOT EXISTS agent_shift.schema_version (
+    version    integer PRIMARY KEY,
+    applied_at timestamptz NOT NULL DEFAULT now()
+);
+";
+
+/// Creates agent-shift's schema, or brings it up to date, on the database
+/// `client` is connected to. Run it as the role that owns the schema, in your
+/// migration step, never as the role your application runs as. It is safe to
+/// run again: only missing versions are applied, each in a transaction, and a
+/// lock keeps two migrations from running at once.
+pub async fn migrate(client: &mut Client) -> Result<(), Error> {
+    client
+        .batch_execute("SELECT pg_advisory_lock(hashtext('agent-shift migrate'))")
+        .await?;
+    let result = apply_missing(client).await;
+    // Released whatever happened; the connection may be reused.
+    client
+        .batch_execute("SELECT pg_advisory_unlock(hashtext('agent-shift migrate'))")
+        .await?;
+    result
+}
+
+async fn apply_missing(client: &mut Client) -> Result<(), Error> {
+    client.batch_execute(PREAMBLE).await?;
+    let current: i32 = client
+        .query_one(
+            "SELECT coalesce(max(version), 0) FROM agent_shift.schema_version",
+            &[],
+        )
+        .await?
+        .get(0);
+    if current > SCHEMA_VERSION {
+        return Err(Error::Schema(format!(
+            "the database is at version {current}, newer than this release of agent-shift ({SCHEMA_VERSION}); upgrade agent-shift"
+        )));
+    }
+    for version in (current + 1)..=SCHEMA_VERSION {
+        let tx = client.transaction().await?;
+        tx.batch_execute(MIGRATIONS[(version - 1) as usize]).await?;
+        tx.execute(
+            "INSERT INTO agent_shift.schema_version (version) VALUES ($1)",
+            &[&version],
+        )
+        .await?;
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
+/// The SQL [`migrate`] would run on an empty database, as one script, for
+/// migration tools that apply plain SQL. For an existing installation, use
+/// [`migrate`], which applies only what is missing.
+pub fn migration_sql() -> String {
+    let mut sql = String::from(PREAMBLE);
+    for (i, migration) in MIGRATIONS.iter().enumerate() {
+        sql.push_str(&format!("\n-- agent-shift schema version {}\n", i + 1));
+        sql.push_str(migration);
+        sql.push_str(&format!(
+            "INSERT INTO agent_shift.schema_version (version) VALUES ({});\n",
+            i + 1
+        ));
+    }
+    sql
+}
+
+/// The statements that let `role`, the role your application runs as, read
+/// and write rows in agent-shift's schema, including tables a later
+/// migration adds, and nothing more. Run them as the owning role, after
+/// [`migrate`].
+pub fn grant_sql(role: &str) -> String {
+    let role = quote_ident(role);
+    format!(
+        "GRANT USAGE ON SCHEMA agent_shift TO {role};
+         GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA agent_shift TO {role};
+         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA agent_shift TO {role};
+         ALTER DEFAULT PRIVILEGES IN SCHEMA agent_shift GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {role};
+         ALTER DEFAULT PRIVILEGES IN SCHEMA agent_shift GRANT USAGE, SELECT ON SEQUENCES TO {role};"
+    )
+}
+
+/// Quotes an identifier for SQL, doubling any quote inside it.
+fn quote_ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// Confirms the schema is installed at the version this release expects. It
+/// only reads, so it works as the runtime role.
+pub(crate) async fn check(client: &Client) -> Result<(), Error> {
+    let row = client
+        .query_one(
+            "SELECT coalesce(max(version), 0) FROM agent_shift.schema_version",
+            &[],
+        )
+        .await;
+    let version: i32 = match row {
+        Ok(row) => row.get(0),
+        Err(e)
+            if e.code() == Some(&SqlState::UNDEFINED_TABLE)
+                || e.code() == Some(&SqlState::INVALID_SCHEMA_NAME) =>
+        {
+            return Err(Error::Schema(
+                "not installed; run agent_shift::migrate, or apply agent_shift::migration_sql(), as the role that owns the database".into(),
+            ));
+        }
+        Err(e) if e.code() == Some(&SqlState::INSUFFICIENT_PRIVILEGE) => {
+            return Err(Error::Schema(
+                "this role cannot read agent-shift's tables; apply agent_shift::grant_sql for it"
+                    .into(),
+            ));
+        }
+        Err(e) => return Err(Error::Database(e)),
+    };
+    if version < SCHEMA_VERSION {
+        return Err(Error::Schema(format!(
+            "at version {version}, and this release needs {SCHEMA_VERSION}; run agent_shift::migrate"
+        )));
+    }
+    if version > SCHEMA_VERSION {
+        return Err(Error::Schema(format!(
+            "at version {version}, newer than this release of agent-shift ({SCHEMA_VERSION}); upgrade agent-shift"
+        )));
+    }
+    Ok(())
+}
