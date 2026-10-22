@@ -1,0 +1,46 @@
+[package]
+name = "agent-lore"
+version = "0.0.0"
+description = "Memory for agents: short records kept between runs, labelled by the trusted side, shared by scope, recalled by search"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/kannandreams/agent-lore"
+publish = false # until v0.1.0
+
+[features]
+# Both stores and the program by default. An application using the library
+# with one store turns the rest off: `default-features = false,
+# features = ["postgres"]`.
+default = ["postgres", "sqlite", "cli"]
+postgres = ["dep:tokio-postgres", "dep:deadpool-postgres"]
+sqlite = ["dep:rusqlite"]
+# The agent-lore program: the MCP server and the command line.
+cli = ["postgres", "sqlite", "dep:serde_json"]
+
+[dependencies]
+# The hash of each logged pack's text.
+sha2 = { version = "0.10", default-features = false }
+# spawn_blocking, to run SQLite's blocking calls off the async threads.
+tokio = { version = "1", features = ["rt"] }
+tokio-postgres = { version = "0.7", optional = true }
+deadpool-postgres = { version = "0.14", optional = true }
+# SQLite compiled in, with full-text search (FTS5), so there is nothing to install.
+rusqlite = { version = "0.37", features = ["bundled"], optional = true }
+# MCP's JSON-RPC messages and the command line's export.
+serde_json = { version = "1", optional = true }
+
+[[bin]]
+name = "agent-lore"
+path = "src/bin/agent-lore/main.rs"
+required-features = ["cli"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[profile.dev]
+# Less debug information: less to generate and link, cooler builds.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies are compiled once with optimisations; our own code stays quick to build.
+opt-level = 1
