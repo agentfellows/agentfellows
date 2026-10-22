@@ -1,5 +1,6 @@
 //! A database of its own for each test.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use deadpool_postgres::{Config, Pool, Runtime};
@@ -27,13 +28,19 @@ pub fn pool(url: &str) -> Pool {
     cfg.create_pool(Some(Runtime::Tokio1), NoTls).unwrap()
 }
 
+/// Counts the databases this test process made. The clock alone is not
+/// enough: on macOS it moves in whole microseconds, so two tests starting
+/// together read the same time.
+static MADE: AtomicU64 = AtomicU64::new(0);
+
 /// A fresh database with agent-coffer's schema installed, and its URL.
 pub async fn fresh_db() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let name = format!("coffer_test_{}_{nanos}", std::process::id());
+    let n = MADE.fetch_add(1, Ordering::Relaxed);
+    let name = format!("coffer_test_{}_{nanos}_{n}", std::process::id());
     let server = server_url();
     connect(&server)
         .await
