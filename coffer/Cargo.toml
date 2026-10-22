@@ -1,0 +1,44 @@
+[package]
+name = "agent-coffer"
+version = "0.0.0"
+description = "Credentials for AI agents that never hold them: every use is a short grant, redeemed outside the agent and recorded"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/kannandreams/agent-coffer"
+publish = false # until v0.1.0
+
+[dependencies]
+# `fs` reads the file store without blocking the runtime; `sync` guards the
+# Google store's cached token.
+tokio = { version = "1", features = ["fs", "sync"] }
+tokio-postgres = "0.7"
+deadpool-postgres = "0.14"
+# The Google Cloud Secret Manager store, only with the `google` feature.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+
+# The macOS Keychain store, only with the `keychain` feature, on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3", optional = true }
+
+[features]
+# GoogleStore: secrets in Google Cloud Secret Manager (ADR 0004).
+google = ["dep:reqwest", "dep:serde", "dep:serde_json"]
+# KeychainStore: secrets in the macOS Keychain (ADR 0005). `rt` runs its
+# blocking calls off the async threads.
+keychain = ["dep:security-framework", "tokio/rt"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net"] }
+# A stand-in for Google in the Google store's tests.
+axum = "0.8"
+serde_json = "1"
+
+[profile.dev]
+# Less debug information: less to generate and link, cooler builds.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies are compiled once with optimisations; our own code stays quick to build.
+opt-level = 1
