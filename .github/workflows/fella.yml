@@ -14,6 +14,8 @@ on:
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/fella.yml
+  # By hand too, from the Actions tab or `gh workflow run`.
+  workflow_dispatch:
 
 permissions:
   contents: read
