@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Credentials for AI agents that never hold them: every use is a short grant, redeemed outside the agent and recorded"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/kannandreams/agent-coffer"
+repository = "https://github.com/kannandreams/agentfellows"
 publish = false # until v0.1.0
 
 [dependencies]
@@ -34,11 +34,3 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net"] }
 # A stand-in for Google in the Google store's tests.
 axum = "0.8"
 serde_json = "1"
-
-[profile.dev]
-# Less debug information: less to generate and link, cooler builds.
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-# Dependencies are compiled once with optimisations; our own code stays quick to build.
-opt-level = 1

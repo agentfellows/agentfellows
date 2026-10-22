@@ -1,3 +1,0 @@
-[build]
-# Cap parallel compile jobs: slower builds, but the laptop stays cool.
-jobs = 4

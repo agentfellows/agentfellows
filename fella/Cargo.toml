@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Run an agent system's parts on one machine: started in order, kept running, stopped cleanly"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/kannandreams/fella"
+repository = "https://github.com/kannandreams/agentfellows"
 publish = false # until v0.1.0
 
 [dependencies]
@@ -14,11 +14,3 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "ti
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
-
-[profile.dev]
-# Less debug information: less to generate and link, cooler builds.
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-# Dependencies are compiled once with optimisations; our own code stays quick to build.
-opt-level = 1

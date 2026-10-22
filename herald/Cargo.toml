@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Notices from agent systems to the people they work for: an outbox in the application's transaction, routes as data, channels behind one trait"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/kannandreams/agent-herald"
+repository = "https://github.com/kannandreams/agentfellows"
 publish = false # until v0.1.0
 
 [dependencies]
@@ -18,11 +18,3 @@ jiff = "0.2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
-
-[profile.dev]
-# Less debug information: less to generate and link, cooler builds.
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-# Dependencies are compiled once with optimisations; our own code stays quick to build.
-opt-level = 1
