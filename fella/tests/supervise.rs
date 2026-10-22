@@ -228,7 +228,9 @@ name = "demo"
 
 [[part]]
 name = "silent"
-run = ["sleep", "60"]
+# Exits 0 when stopped, as a server that shuts down cleanly does: still a
+# failure when fella stopped it for not being ready.
+run = ["sh", "-c", "trap 'exit 0' TERM; sleep 60 & wait"]
 ready = "tcp://127.0.0.1:{port}"
 ready_timeout = 1
 

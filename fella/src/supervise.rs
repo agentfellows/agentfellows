@@ -72,6 +72,10 @@ struct Slot {
     run: u64,
     /// When it failed, within the window.
     failures: VecDeque<Instant>,
+    /// fella stopped this start for not being ready in time. Its end is a
+    /// failure however it exits: a program that stops cleanly when asked
+    /// exits 0, which would otherwise read as ending by itself.
+    timed_out: bool,
 }
 
 struct Supervisor {
@@ -125,6 +129,7 @@ pub async fn run(config: Config) -> Result<(), String> {
                 part,
                 run: 0,
                 failures: VecDeque::new(),
+                timed_out: false,
             })
             .collect(),
         tx,
@@ -187,6 +192,7 @@ impl Supervisor {
             .join(format!("{}.log", self.slots[i].part.name));
         let slot = &mut self.slots[i];
         slot.run += 1;
+        slot.timed_out = false;
         let run = slot.run;
         let part = slot.part.clone();
         let log = OpenOptions::new().create(true).append(true).open(&log_path);
@@ -276,6 +282,7 @@ impl Supervisor {
             {
                 let secs = self.slots[part].part.ready_timeout.as_secs();
                 self.slots[part].status.note = Some(format!("not ready after {secs}s"));
+                self.slots[part].timed_out = true;
                 // Its end arrives as an `Exited` event and counts as a failure.
                 if let Some(pid) = self.slots[part].status.pid {
                     signal_group(pid, "-TERM");
@@ -299,6 +306,7 @@ impl Supervisor {
             self.set(i, State::Stopped, None, None);
             return;
         }
+        let ok = ok && !self.slots[i].timed_out;
         match (self.slots[i].part.once, ok) {
             (true, true) => self.set(i, State::Done, None, None),
             (false, true) => self.set(i, State::Exited, None, Some("ended by itself".into())),
