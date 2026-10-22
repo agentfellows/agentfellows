@@ -96,12 +96,12 @@ Other projects work on nearby problems. This list describes them from their own 
 ## Quick start
 
 ```sh
-docker compose up -d --wait                         # Postgres on 127.0.0.1:5434
-cargo run --example support_desk                    # ten tickets, one shift
-cargo run --example approval -- ask                 # an agent asks for approval; the process exits
-cargo run --example approval -- approve             # another process approves; the agent runs again
-cargo run --example scheduled_report                # a schedule, three ticks, then it ends
-cargo run --example budget_gate                     # the gate refuses once the budget is spent
+docker compose up -d --wait                                # Postgres on 127.0.0.1:5434
+cargo run -p agent-shift --example support_desk            # ten tickets, one shift
+cargo run -p agent-shift --example approval -- ask         # an agent asks for approval; the process exits
+cargo run -p agent-shift --example approval -- approve     # another process approves; the agent runs again
+cargo run -p agent-shift --example scheduled_report        # a schedule, three ticks, then it ends
+cargo run -p agent-shift --example budget_gate             # the gate refuses once the budget is spent
 ```
 
 Each example is a short program in `agent-shift/examples/`. Every way an agent can run on time, with what it sees each time: [scheduling scenarios](docs/scheduling-scenarios.md). Running agent-shift in production: [docs/operations.md](docs/operations.md).
@@ -110,8 +110,8 @@ Each example is a short program in `agent-shift/examples/`. Every way an agent c
 
 ```sh
 docker compose up -d --wait   # Postgres on 127.0.0.1:5434
-cargo test --workspace
-AGENT_SHIFT_TEST_PG_CONTAINER=agent-shift-postgres-1 cargo test --test crash postgres_restarted
+cargo test -p agent-shift -p system-tests
+AGENT_SHIFT_TEST_PG_CONTAINER=agent-shift-postgres-1 cargo test -p system-tests --test crash postgres_restarted
 ```
 
 The last test restarts the Postgres container, so run it on its own. The workspace has two crates: `agent-shift`, the library, and `system-tests`, which is not published and holds a worker binary and the tests that kill it, restart Postgres, stress it, and run the scenarios in `testdata/scenarios`.

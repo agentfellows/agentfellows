@@ -78,15 +78,15 @@ The server also serves a web console at `/`: every inbox, each message with its 
 ## Development
 
 ```sh
-cargo test --workspace                  # on SQLite
-docker compose up -d --wait             # Postgres on 127.0.0.1:5435, for:
-AGENT_POST_TEST_POSTGRES=postgres://postgres:postgres@127.0.0.1:5435/postgres cargo test --workspace
-cargo run -- init --db /tmp/post.db     # create a database, print a key
-cargo run -- serve --db /tmp/post.db    # serve on 127.0.0.1:7340
+cargo test -p agent-post -p agent-post-client       # on SQLite
+docker compose up -d --wait                         # Postgres on 127.0.0.1:5435, for:
+AGENT_POST_TEST_POSTGRES=postgres://postgres:postgres@127.0.0.1:5435/postgres cargo test -p agent-post -p agent-post-client
+cargo run -p agent-post -- init --db /tmp/post.db   # create a database, print a key
+cargo run -p agent-post -- serve --db /tmp/post.db  # serve on 127.0.0.1:7340
 pnpm --dir console install && pnpm --dir console build   # then cargo build again: the console is embedded
 ```
 
-The workspace has two crates and a console: `server` (the `agent-post` binary: the server and a command-line client) and `sdk/rust` (`agent-post-client`, the Rust SDK); `console/` is the web console (Vite, React, TypeScript, plain CSS), embedded into the binary by `server/build.rs`. See [how it works](docs/how-it-works.md) for a walk through the commands, and [the API reference](docs/api.md) for every route.
+This folder has two crates and a console: `server` (the `agent-post` binary: the server and a command-line client) and `sdk/rust` (`agent-post-client`, the Rust SDK); `console/` is the web console (Vite, React, TypeScript, plain CSS), embedded into the binary by `server/build.rs`. See [how it works](docs/how-it-works.md) for a walk through the commands, and [the API reference](docs/api.md) for every route.
 
 ## License
 

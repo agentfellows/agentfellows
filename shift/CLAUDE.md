@@ -32,8 +32,8 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 ## Conventions
 
 - **Record decisions in docs as they're made:** ADRs in `docs/decisions/` (immutable once accepted; supersede instead), RFCs in `docs/rfcs/`, milestone status in `docs/milestones/`. Update the index tables.
-- **Rust** (ADR 0007), a state machine on the application's Postgres (ADR 0009, RFC 0002). A Cargo workspace: `agent-shift` (the library) and `system-tests` (not published: a worker binary and the crash, kill-point, stress and scenario tests). Kill points sit behind the `test-hooks` feature, which only `system-tests` enables. The Go version on DBOS that the Rust one replaced is in history at the tag `go-reference`.
-- Tests: `docker compose up -d --wait` starts Postgres on 127.0.0.1:5434; `cargo test --workspace`. The Postgres-restart test needs `AGENT_SHIFT_TEST_PG_CONTAINER` and runs alone (CI gives it its own step). `testdata/scenarios/*.expected.json` are the expected results of the shared scenarios; change one only with a reason in the commit.
+- **Rust** (ADR 0007), a state machine on the application's Postgres (ADR 0009, RFC 0002). Two crates in the AgentFellows workspace: `agent-shift` (the library) and `system-tests` (not published: a worker binary and the crash, kill-point, stress and scenario tests). Kill points sit behind the `test-hooks` feature, which only `system-tests` enables. The Go version on DBOS that the Rust one replaced is in history at the tag `go-reference`.
+- Tests: `docker compose up -d --wait` starts Postgres on 127.0.0.1:5434; `cargo test -p agent-shift -p system-tests`. The Postgres-restart test needs `AGENT_SHIFT_TEST_PG_CONTAINER` and runs alone (CI gives it its own step). `testdata/scenarios/*.expected.json` are the expected results of the shared scenarios; change one only with a reason in the commit.
 - License: Apache 2.0 (confirmed 2026-10-07).
 
 ## Commit messages

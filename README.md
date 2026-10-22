@@ -1,0 +1,34 @@
+# AgentFellows
+
+Open-source infrastructure for building agent systems: the parts every application that runs AI agents needs, each usable on its own. [agentfellows.dev](https://agentfellows.dev)
+
+| Folder | Product | What it is |
+|---|---|---|
+| [`shift/`](shift/) | agent-shift | Durable shifts for AI agents: events turned into agent runs, on your Postgres. |
+| [`post/`](post/) | agent-post | A durable mailbox for AI agents: addresses, inboxes, and messages that are never lost. |
+| [`coffer/`](coffer/) | agent-coffer | Credentials for AI agents that never hold them: every use a short grant, redeemed outside the agent. |
+| [`guard/`](guard/) | agent-guard | Deterministic guardrails for agents' tool calls: rules as data, checked against the run's own history. |
+| [`herald/`](herald/) | agent-herald | Notices from agent systems to the people they work for, told once and never lost. |
+| [`lore/`](lore/) | agent-lore | Memory for agents: short records kept between runs, labelled by the trusted side, recalled by search. |
+| [`fella/`](fella/) | fella | The command line: runs an agent system's parts on one machine, and updates them. |
+
+Each folder is a product with its own README, documents (its ADRs and RFCs, numbered from 0001), tests and, when it is released, its own version. Use one without the others.
+
+## Building
+
+One Cargo workspace for every product. Name the product's crate:
+
+```sh
+cargo build -p fella
+cargo test -p agent-guard
+```
+
+The libraries' tests need Postgres: each folder's `compose.yaml` starts it (`docker compose up -d --wait`), and its README names the port.
+
+## Contributing
+
+Enable the commit message check once per clone: `git config core.hooksPath .githooks`. Commits follow [Conventional Commits](https://www.conventionalcommits.org), with the product's folder as the scope: `fix(coffer): ...`, `docs(lore): ...`.
+
+## License
+
+Apache 2.0, every product. See [LICENSE](LICENSE).
