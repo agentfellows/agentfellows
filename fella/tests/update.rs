@@ -25,6 +25,14 @@ fn free_port() -> u16 {
         .port()
 }
 
+/// A web server for the version's folder. Not `python3 -m http.server`:
+/// that looks up the host's name before it serves, which hung on macOS
+/// runners in CI.
+const SERVER: &str = "import socketserver, sys, http.server as h; \
+socketserver.TCPServer.allow_reuse_address = True; \
+s = socketserver.TCPServer((\"127.0.0.1\", int(sys.argv[1])), h.SimpleHTTPRequestHandler); \
+print(\"serving\"); s.serve_forever()";
+
 /// A version: a web server on `port` serving the version's own folder,
 /// whose file `VERSION` says which one it is, and steps that write what
 /// they were told to `steps.log` in the app folder. `check` is the check
@@ -55,7 +63,7 @@ resume = {resume}
 
 [[part]]
 name = "web"
-run = ["python3", "-I", "-u", "-m", "http.server", "{port}", "--bind", "127.0.0.1"]
+run = ["python3", "-I", "-u", "-c", '{SERVER}', "{port}"]
 ready = "http://127.0.0.1:{port}/VERSION"
 ready_timeout = 15
 "#,
