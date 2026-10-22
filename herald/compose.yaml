@@ -1,0 +1,14 @@
+# Postgres for developing and testing agent-herald: docker compose up -d --wait
+# Tests connect as the superuser and create a database of their own for each test.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:5437:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
