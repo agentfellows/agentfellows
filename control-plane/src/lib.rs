@@ -6,7 +6,8 @@
 //! on: Bluesky (`bluesky`), the web (`web`) and GitHub (`github`); and where
 //! their keys are kept, read by one program only (`secrets`); the provider
 //! profiles agents run on (`profiles`) and the compute tiers that choose
-//! one per task (`tiers`). More parts follow, each a module.
+//! one per task (`tiers`); and the server's own tables (`schema`), with
+//! its projects and API keys (`keys`). More parts follow, each a module.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -17,8 +18,10 @@ mod error;
 pub mod github;
 pub mod gojson;
 pub mod guardrails;
+pub mod keys;
 pub mod ledger;
 pub mod profiles;
+pub mod schema;
 pub mod secrets;
 pub mod tiers;
 pub mod time;
