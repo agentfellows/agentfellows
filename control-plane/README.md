@@ -2,7 +2,7 @@
 
 The runtime of an agent system, as a Rust library an application builds on: the records and rules every system that runs AI agents for people needs, so each application does not write them again.
 
-**Status:** the audit log, the ledger, the tool call history, the outside services' clients and the secret stores are built and tested. The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
+**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles and compute tiers are built and tested. The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
 
 ## The audit log
 
@@ -96,6 +96,37 @@ Clients for the services agents act on, run by the application and never inside 
 - **`Sealed`:** the store every other program gives agent-coffer. It refuses every read and names the program that does read (`Sealed::new("my-broker")`), so a flaw anywhere else cannot leak a key.
 
 Run the broker, the one program given a `SecretStore`, as its own process: on macOS the Keychain then lets that program alone read without asking.
+
+## Provider profiles and compute tiers
+
+- **`profiles`:** a provider profile is an agent-workspace service in front of one model provider, and how to reach it: a name, its kind (`anthropic`, or `compatible` for any API like it), its address, and the name of the environment variable holding its key. The key itself is never stored. `Store::create` checks each part and records `provider_profile.created` in the audit log.
+- **`tiers`:** compute is chosen per task, not per agent. Each company maps a tier, T0 (a small local model) to T5 (a premium model with extended thinking), to a model, the profile serving it and the harness it runs best in (`HARNESSES`). `Store::set` checks the profile is the company's and records `tier.set`. What caps the tier an agent may use is the application's rule.
+
+```sql
+CREATE TABLE provider_profiles (
+    id              uuid PRIMARY KEY DEFAULT uuidv7(),
+    company_id      uuid NOT NULL,
+    name            text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60),
+    kind            text NOT NULL CHECK (kind IN ('anthropic', 'compatible')),
+    service_url     text NOT NULL CHECK (service_url ~ '^https?://'),
+    key_env         text NOT NULL CHECK (key_env ~ '^[A-Z_][A-Z0-9_]*$'),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by_kind text NOT NULL,
+    created_by_id   text NOT NULL
+);
+CREATE UNIQUE INDEX provider_profiles_name_per_company ON provider_profiles (company_id, lower(name));
+
+CREATE TABLE compute_tiers (
+    company_id uuid NOT NULL,
+    tier       smallint NOT NULL CHECK (tier BETWEEN 0 AND 5),
+    model      text NOT NULL,
+    profile_id uuid NOT NULL REFERENCES provider_profiles (id),
+    harness    text NOT NULL,
+    thinking   boolean NOT NULL DEFAULT false,  -- recorded; not yet passed to the model
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_id, tier)
+);
+```
 
 ## Developing
 

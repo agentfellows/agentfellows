@@ -96,6 +96,7 @@ dependencies = [
  "agent-coffer",
  "agent-guard",
  "chrono",
+ "deadpool-postgres",
  "reqwest",
  "serde",
  "serde_json",

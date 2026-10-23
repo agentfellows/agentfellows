@@ -5,6 +5,14 @@ use std::fmt;
 
 #[derive(Debug)]
 pub enum Error {
+    /// A request refused; the text says why.
+    Invalid(String),
+    /// Something with that name already exists.
+    Exists(String),
+    /// The thing asked for does not exist.
+    NotFound(String),
+    /// No connection could be had from the pool.
+    Pool(String),
     /// The database failed.
     Database(tokio_postgres::Error),
 }
@@ -12,6 +20,10 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Error::Invalid(why) => write!(f, "invalid: {why}"),
+            Error::Exists(what) => write!(f, "already exists: {what}"),
+            Error::NotFound(what) => write!(f, "not found: {what}"),
+            Error::Pool(e) => write!(f, "connection pool: {e}"),
             Error::Database(e) => write!(f, "database: {e}"),
         }
     }
@@ -21,6 +33,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Database(e) => Some(e),
+            _ => None,
         }
     }
 }
@@ -28,5 +41,11 @@ impl std::error::Error for Error {
 impl From<tokio_postgres::Error> for Error {
     fn from(e: tokio_postgres::Error) -> Error {
         Error::Database(e)
+    }
+}
+
+impl From<deadpool_postgres::PoolError> for Error {
+    fn from(e: deadpool_postgres::PoolError) -> Error {
+        Error::Pool(e.to_string())
     }
 }

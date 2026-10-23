@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use deadpool_postgres::{Config, Pool, Runtime};
 use tokio_postgres::{Client, NoTls};
 
 /// The server tests use: `docker compose up -d --wait` starts it.
@@ -17,6 +18,17 @@ pub async fn connect(url: &str) -> Client {
         .expect("Postgres for tests: docker compose up -d --wait");
     tokio::spawn(conn);
     client
+}
+
+/// A pool of connections to `url`, as an application holds one.
+// Each test file compiles this module on its own, and not all use it.
+#[allow(dead_code)]
+pub fn pool(url: &str) -> Pool {
+    let cfg = Config {
+        url: Some(url.to_string()),
+        ..Config::default()
+    };
+    cfg.create_pool(Some(Runtime::Tokio1), NoTls).unwrap()
 }
 
 /// Counts the databases this test process made. The clock alone is not

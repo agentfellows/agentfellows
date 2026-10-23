@@ -1,0 +1,111 @@
+//! Provider profiles and the compute tiers that use them: checked when
+//! made, read back, and every change in the audit log.
+
+mod common;
+
+use agentfellows_control_plane::Error;
+use agentfellows_control_plane::audit::{self, Actor};
+use agentfellows_control_plane::profiles::{self, KIND_COMPATIBLE, Profile};
+use agentfellows_control_plane::tiers::{self, Tier};
+use common::{connect, fresh_db, pool};
+
+const COMPANY: &str = "0196f6a2-0000-7000-8000-000000000001";
+
+fn local() -> Profile {
+    Profile {
+        name: " Local models ".into(),
+        kind: KIND_COMPATIBLE.into(),
+        service_url: "http://127.0.0.1:7171/".into(),
+        key_env: "AW_LOCAL_KEY".into(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_profile_is_checked_made_and_recorded() {
+    let url = fresh_db().await;
+    let store = profiles::Store::new(pool(&url));
+    let owner = Actor::owner();
+    let made = store.create(&owner, COMPANY, local()).await.unwrap();
+    assert_eq!(made.name, "Local models");
+    assert_eq!(made.service_url, "http://127.0.0.1:7171");
+    assert_eq!(store.get(&made.id).await.unwrap().key_env, "AW_LOCAL_KEY");
+    assert_eq!(store.list(COMPANY).await.unwrap().len(), 1);
+
+    let again = store.create(&owner, COMPANY, local()).await.unwrap_err();
+    assert!(matches!(again, Error::Exists(_)), "{again}");
+    for bad in [
+        Profile {
+            kind: "other".into(),
+            ..local()
+        },
+        Profile {
+            key_env: "aw_key".into(),
+            ..local()
+        },
+        Profile {
+            service_url: "127.0.0.1:7171".into(),
+            ..local()
+        },
+        Profile {
+            name: " ".into(),
+            ..local()
+        },
+    ] {
+        let err = store.create(&owner, COMPANY, bad).await.unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{err}");
+    }
+    let events = audit::list(&connect(&url).await, COMPANY, 0, 10)
+        .await
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].action, "provider_profile.created");
+}
+
+#[tokio::test]
+async fn a_tier_runs_on_a_known_profile_and_can_be_cleared() {
+    let url = fresh_db().await;
+    let owner = Actor::owner();
+    let profile = profiles::Store::new(pool(&url))
+        .create(&owner, COMPANY, local())
+        .await
+        .unwrap();
+    let store = tiers::Store::new(pool(&url));
+    let tier = |profile_id: &str, harness: &str| Tier {
+        model: " qwen2.5:7b ".into(),
+        profile_id: profile_id.into(),
+        harness: harness.into(),
+        ..Default::default()
+    };
+
+    let set = store
+        .set(&owner, COMPANY, 1, Some(tier(&profile.id, "pi")))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((set.tier, set.model.as_str()), (1, "qwen2.5:7b"));
+    assert_eq!(store.get(COMPANY, 1).await.unwrap(), Some(set));
+    assert_eq!(store.list(COMPANY).await.unwrap().len(), 1);
+
+    for (n, t) in [
+        (6, Some(tier(&profile.id, "pi"))),
+        (2, Some(tier(&profile.id, "a-harness"))),
+        (2, Some(tier("0196f6a2-0000-7000-8000-0000000000ff", "pi"))),
+    ] {
+        let err = store.set(&owner, COMPANY, n, t).await.unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{err}");
+    }
+
+    assert_eq!(store.set(&owner, COMPANY, 1, None).await.unwrap(), None);
+    assert!(store.list(COMPANY).await.unwrap().is_empty());
+    let actions: Vec<String> = audit::list(&connect(&url).await, COMPANY, 0, 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .collect();
+    assert_eq!(
+        actions,
+        ["tier.set", "tier.set", "provider_profile.created"]
+    );
+}
