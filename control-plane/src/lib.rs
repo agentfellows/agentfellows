@@ -4,8 +4,9 @@
 //! spend (`ledger`); and each run's tool calls, the history its guardrails
 //! check (`guardrails`); and clients for the outside services agents act
 //! on: Bluesky (`bluesky`), the web (`web`) and GitHub (`github`); and where
-//! their keys are kept, read by one program only (`secrets`). More parts
-//! follow, each a module.
+//! their keys are kept, read by one program only (`secrets`); the provider
+//! profiles agents run on (`profiles`) and the compute tiers that choose
+//! one per task (`tiers`). More parts follow, each a module.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -17,7 +18,9 @@ pub mod github;
 pub mod gojson;
 pub mod guardrails;
 pub mod ledger;
+pub mod profiles;
 pub mod secrets;
+pub mod tiers;
 pub mod time;
 pub mod web;
 

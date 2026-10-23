@@ -55,3 +55,27 @@ CREATE TABLE tool_calls (
     refused_by text,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE provider_profiles (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id      uuid NOT NULL,
+    name            text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60),
+    kind            text NOT NULL CHECK (kind IN ('anthropic', 'compatible')),
+    service_url     text NOT NULL CHECK (service_url ~ '^https?://'),
+    key_env         text NOT NULL CHECK (key_env ~ '^[A-Z_][A-Z0-9_]*$'),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by_kind text NOT NULL,
+    created_by_id   text NOT NULL
+);
+CREATE UNIQUE INDEX provider_profiles_name_per_company ON provider_profiles (company_id, lower(name));
+
+CREATE TABLE compute_tiers (
+    company_id uuid NOT NULL,
+    tier       smallint NOT NULL CHECK (tier BETWEEN 0 AND 5),
+    model      text NOT NULL,
+    profile_id uuid NOT NULL REFERENCES provider_profiles (id),
+    harness    text NOT NULL,
+    thinking   boolean NOT NULL DEFAULT false,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_id, tier)
+);
