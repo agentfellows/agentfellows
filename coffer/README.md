@@ -54,6 +54,7 @@ use agent_coffer::{Coffer, FileStore, GrantRequest};
 // Once, in your migration step, as the role that owns the database:
 agent_coffer::schema::migrate(&mut owner_client).await?;
 owner_client.batch_execute(&agent_coffer::schema::grant_sql("app")).await?;
+// Or schema::migrate_in(&tx) inside your own migration's transaction.
 
 let coffer = Coffer::new(FileStore::new("/home/app/.config/app/secrets"), pool);
 

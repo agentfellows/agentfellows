@@ -6,12 +6,22 @@
 //! migration tool. Then [`grant_sql`] gives the role the application runs as
 //! what it needs, and nothing more.
 
-use tokio_postgres::Client;
+use tokio_postgres::error::SqlState;
+use tokio_postgres::{Client, GenericClient, Transaction};
 
 use crate::Error;
 
 /// The schema version this release of agent-coffer expects.
 pub const SCHEMA_VERSION: i32 = 1;
+
+/// The schema version a release must know to use a database this release
+/// has migrated. Migrations only add tables, columns and indexes, so the
+/// release before a migration still runs on the schema after it, and an
+/// application can go back a release without touching its database. Raise
+/// it only with a migration that takes away something an older release
+/// uses, a release after the code stopped using it. Releases before this
+/// rule refuse any newer schema, so it starts at this release's version.
+pub const OLDEST_READER: i32 = 1;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[V1];
@@ -40,55 +50,98 @@ CREATE TABLE agent_coffer.grants (
 CREATE INDEX grants_live ON agent_coffer.grants (holder, tool, secret) WHERE revoked_at IS NULL;
 "#;
 
-/// The statements that create the schema and the table recording its version.
+/// The statements that create the schema, the table recording its version,
+/// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
 CREATE SCHEMA IF NOT EXISTS agent_coffer;
 CREATE TABLE IF NOT EXISTS agent_coffer.schema_version (
     version    integer PRIMARY KEY,
     applied_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS agent_coffer.schema_readers (
+    only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+    oldest   integer NOT NULL
+);
 ";
 
 /// Creates agent-coffer's schema, or brings it up to date, on the database
-/// `client` is connected to. Run it as the role that owns the schema, in
-/// your migration step, never as the role your application runs as. It is
-/// safe to run again: only missing versions are applied, each in a
-/// transaction, and a lock keeps two migrations from running at once.
+/// `client` is connected to, in one transaction of its own: every missing
+/// version is applied, or none is. Run it as the role that owns the schema,
+/// in your migration step, never as the role your application runs as. It
+/// is safe to run again. To change agent-coffer's schema in the same
+/// transaction as your own, use [`migrate_in`].
 pub async fn migrate(client: &mut Client) -> Result<(), Error> {
-    client
-        .batch_execute("SELECT pg_advisory_lock(hashtext('agent-coffer migrate'))")
-        .await?;
-    let result = apply_missing(client).await;
-    // Released whatever happened; the connection may be reused.
-    client
-        .batch_execute("SELECT pg_advisory_unlock(hashtext('agent-coffer migrate'))")
-        .await?;
-    result
+    let tx = client.transaction().await?;
+    migrate_in(&tx).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
-async fn apply_missing(client: &mut Client) -> Result<(), Error> {
-    client.batch_execute(PREAMBLE).await?;
-    let current: i32 = client
-        .query_one(
-            "SELECT coalesce(max(version), 0) FROM agent_coffer.schema_version",
-            &[],
-        )
-        .await?
-        .get(0);
-    if current > SCHEMA_VERSION {
-        return Err(Error::Schema(format!(
-            "the database is at version {current}, newer than this release of agent-coffer ({SCHEMA_VERSION}); upgrade agent-coffer"
-        )));
-    }
+/// Brings agent-coffer's schema up to date inside `tx`, your own migration's
+/// transaction: it takes effect when you commit, together with your own
+/// changes, or not at all. A lock held until then keeps two migrations from
+/// running at once.
+///
+/// A database a newer release has migrated is accepted, with nothing to
+/// apply, when that release says this one may still use it
+/// ([`OLDEST_READER`]); otherwise it is refused.
+pub async fn migrate_in(tx: &Transaction<'_>) -> Result<(), Error> {
+    tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('agent-coffer migrate'))")
+        .await?;
+    tx.batch_execute(PREAMBLE).await?;
+    let current = installed(tx).await?;
+    readable(current, oldest(tx, current).await?)?;
     for version in (current + 1)..=SCHEMA_VERSION {
-        let tx = client.transaction().await?;
         tx.batch_execute(MIGRATIONS[(version - 1) as usize]).await?;
         tx.execute(
             "INSERT INTO agent_coffer.schema_version (version) VALUES ($1)",
             &[&version],
         )
         .await?;
-        tx.commit().await?;
+    }
+    if current < SCHEMA_VERSION {
+        // Only ever raised, so an older release migrating after a newer one
+        // leaves the newer one's mark as it is.
+        tx.execute(READERS_SQL, &[&OLDEST_READER]).await?;
+    }
+    Ok(())
+}
+
+/// Records the oldest release allowed, never lowering it.
+const READERS_SQL: &str = "INSERT INTO agent_coffer.schema_readers (oldest) VALUES ($1)
+     ON CONFLICT (only_row) DO UPDATE SET oldest = greatest(agent_coffer.schema_readers.oldest, EXCLUDED.oldest)";
+
+/// The version installed, 0 when none is.
+async fn installed<C: GenericClient>(c: &C) -> Result<i32, Error> {
+    let row = c
+        .query_one(
+            "SELECT coalesce(max(version), 0) FROM agent_coffer.schema_version",
+            &[],
+        )
+        .await?;
+    Ok(row.get(0))
+}
+
+/// The oldest version a release must know to use this database. A database
+/// migrated before releases recorded it has no row, and only a release that
+/// knows its own version may use it.
+async fn oldest<C: GenericClient>(c: &C, current: i32) -> Result<i32, Error> {
+    match c
+        .query_opt("SELECT oldest FROM agent_coffer.schema_readers", &[])
+        .await
+    {
+        Ok(row) => Ok(row.map(|r| r.get(0)).unwrap_or(current)),
+        Err(e) if e.code() == Some(&SqlState::UNDEFINED_TABLE) => Ok(current),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Refuses a database this release is too old to use.
+fn readable(current: i32, oldest: i32) -> Result<(), Error> {
+    if oldest > SCHEMA_VERSION {
+        return Err(Error::Schema(format!(
+            "the database is at version {current}, from a newer release of agent-coffer that this one ({SCHEMA_VERSION}) cannot run on; upgrade agent-coffer"
+        )));
     }
     Ok(())
 }
@@ -106,6 +159,10 @@ pub fn migration_sql() -> String {
             i + 1
         ));
     }
+    sql.push_str(&format!(
+        "INSERT INTO agent_coffer.schema_readers (oldest) VALUES ({OLDEST_READER})
+     ON CONFLICT (only_row) DO UPDATE SET oldest = greatest(agent_coffer.schema_readers.oldest, EXCLUDED.oldest);\n"
+    ));
     sql
 }
 
@@ -120,7 +177,8 @@ pub fn grant_sql(role: &str) -> String {
         "GRANT USAGE ON SCHEMA agent_coffer TO {role};
          GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA agent_coffer TO {role};
          ALTER DEFAULT PRIVILEGES IN SCHEMA agent_coffer GRANT SELECT, INSERT, UPDATE ON TABLES TO {role};
-         REVOKE INSERT, UPDATE ON agent_coffer.schema_version FROM {role};"
+         REVOKE INSERT, UPDATE ON agent_coffer.schema_version FROM {role};
+         REVOKE INSERT, UPDATE ON agent_coffer.schema_readers FROM {role};"
     )
 }
 

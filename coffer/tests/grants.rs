@@ -223,10 +223,41 @@ async fn the_application_role_can_grant_and_revoke_but_not_delete() {
         "{err:?}"
     );
 
+    let err = app
+        .execute("UPDATE agent_coffer.schema_readers SET oldest = 99", &[])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.code(),
+        Some(&tokio_postgres::error::SqlState::INSUFFICIENT_PRIVILEGE),
+        "{err:?}"
+    );
+
     // Migrating again changes nothing.
     let mut owner = common::connect(&url).await;
     schema::migrate(&mut owner).await.unwrap();
     assert_eq!(coffer.grants("run-1").await.unwrap().len(), 1);
+}
+
+/// A release migrates a schema a newer release left, with nothing to do,
+/// as long as that release says it may: going back a release needs no
+/// change to the database.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_release_accepts_a_newer_schema_only_when_allowed() {
+    let url = common::fresh_db().await;
+    let mut owner = common::connect(&url).await;
+    owner
+        .batch_execute("INSERT INTO agent_coffer.schema_version (version) VALUES (99)")
+        .await
+        .unwrap();
+    schema::migrate(&mut owner).await.unwrap();
+
+    owner
+        .batch_execute("UPDATE agent_coffer.schema_readers SET oldest = 99")
+        .await
+        .unwrap();
+    let err = schema::migrate(&mut owner).await.unwrap_err();
+    assert!(err.to_string().contains("upgrade agent-coffer"), "{err}");
 }
 
 /// The port in a URL like postgres://user:pw@host:port/db.
