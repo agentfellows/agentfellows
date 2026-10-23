@@ -3,8 +3,9 @@
 //! company the application serves (`audit`); the ledger of what agents
 //! spend (`ledger`); and each run's tool calls, the history its guardrails
 //! check (`guardrails`); and clients for the outside services agents act
-//! on: Bluesky (`bluesky`), the web (`web`) and GitHub (`github`). More
-//! parts follow, each a module.
+//! on: Bluesky (`bluesky`), the web (`web`) and GitHub (`github`); and where
+//! their keys are kept, read by one program only (`secrets`). More parts
+//! follow, each a module.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -16,6 +17,7 @@ pub mod github;
 pub mod gojson;
 pub mod guardrails;
 pub mod ledger;
+pub mod secrets;
 pub mod time;
 pub mod web;
 
