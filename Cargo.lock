@@ -93,8 +93,10 @@ dependencies = [
 name = "agentfellows-control-plane"
 version = "0.0.0"
 dependencies = [
+ "agent-coffer",
  "agent-guard",
  "chrono",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",

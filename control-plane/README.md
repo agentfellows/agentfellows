@@ -2,7 +2,7 @@
 
 The runtime of an agent system, as a Rust library an application builds on: the records and rules every system that runs AI agents for people needs, so each application does not write them again.
 
-**Status:** the audit log, the ledger and the tool call history are built and tested. The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
+**Status:** the audit log, the ledger, the tool call history and the outside services' clients are built and tested. The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
 
 ## The audit log
 
@@ -79,6 +79,14 @@ CREATE TABLE tool_calls (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 ```
+
+## Outside services
+
+Clients for the services agents act on, run by the application and never inside an agent's sandbox. Each takes its key as an agent-coffer `Secret` at each call, and its errors never hold it. The application reads its own settings and builds them:
+
+- **`bluesky`:** an `Account` (a handle and its server) that searches public posts, creates posts with a link or a quote, and checks an app password. It signs in for every call, so no session outlives it, and its `Limiter` keeps sign-ins well below Bluesky's limits and spaces calls two seconds apart.
+- **`web`:** `Web` searches through DeepSeek's own web search or the Brave Search API, and reads a page a search found. It refuses any address inside the machine or the local network, checked on the address actually connected to, and respects each site's `robots.txt`. Name the reader with `with_identity(user_agent, robots_agent)`: sites see the application.
+- **`github`:** a `Repo` whose issues are work: every issue in one GraphQL query, parents and "blocked by" included, and the few writes a sync needs (a comment, edited, and an issue closed or reopened).
 
 ## Developing
 
