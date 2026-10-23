@@ -83,6 +83,7 @@ On Postgres, install the schema in your migration step as the owning role, then 
 ```rust
 agent_lore::migrate(&mut owner_client).await?;
 owner_client.batch_execute(&agent_lore::grant_sql("app_role")).await?;
+// Or agent_lore::migrate_in(&tx) inside your own migration's transaction.
 
 let lore = Lore::new(agent_lore::PgStore::new(pool));
 ```

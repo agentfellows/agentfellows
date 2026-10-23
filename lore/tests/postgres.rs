@@ -270,6 +270,45 @@ async fn migrate_is_idempotent() {
     assert_eq!(version, agent_lore::SCHEMA_VERSION);
 }
 
+/// A release migrates a schema a newer release left, with nothing to do,
+/// as long as that release says it may.
+#[tokio::test]
+async fn an_older_release_accepts_a_newer_schema_only_when_allowed() {
+    let db = TestDb::new().await;
+    let mut owner = common::connect(&db.owner_url).await;
+    owner
+        .batch_execute("INSERT INTO agent_lore.schema_version (version) VALUES (99)")
+        .await
+        .unwrap();
+    agent_lore::migrate(&mut owner).await.unwrap();
+
+    owner
+        .batch_execute("UPDATE agent_lore.schema_readers SET oldest = 99")
+        .await
+        .unwrap();
+    let err = agent_lore::migrate(&mut owner).await.unwrap_err();
+    assert!(err.to_string().contains("upgrade agent-lore"), "{err}");
+}
+
+/// Applied in the caller's transaction, the schema goes when it rolls back.
+#[tokio::test]
+async fn migrate_in_is_undone_with_the_callers_transaction() {
+    let db = TestDb::empty().await;
+    let mut owner = common::connect(&db.owner_url).await;
+    let tx = owner.transaction().await.unwrap();
+    agent_lore::migrate_in(&tx).await.unwrap();
+    tx.rollback().await.unwrap();
+    let left: i64 = owner
+        .query_one(
+            "SELECT count(*) FROM pg_namespace WHERE nspname = 'agent_lore'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(left, 0);
+}
+
 /// The plain SQL script installs the same schema on an empty database.
 #[tokio::test]
 async fn migration_sql_installs_the_schema() {

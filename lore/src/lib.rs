@@ -52,7 +52,10 @@ pub use pack::{
     Tokens,
 };
 #[cfg(feature = "postgres")]
-pub use postgres::{MIGRATIONS, PgStore, PgTx, SCHEMA_VERSION, grant_sql, migrate, migration_sql};
+pub use postgres::{
+    MIGRATIONS, OLDEST_READER, PgStore, PgTx, SCHEMA_VERSION, grant_sql, migrate, migrate_in,
+    migration_sql,
+};
 pub use record::{
     Filter, Kind, MAX_LIMIT, MAX_NAME, MAX_TEXT, Record, Remembered, Revision, Scope, Trust,
     Version, Write,
