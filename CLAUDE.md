@@ -22,7 +22,7 @@ This repository will be public. It must never name, describe or link to the priv
 - **Body,** after a blank line, wrapped at 72: why, and what the diff does not show.
 - **One topic per commit,** and one product per commit unless the change is one across products; merge with rebase, not squash.
 - **No attribution lines.** The hook refuses them.
-- **Never name the private applications that use these products.** List them in `.git/forbidden-names`, a local file that is not committed, and the hook refuses any message that names them.
+- **Never name the private applications that use these products.** List them in `.git/forbidden-names`, a local file that is not committed, and the hook refuses any message that names them. CI's `names` check refuses any tracked file that names them, from the repository variable `FORBIDDEN_NAMES`, one a line.
 
 ## Idiomatic, plain Rust
 

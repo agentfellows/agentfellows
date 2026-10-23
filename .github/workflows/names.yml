@@ -1,0 +1,41 @@
+name: names
+
+# Fails when a tracked file names a private project. The names are the
+# repository variable FORBIDDEN_NAMES, one a line, so this file names none.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No private names in tracked files
+        env:
+          NAMES: ${{ vars.FORBIDDEN_NAMES }}
+        run: |
+          if [ -z "$NAMES" ]; then
+            echo "the repository variable FORBIDDEN_NAMES is not set" >&2
+            exit 1
+          fi
+          found=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            # -I skips binary files; -l prints only the files' names.
+            if git ls-files -z | xargs -0 grep -Iil -F -- "$name"; then
+              found=1
+            fi
+          done <<EOF
+          $NAMES
+          EOF
+          if [ "$found" = 1 ]; then
+            echo "the files above name a private project" >&2
+            exit 1
+          fi
