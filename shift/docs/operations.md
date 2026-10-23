@@ -69,11 +69,13 @@ These are Postgres's own features, not agent-shift's; agent-shift relies on a co
 
 ## Upgrading
 
-Apply agent-shift's migrations before starting the new version, as the owning role (`agent_shift::migrate`, or `migration_sql()` with your migration tool); then `grant_sql` for the role the application runs as. A runtime refuses to start against a schema older or newer than it expects, with an error that says what to run.
+Apply agent-shift's migrations before starting the new version, as the owning role (`agent_shift::migrate`, `agent_shift::migrate_in(&tx)` inside your own migration's transaction, or `migration_sql()` with your migration tool); then `grant_sql` for the role the application runs as. A runtime refuses to start against a schema older than it expects, with an error that says what to run.
+
+Migrations only add ([ADR 0001 of the repository](../../docs/decisions/0001-schemas-only-add.md)), so the release before still runs on the new schema, and going back a release needs no change to the database. A newer schema is refused only when the release that made it says older releases cannot use it (`agent_shift.schema_readers`).
 
 | Test |
 |---|
-| `schema.rs`: `the_runtime_says_what_to_run_when_the_schema_is_not_ready`, `migrate_is_safe_to_run_again`, `migration_sql_builds_the_same_schema_as_migrate`, `the_runtime_role_uses_the_tables_but_cannot_change_them` |
+| `schema.rs`: `the_runtime_says_what_to_run_when_the_schema_is_not_ready`, `migrate_is_safe_to_run_again`, `migration_sql_builds_the_same_schema_as_migrate`, `the_runtime_role_uses_the_tables_but_cannot_change_them`, `migrate_in_is_undone_with_the_callers_transaction` |
 
 ## Watching it
 
