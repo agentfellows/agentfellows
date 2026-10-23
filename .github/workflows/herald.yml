@@ -23,24 +23,17 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        # Docker Hub's official image, from Amazon's public mirror of it:
-        # Docker Hub limits anonymous pulls, and shared runners reach it.
-        image: public.ecr.aws/docker/library/postgres:18-alpine
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 2s
-          --health-timeout 2s
-          --health-retries 30
     env:
       AGENT_HERALD_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
+      # The runner's own Postgres, already installed: pulling an image from
+      # a registry failed often on shared runners' limits.
+      - name: Start Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'postgres'"
+          psql --version
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
