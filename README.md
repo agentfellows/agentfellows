@@ -10,6 +10,7 @@ Open-source infrastructure for building agent systems: the parts every applicati
 | [`guard/`](guard/) | agent-guard | Deterministic guardrails for agents' tool calls: rules as data, checked against the run's own history. |
 | [`herald/`](herald/) | agent-herald | Notices from agent systems to the people they work for, told once and never lost. |
 | [`lore/`](lore/) | agent-lore | Memory for agents: short records kept between runs, labelled by the trusted side, recalled by search. |
+| [`control-plane/`](control-plane/) | agentfellows-control-plane | The runtime of an agent system, as a library: a tamper-evident audit log first. |
 | [`fella/`](fella/) | fella | The command line: runs an agent system's parts on one machine, and updates them. |
 
 Each folder is a product with its own README, documents (its ADRs and RFCs, numbered from 0001), tests and, when it is released, its own version. Use one without the others.

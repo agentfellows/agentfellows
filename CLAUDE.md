@@ -1,6 +1,6 @@
 # AgentFellows
 
-Open-source agent infrastructure, one repository with a product in each folder: `shift/` (agent-shift), `post/` (agent-post), `coffer/` (agent-coffer), `guard/` (agent-guard), `herald/` (agent-herald), `lore/` (agent-lore) and `fella/` (the command line). Each folder has its own `CLAUDE.md`, with that product's objective and rules: read it before working there. Written for strangers.
+Open-source agent infrastructure, one repository with a product in each folder: `shift/` (agent-shift), `post/` (agent-post), `coffer/` (agent-coffer), `guard/` (agent-guard), `herald/` (agent-herald), `lore/` (agent-lore), `control-plane/` (agentfellows-control-plane, the runtime as a library) and `fella/` (the command line). Each folder has its own `CLAUDE.md`, with that product's objective and rules: read it before working there. Written for strangers.
 
 ## Products stay separate
 
@@ -17,7 +17,7 @@ This repository will be public. It must never name, describe or link to the priv
 
 [Conventional Commits](https://www.conventionalcommits.org), checked by a `commit-msg` hook in `.githooks/`. Enable it once per clone: `git config core.hooksPath .githooks`.
 
-- **Form:** `type(scope): description`. Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`, `style`. The scope is the product's folder (`shift`, `post`, `coffer`, `guard`, `herald`, `lore`, `fella`), optionally followed by the part: `fix(coffer/keychain): ...`. No scope for a change to the whole repository.
+- **Form:** `type(scope): description`. Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`, `style`. The scope is the product's folder (`shift`, `post`, `coffer`, `guard`, `herald`, `lore`, `control-plane`, `fella`), optionally followed by the part: `fix(coffer/keychain): ...`. No scope for a change to the whole repository.
 - **Description:** imperative, lowercase unless it starts with a name, no full stop, subject at most 72 characters. Name the governing record when there is one, with its product: `(shift RFC 0002)`.
 - **Body,** after a blank line, wrapped at 72: why, and what the diff does not show.
 - **One topic per commit,** and one product per commit unless the change is one across products; merge with rebase, not squash.

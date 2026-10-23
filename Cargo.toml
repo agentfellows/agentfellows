@@ -4,6 +4,7 @@
 [workspace]
 members = [
     "coffer",
+    "control-plane",
     "fella",
     "guard",
     "herald",
