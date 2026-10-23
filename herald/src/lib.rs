@@ -36,7 +36,9 @@ pub use notice::{
     Notice, NoticeRecord, NoticeStatus, Severity, acknowledge, acknowledge_notice, notice, notices,
     notify,
 };
-pub use schema::{MIGRATIONS, SCHEMA_VERSION, grant_sql, migrate, migration_sql};
+pub use schema::{
+    MIGRATIONS, OLDEST_READER, SCHEMA_VERSION, grant_sql, migrate, migrate_in, migration_sql,
+};
 pub use settings::{
     Mode, Quiet, Recipient, RecipientChannel, Rule, channels, put_recipient, recipient,
     remove_channel, rules, set_channel, set_rules,

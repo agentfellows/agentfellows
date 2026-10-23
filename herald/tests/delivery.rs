@@ -354,6 +354,30 @@ async fn a_worker_refuses_to_start_without_the_schema() {
     let mut owner = common::connect(&db.owner_url).await;
     agent_herald::migrate(&mut owner).await.unwrap();
     agent_herald::migrate(&mut owner).await.unwrap();
+    owner
+        .batch_execute(&agent_herald::grant_sql(common::APP))
+        .await
+        .unwrap();
+    let worker = Worker::new(db.pool(), Config::new("owner"));
+    worker.check().await.unwrap();
+
+    // A newer release that only added: this one still starts.
+    owner
+        .batch_execute("INSERT INTO agent_herald.schema_version (version) VALUES (99)")
+        .await
+        .unwrap();
+    worker.check().await.unwrap();
+    agent_herald::migrate(&mut owner).await.unwrap();
+
+    // A newer release that took something away says so, and this one stops.
+    owner
+        .batch_execute("UPDATE agent_herald.schema_readers SET oldest = 99")
+        .await
+        .unwrap();
+    let err = worker.check().await.unwrap_err();
+    assert!(err.to_string().contains("upgrade agent-herald"), "{err}");
+    let err = agent_herald::migrate(&mut owner).await.unwrap_err();
+    assert!(err.to_string().contains("upgrade agent-herald"), "{err}");
 }
 
 #[tokio::test]
