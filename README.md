@@ -26,6 +26,10 @@ cargo test -p agent-guard
 
 The libraries' tests need Postgres: each folder's `compose.yaml` starts it (`docker compose up -d --wait`), and its README names the port.
 
+## Vendored
+
+`vendor/agent-workspace` is a copy of [agent-workspace](https://github.com/kannandreams/agent-workspace)'s Rust SDK, the client for its service, while agent-workspace is its own repository. Refresh it with `scripts/vendor-agent-workspace.sh`; never edit it here.
+
 ## Decisions for the whole repository
 
 - [ADR 0001](docs/decisions/0001-schemas-only-add.md): schemas only add, apply in the application's transaction, and say which releases may use them.

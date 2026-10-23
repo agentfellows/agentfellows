@@ -6,6 +6,7 @@ Open-source agent infrastructure, one repository with a product in each folder: 
 
 - **Each product stands alone.** A product uses another only through its public API, as any application would, never its internals. Its own README, documents, tests and version.
 - **Records are per product:** ADRs and RFCs in the product's `docs/`, numbered from 0001 in each. A decision for the whole repository goes in `docs/` at the root, when one is needed.
+- **`vendor/agent-workspace`** is agent-workspace's Rust SDK, copied in by `scripts/vendor-agent-workspace.sh` while agent-workspace is its own repository. Never edit it here.
 - **One workspace** at the root: one lock file, shared dependency versions in `[workspace.dependencies]`, one set of build profiles. A product's crates are named in the root `Cargo.toml`.
 - **CI per product:** `.github/workflows/<folder>.yml` runs when that folder, the workspace or the workflow changes, and checks only that product's crates with `-p`.
 

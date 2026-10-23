@@ -13,6 +13,9 @@ members = [
     "post/server",
     "shift/agent-shift",
     "shift/system-tests",
+    # agent-workspace's Rust SDK, copied in while agent-workspace is its own
+    # repository (scripts/vendor-agent-workspace.sh).
+    "vendor/agent-workspace",
 ]
 resolver = "3"
 
