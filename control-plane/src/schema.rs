@@ -1,0 +1,206 @@
+//! The server's own tables, in the schema `agent_runtime`, and how to
+//! install them (RFC 0001, Data). They follow the repository's ADR 0001:
+//! migrations only add, run in the caller's transaction with
+//! [`migrate_in`], and the schema records the oldest release that may use
+//! it.
+//!
+//! The audit chain's table is here too, as `agent_runtime.audit_events`.
+//! The `audit` module names its table without a schema, so a program using
+//! these tables connects with `search_path` set to `agent_runtime`
+//! ([`SEARCH_PATH`]).
+
+use tokio_postgres::error::SqlState;
+use tokio_postgres::{Client, GenericClient, Transaction};
+
+use crate::Error;
+
+/// The schema version this release expects.
+pub const SCHEMA_VERSION: i32 = 1;
+
+/// The schema version a release must know to use a database this release
+/// has migrated. Raised only by a migration that takes away something an
+/// older release uses (ADR 0001).
+pub const OLDEST_READER: i32 = 1;
+
+/// The `search_path` a program using these tables connects with, so the
+/// modules that name their tables without a schema find these.
+pub const SEARCH_PATH: &str = "agent_runtime";
+
+/// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
+pub const MIGRATIONS: &[&str] = &[V1];
+
+/// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
+const V1: &str = r#"
+-- A project holds everything else; nothing crosses between projects.
+CREATE TABLE agent_runtime.projects (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name       text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 100),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- An application's keys. Only a hash of the secret is kept; the prefix
+-- names a key in lists and logs without revealing it.
+CREATE TABLE agent_runtime.api_keys (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    name            text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60),
+    prefix          text NOT NULL UNIQUE,
+    hash            bytea NOT NULL CHECK (length(hash) = 32),
+    scopes          text[] NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by_kind text NOT NULL,
+    created_by_id   text NOT NULL,
+    revoked_at      timestamptz
+);
+CREATE UNIQUE INDEX api_keys_name_per_project ON agent_runtime.api_keys (project_id, lower(name))
+    WHERE revoked_at IS NULL;
+
+-- The audit chain, one per project, as the audit module writes it.
+CREATE TABLE agent_runtime.audit_events (
+    company_id  uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    seq         bigint NOT NULL CHECK (seq > 0),
+    occurred_at timestamptz NOT NULL,
+    actor_kind  text NOT NULL,
+    actor_id    text NOT NULL,
+    action      text NOT NULL,
+    target_kind text NOT NULL,
+    target_id   text NOT NULL,
+    data        text NOT NULL,
+    prev_hash   bytea NOT NULL CHECK (length(prev_hash) = 32),
+    hash        bytea NOT NULL CHECK (length(hash) = 32),
+    PRIMARY KEY (company_id, seq)
+);
+
+CREATE FUNCTION agent_runtime.append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION '% is append-only: % is not allowed', TG_TABLE_NAME, TG_OP;
+END;
+$$;
+CREATE TRIGGER audit_events_no_update BEFORE UPDATE OR DELETE ON agent_runtime.audit_events
+    FOR EACH ROW EXECUTE FUNCTION agent_runtime.append_only();
+CREATE TRIGGER audit_events_no_truncate BEFORE TRUNCATE ON agent_runtime.audit_events
+    FOR EACH STATEMENT EXECUTE FUNCTION agent_runtime.append_only();
+"#;
+
+/// The statements that create the schema, the table recording its version,
+/// and the one row saying which releases may use it.
+const PREAMBLE: &str = "
+CREATE SCHEMA IF NOT EXISTS agent_runtime;
+CREATE TABLE IF NOT EXISTS agent_runtime.schema_version (
+    version    integer PRIMARY KEY,
+    applied_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.schema_readers (
+    only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+    oldest   integer NOT NULL
+);
+";
+
+/// Creates the schema, or brings it up to date, in one transaction of its
+/// own. Run it as the role that owns the database. To change it in the
+/// same transaction as your own migrations, use [`migrate_in`].
+pub async fn migrate(client: &mut Client) -> Result<(), Error> {
+    let tx = client.transaction().await?;
+    migrate_in(&tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Brings the schema up to date inside `tx`: it takes effect when you
+/// commit, with your own changes, or not at all. A lock held until then
+/// keeps two migrations from running at once. A database a newer release
+/// migrated is accepted, with nothing to apply, when that release allows
+/// this one ([`OLDEST_READER`]); otherwise it is refused.
+pub async fn migrate_in(tx: &Transaction<'_>) -> Result<(), Error> {
+    tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('agent-runtime migrate'))")
+        .await?;
+    tx.batch_execute(PREAMBLE).await?;
+    let current = installed(tx).await?;
+    readable(current, oldest(tx, current).await?)?;
+    for version in (current + 1)..=SCHEMA_VERSION {
+        tx.batch_execute(MIGRATIONS[(version - 1) as usize]).await?;
+        tx.execute(
+            "INSERT INTO agent_runtime.schema_version (version) VALUES ($1)",
+            &[&version],
+        )
+        .await?;
+    }
+    if current < SCHEMA_VERSION {
+        // Only ever raised, so an older release migrating after a newer one
+        // leaves the newer one's mark as it is.
+        tx.execute(READERS_SQL, &[&OLDEST_READER]).await?;
+    }
+    Ok(())
+}
+
+/// Records the oldest release allowed, never lowering it.
+const READERS_SQL: &str = "INSERT INTO agent_runtime.schema_readers (oldest) VALUES ($1)
+     ON CONFLICT (only_row) DO UPDATE SET oldest = greatest(agent_runtime.schema_readers.oldest, EXCLUDED.oldest)";
+
+/// The version installed, 0 when none is.
+async fn installed<C: GenericClient>(c: &C) -> Result<i32, Error> {
+    let row = c
+        .query_one(
+            "SELECT coalesce(max(version), 0) FROM agent_runtime.schema_version",
+            &[],
+        )
+        .await?;
+    Ok(row.get(0))
+}
+
+/// The oldest version a release must know to use this database; with no
+/// row, only a release that knows its own version.
+async fn oldest<C: GenericClient>(c: &C, current: i32) -> Result<i32, Error> {
+    match c
+        .query_opt("SELECT oldest FROM agent_runtime.schema_readers", &[])
+        .await
+    {
+        Ok(row) => Ok(row.map(|r| r.get(0)).unwrap_or(current)),
+        Err(e) if e.code() == Some(&SqlState::UNDEFINED_TABLE) => Ok(current),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Refuses a database this release is too old to use.
+fn readable(current: i32, oldest: i32) -> Result<(), Error> {
+    if oldest > SCHEMA_VERSION {
+        return Err(Error::Schema(format!(
+            "the database is at version {current}, from a newer release that this one ({SCHEMA_VERSION}) cannot run on; upgrade the server"
+        )));
+    }
+    Ok(())
+}
+
+/// The SQL [`migrate`] would run on an empty database, as one script, for
+/// migration tools that apply plain SQL.
+pub fn migration_sql() -> String {
+    let mut sql = String::from(PREAMBLE);
+    for (i, migration) in MIGRATIONS.iter().enumerate() {
+        sql.push_str(&format!("\n-- agent_runtime schema version {}\n", i + 1));
+        sql.push_str(migration);
+        sql.push_str(&format!(
+            "INSERT INTO agent_runtime.schema_version (version) VALUES ({});\n",
+            i + 1
+        ));
+    }
+    sql.push_str(&format!(
+        "INSERT INTO agent_runtime.schema_readers (oldest) VALUES ({OLDEST_READER})
+     ON CONFLICT (only_row) DO UPDATE SET oldest = greatest(agent_runtime.schema_readers.oldest, EXCLUDED.oldest);\n"
+    ));
+    sql
+}
+
+/// What `role`, the role the server runs as, may do: read everything,
+/// add projects and keys, revoke a key, and only add to the audit chain.
+/// It never deletes, and never changes the schema's records. Run it as
+/// the owning role, after [`migrate`].
+pub fn grant_sql(role: &str) -> String {
+    let role = format!("\"{}\"", role.replace('"', "\"\""));
+    format!(
+        "GRANT USAGE ON SCHEMA agent_runtime TO {role};
+         GRANT SELECT ON ALL TABLES IN SCHEMA agent_runtime TO {role};
+         GRANT INSERT ON agent_runtime.projects, agent_runtime.api_keys, agent_runtime.audit_events TO {role};
+         GRANT UPDATE (revoked_at) ON agent_runtime.api_keys TO {role};
+         GRANT UPDATE (name) ON agent_runtime.projects TO {role};"
+    )
+}

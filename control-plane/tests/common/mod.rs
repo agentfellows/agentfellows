@@ -37,6 +37,7 @@ pub fn pool(url: &str) -> Pool {
 static MADE: AtomicU64 = AtomicU64::new(0);
 
 /// A fresh database with the audit table, and its URL.
+#[allow(dead_code)]
 pub async fn fresh_db() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -60,4 +61,34 @@ pub async fn fresh_db() -> String {
         .await
         .unwrap();
     url
+}
+
+/// A fresh database with only the server's own schema installed, and a URL
+/// whose connections find it through `search_path`.
+// Each test file compiles this module on its own, and not all use it.
+#[allow(dead_code)]
+pub async fn fresh_runtime_db() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let n = MADE.fetch_add(1, Ordering::Relaxed);
+    let name = format!("control_plane_rt_{}_{nanos}_{n}", std::process::id());
+    let server = server_url();
+    connect(&server)
+        .await
+        .batch_execute(&format!("CREATE DATABASE {name}"))
+        .await
+        .unwrap();
+    let url = match server.rsplit_once('/') {
+        Some((base, _)) => format!("{base}/{name}"),
+        None => panic!("a database URL ends in /<database>"),
+    };
+    agentfellows_control_plane::schema::migrate(&mut connect(&url).await)
+        .await
+        .unwrap();
+    format!(
+        "{url}?options=-csearch_path%3D{}",
+        agentfellows_control_plane::schema::SEARCH_PATH
+    )
 }

@@ -2,7 +2,7 @@
 
 The runtime of an agent system, as a Rust library an application builds on: the records and rules every system that runs AI agents for people needs, so each application does not write them again.
 
-**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles and compute tiers are built and tested. The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
+**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles, compute tiers, and the server's own schema with its projects and API keys are built and tested; the server itself follows [RFC 0001](docs/rfcs/0001-server-and-api.md). The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
 
 ## The audit log
 
@@ -127,6 +127,12 @@ CREATE TABLE compute_tiers (
     PRIMARY KEY (company_id, tier)
 );
 ```
+
+## The server's own tables
+
+`schema` installs the schema `agent_runtime`: projects, API keys and the server's audit chain, by the rules of the repository's [ADR 0001](../docs/decisions/0001-schemas-only-add.md): `migrate` or `migrate_in(&tx)` in your own transaction, `migration_sql()` for a migration tool, and `grant_sql(role)` for the role the server runs as, which reads, adds and revokes but never deletes, and only adds to the audit chain. Connect with `search_path` set to `agent_runtime` (`schema::SEARCH_PATH`), so the modules that name their tables without a schema find these.
+
+`keys` makes projects and API keys. A key is `af_` and 32 random bytes, shown once when it is made; only its SHA-256 hash is kept, with a prefix to tell keys apart. Each carries scopes (`keys::SCOPES`: `project:read`, `keys:read`, `keys:write`, `audit:read` so far), `verify` finds the key a request presents, and revoking takes effect at once. `project.created`, `key.created` and `key.revoked` are in the project's audit chain.
 
 ## Developing
 

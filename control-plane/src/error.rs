@@ -11,6 +11,8 @@ pub enum Error {
     Exists(String),
     /// The thing asked for does not exist.
     NotFound(String),
+    /// The database's schema is missing, or too new for this release.
+    Schema(String),
     /// No connection could be had from the pool.
     Pool(String),
     /// The database failed.
@@ -23,6 +25,7 @@ impl fmt::Display for Error {
             Error::Invalid(why) => write!(f, "invalid: {why}"),
             Error::Exists(what) => write!(f, "already exists: {what}"),
             Error::NotFound(what) => write!(f, "not found: {what}"),
+            Error::Schema(why) => write!(f, "schema: {why}"),
             Error::Pool(e) => write!(f, "connection pool: {e}"),
             Error::Database(e) => write!(f, "database: {e}"),
         }
