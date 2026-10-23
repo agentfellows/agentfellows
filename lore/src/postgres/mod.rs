@@ -14,7 +14,9 @@ use tokio_postgres::Row;
 use tokio_postgres::Transaction;
 use tokio_postgres::error::SqlState;
 
-pub use schema::{MIGRATIONS, SCHEMA_VERSION, grant_sql, migrate, migration_sql};
+pub use schema::{
+    MIGRATIONS, OLDEST_READER, SCHEMA_VERSION, grant_sql, migrate, migrate_in, migration_sql,
+};
 
 use crate::record::normalize;
 use crate::{
