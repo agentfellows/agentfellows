@@ -120,9 +120,28 @@ async fn the_runtime_says_what_to_run_when_the_schema_is_not_ready() {
         .await
         .expect("ready");
 
-    // Newer than this release.
+    // A newer release that only added: this one still starts, and its
+    // migrate has nothing to do.
     owner
         .batch_execute("INSERT INTO agent_shift.schema_version (version) VALUES (99)")
+        .await
+        .unwrap();
+    Runtime::new(Config::new(&db.runtime_url), AllowAll, Nothing)
+        .await
+        .expect("a newer schema this release may use");
+    agent_shift::migrate(&mut owner).await.unwrap();
+    assert_eq!(
+        count(
+            &owner,
+            "SELECT max(version)::bigint FROM agent_shift.schema_version"
+        )
+        .await,
+        99
+    );
+
+    // A newer release that took something away says so, and this one stops.
+    owner
+        .batch_execute("UPDATE agent_shift.schema_readers SET oldest = 99")
         .await
         .unwrap();
     let err = Runtime::new(Config::new(&db.runtime_url), AllowAll, Nothing)
@@ -134,6 +153,39 @@ async fn the_runtime_says_what_to_run_when_the_schema_is_not_ready() {
         .await
         .expect_err("migrate over a newer schema");
     assert!(err.to_string().contains("newer"), "{err}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn migrate_in_is_undone_with_the_callers_transaction() {
+    let db = TestDb::empty().await;
+    let mut owner = connect(&db.owner_url).await;
+    let tx = owner.transaction().await.unwrap();
+    agent_shift::migrate_in(&tx).await.unwrap();
+    tx.batch_execute("CREATE TABLE app_things (id int)")
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        count(
+            &owner,
+            "SELECT count(*) FROM pg_tables WHERE tablename IN ('schema_version', 'app_things')"
+        )
+        .await,
+        0
+    );
+
+    let tx = owner.transaction().await.unwrap();
+    agent_shift::migrate_in(&tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        count(
+            &owner,
+            "SELECT oldest::bigint FROM agent_shift.schema_readers"
+        )
+        .await,
+        agent_shift::OLDEST_READER as i64
+    );
     db.drop().await;
 }
 

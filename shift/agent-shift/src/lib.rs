@@ -46,7 +46,9 @@ pub use control::{AgentRecord, GateAnswer, ShiftRecord, Status, WakeRecord};
 pub use error::Error;
 pub use runtime::{Config, Runtime};
 pub use schedule::{Backfill, Every, Limit, Planned, Schedule, SelfLimits, Timer};
-pub use schema::{MIGRATIONS, SCHEMA_VERSION, grant_sql, migrate, migration_sql};
+pub use schema::{
+    MIGRATIONS, OLDEST_READER, SCHEMA_VERSION, grant_sql, migrate, migrate_in, migration_sql,
+};
 pub use shift::{AllowAll, Decision, Executor, Gate, Outcome, ReceivedWake, Shift};
 pub use wait::{Delivery, signal};
 pub use wake::{Merge, Wake, wake};
