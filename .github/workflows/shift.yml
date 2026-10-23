@@ -25,9 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        # Docker Hub's official image, from Amazon's public mirror of it:
-        # Docker Hub limits anonymous pulls, and shared runners reach it.
-        image: public.ecr.aws/docker/library/postgres:18-alpine
+        # Docker Hub's official image, from Google's mirror of it: Docker
+        # Hub limits anonymous pulls, and Amazon's public mirror refused
+        # shared runners with "Data limit exceeded".
+        image: mirror.gcr.io/library/postgres:18-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports:
