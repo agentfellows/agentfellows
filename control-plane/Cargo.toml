@@ -1,7 +1,7 @@
 [package]
 name = "agentfellows-control-plane"
 version = "0.0.0"
-description = "The runtime of an agent system: an audit log, a ledger, tool call history and outside services' clients so far, the rest to follow"
+description = "The runtime of an agent system: an audit log, a ledger, tool call history, outside services' clients and secret stores so far, the rest to follow"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -17,8 +17,10 @@ serde_json = "1"
 sha2 = "0.10"
 # A run's tool calls are kept as the history agent-guard checks.
 agent-guard = { path = "../guard" }
-# The outside services' clients read their keys as agent-coffer Secrets.
-agent-coffer = { path = "../coffer" }
+# The outside services' clients read their keys as agent-coffer Secrets;
+# the secret stores are its Google and Keychain stores (Keychain on macOS
+# only) beside its file store.
+agent-coffer = { path = "../coffer", features = ["google", "keychain"] }
 # Waiting between calls, and looking up a page's address before reading it.
 tokio = { version = "1", features = ["time", "net"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

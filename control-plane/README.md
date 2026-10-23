@@ -2,7 +2,7 @@
 
 The runtime of an agent system, as a Rust library an application builds on: the records and rules every system that runs AI agents for people needs, so each application does not write them again.
 
-**Status:** the audit log, the ledger, the tool call history and the outside services' clients are built and tested. The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
+**Status:** the audit log, the ledger, the tool call history, the outside services' clients and the secret stores are built and tested. The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
 
 ## The audit log
 
@@ -87,6 +87,15 @@ Clients for the services agents act on, run by the application and never inside 
 - **`bluesky`:** an `Account` (a handle and its server) that searches public posts, creates posts with a link or a quote, and checks an app password. It signs in for every call, so no session outlives it, and its `Limiter` keeps sign-ins well below Bluesky's limits and spaces calls two seconds apart.
 - **`web`:** `Web` searches through DeepSeek's own web search or the Brave Search API, and reads a page a search found. It refuses any address inside the machine or the local network, checked on the address actually connected to, and respects each site's `robots.txt`. Name the reader with `with_identity(user_agent, robots_agent)`: sites see the application.
 - **`github`:** a `Repo` whose issues are work: every issue in one GraphQL query, parents and "blocked by" included, and the few writes a sync needs (a comment, edited, and an issue closed or reopened).
+
+## Secrets, read by one program
+
+`secrets` is where an application's keys are kept, and the rule that only one program reads them:
+
+- **`SecretStore`:** the macOS login Keychain (`SecretStore::keychain(service)`, every secret in one item, so macOS asks about one item when the program is rebuilt), Google Cloud Secret Manager (`SecretStore::google(project)`, signed in as Google's own tools find it, never with a key file), or a file of `name = value` lines for tests and a first try. It lists names, never values; only the Keychain takes and removes keys from the application.
+- **`Sealed`:** the store every other program gives agent-coffer. It refuses every read and names the program that does read (`Sealed::new("my-broker")`), so a flaw anywhere else cannot leak a key.
+
+Run the broker, the one program given a `SecretStore`, as its own process: on macOS the Keychain then lets that program alone read without asking.
 
 ## Developing
 
