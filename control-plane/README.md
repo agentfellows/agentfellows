@@ -2,7 +2,7 @@
 
 The runtime of an agent system, as a Rust library an application builds on: the records and rules every system that runs AI agents for people needs, so each application does not write them again.
 
-**Status:** its first part, the audit log, is built and tested. The rest of the runtime (what an agent may spend, its runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
+**Status:** the audit log, the ledger and the tool call history are built and tested. The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
 
 ## The audit log
 
@@ -32,7 +32,53 @@ CREATE TABLE audit_events (
 );
 ```
 
-`tests/schema.sql` is the table with its trigger, as the tests install it.
+`tests/schema.sql` holds the tables, as the tests install them.
+
+## The ledger
+
+`ledger` keeps one row per metered model reply, copied from the agent session's record: its model, tokens and cost in US dollars. `record` adds an entry once, however often it is copied (unique per run and event). A reply marked `notional`, with no per-token bill behind it, such as a local model's, is kept and never counted as spend.
+
+Spend is read in UTC: `spent_today` for an agent, `spent_this_month` for the company or one of its groups, `spent_between` for any period, and `agent_totals` for an agent's replies, tokens and cost in all and today. `department_id` is the group an agent belongs to, a department or a team, so a group's spend can be capped.
+
+```sql
+CREATE TABLE ledger_entries (
+    company_id         uuid NOT NULL,
+    session_id         text NOT NULL,
+    seq                bigint NOT NULL,
+    run_id             uuid NOT NULL,
+    agent_id           uuid NOT NULL,
+    department_id      uuid NOT NULL,
+    model              text NOT NULL,
+    input_tokens       bigint NOT NULL,
+    output_tokens      bigint NOT NULL,
+    cache_read_tokens  bigint NOT NULL,
+    cache_write_tokens bigint NOT NULL,
+    cost_usd           numeric(18, 9) NOT NULL,
+    notional           boolean NOT NULL DEFAULT false,
+    price_unknown      boolean NOT NULL DEFAULT false,
+    occurred_at        timestamptz NOT NULL,
+    PRIMARY KEY (run_id, seq)
+);
+```
+
+Like the audit log, it is evidence: grant the application only `SELECT` and `INSERT`.
+
+## A run's tool calls
+
+`guardrails` keeps each run's tool calls as the history [agent-guard](../guard/) checks the next call against: `remember` adds a call that ran, with what it returned, or one a rule refused (`refused_by`), so a loop can be counted; `history` reads a run's calls oldest first. The policy is the application's own `agent_guard::Policy`.
+
+```sql
+CREATE TABLE tool_calls (
+    id         uuid PRIMARY KEY DEFAULT uuidv7(),  -- increasing, to order calls made at the same moment
+    company_id uuid NOT NULL,
+    run_id     uuid NOT NULL,
+    tool       text NOT NULL,
+    arguments  jsonb NOT NULL,
+    result     jsonb,         -- NULL when the tool failed or was refused
+    refused_by text,          -- the rule that refused it
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+```
 
 ## Developing
 

@@ -1,6 +1,5 @@
--- The table the audit module writes to, as an application's migrations
--- create it (README, The audit log). The tests install it in a database
--- of their own.
+-- The tables this crate writes to, as an application's migrations create
+-- them (README). The tests install them in a database of their own.
 
 CREATE TABLE audit_events (
     company_id  uuid NOT NULL,
@@ -26,3 +25,33 @@ CREATE TRIGGER audit_events_no_update BEFORE UPDATE OR DELETE ON audit_events
     FOR EACH ROW EXECUTE FUNCTION audit_events_append_only();
 CREATE TRIGGER audit_events_no_truncate BEFORE TRUNCATE ON audit_events
     FOR EACH STATEMENT EXECUTE FUNCTION audit_events_append_only();
+
+CREATE TABLE ledger_entries (
+    company_id         uuid NOT NULL,
+    session_id         text NOT NULL,
+    seq                bigint NOT NULL,
+    run_id             uuid NOT NULL,
+    agent_id           uuid NOT NULL,
+    department_id      uuid NOT NULL,
+    model              text NOT NULL,
+    input_tokens       bigint NOT NULL,
+    output_tokens      bigint NOT NULL,
+    cache_read_tokens  bigint NOT NULL,
+    cache_write_tokens bigint NOT NULL,
+    cost_usd           numeric(18, 9) NOT NULL,
+    notional           boolean NOT NULL DEFAULT false,
+    price_unknown      boolean NOT NULL DEFAULT false,
+    occurred_at        timestamptz NOT NULL,
+    PRIMARY KEY (run_id, seq)
+);
+
+CREATE TABLE tool_calls (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id uuid NOT NULL,
+    run_id     uuid NOT NULL,
+    tool       text NOT NULL,
+    arguments  jsonb NOT NULL,
+    result     jsonb,
+    refused_by text,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
