@@ -25,6 +25,10 @@ cargo test -p agent-guard
 
 The libraries' tests need Postgres: each folder's `compose.yaml` starts it (`docker compose up -d --wait`), and its README names the port.
 
+## Decisions for the whole repository
+
+- [ADR 0001](docs/decisions/0001-schemas-only-add.md): schemas only add, apply in the application's transaction, and say which releases may use them.
+
 ## Contributing
 
 Enable the commit message check once per clone: `git config core.hooksPath .githooks`. Commits follow [Conventional Commits](https://www.conventionalcommits.org), with the product's folder as the scope: `fix(coffer): ...`, `docs(lore): ...`.
