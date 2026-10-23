@@ -43,6 +43,7 @@ use agent_herald::{Config, FEED, Mode, Notice, Recipient, Rule, Severity, Worker
 // Once, in the migration step, as the owning role:
 agent_herald::migrate(&mut owner).await?;
 owner.batch_execute(&agent_herald::grant_sql("app")).await?;
+// Or agent_herald::migrate_in(&tx) inside your own migration's transaction.
 
 // Settings, which the application can let people edit:
 agent_herald::put_recipient(&client, &Recipient::new("on-call")).await?;
