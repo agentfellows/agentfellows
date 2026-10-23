@@ -18,6 +18,8 @@ serde_json = "1"
 sha2 = "0.10"
 # A run's tool calls are kept as the history agent-guard checks.
 agent-guard = { path = "../guard" }
+# Each provider profile is an agent-workspace service, reached with its SDK.
+agent-workspace = { path = "../vendor/agent-workspace" }
 # The outside services' clients read their keys as agent-coffer Secrets;
 # the secret stores are its Google and Keychain stores (Keychain on macOS
 # only) beside its file store.

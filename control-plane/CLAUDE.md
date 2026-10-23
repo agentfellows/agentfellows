@@ -17,7 +17,7 @@ This repository will be public. It must never name, describe or link to the priv
 
 ## Conventions
 
-- Rust, edition 2024, one library crate: `audit` (the hash chain), `gojson` (JSON and times as Go writes them), `time` (serde helpers for those times), `ledger` (spend per reply, read by company, group, agent and period), `guardrails` (a run's tool calls, agent-guard's history), `bluesky`, `web` and `github` (the outside services' clients; the application reads its settings and names itself), `secrets` (the secret stores, and `Sealed` for every program but the broker), `profiles` (provider profiles), `tiers` (compute tiers), `error`. It uses agent-guard and agent-coffer as any application would, through its public API.
+- Rust, edition 2024, one library crate: `audit` (the hash chain), `gojson` (JSON and times as Go writes them), `time` (serde helpers for those times), `ledger` (spend per reply, read by company, group, agent and period), `guardrails` (a run's tool calls, agent-guard's history), `bluesky`, `web` and `github` (the outside services' clients; the application reads its settings and names itself), `secrets` (the secret stores, and `Sealed` for every program but the broker), `profiles` (provider profiles), `tiers` (compute tiers), `error`. It uses agent-guard, agent-coffer and agent-workspace's SDK (`vendor/agent-workspace`) as any application would, through its public API.
 - The application owns its tables and their migrations; the README gives each table this crate expects.
 - Tests: `docker compose up -d --wait`, then `cargo test -p agentfellows-control-plane`. Each test makes a database of its own and installs `tests/schema.sql`.
 - Commit scope: `control-plane`.
