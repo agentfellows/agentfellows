@@ -1,0 +1,54 @@
+[
+  {
+    "company_id": "0b8f3c1e-5d2a-4c7e-9f10-2a6b8c4d1e3f",
+    "seq": 2,
+    "occurred_at": "2026-10-04T09:00:01.5Z",
+    "actor_kind": "human",
+    "actor_id": "owner",
+    "action": "department.created",
+    "target_kind": "department",
+    "target_id": "d-1",
+    "data": "{\"color\":\"#ff8800\",\"name\":\"Marketing & Sales <EU>\"}",
+    "prev_hash": "fe4b9d3ece8601b3a59c1860ce4080ce756d4af05400196eebcc08b7aaeac7da",
+    "hash": "5a1101f6aa682b68da8b4aa4afa1d6da79dacf78b4b60a4d868d49e0c844b9a1"
+  },
+  {
+    "company_id": "0b8f3c1e-5d2a-4c7e-9f10-2a6b8c4d1e3f",
+    "seq": 3,
+    "occurred_at": "2026-10-04T09:00:02.123456Z",
+    "actor_kind": "agent",
+    "actor_id": "a-7",
+    "action": "report.submitted",
+    "target_kind": "run",
+    "target_id": "r-9",
+    "data": "{ \"text\" : \"line one\\nline two\\ttabbed\", \"quote\": \"she said \\\"hi\\\"\", \"path\": \"C:\\\\tmp\" }",
+    "prev_hash": "5a1101f6aa682b68da8b4aa4afa1d6da79dacf78b4b60a4d868d49e0c844b9a1",
+    "hash": "ca3be94d7aae650d1f277717738a9cd7b90fc707ddd03d346c6da95a60d67732"
+  },
+  {
+    "company_id": "0b8f3c1e-5d2a-4c7e-9f10-2a6b8c4d1e3f",
+    "seq": 5,
+    "occurred_at": "2026-10-04T23:59:59.000001Z",
+    "actor_kind": "human",
+    "actor_id": "owner",
+    "action": "agent.hired",
+    "target_kind": "agent",
+    "target_id": "a-<&>",
+    "data": "{\"budget\":1.50,\"active\":true,\"none\":null,\"list\":[1, 2 ,3],\"nested\":{\"b\":2,\"a\":1}}",
+    "prev_hash": "56fbd2da7ee2d59daa78770743be96dde36ae34ff6df7ff6bab5c4d53c331fa7",
+    "hash": "ea32c422e3d65c8c6e607bfce9fa80634b1040edf5013850146ff816455a6c74"
+  },
+  {
+    "company_id": "0b8f3c1e-5d2a-4c7e-9f10-2a6b8c4d1e3f",
+    "seq": 6,
+    "occurred_at": "2026-10-05T00:00:00.1Z",
+    "actor_kind": "human",
+    "actor_id": "own\"er",
+    "action": "x.y",
+    "target_kind": "t",
+    "target_id": "id",
+    "data": "{}",
+    "prev_hash": "ea32c422e3d65c8c6e607bfce9fa80634b1040edf5013850146ff816455a6c74",
+    "hash": "557dd13e36475f8fdaa7ef1d6cf32c9a460edde2cb163f20bfc60678fb1890d6"
+  }
+]

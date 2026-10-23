@@ -1,0 +1,24 @@
+# agentfellows-control-plane
+
+The runtime of an agent system, as a library an application builds on. Part of AgentFellows, open-source agent infrastructure. Written for strangers.
+
+## Objective
+
+Hold the runtime every agent application needs, so an application keeps only what is its own: its words, its kinds of approval, its tools and its pages.
+
+- **Moved in one part at a time,** each with its tests: the audit log first.
+- **Hooks where an application differs:** a trait only where a caller must plug something in; names, settings and texts handed in, never written here.
+- **The audit chain stays byte-exact:** `canonical` and `gojson` never change for an existing encoding version; a new encoding takes a new `v`.
+- **Claim only what exists.** The README says what can be used today.
+
+## Never mention other private projects
+
+This repository will be public. It must never name, describe or link to the private applications that use it, or any other private project of the owner: not in code, comments, examples, tests, docs or commit messages. Examples use generic systems (a research desk, a support desk).
+
+## Conventions
+
+- Rust, edition 2024, one library crate: `audit` (the hash chain), `gojson` (JSON and times as Go writes them), `time` (serde helpers for those times), `error`.
+- The application owns its tables and their migrations; the README gives each table this crate expects.
+- Tests: `docker compose up -d --wait`, then `cargo test -p agentfellows-control-plane`. Each test makes a database of its own and installs `tests/schema.sql`.
+- Commit scope: `control-plane`.
+- License: Apache 2.0.
