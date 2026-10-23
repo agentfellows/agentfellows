@@ -5,12 +5,16 @@ on:
     branches: [main]
     paths:
       - "control-plane/**"
+      # It builds on agent-guard.
+      - "guard/**"
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/control-plane.yml
   pull_request:
     paths:
       - "control-plane/**"
+      # It builds on agent-guard.
+      - "guard/**"
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/control-plane.yml
