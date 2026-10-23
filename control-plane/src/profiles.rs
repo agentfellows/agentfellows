@@ -194,9 +194,36 @@ fn reqwest_url_ok(s: &str) -> bool {
     }
 }
 
+/// An agent-workspace client for the profile's service, with the key read
+/// through `keys`.
+pub fn client(p: &Profile, keys: &KeyLookup) -> Result<agent_workspace::Client, Error> {
+    match keys(&p.key_env) {
+        Some(key) if !key.is_empty() => Ok(agent_workspace::Client::new(&p.service_url, &key)),
+        _ => Err(Error::Invalid(format!(
+            "profile {:?}: {} is not set in the control plane's environment",
+            p.name, p.key_env
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_needs_the_profiles_key() {
+        let p = Profile {
+            name: "Local".into(),
+            service_url: "http://127.0.0.1:7171".into(),
+            key_env: "AW_LOCAL_KEY".into(),
+            ..Default::default()
+        };
+        let none: KeyLookup = Arc::new(|_: &str| None);
+        let err = client(&p, &none).unwrap_err();
+        assert!(err.to_string().contains("AW_LOCAL_KEY is not set"), "{err}");
+        let some: KeyLookup = Arc::new(|_: &str| Some("a-key".into()));
+        assert!(client(&p, &some).is_ok());
+    }
 
     #[test]
     fn env_names_and_urls_are_checked() {

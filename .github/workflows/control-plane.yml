@@ -5,18 +5,20 @@ on:
     branches: [main]
     paths:
       - "control-plane/**"
-      # It builds on agent-guard and agent-coffer.
+      # It builds on agent-guard, agent-coffer and agent-workspace's SDK.
       - "guard/**"
       - "coffer/**"
+      - "vendor/agent-workspace/**"
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/control-plane.yml
   pull_request:
     paths:
       - "control-plane/**"
-      # It builds on agent-guard and agent-coffer.
+      # It builds on agent-guard, agent-coffer and agent-workspace's SDK.
       - "guard/**"
       - "coffer/**"
+      - "vendor/agent-workspace/**"
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/control-plane.yml

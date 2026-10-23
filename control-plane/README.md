@@ -99,7 +99,7 @@ Run the broker, the one program given a `SecretStore`, as its own process: on ma
 
 ## Provider profiles and compute tiers
 
-- **`profiles`:** a provider profile is an agent-workspace service in front of one model provider, and how to reach it: a name, its kind (`anthropic`, or `compatible` for any API like it), its address, and the name of the environment variable holding its key. The key itself is never stored. `Store::create` checks each part and records `provider_profile.created` in the audit log.
+- **`profiles`:** a provider profile is an agent-workspace service in front of one model provider, and how to reach it: a name, its kind (`anthropic`, or `compatible` for any API like it), its address, and the name of the environment variable holding its key. The key itself is never stored. `Store::create` checks each part and records `provider_profile.created` in the audit log; `client` makes an agent-workspace client for it, with the key read through the application's lookup.
 - **`tiers`:** compute is chosen per task, not per agent. Each company maps a tier, T0 (a small local model) to T5 (a premium model with extended thinking), to a model, the profile serving it and the harness it runs best in (`HARNESSES`). `Store::set` checks the profile is the company's and records `tier.set`. What caps the tier an agent may use is the application's rule.
 
 ```sql
