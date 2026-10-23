@@ -1,6 +1,6 @@
 # RFC 0001: The server, its model and its API
 
-- **Status:** Proposed
+- **Status:** Accepted on 2026-10-24
 - **Date:** 2026-10-24
 
 ## Summary
@@ -29,7 +29,9 @@ Every application that runs agents for people needs all of these. Today each wri
 ```mermaid
 flowchart TB
   P["Project"] --> G["Groups<br/>(teams, departments)"]
-  P --> M["Members<br/>(people and agents, each with a role)"]
+  P --> M["Members<br/>(people and agents, each with a role and a grade)"]
+  P --> GR["Grades and roles<br/>(records the application defines)"]
+  P --> EP["Escalation policies"]
   P --> PR["Provider profiles, tiers"]
   P --> C["Tool catalog<br/>(connector actions, webhook tools)"]
   P --> PO["Policies<br/>(guardrails, approval rules, holds)"]
@@ -46,14 +48,29 @@ flowchart TB
 
 A project holds everything else, and nothing crosses between projects. A local install has one; a hosted server has many, kept apart by row-level security. The audit chain is the project's: its hashes name the owner of a chain `company_id`, and that field stays the project's id.
 
-### The organisation: groups, members, roles
+### The organisation: a framework, not a fixed shape
 
-- **A group** is a set of members with a name and, optionally, a lead and a parent group. A team, a department, a desk.
-- **A member** is a person or an agent in the project, with a **role** the application names (`lead`, `writer`, `reviewer`) and a **grade** from an ordered list the application gives (`specialist` below `lead` below `director`).
-- **Rules over the whole tree** are checked inside every change: no cycles, a lead is a member of its group, a member has one group. Reporting lines are data: who answers to whom.
-- **Grades cap things the application chooses:** the highest compute tier a member's runs may use, the tools it may be given, the budget it may hold. The caps are a table the application sets, not code.
+The organisation is built from data the application or its person defines, and from a few interfaces where code is needed. Nothing in the server names a level, a role or a department.
 
-An application with no organisation uses one group and no grades.
+- **A group** is a set of members with a name and, optionally, a lead and a parent group: a team, a department, a desk.
+- **A member** is a person or an agent in the project, with a **role** and a **grade**, both the application's, and the member it answers to. Reporting lines are data.
+- **Rules over the whole tree** are checked inside every change: no cycles, a lead is a member of its group, a member has one group.
+
+**Grades are records the application defines**, with its own names; the server reads their fields and never their names. A project without grades has none, and nothing is capped by grade.
+
+| Field | Example: a lead specialist |
+|---|---|
+| `slug` | `lead_specialist` |
+| `name`, `description` | Lead Specialist; leads a piece of work in a team |
+| `level` | 3: an order, higher is more senior |
+| `max_tier` | T2 |
+| `models` | the model kinds and names allowed, such as local models and one provider |
+| `default_model` | what a new agent of this grade starts with |
+| `daily_budget_max` | the most a member of this grade may hold a day |
+| `tools` | the tools this grade may be given |
+| `may_decide` | the kinds of proposal this grade may decide, if any |
+
+Every check that uses a grade (a tier, a model, a budget, a tool, a decision) reads this record. **Roles** are records too (`slug`, `name`, `description`, and the tools and settings an agent in the role starts with), used by templates and by hiring.
 
 ### Agents
 
@@ -103,17 +120,45 @@ An action that needs a person is a proposal: what is proposed, by which run, whe
 
 Deciding takes a person's passkey assertion, relayed by the application from its own page or given on a small approval page the server serves. An API key alone cannot approve anything.
 
-### Escalation: what is stuck
+### Escalation: what is stuck, by policies
 
-Stuck work is one row per stuck thing, raised in the transaction that noticed it: a proposal waiting past a limit, runs of one agent ending in error twice in a row, a breaker, a hold that stopped a standing schedule, or a condition the application reports (a story sent back three times). It goes to the group's lead first, through a wake, and to the project's people after a time the application sets, as a notice through agent-herald. It ends when the work moves, a person marks it, or the lead answers. The limits are project settings.
+Stuck work is one row per stuck thing, raised in the transaction that noticed it: a proposal waiting past a limit, runs of one agent ending in error twice in a row, a breaker, a hold that stopped a standing schedule, or a condition the application reports through the API (a story sent back three times). It ends when the work moves, a person marks it, or a target answers.
 
-### Work templates
+Who hears of it is an **escalation policy**, data in the manner of an on-call service's:
+
+| Step | Tell | Move on if nobody acts within |
+|---|---|---|
+| 1 | the group's lead | 24 hours |
+| 2 | the lead's manager, or any member of grade level 5 and above | 8 hours |
+| 3 | the project's person, as urgent | |
+
+- **Targets:** a member, a role, the group's lead, the lead's manager, a grade level and above, or a person.
+- **Repeats:** a policy may start again from its first step a set number of times.
+- **Rules** choose the policy: by kind of stuck work, by group, by urgency. A project has a default.
+- **Delivery:** an agent target is woken through agent-shift; a person is told through agent-herald, with its quiet hours and digest.
+- **Later:** rotas of people on call, for applications that need them.
+
+A project without groups sends everything to its person.
+
+### Templates and work
 
 Work is optional and separate: an application may keep its own, or use the server's.
 
 - **The tree:** goals, then epics, then stories, each with an owner (a member), a state (`open`, `in progress`, `in review`, `done`), and an optional budget per month, kept as a label on the runs it starts.
-- **Templates** (the name to settle: templates, playbooks or blueprints) are data: a tree of work with its roles, its review step, its schedule for standing work, and its tools. Installing one creates the groups, the agents' settings and the work it describes, which a person then adjusts.
+- **Templates** are data: a whole organisation and its work in one file: its grades, roles, groups, escalation policies, agents' starting settings, and a tree of work with its review step, its schedule for standing work and its tools. Installing one creates all of it, which a person then changes from the application. A marketing company is one template.
 - **Trackers:** the tree is kept in the team's own tracker, GitHub issues or Linear, behind one trait with an adapter for each. The tracker holds what people write; the server holds what it decides (who runs, what it cost, the review), and writes back a status comment.
+
+### Where an application plugs in
+
+Most customising is data: grades, roles, groups, policies, holds' limits, templates. Where an application needs behaviour of its own, it implements one of a few interfaces: a trait when it embeds this crate, an interface in the SDK, or a webhook when it uses the API.
+
+| Interface | What it adds | Example |
+|---|---|---|
+| `Hold` | a reason a run may not start | not on the team's holidays |
+| `EscalationTarget` | a way to find who to tell | whoever owns the client's account |
+| `Tracker` | where work is kept | GitHub, Linear |
+| `Check` | a rule on an agent's settings | a writer must have `posts.draft` |
+| `Channel` | where a notice goes | agent-herald's channels |
 
 ### The machine
 
@@ -151,18 +196,22 @@ The server's tables are new, in a schema of their own (`agent_runtime`), install
 Each step ends with the server running and its exit criterion met.
 
 1. **The server.** `fella-server` with `/v1`, its OpenAPI description, projects, API keys with scopes, people with passkeys, and the audit chain. Exit: the description checks clean, and every endpoint has a test against a running server.
-2. **The organisation and agents.** Groups, members, roles, grades and their caps; agents' versioned settings checked against the tool catalog. Exit: a project with two groups, a lead and three agents is made through the API alone, and every rule over the tree refuses what breaks it.
+2. **The organisation and agents.** Groups, members, roles, grades as records and the checks that read them; agents' versioned settings checked against the tool catalog. Exit: a project with two groups, a lead, three agents and its own grades is made through the API alone, and every rule over the tree and every grade's limit refuses what breaks it.
 3. **Runs.** Holds, pre-flight, the manifest, grants, sessions, following, the ledger and the kill switch. Exit: a run started through the API ends in each outcome, its cost exact, and a hold of each kind refuses with its sentence.
 4. **The tool gateway and proposals.** The catalog's three kinds of tool, guardrails on every call, proposals decided with a passkey. Exit: a webhook tool and a connector action are called by an agent; a proposal cannot be decided with an API key.
-5. **Escalation.** Exit: each kind of stuck work reaches the lead and then a person, and ends when the work moves.
-6. **Work templates and trackers.** Exit: a template installed from a file makes its groups, agents and work, kept in a GitHub repository, and the same in Linear.
+5. **Escalation policies.** Exit: each kind of stuck work follows its policy's steps, targets and repeats to a person, and ends when the work moves.
+6. **Templates and trackers.** Exit: a template installed from a file makes its grades, roles, groups, policies, agents and work, kept in a GitHub repository, and the same in Linear.
 
-## Questions
+The first application on the server is a small demo app: one agent, a daily budget, web search, one webhook tool, a proposal and its audit log, built with the SDK from a fresh clone. It runs before any larger application moves onto the server.
 
-1. **The templates' name:** templates, playbooks or blueprints.
-2. **Grades:** one ordered list per project, or none unless the application gives one (proposed: none unless given).
-3. **Escalation in the server or in the application:** proposed in the server, since every application with leads needs it; an application without groups gets only the person.
-4. **The first application on the server:** proposed as a small sample (one agent, a daily budget, web search, one webhook tool, a proposal, its audit log), before any larger application moves onto it.
+## Answers
+
+Answered by the maintainer on 2026-10-24:
+
+1. **The name is "templates"**, kept simple.
+2. **Grades are records the application defines**, with their own names and limits; a project has none unless given.
+3. **Escalation is in the server**, as policies with steps, targets, waits and repeats; rotas of people on call come later.
+4. **A demo app comes first**, before a larger application moves onto the server.
 
 ## Not in this RFC
 
