@@ -3,6 +3,9 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use tokio::io::AsyncWriteExt;
+use tokio::sync::Mutex;
+
 use crate::{Error, Secret, Store, valid_name};
 
 /// Secrets in a plain text file, one per line:
@@ -20,14 +23,22 @@ use crate::{Error, Secret, Store, valid_name};
 /// can still read it. Use a managed store when that is not enough.
 ///
 /// The file is read again at every [`Store::read`], so a changed secret is
-/// used from the next read on, without a restart. Unix only.
+/// used from the next read on, without a restart. [`FileStore::put`] and
+/// [`FileStore::remove`] change one line and leave the rest, comments
+/// included, as they were. Unix only.
 pub struct FileStore {
     path: PathBuf,
+    /// Held while the file is rewritten, so two changes at once cannot
+    /// lose one of them.
+    writing: Mutex<()>,
 }
 
 impl FileStore {
     pub fn new(path: impl Into<PathBuf>) -> FileStore {
-        FileStore { path: path.into() }
+        FileStore {
+            path: path.into(),
+            writing: Mutex::new(()),
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -40,6 +51,96 @@ impl FileStore {
     pub async fn names(&self) -> Result<Vec<String>, Error> {
         let entries = self.load().await?;
         Ok(entries.into_iter().map(|(name, _)| name).collect())
+    }
+
+    /// Puts a secret in the file, replacing its value, or adding its line
+    /// at the end. A file that does not exist is made, readable by its
+    /// owner only.
+    pub async fn put(&self, name: &str, value: &Secret) -> Result<(), Error> {
+        if !valid_name(name) {
+            return Err(Error::Invalid(format!("{name:?} is not a secret name")));
+        }
+        let v = value.expose();
+        if v.trim().is_empty() {
+            return Err(Error::Invalid(format!("{name} has no value")));
+        }
+        if v.contains(['\n', '\r']) || v.trim() != v {
+            return Err(Error::Invalid(format!(
+                "{name}'s value is one line, without spaces at either end"
+            )));
+        }
+        let _guard = self.writing.lock().await;
+        let text = self.text_if_any().await?;
+        let mut out = String::new();
+        let mut found = false;
+        for line in text.expose().lines() {
+            if names(line) == Some(name) {
+                if !found {
+                    out.push_str(&format!("{name} = {v}\n"));
+                }
+                found = true;
+            } else {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        if !found {
+            out.push_str(&format!("{name} = {v}\n"));
+        }
+        self.save(Secret::new(out)).await
+    }
+
+    /// Removes a secret's line from the file. A name it does not hold is
+    /// already removed.
+    pub async fn remove(&self, name: &str) -> Result<(), Error> {
+        let _guard = self.writing.lock().await;
+        let text = self.text_if_any().await?;
+        if !text.expose().lines().any(|l| names(l) == Some(name)) {
+            return Ok(());
+        }
+        let mut out = String::new();
+        for line in text.expose().lines().filter(|l| names(l) != Some(name)) {
+            out.push_str(line);
+            out.push('\n');
+        }
+        self.save(Secret::new(out)).await
+    }
+
+    /// The file's text, checked as a read checks it; empty when there is
+    /// no file yet.
+    async fn text_if_any(&self) -> Result<Secret, Error> {
+        if !tokio::fs::try_exists(&self.path).await.unwrap_or(false) {
+            return Ok(Secret::new(String::new()));
+        }
+        self.load().await?;
+        tokio::fs::read_to_string(&self.path)
+            .await
+            .map(Secret::new)
+            .map_err(|e| Error::Store(format!("{}: {e}", self.path.display())))
+    }
+
+    /// Writes the whole file: first to a new file beside it, made with mode
+    /// 600, then moved over it, so a reader sees the old file or the new
+    /// one and never half of either.
+    async fn save(&self, text: Secret) -> Result<(), Error> {
+        let shown = self.path.display();
+        let fail = |e: std::io::Error| Error::Store(format!("{shown}: {e}"));
+        let mut next = self.path.clone().into_os_string();
+        next.push(format!(".writing-{}", std::process::id()));
+        let next = PathBuf::from(next);
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&next)
+            .await
+            .map_err(fail)?;
+        file.write_all(text.expose().as_bytes())
+            .await
+            .map_err(fail)?;
+        file.sync_all().await.map_err(fail)?;
+        tokio::fs::rename(&next, &self.path).await.map_err(fail)
     }
 
     async fn load(&self) -> Result<Vec<(String, Secret)>, Error> {
@@ -85,6 +186,16 @@ pub(crate) fn parse(text: &str, shown: &str) -> Result<Vec<(String, Secret)>, Er
         entries.push((name.to_string(), Secret::new(value)));
     }
     Ok(entries)
+}
+
+/// The name a `name = value` line sets, or `None` for a comment, a blank
+/// line or a line that is not an entry.
+fn names(line: &str) -> Option<&str> {
+    let line = line.trim();
+    if line.starts_with('#') {
+        return None;
+    }
+    line.split_once('=').map(|(name, _)| name.trim())
 }
 
 /// Refuses a path that is not a regular file, or that its group or other
