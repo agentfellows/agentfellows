@@ -1,0 +1,32 @@
+[package]
+name = "agentfellows-client"
+version = "0.0.0"
+description = "Rust client for fella-server's /v1 API: an agent system's runtime behind one HTTP API"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false # until v0.1.0
+
+[features]
+# HTTPS, for a server that is not on this machine.
+tls = ["reqwest/rustls-tls"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+# Times in the API's records, as chrono's.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+# A webhook call's signature is checked with HMAC-SHA256.
+hmac = "0.12"
+sha2 = "0.10"
+
+[dev-dependencies]
+# The tests run a fella-server of their own and talk to it.
+agentfellows-server = { path = "../server" }
+runtime = { package = "agentfellows-control-plane", path = ".." }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+tokio-postgres = "0.7"
+webauthn-authenticator-rs = { version = "0.5", features = ["softpasskey"] }
+url = "2"
