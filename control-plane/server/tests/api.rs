@@ -40,6 +40,12 @@ async fn connect(url: &str) -> tokio_postgres::Client {
 /// A server on a free port, on a database of its own with one project and
 /// a key with every scope: its address and that key.
 async fn start() -> (String, String) {
+    let (addr, key, _) = start_on_db().await;
+    (addr, key)
+}
+
+/// The same, and the database's URL, for a test that moves time on.
+async fn start_on_db() -> (String, String, String) {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -80,7 +86,7 @@ async fn start() -> (String, String) {
         std::time::Duration::from_millis(20),
     ));
     tokio::spawn(async move { axum::serve(listener, router(api)).await.unwrap() });
-    (addr, key.secret)
+    (addr, key.secret, url)
 }
 
 fn http() -> reqwest::Client {
@@ -114,7 +120,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 49);
+    assert_eq!(operations, 53);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -1565,4 +1571,331 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
             .contains("Release notes"),
         "arguments are never in the audit chain"
     );
+}
+
+/// A person invited with the key, with a passkey registered on `device`:
+/// their id.
+async fn person_with_passkey(
+    addr: &str,
+    key: &str,
+    name: &str,
+    device: &mut webauthn_authenticator_rs::WebauthnAuthenticator<
+        webauthn_authenticator_rs::softpasskey::SoftPasskey,
+    >,
+) -> String {
+    let invited: Value = http()
+        .post(format!("{addr}/v1/people"))
+        .bearer_auth(key)
+        .json(&json!({ "name": name }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let started: Value = http()
+        .post(format!("{addr}/v1/passkeys/register/start"))
+        .json(&json!({ "invite": invited["invite"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let options = serde_json::from_value(started["options"].clone()).unwrap();
+    let credential = device
+        .do_registration(url::Url::parse(ORIGIN).unwrap(), options)
+        .unwrap();
+    let registered = http()
+        .post(format!("{addr}/v1/passkeys/register/finish"))
+        .json(&json!({ "ceremony": started["ceremony"], "credential": credential }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(registered.status(), StatusCode::CREATED);
+    invited["person"]["id"].as_str().unwrap().to_string()
+}
+
+/// Starts deciding a proposal, relayed by the key, and has the person's
+/// passkey sign it: the finishing request's body.
+async fn passkey_decision(
+    addr: &str,
+    key: &str,
+    proposal: &str,
+    person: &str,
+    decision: &str,
+    device: &mut webauthn_authenticator_rs::WebauthnAuthenticator<
+        webauthn_authenticator_rs::softpasskey::SoftPasskey,
+    >,
+) -> Value {
+    let started = http()
+        .post(format!("{addr}/v1/proposals/{proposal}/decide/start"))
+        .bearer_auth(key)
+        .json(&json!({ "person_id": person, "decision": decision }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(started.status(), StatusCode::OK);
+    let started: Value = started.json().await.unwrap();
+    let options = serde_json::from_value(started["options"].clone()).unwrap();
+    let assertion = device
+        .do_authentication(url::Url::parse(ORIGIN).unwrap(), options)
+        .unwrap();
+    json!({ "ceremony": started["ceremony"], "credential": assertion, "decision": decision })
+}
+
+/// Step 4's second exit: a call of a tool that needs approval waits as a
+/// proposal; only a person's passkey decides it, for that proposal and
+/// that decision alone; an approved one is done, and one left waiting
+/// expires.
+#[tokio::test]
+async fn a_proposal_is_decided_only_with_a_persons_passkey() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+
+    let fake = common::Fake::start().await;
+    let (addr, key, db) = start_on_db().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, done) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    for tool in [
+        json!({ "name": "web.read", "kind": "webhook", "url": app, "outside": true }),
+        json!({ "name": "posts.publish", "kind": "webhook", "url": app, "needs_approval": true }),
+    ] {
+        let added = http()
+            .post(format!("{addr}/v1/tools"))
+            .bearer_auth(&key)
+            .json(&tool)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(added.status(), StatusCode::CREATED);
+    }
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "instructions": "Publish posts.", "profile_id": profile, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0, "tools": ["web.read", "posts.publish"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let rosa = person_with_passkey(&addr, &key, "Rosa", &mut device).await;
+
+    let run = ask_run(&addr, &key, &agent, "hang around").await;
+    let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap();
+    let service = fake.manifest(session)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let call = |name: &'static str, text: &'static str| {
+        mcp(
+            url,
+            token,
+            session,
+            "tools/call",
+            json!({ "name": name, "arguments": { "text": text } }),
+        )
+    };
+
+    // The agent reads something from outside, then proposes a post: the
+    // post waits, and is marked as following an outside read.
+    call("web.read", "the news").await;
+    let (_, proposed) = call("posts.publish", "Launch day").await;
+    let waiting = &proposed["result"]["structuredContent"];
+    assert_eq!(waiting["status"], "pending", "{proposed}");
+    let proposal = waiting["proposal_id"].as_str().unwrap().to_string();
+    assert_eq!(done.load(Ordering::Relaxed), 1, "only the read was done");
+    let listed: Value = http()
+        .get(format!("{addr}/v1/proposals?status=pending"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["proposals"][0]["id"], proposal.as_str());
+    assert_eq!(listed["proposals"][0]["untrusted"], true);
+    assert_eq!(listed["proposals"][0]["arguments"]["text"], "Launch day");
+
+    // A key alone cannot decide: it must name a person, and finishing takes
+    // their passkey's assertion for this very decision.
+    let unnamed = http()
+        .post(format!("{addr}/v1/proposals/{proposal}/decide/start"))
+        .bearer_auth(&key)
+        .json(&json!({ "decision": "approve" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unnamed.status(), StatusCode::BAD_REQUEST);
+    let approve = passkey_decision(&addr, &key, &proposal, &rosa, "approve", &mut device).await;
+    let mut switched = approve.clone();
+    switched["decision"] = json!("decline");
+    let refused = http()
+        .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+        .bearer_auth(&key)
+        .json(&switched)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        refused.status(),
+        StatusCode::BAD_REQUEST,
+        "signed to approve, not decline"
+    );
+    let refused = http()
+        .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+        .bearer_auth(&key)
+        .json(&approve)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        refused.status(),
+        StatusCode::BAD_REQUEST,
+        "a ceremony is used once"
+    );
+    assert_eq!(done.load(Ordering::Relaxed), 1);
+
+    let approve = passkey_decision(&addr, &key, &proposal, &rosa, "approve", &mut device).await;
+    let decided = http()
+        .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+        .bearer_auth(&key)
+        .json(&approve)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(decided.status(), StatusCode::OK);
+    let decided: Value = decided.json().await.unwrap();
+    assert_eq!(decided["status"], "approved", "{decided}");
+    assert_eq!(
+        decided["decided_by"],
+        json!({ "kind": "person", "id": rosa })
+    );
+    assert_eq!(decided["result"]["draft"], "Draft: Launch day");
+    assert!(decided["done_at"].is_string());
+    assert_eq!(done.load(Ordering::Relaxed), 2, "done once, on approval");
+
+    // Rosa's grade may decide drafts only, so not the next post.
+    let grade: Value = http()
+        .post(format!("{addr}/v1/grades"))
+        .bearer_auth(&key)
+        .json(&json!({ "slug": "editor", "name": "Editor", "level": 1, "may_decide": ["posts.draft"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let member = http()
+        .post(format!("{addr}/v1/members"))
+        .bearer_auth(&key)
+        .json(&json!({ "kind": "person", "person_id": rosa, "grade_id": grade["id"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(member.status(), StatusCode::CREATED);
+    let (_, again) = call("posts.publish", "Day two").await;
+    let second = again["result"]["structuredContent"]["proposal_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let forbidden = http()
+        .post(format!("{addr}/v1/proposals/{second}/decide/start"))
+        .bearer_auth(&key)
+        .json(&json!({ "person_id": rosa, "decision": "approve" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    let why: Value = forbidden.json().await.unwrap();
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Rosa's grade, Editor, may not decide posts.publish"),
+        "{why}"
+    );
+
+    // Left waiting past its time, it expires.
+    connect(&db)
+        .await
+        .execute(
+            "UPDATE agent_runtime.proposals SET expires_at = now() - interval '1 minute' WHERE id::text = $1",
+            &[&second],
+        )
+        .await
+        .unwrap();
+    let mut expired = Value::Null;
+    for _ in 0..250 {
+        expired = http()
+            .get(format!("{addr}/v1/proposals/{second}"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if expired["status"] == "expired" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(expired["status"], "expired");
+
+    let events: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let seen: Vec<(String, String)> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["action"].as_str().unwrap().to_string(),
+                e["actor"]["kind"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    for (action, by) in [
+        ("proposal.made", "agent"),
+        ("proposal.approved", "person"),
+        ("proposal.done", "system"),
+        ("proposal.expired", "system"),
+    ] {
+        assert!(
+            seen.contains(&(action.to_string(), by.to_string())),
+            "{action} by {by}: {seen:?}"
+        );
+    }
 }

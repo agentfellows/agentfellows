@@ -401,6 +401,13 @@ pub struct Tool {
     /// webhook tool has one.
     #[serde(default)]
     pub url: String,
+    /// A call waits as a proposal until a person approves it.
+    #[serde(default)]
+    pub needs_approval: bool,
+    /// How long a proposal of it waits before it expires; 48 when not
+    /// given.
+    #[serde(default)]
+    pub approval_hours: i32,
 }
 
 /// Adds a tool to the project's catalog, recorded as `tool.added`.
@@ -446,6 +453,14 @@ pub async fn add_tool(
         }
         _ => {}
     }
+    if t.approval_hours == 0 {
+        t.approval_hours = 48;
+    }
+    if !(1..=720).contains(&t.approval_hours) {
+        return Err(Error::Invalid(
+            "a proposal waits between 1 and 720 hours".into(),
+        ));
+    }
     crate::keys::project(tx, project_id).await?;
     let taken = tx
         .query_opt(
@@ -457,8 +472,9 @@ pub async fn add_tool(
         return Err(Error::Exists(format!("a tool {}", t.name)));
     }
     tx.execute(
-        "INSERT INTO agent_runtime.tools (project_id, name, kind, description, outside, input_schema, url)
-         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO agent_runtime.tools (project_id, name, kind, description, outside, input_schema, url,
+             needs_approval, approval_hours)
+         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9)",
         &[
             &project_id,
             &t.name,
@@ -467,6 +483,8 @@ pub async fn add_tool(
             &t.outside,
             &t.input_schema,
             &t.url,
+            &t.needs_approval,
+            &t.approval_hours,
         ],
     )
     .await?;
@@ -489,7 +507,8 @@ pub async fn add_tool(
 pub async fn tools<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Tool>, Error> {
     let rows = c
         .query(
-            "SELECT name, kind, description, outside, input_schema, url FROM agent_runtime.tools
+            "SELECT name, kind, description, outside, input_schema, url, needs_approval, approval_hours
+             FROM agent_runtime.tools
              WHERE project_id = $1::text::uuid ORDER BY name",
             &[&project_id],
         )
@@ -503,6 +522,8 @@ pub async fn tools<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Tool
             outside: r.get(3),
             input_schema: r.get(4),
             url: r.get(5),
+            needs_approval: r.get(6),
+            approval_hours: r.get(7),
         })
         .collect())
 }

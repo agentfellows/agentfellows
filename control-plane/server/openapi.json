@@ -56,6 +56,10 @@
     {
       "name": "tools",
       "description": "The tool gateway: the policy every call is checked against, webhook signing, and the agents' door."
+    },
+    {
+      "name": "proposals",
+      "description": "Tool calls waiting for a person, decided only with their passkey."
     }
   ],
   "paths": {
@@ -2337,6 +2341,260 @@
           }
         }
       }
+    },
+    "/v1/proposals": {
+      "get": {
+        "tags": [
+          "proposals"
+        ],
+        "operationId": "listProposals",
+        "summary": "The proposals, newest first",
+        "description": "Needs the scope `proposals:read`, or a person's session.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "declined",
+                "expired"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposals.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "proposals"
+                  ],
+                  "properties": {
+                    "proposals": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Proposal"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{id}": {
+      "get": {
+        "tags": [
+          "proposals"
+        ],
+        "operationId": "getProposal",
+        "summary": "One proposal",
+        "description": "Needs the scope `proposals:read`, or a person's session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{id}/decide/start": {
+      "post": {
+        "tags": [
+          "proposals"
+        ],
+        "operationId": "startDecision",
+        "summary": "Start deciding a proposal with a passkey",
+        "description": "Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its answer to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Refused when the proposal is not pending, has expired, or the person's grade may not decide its tool.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "person_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "decline"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The ceremony and the browser's options.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ceremony"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{id}/decide/finish": {
+      "post": {
+        "tags": [
+          "proposals"
+        ],
+        "operationId": "finishDecision",
+        "summary": "Decide a proposal with the person's passkey",
+        "description": "Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its answer kept in `result` (`proposal.done`).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ceremony",
+                  "credential",
+                  "decision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ceremony": {
+                    "type": "string"
+                  },
+                  "credential": {
+                    "type": "object",
+                    "description": "The browser's PublicKeyCredential, as JSON."
+                  },
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "decline"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The proposal as it then is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2450,7 +2708,8 @@
           "holds:read",
           "holds:write",
           "policy:read",
-          "policy:write"
+          "policy:write",
+          "proposals:read"
         ]
       },
       "Project": {
@@ -3047,6 +3306,16 @@
           "url": {
             "type": "string",
             "description": "A webhook tool's address, which the gateway calls signed; only a webhook tool has one."
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "description": "A call waits as a proposal until a person approves it with their passkey."
+          },
+          "approval_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720,
+            "description": "How long a proposal waits before it expires; 48 when not given."
           }
         }
       },
@@ -3520,6 +3789,106 @@
                 }
               }
             }
+          }
+        }
+      },
+      "Proposal": {
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "agent_id",
+          "tool",
+          "arguments",
+          "untrusted",
+          "status",
+          "expires_at",
+          "created_at",
+          "failure"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tool": {
+            "type": "string",
+            "description": "The tool, which is the proposal's kind."
+          },
+          "arguments": {
+            "type": "object"
+          },
+          "untrusted": {
+            "type": "boolean",
+            "description": "The run had read something from outside before it proposed this."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "declined",
+              "expired"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "result": {
+            "description": "What the approved action answered."
+          },
+          "failure": {
+            "type": "string",
+            "description": "Why the approved action failed, if it did."
+          },
+          "done_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       }

@@ -13,7 +13,8 @@
 //! settings with the project's tool catalog (`agents`); and runs, with
 //! the holds pre-flight checks (`runs`), and their sessions in
 //! agent-workspace (`sessions`); and the tool gateway every call of a run
-//! goes through (`gateway`). More parts follow.
+//! goes through (`gateway`), with the calls that wait for a person
+//! (`proposals`). More parts follow.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -32,6 +33,7 @@ pub mod ledger;
 pub mod org;
 pub mod people;
 pub mod profiles;
+pub mod proposals;
 pub mod runs;
 pub mod schema;
 pub mod secrets;

@@ -1,0 +1,371 @@
+//! Proposals (RFC 0001, Proposals: what waits for a person). A call of a
+//! tool that needs approval does not run: the gateway keeps it as a
+//! proposal, with the run that made it and whether that run had read
+//! anything from outside first, and the agent is told it waits. A person
+//! approves or declines it, or it expires after the tool's hours.
+//!
+//! Deciding takes a person's passkey. This module records the decision of
+//! the person it is given; the server gives it only a person whose passkey
+//! has just signed this decision, so an application's key alone can never
+//! approve anything. A person whose member has a grade may decide only the
+//! tools the grade's `may_decide` names (`*` for every one); a person with
+//! no grade, such as the project's owner, may decide any.
+//!
+//! An approved proposal is then done: a webhook tool is posted the call as
+//! the gateway would, with the proposal's id and who approved it, so the
+//! application can tell a repeated delivery after a crash.
+
+use chrono::{DateTime, Utc};
+use deadpool_postgres::Pool;
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio_postgres::{GenericClient, Transaction};
+
+use crate::Error;
+use crate::agents::{self, Tool};
+use crate::audit::{self, Actor, Entry};
+use crate::gateway;
+use crate::people::Person;
+use crate::runs::Run;
+
+/// A proposal.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Proposal {
+    pub id: String,
+    pub run_id: String,
+    pub agent_id: String,
+    /// The tool, which is the proposal's kind.
+    pub tool: String,
+    pub arguments: Value,
+    /// The run had read something from outside before it proposed this.
+    pub untrusted: bool,
+    /// `pending`, `approved`, `declined` or `expired`.
+    pub status: String,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub expires_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime<Utc>,
+    pub decided_by: Option<Actor>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub decided_at: Option<DateTime<Utc>>,
+    /// What the approved action answered, or why it failed.
+    pub result: Option<Value>,
+    pub failure: String,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub done_at: Option<DateTime<Utc>>,
+}
+
+const COLUMNS: &str = "id::text, run_id::text, member_id::text, tool, arguments, untrusted, status,
+     expires_at, created_at, decided_by_kind, decided_by_id, decided_at, result, failure, done_at";
+
+fn scan(r: &tokio_postgres::Row) -> Proposal {
+    let kind: Option<String> = r.get(9);
+    let id: Option<String> = r.get(10);
+    Proposal {
+        id: r.get(0),
+        run_id: r.get(1),
+        agent_id: r.get(2),
+        tool: r.get(3),
+        arguments: r.get(4),
+        untrusted: r.get(5),
+        status: r.get(6),
+        expires_at: r.get(7),
+        created_at: r.get(8),
+        decided_by: kind.zip(id).map(|(kind, id)| Actor { kind, id }),
+        decided_at: r.get(11),
+        result: r.get(12),
+        failure: r.get(13),
+        done_at: r.get(14),
+    }
+}
+
+/// Keeps a call as a proposal, recorded as `proposal.made` by the agent.
+/// The gateway calls it in the transaction that records the call.
+pub(crate) async fn create(
+    tx: &Transaction<'_>,
+    run: &Run,
+    tool: &Tool,
+    arguments: &Value,
+    untrusted: bool,
+) -> Result<Proposal, Error> {
+    let row = tx
+        .query_one(
+            &format!(
+                "INSERT INTO agent_runtime.proposals (project_id, run_id, member_id, tool, arguments,
+                     untrusted, status, expires_at)
+                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5, $6, 'pending',
+                     now() + make_interval(hours => $7))
+                 RETURNING {COLUMNS}"
+            ),
+            &[
+                &run.project_id,
+                &run.id,
+                &run.agent_id,
+                &tool.name,
+                arguments,
+                &untrusted,
+                &tool.approval_hours,
+            ],
+        )
+        .await?;
+    let p = scan(&row);
+    audit::append(
+        tx,
+        &run.project_id,
+        Entry {
+            actor: Actor {
+                kind: "agent".into(),
+                id: run.agent_id.clone(),
+            },
+            action: "proposal.made".into(),
+            target_kind: "proposal".into(),
+            target_id: p.id.clone(),
+            data: audit::data(&json!({ "tool": p.tool, "run": p.run_id, "untrusted": untrusted })),
+        },
+    )
+    .await?;
+    Ok(p)
+}
+
+/// One proposal.
+pub async fn get<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<Proposal, Error> {
+    let row = c
+        .query_opt(
+            &format!(
+                "SELECT {COLUMNS} FROM agent_runtime.proposals
+                 WHERE project_id::text = $1 AND id::text = $2"
+            ),
+            &[&project_id, &id],
+        )
+        .await?
+        .ok_or_else(|| Error::NotFound(format!("proposal {id}")))?;
+    Ok(scan(&row))
+}
+
+/// The project's proposals, newest first, of one status when asked.
+pub async fn list<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    status: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Proposal>, Error> {
+    let rows = c
+        .query(
+            &format!(
+                "SELECT {COLUMNS} FROM agent_runtime.proposals
+                 WHERE project_id::text = $1 AND ($2::text IS NULL OR status = $2)
+                 ORDER BY created_at DESC LIMIT $3"
+            ),
+            &[&project_id, &status, &limit],
+        )
+        .await?;
+    Ok(rows.iter().map(scan).collect())
+}
+
+/// Whether `person` may decide `p` now: it is pending and not expired,
+/// and the person's grade, if they have one, may decide its tool.
+pub async fn check_decider<C: GenericClient>(
+    c: &C,
+    person: &Person,
+    p: &Proposal,
+) -> Result<(), Error> {
+    if p.status != "pending" {
+        return Err(Error::Invalid(format!("this proposal is {}", p.status)));
+    }
+    if p.expires_at <= Utc::now() {
+        return Err(Error::Invalid("this proposal has expired".into()));
+    }
+    let grade = c
+        .query_opt(
+            "SELECT g.name, g.may_decide FROM agent_runtime.members m
+             JOIN agent_runtime.grades g ON g.id = m.grade_id
+             WHERE m.project_id::text = $1 AND m.person_id::text = $2",
+            &[&person.project_id, &person.id],
+        )
+        .await?;
+    if let Some(g) = grade {
+        let (name, may): (String, Vec<String>) = (g.get(0), g.get(1));
+        if !may.iter().any(|k| k == "*" || *k == p.tool) {
+            return Err(Error::Forbidden(format!(
+                "{}'s grade, {name}, may not decide {}",
+                person.name, p.tool
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Records `person`'s decision on a pending proposal, as
+/// `proposal.approved` or `proposal.declined` by that person. Call it only
+/// with a person whose passkey has just signed this decision.
+pub async fn decide(
+    tx: &Transaction<'_>,
+    person: &Person,
+    id: &str,
+    approve: bool,
+) -> Result<Proposal, Error> {
+    // Locked, so two decisions arriving together are one after the other.
+    let row = tx
+        .query_opt(
+            &format!(
+                "SELECT {COLUMNS} FROM agent_runtime.proposals
+                 WHERE project_id::text = $1 AND id::text = $2 FOR UPDATE"
+            ),
+            &[&person.project_id, &id],
+        )
+        .await?
+        .ok_or_else(|| Error::NotFound(format!("proposal {id}")))?;
+    check_decider(tx, person, &scan(&row)).await?;
+    let status = if approve { "approved" } else { "declined" };
+    let actor = person.actor();
+    let row = tx
+        .query_one(
+            &format!(
+                "UPDATE agent_runtime.proposals
+                 SET status = $2, decided_by_kind = $3, decided_by_id = $4, decided_at = now()
+                 WHERE id::text = $1 RETURNING {COLUMNS}"
+            ),
+            &[&id, &status, &actor.kind, &actor.id],
+        )
+        .await?;
+    let p = scan(&row);
+    audit::append(
+        tx,
+        &person.project_id,
+        Entry {
+            actor,
+            action: format!("proposal.{status}"),
+            target_kind: "proposal".into(),
+            target_id: p.id.clone(),
+            data: audit::data(&json!({ "tool": p.tool })),
+        },
+    )
+    .await?;
+    Ok(p)
+}
+
+/// Does an approved proposal's action, once, and keeps what it answered:
+/// recorded as `proposal.done` by the server, with the failure if it
+/// failed. A proposal not approved, or already done, is left as it is.
+pub async fn carry_out(
+    pool: &Pool,
+    http: &reqwest::Client,
+    project_id: &str,
+    id: &str,
+) -> Result<Proposal, Error> {
+    let p = {
+        let conn = pool.get().await?;
+        get(&**conn, project_id, id).await?
+    };
+    if p.status != "approved" || p.done_at.is_some() {
+        return Ok(p);
+    }
+    let tool = {
+        let conn = pool.get().await?;
+        agents::tools(&**conn, project_id)
+            .await?
+            .into_iter()
+            .find(|t| t.name == p.tool)
+    };
+    let answer = match tool {
+        None => Err(format!("{} is no longer in the tool catalog", p.tool)),
+        Some(t) if t.kind == "webhook" => {
+            let body = json!({
+                "tool": p.tool,
+                "arguments": p.arguments,
+                "run_id": p.run_id,
+                "agent_id": p.agent_id,
+                "project_id": project_id,
+                "proposal_id": p.id,
+                "approved_by": p.decided_by,
+            });
+            gateway::post_webhook(pool, http, project_id, &t, body).await?
+        }
+        Some(t) => Err(format!(
+            "{} is a {} tool, which is not done on approval yet",
+            t.name, t.kind
+        )),
+    };
+    let (result, failure) = match answer {
+        Ok(v) => (Some(v), String::new()),
+        Err(why) => (None, why),
+    };
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    let row = tx
+        .query_opt(
+            &format!(
+                "UPDATE agent_runtime.proposals SET result = $2, failure = $3, done_at = now()
+                 WHERE id::text = $1 AND done_at IS NULL RETURNING {COLUMNS}"
+            ),
+            &[&id, &result, &failure],
+        )
+        .await?;
+    let Some(row) = row else {
+        // Done meanwhile by another server.
+        drop(tx);
+        let conn = pool.get().await?;
+        return get(&**conn, project_id, id).await;
+    };
+    let done = scan(&row);
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: crate::sessions::system(),
+            action: "proposal.done".into(),
+            target_kind: "proposal".into(),
+            target_id: id.to_string(),
+            data: audit::data(&json!({ "tool": done.tool, "failure": done.failure })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(done)
+}
+
+/// Approved proposals not yet done, of any project: what a server does
+/// when it starts again after stopping between a decision and its action.
+pub async fn unfinished(pool: &Pool) -> Result<Vec<(String, String)>, Error> {
+    let conn = pool.get().await?;
+    let rows = conn
+        .query(
+            "SELECT project_id::text, id::text FROM agent_runtime.proposals
+             WHERE status = 'approved' AND done_at IS NULL",
+            &[],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+}
+
+/// Ends every pending proposal past its time as `expired`, recorded as
+/// `proposal.expired` by the server. Answers how many.
+pub async fn expire(pool: &Pool) -> Result<usize, Error> {
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    let rows = tx
+        .query(
+            "UPDATE agent_runtime.proposals SET status = 'expired', decided_at = now()
+             WHERE status = 'pending' AND expires_at <= now()
+             RETURNING project_id::text, id::text, tool",
+            &[],
+        )
+        .await?;
+    for r in &rows {
+        let (project, id, tool): (String, String, String) = (r.get(0), r.get(1), r.get(2));
+        audit::append(
+            &tx,
+            &project,
+            Entry {
+                actor: crate::sessions::system(),
+                action: "proposal.expired".into(),
+                target_kind: "proposal".into(),
+                target_id: id,
+                data: audit::data(&json!({ "tool": tool })),
+            },
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(rows.len())
+}

@@ -37,13 +37,13 @@ use runtime::people::{self, Person};
 use runtime::profiles::{self, KeyLookup, Profile};
 use runtime::runs::{self, NewHold};
 use runtime::tiers::{self, Tier};
-use runtime::{Error, gateway, schema};
+use runtime::{Error, gateway, proposals, schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod mcp;
 mod passkeys;
-pub use passkeys::Passkeys;
+pub use passkeys::{Passkeys, Purpose};
 mod worker;
 pub use worker::run_worker;
 
@@ -162,6 +162,10 @@ pub fn router(api: Api) -> Router {
         .route("/v1/holds/{id}", delete(clear_hold))
         .route("/v1/policy", get(get_policy).put(set_policy))
         .route("/v1/webhook-secret", post(new_webhook_secret))
+        .route("/v1/proposals", get(list_proposals))
+        .route("/v1/proposals/{id}", get(get_proposal))
+        .route("/v1/proposals/{id}/decide/start", post(start_decision))
+        .route("/v1/proposals/{id}/decide/finish", post(finish_decision))
         .route(
             "/v1/tools/mcp",
             post(mcp::handle).layer(axum::extract::DefaultBodyLimit::max(mcp::MAX_REQUEST_BYTES)),
@@ -267,6 +271,7 @@ impl From<Error> for ApiError {
             Error::Invalid(_) => (StatusCode::BAD_REQUEST, "invalid"),
             Error::Exists(_) => (StatusCode::CONFLICT, "conflict"),
             Error::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
+            Error::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
             _ => {
                 eprintln!("fella-server: {e}");
                 return ApiError::new(
@@ -691,7 +696,9 @@ async fn start_sign_in(State(api): State<Api>, Json(req): Json<StartSignIn>) -> 
             .map_err(|e| Error::Invalid(format!("a stored passkey: {e}")))?;
         passkeys.push((stored.id, passkey));
     }
-    let (ceremony, options) = api.passkeys.start_sign_in(person, passkeys)?;
+    let (ceremony, options) = api
+        .passkeys
+        .start_sign_in(person, passkeys, Purpose::SignIn)?;
     Ok(Json(json!({ "ceremony": ceremony, "options": options })).into_response())
 }
 
@@ -703,9 +710,9 @@ struct FinishSignIn {
 }
 
 async fn finish_sign_in(State(api): State<Api>, Json(req): Json<FinishSignIn>) -> Answer {
-    let signed_in = api
-        .passkeys
-        .finish_sign_in(&req.ceremony, &req.credential)?;
+    let signed_in =
+        api.passkeys
+            .finish_sign_in(&req.ceremony, &req.credential, &Purpose::SignIn)?;
     let stored = serde_json::to_value(&signed_in.passkey)
         .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
@@ -1217,4 +1224,135 @@ async fn new_webhook_secret(State(api): State<Api>, caller: Caller) -> Answer {
     let secret = gateway::new_webhook_secret(&tx, &caller.actor(), caller.project_id()).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::CREATED, Json(json!({ "secret": secret }))).into_response())
+}
+
+// Proposals: tool calls waiting for a person (RFC 0001, Proposals). Only a
+// person's passkey decides one. A key may list them and relay a person's
+// passkey from the application's own page; the decision is that person's.
+
+#[derive(Deserialize)]
+struct ProposalsQuery {
+    status: Option<String>,
+    limit: Option<i64>,
+}
+
+async fn list_proposals(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<ProposalsQuery>,
+) -> Answer {
+    caller.needs("proposals:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    let list = proposals::list(&**conn, caller.project_id(), q.status.as_deref(), limit).await?;
+    Ok(Json(json!({ "proposals": list })).into_response())
+}
+
+async fn get_proposal(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("proposals:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    Ok(Json(proposals::get(&**conn, caller.project_id(), &id).await?).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartDecision {
+    /// Who decides; a person's own session may leave it out.
+    #[serde(default)]
+    person_id: Option<String>,
+    /// `approve` or `decline`.
+    decision: String,
+}
+
+fn approves(decision: &str) -> Result<bool, Error> {
+    match decision {
+        "approve" => Ok(true),
+        "decline" => Ok(false),
+        _ => Err(Error::Invalid("a decision is approve or decline".into())),
+    }
+}
+
+/// Starts the passkey assertion that decides a proposal: for one person,
+/// one proposal and one decision. A signed-in person decides only as
+/// themselves.
+async fn start_decision(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<StartDecision>,
+) -> Answer {
+    caller.needs("proposals:read")?;
+    let approve = approves(&req.decision)?;
+    let person_id = match (&caller, req.person_id) {
+        (Caller::Person(me), None) => me.id.clone(),
+        (Caller::Person(me), Some(other)) if other != me.id => {
+            return Err(Error::Forbidden("a person decides only as themselves".into()).into());
+        }
+        (_, Some(person_id)) => person_id,
+        (Caller::Key(_), None) => {
+            return Err(Error::Invalid("name the person_id who decides".into()).into());
+        }
+    };
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let person = people::get(&**conn, &person_id).await?;
+    if person.project_id != caller.project_id() {
+        return Err(Error::NotFound(format!("person {person_id}")).into());
+    }
+    let proposal = proposals::get(&**conn, caller.project_id(), &id).await?;
+    proposals::check_decider(&**conn, &person, &proposal).await?;
+    let mut passkeys = Vec::new();
+    for stored in people::passkeys(&**conn, &person.id).await? {
+        let passkey = serde_json::from_value(stored.credential)
+            .map_err(|e| Error::Invalid(format!("a stored passkey: {e}")))?;
+        passkeys.push((stored.id, passkey));
+    }
+    let purpose = Purpose::Decide {
+        proposal_id: proposal.id,
+        approve,
+    };
+    let (ceremony, options) = api.passkeys.start_sign_in(person, passkeys, purpose)?;
+    Ok(Json(json!({ "ceremony": ceremony, "options": options })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FinishDecision {
+    ceremony: String,
+    credential: webauthn_rs::prelude::PublicKeyCredential,
+    decision: String,
+}
+
+/// Checks the person's passkey assertion and records their decision; an
+/// approved proposal is then done. Answers the proposal as it then is.
+async fn finish_decision(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<FinishDecision>,
+) -> Answer {
+    caller.needs("proposals:read")?;
+    let approve = approves(&req.decision)?;
+    let purpose = Purpose::Decide {
+        proposal_id: id.clone(),
+        approve,
+    };
+    let signed = api
+        .passkeys
+        .finish_sign_in(&req.ceremony, &req.credential, &purpose)?;
+    if signed.person.project_id != caller.project_id() {
+        return Err(Error::NotFound(format!("proposal {id}")).into());
+    }
+    let stored = serde_json::to_value(&signed.passkey)
+        .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    people::used_passkey(&tx, &signed.passkey_id, &stored).await?;
+    let decided = proposals::decide(&tx, &signed.person, &id, approve).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let answer = if approve {
+        proposals::carry_out(&api.pool, &api.http, caller.project_id(), &decided.id).await?
+    } else {
+        decided
+    };
+    Ok(Json(answer).into_response())
 }

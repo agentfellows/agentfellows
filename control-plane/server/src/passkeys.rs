@@ -1,5 +1,5 @@
 //! The passkey ceremonies: a person registers a passkey with their invite,
-//! and signs in with it. Each ceremony has two steps: the server gives the
+//! signs in with it, and decides proposals with it. Each ceremony has two steps: the server gives the
 //! browser a challenge, and checks the browser's answer. Between them the
 //! server keeps the ceremony's state in memory for five minutes, under a
 //! random id the browser sends back. A server restarted between the steps
@@ -23,6 +23,15 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 /// How long a ceremony may take between its two steps.
 const CEREMONY: Duration = Duration::from_secs(5 * 60);
 
+/// What a passkey assertion is for. A ceremony started for one purpose is
+/// refused for any other, so a person's assertion to approve one proposal
+/// cannot sign anyone in, approve another, or decline instead.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Purpose {
+    SignIn,
+    Decide { proposal_id: String, approve: bool },
+}
+
 /// A ceremony between its two steps.
 enum Pending {
     Register {
@@ -32,6 +41,7 @@ enum Pending {
     },
     SignIn {
         state: PasskeyAuthentication,
+        purpose: Purpose,
         person: Person,
         /// The person's passkeys by credential id, to find the one used.
         passkeys: Vec<(String, Passkey)>,
@@ -144,11 +154,12 @@ impl Passkeys {
         }
     }
 
-    /// Starts a sign-in with one of a person's passkeys.
+    /// Starts an assertion with one of a person's passkeys, for `purpose`.
     pub fn start_sign_in(
         &self,
         person: Person,
         passkeys: Vec<(String, Passkey)>,
+        purpose: Purpose,
     ) -> Result<(String, RequestChallengeResponse), Error> {
         if passkeys.is_empty() {
             return Err(Error::Invalid("this person has no passkey yet".into()));
@@ -160,6 +171,7 @@ impl Passkeys {
             .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
         let id = self.keep(Pending::SignIn {
             state,
+            purpose,
             person,
             passkeys,
             started: Instant::now(),
@@ -167,20 +179,28 @@ impl Passkeys {
         Ok((id, options))
     }
 
-    /// Checks the browser's answer to a sign-in, and gives the passkey used
-    /// with its counter updated, so a copied passkey is noticed.
+    /// Checks the browser's answer to an assertion started for `purpose`,
+    /// and gives the passkey used with its counter updated, so a copied
+    /// passkey is noticed.
     pub fn finish_sign_in(
         &self,
         ceremony: &str,
         answer: &PublicKeyCredential,
+        purpose: &Purpose,
     ) -> Result<SignedIn, Error> {
         match self.take(ceremony)? {
             Pending::SignIn {
                 state,
+                purpose: started_for,
                 person,
                 passkeys,
                 ..
             } => {
+                if started_for != *purpose {
+                    return Err(Error::Invalid(
+                        "this passkey ceremony was started for something else".into(),
+                    ));
+                }
                 let result = self
                     .webauthn
                     .finish_passkey_authentication(answer, &state)
