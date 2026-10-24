@@ -37,8 +37,8 @@ pub fn system() -> Actor {
 /// with its own MCP client names the tools `project_<tool>`.
 pub const TOOL_SERVICE: &str = "project";
 
-/// The tool gateway as one session sees it: where it is, and the run's own
-/// token for it.
+/// The tool gateway as one session sees it: the service's address, under
+/// which agent-workspace calls `/mcp`, and the run's own token for it.
 pub struct ToolService {
     pub url: String,
     pub token: String,
