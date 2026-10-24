@@ -70,7 +70,7 @@ impl Broker {
             .coffer
             .redeem(holder, tool, secret)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| for_the_agent(tool, e))?;
         let used = async {
             let mut conn = self.pool.get().await?;
             let tx = conn.transaction().await?;
@@ -188,6 +188,22 @@ impl Broker {
     }
 }
 
+/// Why a key could not be used, as the agent is told it. A missing key is
+/// said plainly, as the agent can work without it; a store's own failure
+/// names where keys are kept, so it goes to this program's log instead.
+fn for_the_agent(tool: &str, e: agent_coffer::Error) -> String {
+    match e {
+        agent_coffer::Error::NotFound(_) => {
+            format!("{tool} has no key yet: a signed-in person gives the project its key")
+        }
+        agent_coffer::Error::NoGrant { .. } => e.to_string(),
+        other => {
+            eprintln!("fella-broker: reading the key for {tool}: {other}");
+            format!("{tool}'s key could not be read; the broker's log says why")
+        }
+    }
+}
+
 /// Who records a use.
 fn actor() -> Actor {
     Actor {
@@ -293,6 +309,17 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agent_is_told_why_without_the_store() {
+        let missing = for_the_agent("web.search", agent_coffer::Error::NotFound("k".into()));
+        assert!(missing.contains("has no key yet"), "{missing}");
+        let store = for_the_agent(
+            "web.search",
+            agent_coffer::Error::Store("/home/ada/.config/fella/secrets: denied".into()),
+        );
+        assert!(!store.contains("/home/ada"), "{store}");
+    }
 
     #[test]
     fn a_key_never_leaves_in_an_answer() {
