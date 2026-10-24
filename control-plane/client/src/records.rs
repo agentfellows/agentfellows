@@ -672,6 +672,20 @@ pub struct Connector {
     pub actions: Vec<ConnectorAction>,
     pub limits: Limits,
     pub secrets: Vec<SecretState>,
+    /// Any one of its keys is enough, the first set being used.
+    pub one_key: bool,
+    /// What it needs that is not a secret, with the project's values.
+    pub settings: Vec<ConnectorSetting>,
+}
+
+/// A connector's setting, and its value in the project.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ConnectorSetting {
+    pub name: String,
+    pub description: String,
+    pub required: bool,
+    pub default: Option<String>,
+    pub value: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -681,6 +695,8 @@ pub struct ConnectorAction {
     pub input_schema: Value,
     pub outside: bool,
     pub needs_approval: bool,
+    /// It uses the connector's key; one that does not needs no grant.
+    pub uses_key: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

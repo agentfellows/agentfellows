@@ -370,6 +370,23 @@ async fn every_method_reads_its_answer() {
     assert_eq!(code(fella.proposal(nobody).await), "not_found");
     let connectors = fella.connectors().await.unwrap();
     assert_eq!(connectors.connectors[0].name, "web");
+    assert!(connectors.connectors[0].one_key);
+    let bluesky = &connectors.connectors[1];
+    assert_eq!(bluesky.settings[0].name, "handle");
+    let set = fella
+        .set_connector_settings("bluesky", &[("handle", "desk.bsky.social")])
+        .await
+        .unwrap();
+    assert_eq!(set["pds"], "https://bsky.social", "its default");
+    assert_eq!(
+        code(
+            fella
+                .set_connector_settings("bluesky", &[("pds", "x")])
+                .await
+        ),
+        "invalid",
+        "the handle is required"
+    );
     assert_eq!(connectors.store.status, "down", "no broker runs here");
 
     // A person: invited, a passkey registered and signed in with, and
