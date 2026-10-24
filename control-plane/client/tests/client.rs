@@ -81,6 +81,9 @@ async fn start() -> (String, String) {
     runtime::schema::migrate(&mut connect(&url).await)
         .await
         .unwrap();
+    agent_herald::migrate(&mut connect(&url).await)
+        .await
+        .unwrap();
     let keys_of = Arc::new(|_: &str| Some("unused".to_string()));
     let api = Api::new(pool(&url).unwrap(), ORIGIN, keys_of)
         .await
@@ -438,6 +441,21 @@ async fn every_method_reads_its_answer() {
         ),
         "invalid"
     );
+    let feed = as_rosa
+        .notice_feed(None, std::time::Duration::ZERO)
+        .await
+        .unwrap();
+    assert!(feed.messages.is_empty());
+    let empty = as_rosa
+        .notice_feed(Some(feed.cursor), std::time::Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(empty.cursor, feed.cursor, "nothing yet");
+    assert_eq!(
+        code(fella.notice_feed(None, std::time::Duration::ZERO).await),
+        "forbidden"
+    );
+    assert_eq!(code(as_rosa.mark_notice_seen(999_999).await), "not_found");
     as_rosa.sign_out().await.unwrap();
     assert_eq!(code(as_rosa.project().await), "unauthenticated");
 

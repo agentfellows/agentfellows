@@ -25,6 +25,7 @@ sha2 = "0.10"
 # The tests run a fella-server of their own and talk to it.
 agentfellows-server = { path = "../server" }
 runtime = { package = "agentfellows-control-plane", path = ".." }
+agent-herald = { path = "../../herald" }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 tokio-postgres = "0.7"
