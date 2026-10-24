@@ -1010,6 +1010,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/notices/feed": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A person's feed
+     * @description A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, answers only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
+     */
+    get: operations["noticeFeed"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/notices/{id}/seen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Mark a notice seen
+     * @description A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent.
+     */
+    post: operations["markNoticeSeen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1479,6 +1519,21 @@ export interface components {
       period_start: string;
       /** Format: date-time */
       created_at: string;
+    };
+    FeedMessage: {
+      /** @description The cursor: pass the last one read as `after`. */
+      id: number;
+      /** @description A digest of several notices, sent at the person's digest time. */
+      digest: boolean;
+      /** @enum {string} */
+      severity: "info" | "action" | "urgent";
+      title: string;
+      body: string;
+      link: string | null;
+      /** @description The notices it carries, to mark seen. */
+      notices: number[];
+      /** Format: date-time */
+      sent_at: string;
     };
   };
   responses: {
@@ -3296,6 +3351,65 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  noticeFeed: {
+    parameters: {
+      query?: {
+        /** @description The last message read. */
+        after?: number;
+        /** @description Seconds to wait for a message when there is none yet. */
+        wait?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The messages after the cursor, oldest first, and the new cursor. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            messages: components["schemas"]["FeedMessage"][];
+            cursor: number;
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  markNoticeSeen: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Marked. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            seen: boolean;
+            /** @description Whether it was not seen before. */
+            was_new: boolean;
+          };
+        };
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];

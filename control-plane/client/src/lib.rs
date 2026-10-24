@@ -102,6 +102,8 @@ pub const OPERATIONS: &[&str] = &[
     "putConnectorSecret",
     "removeConnectorSecret",
     "checkConnectorSecret",
+    "noticeFeed",
+    "markNoticeSeen",
 ];
 
 /// Operations an application does not call, and why.
@@ -751,6 +753,47 @@ impl Client {
     ) -> Result<Checked, Error> {
         let path = format!("/v1/connectors/{connector}/secrets/{secret}/check");
         self.send(self.request(Method::POST, &path)).await
+    }
+
+    // Notices: a person's own feed, with their session only.
+
+    /// The signed-in person's feed after the message `after`, waiting up to
+    /// `wait` (30 seconds at most) for one when there is none yet. With no
+    /// `after`, answers no messages, only the cursor to read on from:
+    ///
+    /// ```no_run
+    /// # async fn example(person: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
+    /// use std::time::Duration;
+    /// let mut cursor = person.notice_feed(None, Duration::ZERO).await?.cursor;
+    /// loop {
+    ///     let page = person.notice_feed(Some(cursor), Duration::from_secs(30)).await?;
+    ///     for m in &page.messages {
+    ///         println!("{:?}: {}", m.severity, m.title);
+    ///     }
+    ///     cursor = page.cursor;
+    /// }
+    /// # }
+    /// ```
+    pub async fn notice_feed(&self, after: Option<i64>, wait: Duration) -> Result<Feed, Error> {
+        let mut query: Vec<(&str, u64)> = vec![("wait", wait.as_secs().min(30))];
+        if let Some(a) = after {
+            query.push(("after", a.max(0) as u64));
+        }
+        // Held by the server up to `wait`: the request may take that long.
+        let req = self
+            .request(Method::GET, "/v1/notices/feed")
+            .query(&query)
+            .timeout(wait + TIMEOUT);
+        self.send(req).await
+    }
+
+    /// Marks one of the signed-in person's notices seen. Answers whether it
+    /// was new to them.
+    pub async fn mark_notice_seen(&self, id: i64) -> Result<bool, Error> {
+        let answer: Value = self
+            .send(self.request(Method::POST, &format!("/v1/notices/{id}/seen")))
+            .await?;
+        field(answer, "was_new")
     }
 }
 

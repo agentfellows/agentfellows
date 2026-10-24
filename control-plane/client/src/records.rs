@@ -112,6 +112,18 @@ words! {
     Period { Day, Week, Month }
 }
 
+words! {
+    /// How much a notice matters, which decides when its person hears of it.
+    Severity {
+        /// Good to know: in the person's daily digest.
+        Info,
+        /// Someone should act: sent when the person's quiet hours end.
+        Action,
+        /// Someone should look now: sent at once, at night too.
+        Urgent,
+    }
+}
+
 /// What a budget limits: the project, a group (with its subgroups), a
 /// member or a label. On the wire it is two fields, `scope` and
 /// `scope_id`.
@@ -730,4 +742,26 @@ pub struct Budget {
     pub spent_usd: f64,
     pub period_start: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
+}
+
+/// One message on a person's feed: a notice, or a digest of several.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct FeedMessage {
+    /// The cursor: pass the last one read as `after`.
+    pub id: i64,
+    pub digest: bool,
+    pub severity: Severity,
+    pub title: String,
+    pub body: String,
+    pub link: Option<String>,
+    /// The notices it carries, to mark seen.
+    pub notices: Vec<i64>,
+    pub sent_at: DateTime<Utc>,
+}
+
+/// A page of a person's feed, and the cursor to read on from.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Feed {
+    pub messages: Vec<FeedMessage>,
+    pub cursor: i64,
 }
