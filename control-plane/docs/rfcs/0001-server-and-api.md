@@ -89,7 +89,7 @@ The tool list is checked against the project's catalog, never against a list wri
 
 ### The tool catalog
 
-- **Connector actions:** a connector's actions, from its manifest, done by `fella-broker` with a key the agent never sees (the connectors RFC, next).
+- **Connector actions:** a connector's actions, from its manifest, done by `fella-broker` with a key the agent never sees ([RFC 0002](0002-connectors-and-the-broker.md)).
 - **Webhook tools:** the application's own actions. The server calls the application's endpoint, signed, with the run's identity, and gives the answer to the agent. A story tool or a report tool is one of these.
 - **Library tools:** memory (`memory_remember`, `memory_recall`, `memory_forget`) and mail, given by name.
 
@@ -236,7 +236,7 @@ Answered by the maintainer on 2026-10-24:
 
 ## Not in this RFC
 
-- Connectors as manifests, and the broker's actions behind them: their own RFC.
+- Connectors as manifests, and the broker's actions behind them: their own RFC, [0002](0002-connectors-and-the-broker.md).
 - Apple's on-device model as a provider: a small helper on the Mac that serves it as agent-workspace's upstream, in agent-workspace's own RFC.
 - A feedback button for any application, sent to an endpoint its maker runs: its own RFC.
 - Hosted projects, Linux packages, the Python SDK.
