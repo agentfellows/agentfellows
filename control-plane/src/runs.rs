@@ -8,7 +8,12 @@
 //! A hold is data: the kill switch (`stop_all`), an update draining the
 //! project (`draining`), or one group paused (`paused`, its subgroups with
 //! it). Setting the kill switch also ends every run not yet ended, in the
-//! same transaction.
+//! same transaction. A member paused or retired, and a budget spent
+//! (`budgets`), hold its runs too.
+//!
+//! A run carries labels the application gives it, such as the work it is
+//! for (`story:42`) or where it came from (`origin:chat`): budgets count
+//! them, and runs are listed by them.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -17,6 +22,7 @@ use tokio_postgres::{GenericClient, Transaction};
 use crate::Error;
 use crate::agents::{self, Agent};
 use crate::audit::{self, Actor, Entry};
+use crate::budgets;
 use crate::ledger;
 use crate::org;
 
@@ -81,13 +87,15 @@ pub struct Run {
     pub answer: String,
     /// What the run has cost so far: the sum of its ledger entries.
     pub cost_usd: f64,
+    /// The labels the application gave it.
+    pub labels: Vec<String>,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
      budget_usd, model, profile_id::text, harness, session_id, created_at, started_at, ended_at,
      project_id::text, last_seq, answer,
      (SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
-      WHERE l.run_id = agent_runtime.runs.id)";
+      WHERE l.run_id = agent_runtime.runs.id), labels";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -110,6 +118,7 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         last_seq: r.get(16),
         answer: r.get(17),
         cost_usd: r.get(18),
+        labels: r.get(19),
     }
 }
 
@@ -290,9 +299,19 @@ pub async fn preflight<C: GenericClient>(
     c: &C,
     project_id: &str,
     agent: &Agent,
+    labels: &[String],
     now: DateTime<Utc>,
 ) -> Result<Option<String>, Error> {
     let name = &agent.member.place.name;
+    match agent.member.status.as_str() {
+        "paused" => {
+            return Ok(Some(format!(
+                "{name} is paused: it starts no run until it is resumed"
+            )));
+        }
+        "retired" => return Ok(Some(format!("{name} is retired"))),
+        _ => {}
+    }
     let in_force = holds(c, project_id).await?;
     if in_force.iter().any(|h| h.kind == "stop_all") {
         return Ok(Some(
@@ -353,6 +372,15 @@ pub async fn preflight<C: GenericClient>(
             agent.settings.daily_budget_usd
         )));
     }
+    for b in budgets::covering(c, project_id, &agent.member, labels, now).await? {
+        if b.spent_usd >= b.limit_usd {
+            let who = budgets::describe(c, project_id, &b).await?;
+            return Ok(Some(format!(
+                "{who} has spent its ${} for this {}",
+                b.limit_usd, b.period
+            )));
+        }
+    }
     // The settings again, as the grade and project are now: a grade
     // lowered since the settings were saved holds the run.
     let mut current = agent.settings.clone();
@@ -375,23 +403,32 @@ pub async fn request(
     project_id: &str,
     agent_id: &str,
     task: &str,
+    labels: &[String],
 ) -> Result<Run, Error> {
     let task = task.trim();
     if task.is_empty() || task.chars().count() > 20_000 {
         return Err(Error::Invalid("a task is 1 to 20,000 characters".into()));
     }
+    if labels.len() > 10 || !labels.iter().all(|l| budgets::label_ok(l)) {
+        return Err(Error::Invalid(
+            "a run has at most 10 labels, each 1 to 100 lower-case letters, digits, :, _, . and -"
+                .into(),
+        ));
+    }
     lock(tx, project_id).await?;
     let agent = agents::get(tx, project_id, agent_id).await?;
+    let now = Utc::now();
     // Checked before the run is written, so it does not count against
     // its own day.
-    let held = preflight(tx, project_id, &agent, Utc::now()).await?;
+    let held = preflight(tx, project_id, &agent, labels, now).await?;
+    let budget = run_budget(tx, project_id, &agent, labels, now).await?;
     let (model, profile_id, harness) = model_of(tx, project_id, &agent).await?;
     let row = tx
         .query_one(
             &format!(
                 "INSERT INTO agent_runtime.runs (project_id, member_id, revision, task, status, budget_usd,
-                     model, profile_id, harness, created_by_kind, created_by_id)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3, $4, 'queued', $5, $6, $7::text::uuid, $8, $9, $10)
+                     model, profile_id, harness, created_by_kind, created_by_id, labels)
+                 VALUES ($1::text::uuid, $2::text::uuid, $3, $4, 'queued', $5, $6, $7::text::uuid, $8, $9, $10, $11)
                  RETURNING {RUN_COLUMNS}"
             ),
             &[
@@ -399,12 +436,13 @@ pub async fn request(
                 &agent_id,
                 &agent.revision,
                 &task,
-                &agent.settings.daily_budget_usd,
+                &budget,
                 &model,
                 &profile_id,
                 &harness,
                 &actor.kind,
                 &actor.id,
+                &labels,
             ],
         )
         .await?;
@@ -416,13 +454,31 @@ pub async fn request(
         "run.requested",
         "run",
         &run.id,
-        serde_json::json!({ "agent_id": agent_id, "revision": agent.revision }),
+        serde_json::json!({ "agent_id": agent_id, "revision": agent.revision, "labels": labels }),
     )
     .await?;
     match held {
         None => Ok(run),
         Some(why) => end(tx, actor, project_id, &run.id, "refused", &why).await,
     }
+}
+
+/// The most a run may spend: what is left of its agent's day and of every
+/// budget it counts against, whichever is least. Never below nothing: a
+/// run with nothing left is refused at pre-flight anyway.
+async fn run_budget<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    agent: &Agent,
+    labels: &[String],
+    now: DateTime<Utc>,
+) -> Result<f64, Error> {
+    let spent_today = ledger::spent_today(c, &agent.member.id, now).await?;
+    let mut left = agent.settings.daily_budget_usd - spent_today;
+    for b in budgets::covering(c, project_id, &agent.member, labels, now).await? {
+        left = left.min(b.limit_usd - b.spent_usd);
+    }
+    Ok(left.max(0.0))
 }
 
 /// The model, profile and harness a run uses: its tier's, or its own.
@@ -513,11 +569,13 @@ pub async fn get<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<
     Ok(scan_run(&row))
 }
 
-/// A project's runs, newest first, for one agent when given.
+/// A project's runs, newest first, for one agent and with one label when
+/// given.
 pub async fn list<C: GenericClient>(
     c: &C,
     project_id: &str,
     agent_id: Option<&str>,
+    label: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Run>, Error> {
     let rows = c
@@ -525,9 +583,10 @@ pub async fn list<C: GenericClient>(
             &format!(
                 "SELECT {RUN_COLUMNS} FROM agent_runtime.runs
                  WHERE project_id = $1::text::uuid AND ($2::text IS NULL OR member_id::text = $2)
-                 ORDER BY created_at DESC, id LIMIT $3"
+                   AND ($3::text IS NULL OR $3 = ANY(labels))
+                 ORDER BY created_at DESC, id LIMIT $4"
             ),
-            &[&project_id, &agent_id, &limit],
+            &[&project_id, &agent_id, &label, &limit],
         )
         .await?;
     Ok(rows.iter().map(scan_run).collect())

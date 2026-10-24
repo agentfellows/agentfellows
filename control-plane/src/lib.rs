@@ -11,8 +11,8 @@
 //! passkeys (`people`); and the organisation, grades, roles, groups and
 //! members with the rules over its tree (`org`); and agents' versioned
 //! settings with the project's tool catalog (`agents`); and runs, with
-//! the holds pre-flight checks (`runs`), and their sessions in
-//! agent-workspace (`sessions`); and the tool gateway every call of a run
+//! the holds pre-flight checks (`runs`) and the budgets among them
+//! (`budgets`), and their sessions in agent-workspace (`sessions`); and the tool gateway every call of a run
 //! goes through (`gateway`), with the calls that wait for a person
 //! (`proposals`); and the connectors whose actions are tools
 //! (`connectors`), done by the broker, the program that reads keys
@@ -25,6 +25,7 @@ pub mod agents;
 pub mod audit;
 pub mod bluesky;
 pub mod broker;
+pub mod budgets;
 pub mod connectors;
 mod error;
 pub mod gateway;
