@@ -7,7 +7,8 @@
 //! - `init NAME` makes the project and its first key, with every scope,
 //!   and prints the key once. It refuses when a project exists.
 //! - `serve` answers `/v1` on `FELLA_LISTEN` (default `127.0.0.1:7080`)
-//!   with `FELLA_DATABASE_URL`.
+//!   with `FELLA_DATABASE_URL`; people's passkeys belong to `FELLA_ORIGIN`
+//!   (default `http://localhost:7080`), the address their pages are at.
 
 use std::process::ExitCode;
 
@@ -41,6 +42,12 @@ fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
+/// Where the pages a person signs in from are served: passkeys belong to
+/// this origin's host name.
+fn origin() -> String {
+    var("FELLA_ORIGIN").unwrap_or("http://localhost:7080".into())
+}
+
 fn database_url() -> Result<String, String> {
     var("FELLA_DATABASE_URL").ok_or_else(|| "set FELLA_DATABASE_URL".to_string())
 }
@@ -68,7 +75,7 @@ async fn migrate() -> Result<(), String> {
 }
 
 async fn init(name: &str) -> Result<(), String> {
-    let api = Api::new(pool(&database_url()?)?).await?;
+    let api = Api::new(pool(&database_url()?)?, &origin()).await?;
     let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
     let tx = conn
         .transaction()
@@ -101,7 +108,7 @@ async fn init(name: &str) -> Result<(), String> {
 }
 
 async fn serve() -> Result<(), String> {
-    let api = Api::new(pool(&database_url()?)?).await?;
+    let api = Api::new(pool(&database_url()?)?, &origin()).await?;
     let listen = var("FELLA_LISTEN").unwrap_or("127.0.0.1:7080".into());
     let listener = tokio::net::TcpListener::bind(&listen)
         .await

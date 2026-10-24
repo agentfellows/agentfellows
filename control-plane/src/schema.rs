@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,7 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1];
+pub const MIGRATIONS: &[&str] = &[V1, V2];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -82,6 +82,50 @@ CREATE TRIGGER audit_events_no_update BEFORE UPDATE OR DELETE ON agent_runtime.a
     FOR EACH ROW EXECUTE FUNCTION agent_runtime.append_only();
 CREATE TRIGGER audit_events_no_truncate BEFORE TRUNCATE ON agent_runtime.audit_events
     FOR EACH STATEMENT EXECUTE FUNCTION agent_runtime.append_only();
+"#;
+
+/// Version 2: people, their passkeys, the one-time codes that invite them,
+/// and their sessions (RFC 0001, step 1). Only hashes of codes and
+/// sessions are kept.
+const V2: &str = r#"
+CREATE TABLE agent_runtime.people (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    name            text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 100),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by_kind text NOT NULL,
+    created_by_id   text NOT NULL
+);
+
+-- A passkey, as the WebAuthn library keeps it: its public key and
+-- counter, never anything secret.
+CREATE TABLE agent_runtime.passkeys (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    person_id    uuid NOT NULL REFERENCES agent_runtime.people (id),
+    name         text NOT NULL,
+    credential   jsonb NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz
+);
+CREATE INDEX passkeys_by_person ON agent_runtime.passkeys (person_id);
+
+-- A code that lets one person register a passkey, once, before it expires.
+CREATE TABLE agent_runtime.invites (
+    hash       bytea PRIMARY KEY CHECK (length(hash) = 32),
+    person_id  uuid NOT NULL REFERENCES agent_runtime.people (id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    used_at    timestamptz
+);
+
+CREATE TABLE agent_runtime.sessions (
+    hash       bytea PRIMARY KEY CHECK (length(hash) = 32),
+    person_id  uuid NOT NULL REFERENCES agent_runtime.people (id),
+    passkey_id uuid REFERENCES agent_runtime.passkeys (id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    ended_at   timestamptz
+);
 "#;
 
 /// The statements that create the schema, the table recording its version,
@@ -218,7 +262,9 @@ pub fn migration_sql() -> String {
 }
 
 /// What `role`, the role the server runs as, may do: read everything,
-/// add projects and keys, revoke a key, and only add to the audit chain.
+/// add projects, keys, people, passkeys, invites and sessions, revoke a
+/// key, use an invite, end a session, update a passkey's counter, and only
+/// add to the audit chain.
 /// It never deletes, and never changes the schema's records. Run it as
 /// the owning role, after [`migrate`].
 pub fn grant_sql(role: &str) -> String {
@@ -226,8 +272,12 @@ pub fn grant_sql(role: &str) -> String {
     format!(
         "GRANT USAGE ON SCHEMA agent_runtime TO {role};
          GRANT SELECT ON ALL TABLES IN SCHEMA agent_runtime TO {role};
-         GRANT INSERT ON agent_runtime.projects, agent_runtime.api_keys, agent_runtime.audit_events TO {role};
+         GRANT INSERT ON agent_runtime.projects, agent_runtime.api_keys, agent_runtime.audit_events,
+             agent_runtime.people, agent_runtime.passkeys, agent_runtime.invites, agent_runtime.sessions TO {role};
          GRANT UPDATE (revoked_at) ON agent_runtime.api_keys TO {role};
+         GRANT UPDATE (used_at) ON agent_runtime.invites TO {role};
+         GRANT UPDATE (ended_at) ON agent_runtime.sessions TO {role};
+         GRANT UPDATE (credential, last_used_at) ON agent_runtime.passkeys TO {role};
          GRANT UPDATE (name) ON agent_runtime.projects TO {role};"
     )
 }

@@ -1,17 +1,22 @@
 //! `fella-server`: an agent system's runtime behind one HTTP API at `/v1`
 //! (RFC 0001). This is its first step: the project, the application's API
-//! keys with their scopes, and the project's audit chain. `openapi.json`
-//! describes every route and is the source the SDKs are made from.
+//! keys with their scopes, the people who sign in with passkeys, and the
+//! project's audit chain. `openapi.json` describes every route and is the
+//! source the SDKs are made from.
 //!
-//! Every request but `/v1/health` and the description presents a key as
-//! `Authorization: Bearer af_...`. The key decides the project and what may
-//! be done; a change made with it is recorded in the audit chain as that
-//! key, in the same transaction.
+//! A request presents an application's key, `Authorization: Bearer af_...`,
+//! or a person's session, `Bearer fs_...`. A key may do what its scopes
+//! allow; a person may do everything in their project, and later decides
+//! what a key alone never may. A change is recorded in the audit chain as
+//! the key or the person that made it, in the same transaction. Health,
+//! the description and the passkey ceremonies need neither: an invite or a
+//! passkey is their proof.
 //!
 //! Every answer carries an `X-Request-Id`, the client's own when it sent a
 //! sensible one, and every request is one JSON line on standard output
 //! with that id, so one request can be followed through the log.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use axum::extract::{FromRequestParts, Path, Query, Request, State};
@@ -19,35 +24,41 @@ use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use runtime::audit::{self, Actor};
 use runtime::keys::{self, Key};
+use runtime::people::{self, Person};
 use runtime::{Error, schema};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+mod passkeys;
+pub use passkeys::Passkeys;
+
 /// The API's description, OpenAPI 3.1, served at `/v1/openapi.json`.
 pub const OPENAPI: &str = include_str!("../openapi.json");
 
-/// What every handler shares. Cloning is cheap: the pool is shared.
+/// What every handler shares. Cloning is cheap: both are shared.
 #[derive(Clone)]
 pub struct Api {
     pub pool: Pool,
+    pub passkeys: Arc<Passkeys>,
 }
 
 impl Api {
-    /// The server's state on `pool`, after checking its connections find
-    /// the server's own audit table: a wrong setting stops here, before an
-    /// event is written anywhere else.
-    pub async fn new(pool: Pool) -> Result<Api, String> {
+    /// The server's state on `pool`, with passkeys for pages at `origin`,
+    /// after checking its connections find the server's own audit table: a
+    /// wrong setting stops here, before an event is written anywhere else.
+    pub async fn new(pool: Pool, origin: &str) -> Result<Api, String> {
+        let passkeys = Arc::new(Passkeys::new(origin)?);
         let conn = pool.get().await.map_err(|e| format!("database: {e}"))?;
         schema::check_search_path(&**conn)
             .await
             .map_err(|e| e.to_string())?;
         drop(conn);
-        Ok(Api { pool })
+        Ok(Api { pool, passkeys })
     }
 }
 
@@ -80,6 +91,12 @@ pub fn router(api: Api) -> Router {
         .route("/v1/keys/{id}", delete(revoke_key))
         .route("/v1/audit", get(list_audit))
         .route("/v1/audit/verify", get(verify_audit))
+        .route("/v1/people", get(list_people).post(invite_person))
+        .route("/v1/passkeys/register/start", post(start_registration))
+        .route("/v1/passkeys/register/finish", post(finish_registration))
+        .route("/v1/passkeys/sign-in/start", post(start_sign_in))
+        .route("/v1/passkeys/sign-in/finish", post(finish_sign_in))
+        .route("/v1/sign-out", post(sign_out))
         .layer(middleware::from_fn(request_id))
         .with_state(api)
 }
@@ -196,32 +213,57 @@ impl IntoResponse for ApiError {
 
 type Answer = Result<Response, ApiError>;
 
-/// The key a request presents. A handler that takes a `Caller` runs only
-/// for a valid key; implementing `FromRequestParts` is how axum lets a
-/// handler ask for something read from the request before its body.
-pub struct Caller(pub Key);
+/// Who a request comes from: an application's key, or a signed-in person.
+/// A handler that takes a `Caller` runs only for a valid one; implementing
+/// `FromRequestParts` is how axum lets a handler ask for something read
+/// from the request before its body.
+pub enum Caller {
+    Key(Key),
+    Person(Person),
+}
 
 impl Caller {
-    /// Refuses unless the key carries `scope`.
+    /// Refuses unless the caller may use `scope`. A person may use every
+    /// scope in their project.
     fn needs(&self, scope: &str) -> Result<(), ApiError> {
-        if self.0.allows(scope) {
-            Ok(())
-        } else {
-            Err(ApiError::new(
+        match self {
+            Caller::Person(_) => Ok(()),
+            Caller::Key(key) if key.allows(scope) => Ok(()),
+            Caller::Key(_) => Err(ApiError::new(
                 StatusCode::FORBIDDEN,
                 "forbidden",
                 format!("this key does not carry the scope {scope}"),
-            ))
+            )),
         }
     }
 
-    /// Who did a change, in the audit chain: this key.
-    fn actor(&self) -> Actor {
-        Actor {
-            kind: "key".into(),
-            id: self.0.id.clone(),
+    fn project_id(&self) -> &str {
+        match self {
+            Caller::Key(key) => &key.project_id,
+            Caller::Person(person) => &person.project_id,
         }
     }
+
+    /// Who did a change, in the audit chain.
+    fn actor(&self) -> Actor {
+        match self {
+            Caller::Key(key) => Actor {
+                kind: "key".into(),
+                id: key.id.clone(),
+            },
+            Caller::Person(person) => person.actor(),
+        }
+    }
+}
+
+/// The token after `Bearer `, if the request sent one.
+fn bearer(parts: &Parts) -> Option<&str> {
+    parts
+        .headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .map(str::trim)
 }
 
 impl FromRequestParts<Api> for Caller {
@@ -230,17 +272,20 @@ impl FromRequestParts<Api> for Caller {
     async fn from_request_parts(parts: &mut Parts, api: &Api) -> Result<Caller, ApiError> {
         let unauthenticated =
             |why: &str| ApiError::new(StatusCode::UNAUTHORIZED, "unauthenticated", why.to_string());
-        let header = parts
-            .headers
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .ok_or_else(|| unauthenticated("send an API key as Authorization: Bearer af_..."))?;
-        let secret = header
-            .strip_prefix("Bearer ")
-            .ok_or_else(|| unauthenticated("the Authorization header is Bearer and a key"))?;
+        let token = bearer(parts).ok_or_else(|| {
+            unauthenticated("send an API key or a session as Authorization: Bearer ...")
+        })?;
         let conn = api.pool.get().await.map_err(Error::from)?;
-        match keys::verify(&**conn, secret.trim()).await? {
-            Some(key) => Ok(Caller(key)),
+        if token.starts_with(people::SESSION_START) {
+            return match people::session(&**conn, token).await? {
+                Some(person) => Ok(Caller::Person(person)),
+                None => Err(unauthenticated(
+                    "this session ended or expired; sign in again",
+                )),
+            };
+        }
+        match keys::verify(&**conn, token).await? {
+            Some(key) => Ok(Caller::Key(key)),
             None => Err(unauthenticated("this key is not valid, or was revoked")),
         }
     }
@@ -261,14 +306,14 @@ async fn openapi() -> Response {
 async fn project(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("project:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let project = keys::project(&**conn, &caller.0.project_id).await?;
+    let project = keys::project(&**conn, caller.project_id()).await?;
     Ok(Json(project).into_response())
 }
 
 async fn list_keys(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("keys:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let keys = keys::keys(&**conn, &caller.0.project_id).await?;
+    let keys = keys::keys(&**conn, caller.project_id()).await?;
     Ok(Json(json!({ "keys": keys })).into_response())
 }
 
@@ -294,7 +339,7 @@ async fn create_key(
     let made = keys::create_key(
         &tx,
         &caller.actor(),
-        &caller.0.project_id,
+        caller.project_id(),
         &req.name,
         &req.scopes,
     )
@@ -308,7 +353,7 @@ async fn revoke_key(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
     caller.needs("keys:write")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
-    let key = keys::revoke(&tx, &caller.actor(), &caller.0.project_id, &id).await?;
+    let key = keys::revoke(&tx, &caller.actor(), caller.project_id(), &id).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(key).into_response())
 }
@@ -325,7 +370,7 @@ async fn list_audit(State(api): State<Api>, caller: Caller, Query(page): Query<P
     let conn = api.pool.get().await.map_err(Error::from)?;
     let events = audit::list(
         &**conn,
-        &caller.0.project_id,
+        caller.project_id(),
         page.before.unwrap_or(0),
         limit,
     )
@@ -357,6 +402,148 @@ async fn list_audit(State(api): State<Api>, caller: Caller, Query(page): Query<P
 async fn verify_audit(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("audit:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let v = audit::verify(&**conn, &caller.0.project_id).await?;
+    let v = audit::verify(&**conn, caller.project_id()).await?;
     Ok(Json(v).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InviteRequest {
+    name: String,
+}
+
+/// Adds a person and gives the code that lets them register a passkey,
+/// shown once. Recorded as `person.invited`.
+async fn invite_person(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<InviteRequest>,
+) -> Answer {
+    caller.needs("people:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let invited = people::invite(&tx, &caller.actor(), caller.project_id(), &req.name).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let body = json!({
+        "person": invited.person,
+        "invite": invited.code,
+        "expires_at": runtime::gojson::time(&invited.expires_at),
+    });
+    Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+async fn list_people(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("people:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let people = people::list(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "people": people })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartRegistration {
+    invite: String,
+}
+
+/// The invite is the proof: no key or session is needed.
+async fn start_registration(State(api): State<Api>, Json(req): Json<StartRegistration>) -> Answer {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let person = people::invited(&**conn, &req.invite)
+        .await?
+        .ok_or_else(|| {
+            Error::Invalid("this invite is not valid, was used, or has expired".into())
+        })?;
+    let (ceremony, options) = api.passkeys.start_registration(&person, &req.invite)?;
+    Ok(Json(json!({ "ceremony": ceremony, "options": options })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FinishRegistration {
+    ceremony: String,
+    credential: webauthn_rs::prelude::RegisterPublicKeyCredential,
+    #[serde(default)]
+    name: String,
+}
+
+/// Keeps the passkey, uses the invite up and signs the person in.
+async fn finish_registration(
+    State(api): State<Api>,
+    Json(req): Json<FinishRegistration>,
+) -> Answer {
+    let registered = api
+        .passkeys
+        .finish_registration(&req.ceremony, &req.credential)?;
+    let stored = serde_json::to_value(&registered.passkey)
+        .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let (person, passkey_id) =
+        people::add_passkey(&tx, &registered.invite, &req.name, &stored).await?;
+    let session = people::sign_in(&tx, &person, &passkey_id, &stored).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let body = json!({ "person": person, "session": session });
+    Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartSignIn {
+    person_id: String,
+}
+
+async fn start_sign_in(State(api): State<Api>, Json(req): Json<StartSignIn>) -> Answer {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let person = people::get(&**conn, &req.person_id).await?;
+    let mut passkeys = Vec::new();
+    for stored in people::passkeys(&**conn, &person.id).await? {
+        let passkey = serde_json::from_value(stored.credential)
+            .map_err(|e| Error::Invalid(format!("a stored passkey: {e}")))?;
+        passkeys.push((stored.id, passkey));
+    }
+    let (ceremony, options) = api.passkeys.start_sign_in(person, passkeys)?;
+    Ok(Json(json!({ "ceremony": ceremony, "options": options })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FinishSignIn {
+    ceremony: String,
+    credential: webauthn_rs::prelude::PublicKeyCredential,
+}
+
+async fn finish_sign_in(State(api): State<Api>, Json(req): Json<FinishSignIn>) -> Answer {
+    let signed_in = api
+        .passkeys
+        .finish_sign_in(&req.ceremony, &req.credential)?;
+    let stored = serde_json::to_value(&signed_in.passkey)
+        .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let session = people::sign_in(&tx, &signed_in.person, &signed_in.passkey_id, &stored).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let body = json!({ "person": signed_in.person, "session": session });
+    Ok(Json(body).into_response())
+}
+
+/// Ends the session the request presents. A key has no session to end.
+async fn sign_out(State(api): State<Api>, parts: axum::http::HeaderMap) -> Answer {
+    let token = parts
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|t| t.starts_with(people::SESSION_START))
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "unauthenticated",
+                "send the session to end as Authorization: Bearer fs_...",
+            )
+        })?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    people::sign_out(&tx, token).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

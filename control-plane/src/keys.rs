@@ -19,7 +19,14 @@ use crate::audit::{self, Actor, Entry};
 
 /// The scopes a key may carry, as `resource:action`. More come with each
 /// step of RFC 0001.
-pub const SCOPES: &[&str] = &["project:read", "keys:read", "keys:write", "audit:read"];
+pub const SCOPES: &[&str] = &[
+    "project:read",
+    "keys:read",
+    "keys:write",
+    "audit:read",
+    "people:read",
+    "people:write",
+];
 
 /// What every key starts with, so one found in a log or a repository is
 /// recognised as ours.
@@ -303,11 +310,18 @@ pub async fn revoke(
 
 /// `af_` and 32 random bytes as lower-case hex.
 fn new_secret() -> Result<String, Error> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| Error::Invalid(format!("no randomness: {e}")))?;
-    Ok(format!("{KEY_START}{}", audit::hex(&bytes)))
+    token(KEY_START)
 }
 
-fn hash(secret: &str) -> Vec<u8> {
+/// `start` and 32 random bytes as lower-case hex: a key, an invite or a
+/// session, each told apart by how it starts.
+pub(crate) fn token(start: &str) -> Result<String, Error> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| Error::Invalid(format!("no randomness: {e}")))?;
+    Ok(format!("{start}{}", audit::hex(&bytes)))
+}
+
+/// What is kept of a token: its SHA-256.
+pub(crate) fn hash(secret: &str) -> Vec<u8> {
     Sha256::digest(secret.as_bytes()).to_vec()
 }
