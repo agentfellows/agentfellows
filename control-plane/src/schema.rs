@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 10;
+pub const SCHEMA_VERSION: i32 = 11;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,7 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -441,6 +441,70 @@ CREATE TABLE agent_runtime.budgets (
 CREATE UNIQUE INDEX budgets_one_per_scope ON agent_runtime.budgets (project_id, scope, scope_id, period);
 "#;
 
+/// Version 11: escalations (RFC 0004): stuck work, one row per stuck
+/// thing, stepped through a policy's targets; each step it took; and a
+/// project's policies, rules and limits.
+const V11: &str = r#"
+CREATE TABLE agent_runtime.escalation_settings (
+    project_id     uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    -- {"policies": [...], "rules": [...], "default": "<a policy's name>"}
+    policies       jsonb NOT NULL,
+    -- An agent's runs ending in error in a row before it is stuck.
+    errors         smallint NOT NULL DEFAULT 2 CHECK (errors BETWEEN 1 AND 20),
+    -- Hours a proposal may wait before it is stuck.
+    proposal_hours smallint NOT NULL DEFAULT 24 CHECK (proposal_hours BETWEEN 1 AND 720),
+    updated_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE agent_runtime.escalations (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id     uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    kind           text NOT NULL CHECK (length(kind) BETWEEN 1 AND 60),
+    -- What is stuck: an agent, a run, a proposal, or something of the
+    -- application's, by its id.
+    subject_kind   text NOT NULL,
+    subject_id     text NOT NULL,
+    title          text NOT NULL,
+    reason         text NOT NULL,
+    link           text NOT NULL DEFAULT '',
+    -- Whose work it is.
+    group_id       uuid REFERENCES agent_runtime.groups (id),
+    member_id      uuid REFERENCES agent_runtime.members (id),
+    policy         text NOT NULL,
+    -- The step it is at, from 0, and how many times it started again.
+    step           integer NOT NULL DEFAULT 0,
+    round          integer NOT NULL DEFAULT 0,
+    -- When its present target was woken or told; its time to act counts
+    -- from here.
+    step_since     timestamptz NOT NULL DEFAULT now(),
+    -- The policy has no step left; it stays with the last target.
+    exhausted      boolean NOT NULL DEFAULT false,
+    status         text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'ended')),
+    raised_at      timestamptz NOT NULL DEFAULT now(),
+    ended_at       timestamptz,
+    ended_by_kind  text,
+    ended_by_id    text,
+    ended_why      text NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX escalations_one_open ON agent_runtime.escalations (project_id, kind, subject_id)
+    WHERE status = 'open';
+CREATE INDEX escalations_open_since ON agent_runtime.escalations (step_since) WHERE status = 'open';
+
+CREATE TABLE agent_runtime.escalation_steps (
+    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    escalation_id uuid NOT NULL REFERENCES agent_runtime.escalations (id),
+    step          integer NOT NULL,
+    round         integer NOT NULL,
+    -- `woken`, `told` or `skipped`.
+    outcome       text NOT NULL CHECK (outcome IN ('woken', 'told', 'skipped')),
+    target        jsonb NOT NULL,
+    -- Who was woken or told, or why the step was skipped.
+    detail        text NOT NULL,
+    at            timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX escalation_steps_by_escalation ON agent_runtime.escalation_steps (escalation_id, id);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -609,6 +673,8 @@ pub fn grant_sql(role: &str) -> String {
              ON agent_runtime.proposals TO {role};
          GRANT UPDATE (name) ON agent_runtime.projects TO {role};
          GRANT UPDATE (status) ON agent_runtime.members TO {role};
-         GRANT INSERT, UPDATE, DELETE ON agent_runtime.budgets TO {role};"
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.budgets TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.escalation_settings, agent_runtime.escalations TO {role};
+         GRANT INSERT ON agent_runtime.escalation_steps TO {role};"
     )
 }

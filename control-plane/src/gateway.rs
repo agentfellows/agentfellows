@@ -13,7 +13,8 @@
 //! the only program that reads keys, on the run's grant, within the
 //! connector's limits (`connectors`, RFC 0002). A tool that needs approval
 //! is not done: the call waits as a proposal (`proposals`) for a person's
-//! passkey. Library tools come next.
+//! passkey. A library tool, one of the server's own (`library`), is done
+//! here, on the server's records.
 //!
 //! Every call, allowed or not, is in the run's history (`tool_calls`) and
 //! in the audit chain as `tool.called` by the agent, with its size but
@@ -410,6 +411,9 @@ async fn done(
 ) -> Result<Result<Value, String>, Error> {
     match tool.kind.as_str() {
         "webhook" => {}
+        "library" => {
+            return crate::library::call(pool, run, &tool.name, arguments).await;
+        }
         "connector" => {
             let p = Perform {
                 project_id: run.project_id.clone(),

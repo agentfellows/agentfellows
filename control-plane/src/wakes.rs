@@ -202,12 +202,21 @@ impl Gatekeeper {
         let project_id = project_of(&**conn, &shift.agent).await?;
         let agent = agents::get(&**conn, &project_id, &shift.agent).await?;
         let labels = labels_of(shift, &reasons(shift));
-        Ok(
-            match runs::preflight(&**conn, &project_id, &agent, &labels, Utc::now()).await? {
-                None => Decision::Allow,
-                Some(reason) => Decision::Refuse { reason },
-            },
-        )
+        let held = runs::preflight(&**conn, &project_id, &agent, &labels, Utc::now()).await?;
+        drop(conn);
+        Ok(match held {
+            None => Decision::Allow,
+            Some(reason) => {
+                // An escalation this agent was woken for goes on to its next
+                // target at once.
+                let escalations: Vec<String> = reasons(shift)
+                    .into_iter()
+                    .filter_map(|r| r.escalation_id)
+                    .collect();
+                crate::escalations::refused(&self.pool, &escalations, &reason).await?;
+                Decision::Refuse { reason }
+            }
+        })
     }
 }
 

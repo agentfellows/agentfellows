@@ -245,6 +245,7 @@ pub async fn decide(
         },
     )
     .await?;
+    crate::escalations::after_proposal(tx, &person.project_id, &p.id, status).await?;
     Ok(p)
 }
 
@@ -379,11 +380,12 @@ pub async fn expire(pool: &Pool) -> Result<usize, Error> {
                 actor: crate::sessions::system(),
                 action: "proposal.expired".into(),
                 target_kind: "proposal".into(),
-                target_id: id,
+                target_id: id.clone(),
                 data: audit::data(&json!({ "tool": tool })),
             },
         )
         .await?;
+        crate::escalations::after_proposal(&tx, &project, &id, "expired").await?;
     }
     tx.commit().await?;
     Ok(rows.len())

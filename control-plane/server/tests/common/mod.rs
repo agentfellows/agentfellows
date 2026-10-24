@@ -1,7 +1,8 @@
 //! A stand-in for an agent-workspace service: it takes a session, writes
 //! the events a real one would, and ends it. What it does depends on the
 //! task: "spend" replies until the budget is gone, "hang" waits to be
-//! revoked, and anything else replies once and completes.
+//! revoked, "please-crash" replies once and fails, and anything else
+//! replies once and completes.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -197,6 +198,9 @@ async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Va
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
             f.end(&sid, "budget_exhausted");
+        } else if prompt.contains("please-crash") {
+            f.reply(&sid);
+            f.end(&sid, "aborted");
         } else if prompt.contains("hang") {
             f.reply(&sid);
             loop {

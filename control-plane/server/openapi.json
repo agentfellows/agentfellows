@@ -68,6 +68,10 @@
     {
       "name": "notices",
       "description": "What the project's people are told, on each person's own feed, through agent-herald's rules."
+    },
+    {
+      "name": "escalations",
+      "description": "Stuck work, one escalation per stuck thing, stepped through the project's policy to the agents and people who can move it."
     }
   ],
   "paths": {
@@ -3252,6 +3256,503 @@
           }
         }
       }
+    },
+    "/v1/escalations": {
+      "get": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "listEscalations",
+        "summary": "The project's escalations",
+        "description": "Needs the scope `escalations:read`, or a person's session. Newest first; open ones unless `status` says.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "ended"
+              ],
+              "default": "open"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subject_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The escalations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "escalations"
+                  ],
+                  "properties": {
+                    "escalations": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Escalation"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "raiseEscalation",
+        "summary": "Raise one of the application's escalations",
+        "description": "Needs the scope `escalations:write`, or a person's session. Its first step is taken at once: an agent woken, or a person told. One already open for the same kind and subject is answered as it is, `raised` false. Recorded as `escalation.raised` and `escalation.stepped`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Stuck"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Raised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "raised",
+                    "escalation"
+                  ],
+                  "properties": {
+                    "raised": {
+                      "type": "boolean"
+                    },
+                    "escalation": {
+                      "$ref": "#/components/schemas/Escalation"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Already open.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "raised",
+                    "escalation"
+                  ],
+                  "properties": {
+                    "raised": {
+                      "type": "boolean"
+                    },
+                    "escalation": {
+                      "$ref": "#/components/schemas/Escalation"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/escalations/{id}": {
+      "get": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "getEscalation",
+        "summary": "One escalation, with its steps",
+        "description": "Needs the scope `escalations:read`, or a person's session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The escalation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Escalation"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/escalations/{id}/end": {
+      "post": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "endEscalation",
+        "summary": "End an escalation: the work moved",
+        "description": "Needs the scope `escalations:write`, or a person's session. Its notices are cleared. Recorded as `escalation.ended` with why.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "why"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "why": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ended, or already ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Escalation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/escalations/{id}/answer": {
+      "post": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "answerEscalation",
+        "summary": "Answer an escalation as a person",
+        "description": "A person's session only: what they did, or why the work can stay as it is, which ends it. An agent answers with the server's tool `escalation_answer`, only one it was woken for. Recorded as `escalation.answered` and `escalation.ended`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "answer"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "answer": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Answered and ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Escalation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/escalations/{id}/seen": {
+      "post": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "markEscalationSeen",
+        "summary": "Mark an escalation seen",
+        "description": "A person's session only. It ends, and its notices are cleared.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Escalation"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/escalation-policies": {
+      "get": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "getEscalationPolicies",
+        "summary": "The escalation policies and their rules",
+        "description": "Needs the scope `policy:read`, or a person's session. A project that set none has the default: its group's lead for 24 hours, then its people, urgently.",
+        "responses": {
+          "200": {
+            "description": "The policies.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscalationPolicies"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "setEscalationPolicies",
+        "summary": "Replace the escalation policies",
+        "description": "Needs the scope `policy:write`, or a person's session. Checked whole, every problem listed at once. Recorded as `escalation_policies.set`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EscalationPolicies"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscalationPolicies"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/escalation-limits": {
+      "get": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "getEscalationLimits",
+        "summary": "When the server's own kinds are stuck",
+        "description": "Needs the scope `policy:read`, or a person's session. Two errors in a row, and a proposal waiting 24 hours, until set.",
+        "responses": {
+          "200": {
+            "description": "The limits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscalationLimits"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "escalations"
+        ],
+        "operationId": "setEscalationLimits",
+        "summary": "Set the limits",
+        "description": "Needs the scope `policy:write`, or a person's session. Recorded as `escalation_limits.set`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EscalationLimits"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscalationLimits"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3367,7 +3868,9 @@
           "policy:read",
           "policy:write",
           "proposals:read",
-          "connectors:read"
+          "connectors:read",
+          "escalations:read",
+          "escalations:write"
         ]
       },
       "Project": {
@@ -3961,7 +4464,7 @@
               "webhook",
               "library"
             ],
-            "description": "A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite."
+            "description": "A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer`, named by it; its description and schema are the server's."
           },
           "description": {
             "type": "string"
@@ -4846,6 +5349,356 @@
           "key": {
             "type": "string",
             "description": "What the wake answers, such as `story:42:assigned`: a second wake with the same key, before the first is answered, wakes nothing more."
+          }
+        }
+      },
+      "EscalationPolicies": {
+        "type": "object",
+        "required": [
+          "policies",
+          "default"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "policies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "steps"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 10,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "target"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "target": {
+                        "type": "object",
+                        "required": [
+                          "kind"
+                        ],
+                        "description": "`member` (with `member_id`), `group_lead`, `lead_manager`, `grade_at_least` (with `level`), or `person` (with an optional `person_id`, none for the project's people, and `urgent`).",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "member",
+                              "group_lead",
+                              "lead_manager",
+                              "grade_at_least",
+                              "person"
+                            ]
+                          },
+                          "member_id": {
+                            "type": "string"
+                          },
+                          "level": {
+                            "type": "integer"
+                          },
+                          "person_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "urgent": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "act_within_hours": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 720,
+                        "description": "How long the target has to act before the next step; the last step may have none, and keeps it."
+                      }
+                    }
+                  }
+                },
+                "repeats": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10,
+                  "description": "How many times to start again from the first step."
+                }
+              }
+            }
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "policy"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "group_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "policy": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The first rule matching an escalation's kind and group chooses its policy."
+          },
+          "default": {
+            "type": "string",
+            "description": "The policy followed when no rule matches."
+          }
+        }
+      },
+      "EscalationLimits": {
+        "type": "object",
+        "required": [
+          "errors",
+          "proposal_hours"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "errors": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "An agent's runs ending in error in a row before it is stuck."
+          },
+          "proposal_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720,
+            "description": "Hours a proposal may wait before it is stuck."
+          }
+        }
+      },
+      "Stuck": {
+        "type": "object",
+        "required": [
+          "kind",
+          "subject_id",
+          "title",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The application's kind, such as `blocked`; the server raises `errors`, `breaker` and `proposal` itself."
+          },
+          "subject_kind": {
+            "type": "string",
+            "description": "What is stuck, in the application's word; `application` when not given."
+          },
+          "subject_id": {
+            "type": "string",
+            "description": "What is stuck, by id: one open escalation per kind and subject."
+          },
+          "title": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The group whose work it is, whose lead a policy may wake."
+          },
+          "member_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent whose work is stuck, never woken for its own."
+          }
+        }
+      },
+      "Escalation": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "subject_kind",
+          "subject_id",
+          "title",
+          "reason",
+          "link",
+          "group_id",
+          "member_id",
+          "policy",
+          "step",
+          "round",
+          "step_since",
+          "exhausted",
+          "status",
+          "raised_at",
+          "ended_at",
+          "ended_by",
+          "ended_why"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "subject_kind": {
+            "type": "string"
+          },
+          "subject_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "member_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "policy": {
+            "type": "string"
+          },
+          "step": {
+            "type": "integer"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "step_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its present target was woken or told."
+          },
+          "exhausted": {
+            "type": "boolean",
+            "description": "The policy has no step left: it stays with its last target."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "ended"
+            ]
+          },
+          "raised_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ended_by": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ended_why": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "description": "The steps it took, oldest first; when one escalation is read.",
+            "items": {
+              "type": "object",
+              "required": [
+                "step",
+                "round",
+                "outcome",
+                "target",
+                "detail",
+                "at"
+              ],
+              "properties": {
+                "step": {
+                  "type": "integer"
+                },
+                "round": {
+                  "type": "integer"
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "woken",
+                    "told",
+                    "skipped"
+                  ]
+                },
+                "target": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "detail": {
+                  "type": "string",
+                  "description": "Who was woken or told, or why the step was passed over."
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
           }
         }
       }
