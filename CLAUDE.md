@@ -1,6 +1,6 @@
 # AgentFellows
 
-Open-source agent infrastructure, one repository with a product in each folder: `shift/` (agent-shift), `post/` (agent-post), `coffer/` (agent-coffer), `guard/` (agent-guard), `herald/` (agent-herald), `lore/` (agent-lore), `control-plane/` (agentfellows-control-plane, the runtime as a library, with `fella-server` and `fella-broker`), `fella/` (the command line) and `sdk/` (`@agentfellows/sdk`, the TypeScript client of `/v1`, its types generated from `openapi.json`; regenerate them with `pnpm generate` when it changes). Each folder has its own `CLAUDE.md`, with that product's objective and rules: read it before working there. Written for strangers.
+Open-source agent infrastructure, one repository with a product in each folder: `shift/` (agent-shift), `post/` (agent-post), `coffer/` (agent-coffer), `guard/` (agent-guard), `herald/` (agent-herald), `lore/` (agent-lore), `control-plane/` (agentfellows-control-plane, the runtime as a library, with `fella-server` and `fella-broker`), `fella/` (the command line) and `sdk/` (`@agentfellows/sdk`, the TypeScript client of `/v1`, its types generated from `openapi.json`; regenerate them with `pnpm generate` when it changes). `examples/` holds applications built on them, each with its own README: `examples/news-desk/` (RFC 0003) uses the SDK alone, a Node process with no build step and one page. Each folder has its own `CLAUDE.md`, with that product's objective and rules: read it before working there. Written for strangers.
 
 ## Products stay separate
 

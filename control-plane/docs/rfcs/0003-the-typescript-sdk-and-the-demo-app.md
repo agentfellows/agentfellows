@@ -1,6 +1,6 @@
 # RFC 0003: The TypeScript SDK and the demo app
 
-**Status:** Accepted, 2026-10-24, every question answered as recommended, the demo in `examples/`. The first application on the server, as [RFC 0001](0001-server-and-api.md) asks: "one agent, a daily budget, web search, one webhook tool, a proposal and its audit log, built with the SDK from a fresh clone."
+**Status:** Accepted, 2026-10-24, every question answered as recommended, the demo in `examples/`; built on 2026-10-24: [`sdk/`](../../../sdk/) and [`examples/news-desk/`](../../../examples/news-desk/). The first application on the server, as [RFC 0001](0001-server-and-api.md) asks: "one agent, a daily budget, web search, one webhook tool, a proposal and its audit log, built with the SDK from a fresh clone."
 
 ## Summary
 
@@ -25,8 +25,8 @@ Every step of RFC 0001 so far is tested from Rust, against the server. Nothing y
 
 A news desk, in `examples/news-desk/`, built with the SDK alone; `examples/` is where applications built on AgentFellows live, this one first:
 
-- **Ada**, one agent, on the local model agent-workspace serves through Ollama, with a daily budget of $1.
-- **Her tools:** `web.search` (the connector, through Brave), `posts.draft` (the app's webhook tool: it keeps a draft and answers its id) and `posts.publish` (a webhook tool that needs approval: it marks a draft published).
+- **Ada**, one agent, on the local model agent-workspace serves through Ollama, with a daily budget of $1. Built on `qwen3.5:9b`: tried on 2026-10-24, `qwen2.5:7b` answers tool calls with nothing through Ollama, and `qwen3:14b` drafted nothing in three runs, while `qwen3.5:9b` drafted and proposed in about three runs of four.
+- **Her tools:** `web.search` (the connector, through Brave), `posts.draft` (the app's webhook tool: it keeps a draft and answers its id) and `posts.publish` (a webhook tool that needs approval: it marks a draft published). Drafts are kept in a JSON file, so one waiting for approval outlives a restart.
 - **The page**, one HTML file served by the app: ask Ada for a post on a topic, watch her run, see the proposal to publish, approve or decline it with a passkey, and read the project's audit log.
 - **The app:** one Node process in TypeScript, run with Node's own type stripping, no build step and no framework: its webhook endpoints (each call's signature checked), the page, and a few routes the page calls, which use the SDK with the app's API key. Drafts are kept in memory; the demo needs nothing more.
 - **From a fresh clone:** the README's steps, each one command: Postgres, `fella-server migrate`, `init` and `serve`, `fella-broker serve`, agent-workspace in front of Ollama, then `pnpm demo`, which sets up the project's organisation, tools and agent through the API on its first start. The person gives the Brave key on the page once, signed in.
