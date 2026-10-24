@@ -17,7 +17,7 @@ fella-broker serve            # beside it: the only program that reads connector
 - `FELLA_OWNER_DATABASE_URL`: the role that owns the database, for `migrate`, when the server runs as another role. With `FELLA_APP_ROLE`, `migrate` grants that role what the server needs: it reads, adds and revokes, and never deletes or rewrites the audit chain.
 - `FELLA_LISTEN`: the address to answer on, `127.0.0.1:7080` by default.
 - `FELLA_ORIGIN`: where people's pages are served, `http://localhost:7080` by default. A passkey belongs to this origin's host name, and browsers refuse passkeys on a bare IP address.
-- `FELLA_TOOLS_URL`: the tool gateway's address as agent-workspace reaches it, `/v1/tools/mcp` at the origin by default.
+- `FELLA_TOOLS_URL`: the tool service's address as agent-workspace reaches it, which calls `/mcp` under it: `/v1/tools` at the address the server listens on by default.
 - `FELLA_BROKER_SOCKET`: where `fella-broker` listens and the server reaches it, `~/.fella/broker/broker.sock` by default, in a directory only their user may open.
 
 `fella-broker serve` keeps the keys and does connector actions (RFC 0002). It uses `FELLA_DATABASE_URL` too, for grants and the record of each use, and `FELLA_SECRETS_STORE` says where the keys are: `file` (the default, `FELLA_SECRETS_FILE`, `~/.config/fella/secrets`, mode 600), `keychain` on macOS (`FELLA_KEYCHAIN_SERVICE`, `fella`), or `google` (`FELLA_GOOGLE_PROJECT`, signed in as Google's own tools find it). It refuses to start with a file others can reach or a store it cannot list. On a Mac, macOS asks once, at its first read after each build, whether it may use the Keychain item; the server itself is never allowed.

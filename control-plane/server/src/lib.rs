@@ -60,8 +60,9 @@ pub struct Api {
     /// Where the keys of agent-workspace's services are read, by the name
     /// each provider profile gives.
     pub keys: KeyLookup,
-    /// The tool gateway's address as agent-workspace reaches it; by default
-    /// `/v1/tools/mcp` at the origin.
+    /// The tool service's address as agent-workspace reaches it, which
+    /// calls `/mcp` under it: `serve` sets it to `/v1/tools` where the
+    /// server listens.
     pub tools_url: String,
     /// The client webhook tools are called with.
     pub http: reqwest::Client,
@@ -102,7 +103,7 @@ impl Api {
             passkeys,
             counters: Arc::new(Counters::default()),
             keys,
-            tools_url: format!("{}/v1/tools/mcp", origin.trim_end_matches('/')),
+            tools_url: format!("{}/v1/tools", origin.trim_end_matches('/')),
             http: reqwest::Client::new(),
             broker: runtime::broker::Client::new(runtime::broker::default_socket()?)?,
         })

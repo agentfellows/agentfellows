@@ -137,10 +137,12 @@ async fn serve() -> Result<(), String> {
     )
     .await?;
     let mut api = api;
-    if let Some(url) = var("FELLA_TOOLS_URL") {
-        api.tools_url = url;
-    }
     let listen = var("FELLA_LISTEN").unwrap_or("127.0.0.1:7080".into());
+    // agent-workspace reaches the gateway on this machine, where the server
+    // listens; the origin is where people's pages are, which may be an
+    // application's own address.
+    // agent-workspace calls `/mcp` under the service's address.
+    api.tools_url = var("FELLA_TOOLS_URL").unwrap_or(format!("http://{listen}/v1/tools"));
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| format!("listening on {listen}: {e}"))?;

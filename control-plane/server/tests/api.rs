@@ -116,7 +116,7 @@ async fn start_with_broker(brave: &str) -> Started {
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = format!("http://{}", listener.local_addr().unwrap());
-    api.tools_url = format!("{addr}/v1/tools/mcp");
+    api.tools_url = format!("{addr}/v1/tools");
     api.broker = runtime::broker::Client::new(&socket).unwrap();
     tokio::spawn(agentfellows_server::run_worker(
         api.clone(),
@@ -1379,7 +1379,8 @@ async fn drafting_app(secret: String) -> (String, Arc<AtomicU64>) {
     (format!("{addr}/draft"), done)
 }
 
-/// One MCP message to the gateway, as agent-workspace sends it.
+/// One MCP message to the gateway, as agent-workspace sends it: to `/mcp`
+/// under the tool service's address.
 async fn mcp(
     url: &str,
     token: &str,
@@ -1388,7 +1389,7 @@ async fn mcp(
     params: Value,
 ) -> (StatusCode, Value) {
     let r = http()
-        .post(url)
+        .post(format!("{url}/mcp"))
         .bearer_auth(token)
         .header(runtime::gateway::SESSION_HEADER, session)
         .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
@@ -1487,7 +1488,7 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
         service["url"].as_str().unwrap(),
         service["token"].as_str().unwrap(),
     );
-    assert_eq!(url, format!("{addr}/v1/tools/mcp"));
+    assert_eq!(url, format!("{addr}/v1/tools"), "agent-workspace adds /mcp");
     assert!(token.starts_with("ft_"));
 
     // Only the run's own token, from its own session.
