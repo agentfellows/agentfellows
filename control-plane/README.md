@@ -2,7 +2,7 @@
 
 The runtime of an agent system, as a Rust library an application builds on: the records and rules every system that runs AI agents for people needs, so each application does not write them again.
 
-**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles, compute tiers, the server's own schema with its projects, API keys and people, the organisation, agents' settings, runs, the tool gateway, proposals and connectors are built and tested; the server, [`fella-server`](server/) with its broker `fella-broker` and its Rust client [`agentfellows-client`](client/), follows [RFC 0001](docs/rfcs/0001-server-and-api.md) and [RFC 0002](docs/rfcs/0002-connectors-and-the-broker.md). Escalation policies and templates come next, one part at a time. The API will change before v0.1.0, and it is not published.
+**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles, compute tiers, the server's own schema with its projects, API keys and people, the organisation, agents' settings, runs with labels and budgets, the tool gateway, proposals, connectors, notices through agent-herald, wakes through agent-shift and escalation policies are built and tested; the server, [`fella-server`](server/) with its broker `fella-broker` and its Rust client [`agentfellows-client`](client/), follows [RFC 0001](docs/rfcs/0001-server-and-api.md), [RFC 0002](docs/rfcs/0002-connectors-and-the-broker.md) and [RFC 0004](docs/rfcs/0004-escalation-policies.md). Templates and trackers come next, one part at a time. The API will change before v0.1.0, and it is not published.
 
 ## The audit log
 
