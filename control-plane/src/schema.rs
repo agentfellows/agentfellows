@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 5;
+pub const SCHEMA_VERSION: i32 = 6;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,7 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -261,6 +261,72 @@ CREATE TABLE agent_runtime.idempotency_keys (
 );
 "#;
 
+/// Version 6: runs and holds (RFC 0001, step 3): a run is recorded when it
+/// is asked for, and a hold is a reason runs may not start, as data. The
+/// ledger has the shape the `ledger` module writes; an agent with no group
+/// has no `department_id`.
+const V6: &str = r#"
+CREATE TABLE agent_runtime.holds (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id   uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    -- stop_all: the kill switch; draining: an update; paused: one group.
+    kind         text NOT NULL CHECK (kind IN ('stop_all', 'draining', 'paused')),
+    group_id     uuid REFERENCES agent_runtime.groups (id),
+    reason       text NOT NULL DEFAULT '',
+    set_at       timestamptz NOT NULL DEFAULT now(),
+    set_by_kind  text NOT NULL,
+    set_by_id    text NOT NULL,
+    cleared_at   timestamptz,
+    CHECK ((kind = 'paused') = (group_id IS NOT NULL))
+);
+CREATE INDEX holds_in_force ON agent_runtime.holds (project_id) WHERE cleared_at IS NULL;
+
+CREATE TABLE agent_runtime.runs (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    member_id       uuid NOT NULL REFERENCES agent_runtime.members (id),
+    revision        integer,
+    task            text NOT NULL,
+    -- queued: waiting for its session; running; ended, with an outcome.
+    status          text NOT NULL CHECK (status IN ('queued', 'running', 'ended')),
+    outcome         text CHECK (outcome IN ('done', 'error', 'stopped', 'refused', 'breaker')),
+    reason          text NOT NULL DEFAULT '',
+    budget_usd      double precision NOT NULL DEFAULT 0,
+    model           text,
+    profile_id      uuid,
+    harness         text,
+    session_id      text,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by_kind text NOT NULL,
+    created_by_id   text NOT NULL,
+    started_at      timestamptz,
+    ended_at        timestamptz,
+    CHECK ((status = 'ended') = (outcome IS NOT NULL))
+);
+CREATE INDEX runs_by_member ON agent_runtime.runs (member_id, created_at);
+CREATE INDEX runs_unfinished ON agent_runtime.runs (project_id) WHERE status <> 'ended';
+
+CREATE TABLE agent_runtime.ledger_entries (
+    company_id         uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    session_id         text NOT NULL,
+    seq                bigint NOT NULL,
+    run_id             uuid NOT NULL REFERENCES agent_runtime.runs (id),
+    agent_id           uuid NOT NULL REFERENCES agent_runtime.members (id),
+    department_id      uuid,
+    model              text NOT NULL,
+    input_tokens       bigint NOT NULL,
+    output_tokens      bigint NOT NULL,
+    cache_read_tokens  bigint NOT NULL,
+    cache_write_tokens bigint NOT NULL,
+    cost_usd           numeric(18, 9) NOT NULL,
+    notional           boolean NOT NULL DEFAULT false,
+    price_unknown      boolean NOT NULL DEFAULT false,
+    occurred_at        timestamptz NOT NULL,
+    PRIMARY KEY (run_id, seq)
+);
+CREATE INDEX ledger_by_agent_time ON agent_runtime.ledger_entries (agent_id, occurred_at);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -417,6 +483,9 @@ pub fn grant_sql(role: &str) -> String {
              agent_runtime.agent_revisions TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.compute_tiers TO {role};
          GRANT INSERT ON agent_runtime.idempotency_keys TO {role};
+         GRANT INSERT ON agent_runtime.holds, agent_runtime.runs, agent_runtime.ledger_entries TO {role};
+         GRANT UPDATE (cleared_at) ON agent_runtime.holds TO {role};
+         GRANT UPDATE (status, outcome, reason, session_id, started_at, ended_at) ON agent_runtime.runs TO {role};
          GRANT UPDATE (name) ON agent_runtime.projects TO {role};"
     )
 }

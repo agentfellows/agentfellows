@@ -1,0 +1,353 @@
+//! Runs and holds: a run asked for is queued or refused with the first
+//! hold's sentence; the kill switch stops every run; one run stops alone.
+
+mod common;
+
+use agentfellows_control_plane::agents::{self, Settings, Tool};
+use agentfellows_control_plane::audit::{self, Actor};
+use agentfellows_control_plane::keys;
+use agentfellows_control_plane::org::{self, GradeInput, GroupInput, Place};
+use agentfellows_control_plane::profiles::{self, KIND_COMPATIBLE, Profile};
+use agentfellows_control_plane::runs::{self, NewHold};
+use agentfellows_control_plane::tiers::{self, Tier};
+use common::{connect, fresh_runtime_db, pool};
+use tokio_postgres::Client;
+
+struct Desk {
+    url: String,
+    project: String,
+    agent: String,
+    team: String,
+    parent: String,
+    grade: String,
+}
+
+/// A project with a tier T1, a group inside another, a grade capped at
+/// T1, and an agent in the inner group with settings on T1.
+async fn desk() -> Desk {
+    let url = fresh_runtime_db().await;
+    let mut c = connect(&url).await;
+    let owner = Actor::owner();
+    let tx = c.transaction().await.unwrap();
+    let project = keys::create_project(&tx, &owner, "Desk").await.unwrap().id;
+    agents::add_tool(
+        &tx,
+        &owner,
+        &project,
+        Tool {
+            name: "posts.draft".into(),
+            kind: "webhook".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let parent = org::put_group(
+        &tx,
+        &owner,
+        &project,
+        None,
+        GroupInput {
+            name: "Marketing".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    let team = org::put_group(
+        &tx,
+        &owner,
+        &project,
+        None,
+        GroupInput {
+            name: "Social".into(),
+            parent_id: Some(parent.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    let grade = org::put_grade(
+        &tx,
+        &owner,
+        &project,
+        None,
+        GradeInput {
+            slug: "specialist".into(),
+            name: "Specialist".into(),
+            level: 1,
+            max_tier: Some(1),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    let agent = org::add_member(
+        &tx,
+        &owner,
+        &project,
+        "agent",
+        None,
+        Place {
+            name: "Ben".into(),
+            group_id: Some(team.clone()),
+            grade_id: Some(grade.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    let profile = profiles::Store::new(pool(&url))
+        .create(
+            &owner,
+            &project,
+            Profile {
+                name: "Local".into(),
+                kind: KIND_COMPATIBLE.into(),
+                service_url: "http://127.0.0.1:7171".into(),
+                key_env: "AW_LOCAL_KEY".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    tiers::Store::new(pool(&url))
+        .set(
+            &owner,
+            &project,
+            1,
+            Some(Tier {
+                model: "qwen2.5:7b".into(),
+                profile_id: profile.id,
+                harness: "pi".into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    let tx = c.transaction().await.unwrap();
+    agents::revise(
+        &tx,
+        &owner,
+        &project,
+        &agent,
+        Settings {
+            instructions: "Draft posts.".into(),
+            tier: Some(1),
+            daily_budget_usd: 1.0,
+            runs_per_day: 3,
+            tools: Some(vec!["posts.draft".into()]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    Desk {
+        url,
+        project,
+        agent,
+        team,
+        parent,
+        grade,
+    }
+}
+
+async fn ask(c: &mut Client, d: &Desk) -> runs::Run {
+    let tx = c.transaction().await.unwrap();
+    let run = runs::request(
+        &tx,
+        &Actor::owner(),
+        &d.project,
+        &d.agent,
+        "Draft a post about the release.",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    run
+}
+
+async fn hold(c: &mut Client, d: &Desk, kind: &str, group: Option<&str>) -> String {
+    let tx = c.transaction().await.unwrap();
+    let h = runs::set_hold(
+        &tx,
+        &Actor::owner(),
+        &d.project,
+        NewHold {
+            kind: kind.into(),
+            group_id: group.map(String::from),
+            reason: "a test".into(),
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    h.id
+}
+
+async fn clear(c: &mut Client, d: &Desk, id: &str) {
+    let tx = c.transaction().await.unwrap();
+    runs::clear_hold(&tx, &Actor::owner(), &d.project, id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_run_waits_for_its_session_with_its_model_and_revision() {
+    let d = desk().await;
+    let mut c = connect(&d.url).await;
+    let run = ask(&mut c, &d).await;
+    assert_eq!(
+        (run.status.as_str(), run.outcome.as_deref()),
+        ("queued", None)
+    );
+    assert_eq!(run.revision, Some(1));
+    assert_eq!(run.model.as_deref(), Some("qwen2.5:7b"), "the tier's model");
+    assert_eq!(run.harness.as_deref(), Some("pi"));
+    assert_eq!(
+        runs::list(&c, &d.project, Some(&d.agent), 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn each_hold_refuses_with_its_sentence() {
+    let d = desk().await;
+    let mut c = connect(&d.url).await;
+    let refused = |run: runs::Run| {
+        assert_eq!(run.outcome.as_deref(), Some("refused"), "{run:?}");
+        run.reason
+    };
+
+    let h = hold(&mut c, &d, "draining", None).await;
+    assert!(refused(ask(&mut c, &d).await).contains("the project is updating"));
+    clear(&mut c, &d, &h).await;
+
+    // A group above the agent's, paused, holds it too.
+    let h = hold(&mut c, &d, "paused", Some(&d.parent)).await;
+    assert!(refused(ask(&mut c, &d).await).contains("Marketing is paused: Ben starts no run"));
+    clear(&mut c, &d, &h).await;
+    let h = hold(&mut c, &d, "paused", Some(&d.team)).await;
+    assert!(refused(ask(&mut c, &d).await).contains("Social is paused"));
+    clear(&mut c, &d, &h).await;
+
+    // Three a day; the refused ones above do not count.
+    for _ in 0..3 {
+        assert_eq!(ask(&mut c, &d).await.status, "queued");
+    }
+    assert!(refused(ask(&mut c, &d).await).contains("Ben has started its 3 runs for today"));
+}
+
+#[tokio::test]
+async fn spending_the_day_and_a_lowered_grade_hold_runs() {
+    let d = desk().await;
+    let mut c = connect(&d.url).await;
+    let run = ask(&mut c, &d).await;
+    c.execute(
+        "INSERT INTO agent_runtime.ledger_entries (company_id, session_id, seq, run_id, agent_id, model,
+             input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, occurred_at)
+         VALUES ($1::text::uuid, 's', 1, $2::text::uuid, $3::text::uuid, 'm', 1, 1, 0, 0, 1.0, now())",
+        &[&d.project, &run.id, &d.agent],
+    )
+    .await
+    .unwrap();
+    let spent = ask(&mut c, &d).await;
+    assert!(
+        spent.reason.contains("Ben has spent its $1 for today"),
+        "{spent:?}"
+    );
+
+    // A fresh desk, whose grade is lowered after the agent was set up.
+    let d = desk().await;
+    let mut c = connect(&d.url).await;
+    let tx = c.transaction().await.unwrap();
+    org::put_grade(
+        &tx,
+        &Actor::owner(),
+        &d.project,
+        Some(&d.grade),
+        GradeInput {
+            slug: "specialist".into(),
+            name: "Specialist".into(),
+            level: 1,
+            max_tier: Some(0),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let lowered = ask(&mut c, &d).await;
+    assert!(
+        lowered
+            .reason
+            .contains("settings are no longer allowed: Specialist may use tiers up to T0"),
+        "{lowered:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_kill_switch_stops_every_run_and_one_run_stops_alone() {
+    let d = desk().await;
+    let mut c = connect(&d.url).await;
+    let first = ask(&mut c, &d).await;
+    let second = ask(&mut c, &d).await;
+
+    let tx = c.transaction().await.unwrap();
+    let stopped = runs::stop(&tx, &Actor::owner(), &d.project, &first.id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(stopped.outcome.as_deref(), Some("stopped"));
+    assert_eq!(
+        runs::get(&c, &d.project, &second.id).await.unwrap().status,
+        "queued",
+        "only the one"
+    );
+
+    let kill = hold(&mut c, &d, "stop_all", None).await;
+    let second = runs::get(&c, &d.project, &second.id).await.unwrap();
+    assert_eq!(
+        (second.outcome.as_deref(), second.reason.as_str()),
+        (Some("stopped"), "the kill switch was set")
+    );
+    assert!(
+        ask(&mut c, &d)
+            .await
+            .reason
+            .contains("the kill switch is on")
+    );
+    clear(&mut c, &d, &kill).await;
+    assert_eq!(
+        ask(&mut c, &d).await.status,
+        "queued",
+        "runs start again once cleared"
+    );
+
+    let actions: Vec<String> = audit::list(&c, &d.project, 0, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .collect();
+    for a in [
+        "run.requested",
+        "run.stopped",
+        "run.refused",
+        "hold.set",
+        "hold.cleared",
+    ] {
+        assert!(actions.iter().any(|x| x == a), "{a}: {actions:?}");
+    }
+    assert!(audit::verify(&c, &d.project).await.unwrap().ok);
+}

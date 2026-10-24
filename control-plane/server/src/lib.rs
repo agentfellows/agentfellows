@@ -35,6 +35,7 @@ use runtime::keys::{self, Key};
 use runtime::org::{self, GradeInput, GroupInput, Place, RoleInput};
 use runtime::people::{self, Person};
 use runtime::profiles::{self, Profile};
+use runtime::runs::{self, NewHold};
 use runtime::tiers::{self, Tier};
 use runtime::{Error, schema};
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,9 @@ pub struct Counters {
     pub failed: AtomicU64,
     /// Answers replayed from an idempotency key.
     pub replayed: AtomicU64,
+    /// Runs asked for, and of them those a hold refused.
+    pub runs_requested: AtomicU64,
+    pub runs_refused: AtomicU64,
 }
 
 impl Api {
@@ -137,6 +141,11 @@ pub fn router(api: Api) -> Router {
         .route("/v1/agents/{id}/settings", put(revise_agent))
         .route("/v1/agents/{id}/revisions", get(agent_revisions))
         .route("/v1/agents/{id}/restore", post(restore_agent))
+        .route("/v1/runs", get(list_runs).post(request_run))
+        .route("/v1/runs/{id}", get(get_run))
+        .route("/v1/runs/{id}/stop", post(stop_run))
+        .route("/v1/holds", get(list_holds).post(set_hold))
+        .route("/v1/holds/{id}", delete(clear_hold))
         .layer(middleware::from_fn_with_state(api.clone(), request_id))
         .with_state(api)
 }
@@ -364,6 +373,16 @@ async fn metrics(State(api): State<Api>) -> Response {
             "fella_replayed_total",
             "Requests answered from an idempotency key.",
             &c.replayed,
+        ),
+        (
+            "fella_runs_requested_total",
+            "Runs asked for.",
+            &c.runs_requested,
+        ),
+        (
+            "fella_runs_refused_total",
+            "Runs a hold refused.",
+            &c.runs_refused,
         ),
     ] {
         text.push_str(&format!(
@@ -1049,4 +1068,104 @@ async fn restore_agent(
         .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(answer)
+}
+
+// Runs and holds (RFC 0001, step 3).
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RunRequest {
+    agent_id: String,
+    task: String,
+}
+
+/// Asks for a run: queued for its session, or ended as refused with the
+/// first hold's sentence. Either way the run is recorded and answered.
+async fn request_run(
+    State(api): State<Api>,
+    caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
+    Json(req): Json<RunRequest>,
+) -> Answer {
+    caller.needs("runs:start")?;
+    let once = Once::new(&headers, "POST", &uri, &req);
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
+    let run = runs::request(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        &req.agent_id,
+        &req.task,
+    )
+    .await?;
+    let answer = once
+        .keep(&tx, caller.project_id(), StatusCode::CREATED, &run)
+        .await?;
+    tx.commit().await.map_err(Error::from)?;
+    api.counters.runs_requested.fetch_add(1, Ordering::Relaxed);
+    if run.outcome.as_deref() == Some("refused") {
+        api.counters.runs_refused.fetch_add(1, Ordering::Relaxed);
+    }
+    Ok(answer)
+}
+
+#[derive(Deserialize)]
+struct RunsQuery {
+    agent_id: Option<String>,
+    limit: Option<i64>,
+}
+
+async fn list_runs(State(api): State<Api>, caller: Caller, Query(q): Query<RunsQuery>) -> Answer {
+    caller.needs("runs:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    let list = runs::list(&**conn, caller.project_id(), q.agent_id.as_deref(), limit).await?;
+    Ok(Json(json!({ "runs": list })).into_response())
+}
+
+async fn get_run(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("runs:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    Ok(Json(runs::get(&**conn, caller.project_id(), &id).await?).into_response())
+}
+
+async fn stop_run(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("runs:stop")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let run = runs::stop(&tx, &caller.actor(), caller.project_id(), &id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(run).into_response())
+}
+
+async fn list_holds(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("holds:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = runs::holds(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "holds": list })).into_response())
+}
+
+/// Sets a hold. The kill switch, `stop_all`, also stops every run not yet
+/// ended, in the same transaction.
+async fn set_hold(State(api): State<Api>, caller: Caller, Json(req): Json<NewHold>) -> Answer {
+    caller.needs("holds:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let hold = runs::set_hold(&tx, &caller.actor(), caller.project_id(), req).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(hold)).into_response())
+}
+
+async fn clear_hold(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("holds:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    runs::clear_hold(&tx, &caller.actor(), caller.project_id(), &id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

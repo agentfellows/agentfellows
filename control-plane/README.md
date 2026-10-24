@@ -157,6 +157,12 @@ The server's schema has its own `provider_profiles` and `compute_tiers`, in the 
 
 `idempotency` keeps a creating request's key, a fingerprint of the request and its answer, in the transaction that did the work: `begin` gives the first answer to a retry (waiting on a request still at work with the same key) and `finish` keeps the answer. The same key with another request is refused.
 
+## Runs and holds
+
+`runs` records a run when it is asked for and checks every hold before anything starts, in a fixed order; the first that holds is the run's reason, a sentence a person can read: the kill switch, the project updating, the agent's group or a group above it paused, the agent's runs for today, its money for today, and its settings checked again against its grade as it is now. A run that passes waits as `queued` for its session; a held one ends as `refused` with its reason. Either way it is in the audit chain.
+
+A hold is data: `stop_all` (the kill switch, which also stops every run not yet ended in the same transaction), `draining` (an update) or `paused` (one group and those inside it), each set and cleared on the record. `stop` ends one run and leaves its agent as it is.
+
 ## Developing
 
 ```sh

@@ -4,7 +4,7 @@
     "title": "fella-server",
     "version": "0.0.0",
     "summary": "An agent system's runtime behind one HTTP API.",
-    "description": "The first step of RFC 0001: the project, the application's API keys with their scopes, the people who sign in with passkeys, the organisation (grades, roles, groups and members, the rules over its tree checked in every change), agents' versioned settings checked against the project's tool catalog, profiles, tiers and the agent's grade, and the project's audit chain. A request presents a key (`Bearer af_...`), which may do what its scopes allow, or a person's session (`Bearer fs_...`), which may do everything in its project. Every answer carries an `X-Request-Id` header: the request's own when it sent a sensible one, otherwise a new one. `/v1` only gains fields and endpoints; removing one takes `/v2`.",
+    "description": "The first step of RFC 0001: the project, the application's API keys with their scopes, the people who sign in with passkeys, the organisation (grades, roles, groups and members, the rules over its tree checked in every change), agents' versioned settings checked against the project's tool catalog, profiles, tiers and the agent's grade, runs with the holds pre-flight checks, and the project's audit chain. A request presents a key (`Bearer af_...`), which may do what its scopes allow, or a person's session (`Bearer fs_...`), which may do everything in its project. Every answer carries an `X-Request-Id` header: the request's own when it sent a sensible one, otherwise a new one. `/v1` only gains fields and endpoints; removing one takes `/v2`.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -48,6 +48,10 @@
     {
       "name": "agents",
       "description": "Agents' settings, and what they are checked against: the tool catalog, provider profiles and compute tiers."
+    },
+    {
+      "name": "runs",
+      "description": "Runs, and the holds that keep them from starting."
     }
   ],
   "paths": {
@@ -1812,6 +1816,328 @@
           }
         }
       }
+    },
+    "/v1/runs": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "listRuns",
+        "summary": "The project's runs, newest first",
+        "description": "Needs the scope `runs:read`, or a person's session.",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "runs"
+                  ],
+                  "properties": {
+                    "runs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Run"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "requestRun",
+        "summary": "Ask for a run",
+        "description": "Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, and the agent's settings against its grade now. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. Recorded as `run.requested`, and `run.refused` when held.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "agent_id",
+                  "task"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "agent_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "getRun",
+        "summary": "One run",
+        "description": "Needs the scope `runs:read`, or a person's session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}/stop": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "stopRun",
+        "summary": "Stop one run, leaving its agent as it is",
+        "description": "Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/holds": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "listHolds",
+        "summary": "The holds in force",
+        "description": "Needs the scope `holds:read`, or a person's session.",
+        "responses": {
+          "200": {
+            "description": "The holds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "holds"
+                  ],
+                  "properties": {
+                    "holds": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Hold"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "setHold",
+        "summary": "Set a hold",
+        "description": "Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.stopped` for each run it stops.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewHold"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The hold.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hold"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/holds/{id}": {
+      "delete": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "clearHold",
+        "summary": "Clear a hold",
+        "description": "Needs the scope `holds:write`, or a person's session. Recorded as `hold.cleared`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cleared."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1918,7 +2244,12 @@
           "org:read",
           "org:write",
           "agents:read",
-          "agents:write"
+          "agents:write",
+          "runs:read",
+          "runs:start",
+          "runs:stop",
+          "holds:read",
+          "holds:write"
         ]
       },
       "Project": {
@@ -2724,6 +3055,195 @@
                 "type": "string"
               }
             }
+          }
+        }
+      },
+      "Run": {
+        "type": "object",
+        "required": [
+          "id",
+          "agent_id",
+          "task",
+          "status",
+          "outcome",
+          "reason",
+          "budget_usd",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The agent's settings revision the run uses."
+          },
+          "task": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "ended"
+            ],
+            "description": "queued: waiting for its session."
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "done",
+              "error",
+              "stopped",
+              "refused",
+              "breaker",
+              null
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it was refused or stopped, in words."
+          },
+          "budget_usd": {
+            "type": "number"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profile_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harness": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "Hold": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "group_id",
+          "reason",
+          "set_at",
+          "set_by"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "stop_all",
+              "draining",
+              "paused"
+            ]
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "set_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "set_by": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "NewHold": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "stop_all",
+              "draining",
+              "paused"
+            ],
+            "description": "stop_all is the kill switch: it also stops every run not yet ended."
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The group to pause, with its subgroups; for paused only."
+          },
+          "reason": {
+            "type": "string"
           }
         }
       }

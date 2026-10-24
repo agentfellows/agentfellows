@@ -2,7 +2,7 @@
 
 An agent system's runtime behind one HTTP API at `/v1`, for any application: [RFC 0001](../docs/rfcs/0001-server-and-api.md).
 
-**Status:** steps 1 and 2 of RFC 0001 are built: the project, the application's API keys with their scopes, people who sign in with passkeys, the organisation, agents' settings, and the project's audit chain. The API will change before v0.1.0, and it is not published.
+**Status:** steps 1 and 2 of RFC 0001 are built, and step 3 has begun with runs and holds; a run's session comes next: the project, the application's API keys with their scopes, people who sign in with passkeys, the organisation, agents' settings, and the project's audit chain. The API will change before v0.1.0, and it is not published.
 
 ## Running it
 
@@ -30,6 +30,7 @@ curl -H "Authorization: Bearer $AF_KEY" http://127.0.0.1:7080/v1/audit/verify
 - **People:** a key with `people:write` invites a person (`POST /v1/people`), and gets a one-time invite, `fi_...`, valid for 24 hours and never shown again. With it the person registers a passkey (`/v1/passkeys/register/start` and `/finish`, the browser's `navigator.credentials.create` between them) and is signed in. Later they sign in with the passkey (`/v1/passkeys/sign-in/start` and `/finish`). A session, `fs_...`, lasts 12 hours, is sent as `Bearer` like a key, may do everything in its project, and ends at once with `POST /v1/sign-out`. Invites and sessions are kept only as hashes; a passkey is kept as its public key and counter. A ceremony's state is kept in memory for five minutes between its steps.
 - **The organisation:** `/v1/grades`, `/v1/roles`, `/v1/groups` and `/v1/members`, each listed, made with `POST` and replaced with `PUT /{id}`, with the scopes `org:read` and `org:write`. Every change checks the rules over the whole tree and is refused with every problem it would cause.
 - **Agents:** `/v1/tools` (the catalog), `/v1/profiles`, `/v1/tiers` and `PUT /v1/tiers/{tier}`, and for an agent member `GET /v1/agents/{id}`, `PUT /v1/agents/{id}/settings` (a new revision, checked against the catalog, the project and the agent's grade), `GET /v1/agents/{id}/revisions` and `POST /v1/agents/{id}/restore`, with `agents:read` and `agents:write`.
+- **Runs:** `POST /v1/runs` asks for one (`runs:start`), answered with the run queued or refused with the first hold's sentence; `GET /v1/runs`, `GET /v1/runs/{id}` (`runs:read`); `POST /v1/runs/{id}/stop` (`runs:stop`). **Holds:** `GET /v1/holds`, `POST /v1/holds`, `DELETE /v1/holds/{id}` (`holds:read`, `holds:write`); `stop_all` is the kill switch.
 - **Errors:** `{"error": {"code": "...", "message": "..."}}`, the code one of `invalid`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `internal`.
 - **The audit chain:** every change is recorded as the key that made it (`"actor": {"kind": "key", "id": ...}`); `GET /v1/audit` pages it newest first, `GET /v1/audit/verify` recomputes it.
 - **Idempotency keys:** a creating request may send `Idempotency-Key: <any string>`. The same key with the same request is answered with the first answer, without the work done twice, even when the retries arrive together; the same key with another request is refused. The key is kept in the transaction that did the work. Making a key and inviting a person take none: their answers hold a secret shown once, which is never kept.
