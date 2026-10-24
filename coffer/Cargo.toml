@@ -10,7 +10,7 @@ publish = false # until v0.1.0
 [dependencies]
 # `fs` reads the file store without blocking the runtime; `sync` guards the
 # Google store's cached token.
-tokio = { version = "1", features = ["fs", "sync"] }
+tokio = { version = "1", features = ["fs", "io-util", "sync"] }
 tokio-postgres = "0.7"
 deadpool-postgres = "0.14"
 # The Google Cloud Secret Manager store, only with the `google` feature.

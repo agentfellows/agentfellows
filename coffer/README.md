@@ -25,7 +25,7 @@ The agent does not need the key. It needs the action the key allows.
 
 ## What it does
 
-- **Stores hold secrets at rest.** agent-coffer reads through a `Store` trait and never writes a secret.
+- **Stores hold secrets at rest.** agent-coffer reads through a `Store` trait; the broker never writes a secret, and the file and Keychain stores can put one for the application (ADR 0005, ADR 0007).
 - **Grants:** one holder (a run of an agent, chosen by you), one secret, one tool, one purpose, at most an hour.
 - **Redeem at the moment of use,** in your tool code, outside the agent. The secret comes back as a `Secret` that cannot be printed, cloned or serialised by accident, and is overwritten when dropped.
 - **Revoke** one grant, everything one holder held, or everything at once.
@@ -34,7 +34,7 @@ The agent does not need the key. It needs the action the key allows.
 ## What it does not do
 
 - It does not decide whether an action is wise. Approving risky actions is your application's job.
-- It does not store secrets. People put them in the store with the store's own tools.
+- It does not store secrets. People put them in the store, with its own tools or through the application, which puts them with the file or Keychain store.
 - It does not protect a secret after your tool code has it. Keep that code small.
 
 ## Stores

@@ -6,7 +6,7 @@ Credentials for AI agents that never hold them: a Rust library where a secret st
 
 Be the layer people building agent systems reach for instead of putting API keys in an agent's environment.
 
-- **A broker, not a vault** (ADR 0002). Stores hold secrets at rest behind the `Store` trait; the broker never writes a secret. A store whose access list names the writer, the Keychain, can put one for the application (ADR 0005).
+- **A broker, not a vault** (ADR 0002). Stores hold secrets at rest behind the `Store` trait; the broker never writes a secret. The Keychain (ADR 0005) and the file (ADR 0007) can put one for the application.
 - **No application concepts.** A holder is an opaque identifier chosen by the application. agent-coffer does not know what a run, an agent or an approval is.
 - **A library first,** on the application's database.
 - **Never leak a value.** No error, `Debug` output or log line may contain a secret's value. Tests check this.

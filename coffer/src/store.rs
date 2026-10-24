@@ -4,8 +4,8 @@ use crate::{Error, Secret};
 
 /// A place that holds secrets at rest and reads one by name.
 ///
-/// agent-coffer never writes secrets: people put them in the store with the
-/// store's own tools, and a store reads them. An application plugs in the
+/// The trait only reads: people put secrets in a store, with the store's
+/// own tools or, for the file and the Keychain, its `put`. An application plugs in the
 /// store it uses: [`crate::FileStore`] now, managed stores later.
 ///
 /// `read` returns `impl Future + Send`, which is how a trait says "an async

@@ -102,3 +102,63 @@ fn a_secret_hides_its_value() {
     assert_eq!(format!("{s:?}"), "Secret(hidden)");
     assert_eq!(s.expose(), "hunter2");
 }
+
+#[tokio::test]
+async fn puts_and_removes_one_line_and_keeps_the_rest() {
+    let path = file(GOOD, 0o600);
+    let store = FileStore::new(&path);
+    store
+        .put("search-api-key", &Secret::new("sk-456".to_string()))
+        .await
+        .unwrap();
+    store
+        .put("new_key", &Secret::new("v1".to_string()))
+        .await
+        .unwrap();
+    assert_eq!(
+        store.read("search-api-key").await.unwrap().expose(),
+        "sk-456"
+    );
+    assert_eq!(store.read("new_key").await.unwrap().expose(), "v1");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("# for the support desk\n"), "{text}");
+    assert!(text.contains("mailbox_password = s3cret=with=equals"));
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+
+    store.remove("search-api-key").await.unwrap();
+    store.remove("never-there").await.unwrap();
+    assert!(matches!(
+        store.read("search-api-key").await.unwrap_err(),
+        Error::NotFound(_)
+    ));
+    assert_eq!(
+        store.names().await.unwrap(),
+        ["mailbox_password", "new_key"]
+    );
+
+    // A value that would not read back the same is refused.
+    for bad in ["two\nlines", " padded", ""] {
+        let err = store
+            .put("new_key", &Secret::new(bad.to_string()))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{bad:?}: {err}");
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn a_put_makes_a_missing_file_private() {
+    let path = std::env::temp_dir().join(format!("coffer-new-{}", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let store = FileStore::new(&path);
+    store
+        .put("a_key", &Secret::new("value".to_string()))
+        .await
+        .unwrap();
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    assert_eq!(store.read("a_key").await.unwrap().expose(), "value");
+    std::fs::remove_file(path).unwrap();
+}
