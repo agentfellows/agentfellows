@@ -37,10 +37,11 @@ use runtime::people::{self, Person};
 use runtime::profiles::{self, KeyLookup, Profile};
 use runtime::runs::{self, NewHold};
 use runtime::tiers::{self, Tier};
-use runtime::{Error, schema};
+use runtime::{Error, gateway, schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod mcp;
 mod passkeys;
 pub use passkeys::Passkeys;
 mod worker;
@@ -58,6 +59,11 @@ pub struct Api {
     /// Where the keys of agent-workspace's services are read, by the name
     /// each provider profile gives.
     pub keys: KeyLookup,
+    /// The tool gateway's address as agent-workspace reaches it; by default
+    /// `/v1/tools/mcp` at the origin.
+    pub tools_url: String,
+    /// The client webhook tools are called with.
+    pub http: reqwest::Client,
 }
 
 /// What the server has answered since it started, for `/v1/metrics`.
@@ -91,6 +97,8 @@ impl Api {
             passkeys,
             counters: Arc::new(Counters::default()),
             keys,
+            tools_url: format!("{}/v1/tools/mcp", origin.trim_end_matches('/')),
+            http: reqwest::Client::new(),
         })
     }
 }
@@ -152,6 +160,12 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}/stop", post(stop_run))
         .route("/v1/holds", get(list_holds).post(set_hold))
         .route("/v1/holds/{id}", delete(clear_hold))
+        .route("/v1/policy", get(get_policy).put(set_policy))
+        .route("/v1/webhook-secret", post(new_webhook_secret))
+        .route(
+            "/v1/tools/mcp",
+            post(mcp::handle).layer(axum::extract::DefaultBodyLimit::max(mcp::MAX_REQUEST_BYTES)),
+        )
         .layer(middleware::from_fn_with_state(api.clone(), request_id))
         .with_state(api)
 }
@@ -1174,4 +1188,33 @@ async fn clear_hold(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
     runs::clear_hold(&tx, &caller.actor(), caller.project_id(), &id).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+// The tool gateway's settings: the guardrail policy every call is checked
+// against, and the secret webhook calls are signed with (RFC 0001, step 4).
+
+async fn get_policy(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("policy:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    Ok(Json(gateway::policy(&**conn, caller.project_id()).await?).into_response())
+}
+
+async fn set_policy(State(api): State<Api>, caller: Caller, Json(policy): Json<Value>) -> Answer {
+    caller.needs("policy:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let policy = gateway::set_policy(&tx, &caller.actor(), caller.project_id(), &policy).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(policy).into_response())
+}
+
+/// A new webhook secret, shown once. Like a key, it is not kept with an
+/// idempotency key: its answer holds a secret.
+async fn new_webhook_secret(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("keys:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let secret = gateway::new_webhook_secret(&tx, &caller.actor(), caller.project_id()).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(json!({ "secret": secret }))).into_response())
 }

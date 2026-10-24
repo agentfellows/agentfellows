@@ -57,7 +57,7 @@ async fn start() -> (String, String) {
         .await
         .unwrap();
 
-    let api = Api::new(pool(&url).unwrap(), ORIGIN, fake_keys())
+    let mut api = Api::new(pool(&url).unwrap(), ORIGIN, fake_keys())
         .await
         .unwrap();
     let mut conn = api.pool.get().await.unwrap();
@@ -74,6 +74,7 @@ async fn start() -> (String, String) {
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = format!("http://{}", listener.local_addr().unwrap());
+    api.tools_url = format!("{addr}/v1/tools/mcp");
     tokio::spawn(agentfellows_server::run_worker(
         api.clone(),
         std::time::Duration::from_millis(20),
@@ -113,7 +114,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 45);
+    assert_eq!(operations, 49);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -1284,4 +1285,284 @@ async fn stopping_a_run_revokes_its_session() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert_eq!(fake.revokes(), 2);
+}
+
+/// A small application with one webhook tool: it takes a call only when
+/// its signature is the project's secret's, and answers a draft of the
+/// text it was given. Answers its address and how many calls it did.
+async fn drafting_app(secret: String) -> (String, Arc<AtomicU64>) {
+    use axum::http::HeaderMap;
+    use axum::response::IntoResponse;
+    let done = Arc::new(AtomicU64::new(0));
+    let counted = done.clone();
+    let app = axum::Router::new().route(
+        "/draft",
+        axum::routing::post(move |headers: HeaderMap, body: axum::body::Bytes| {
+            let (secret, counted) = (secret.clone(), counted.clone());
+            async move {
+                let signature = headers
+                    .get(runtime::gateway::SIGNATURE_HEADER)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs() as i64;
+                if !runtime::gateway::verify(&secret, signature, &body, now) {
+                    return (axum::http::StatusCode::UNAUTHORIZED, "bad signature").into_response();
+                }
+                counted.fetch_add(1, Ordering::Relaxed);
+                let call: Value = serde_json::from_slice(&body).unwrap();
+                let text = call["arguments"]["text"].as_str().unwrap_or("");
+                axum::Json(json!({ "draft": format!("Draft: {text}"), "run_id": call["run_id"] }))
+                    .into_response()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("{addr}/draft"), done)
+}
+
+/// One MCP message to the gateway, as agent-workspace sends it.
+async fn mcp(
+    url: &str,
+    token: &str,
+    session: &str,
+    method: &str,
+    params: Value,
+) -> (StatusCode, Value) {
+    let r = http()
+        .post(url)
+        .bearer_auth(token)
+        .header(runtime::gateway::SESSION_HEADER, session)
+        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+        .send()
+        .await
+        .unwrap();
+    let status = r.status();
+    (status, r.json().await.unwrap_or(Value::Null))
+}
+
+/// Step 4's first exit: an agent calls a webhook tool through the gateway,
+/// signed, checked against its tools, the tool's schema and the guardrail
+/// policy, whose breaker stops the run.
+#[tokio::test]
+async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let secret = secret["secret"].as_str().unwrap().to_string();
+    assert!(secret.starts_with("whs_"));
+    let (app, done) = drafting_app(secret).await;
+
+    let no_url = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "posts.draft", "kind": "webhook" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        no_url.status(),
+        StatusCode::BAD_REQUEST,
+        "a webhook tool needs its url"
+    );
+    let added = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(&key)
+        .json(&json!({
+            "name": "posts.draft", "kind": "webhook", "url": app, "description": "Drafts a post.",
+            "input_schema": { "type": "object", "properties": { "text": { "type": "string" } },
+                              "required": ["text"], "additionalProperties": false },
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), StatusCode::CREATED);
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "instructions": "Draft posts.", "profile_id": profile, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0, "tools": ["posts.draft"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    // Two drafts a run; the second refusal stops the run.
+    let policy = http()
+        .put(format!("{addr}/v1/policy"))
+        .bearer_auth(&key)
+        .json(&json!({ "rules": [{ "kind": "max_calls", "id": "two-drafts", "tool": "posts.draft",
+                                    "per_run": 2, "message": "Two drafts a run.", "stop_after": 2 }] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(policy.status(), StatusCode::OK);
+
+    let run = ask_run(&addr, &key, &agent, "hang around").await;
+    let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session);
+    let service = &manifest["tools"]["services"][0];
+    assert_eq!(service["name"], "project");
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    assert_eq!(url, format!("{addr}/v1/tools/mcp"));
+    assert!(token.starts_with("ft_"));
+
+    // Only the run's own token, from its own session.
+    assert_eq!(
+        mcp(url, "ft_nope", session, "ping", json!({})).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        mcp(url, token, "S9999", "ping", json!({})).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let (status, init) = mcp(
+        url,
+        token,
+        session,
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+    let (_, listed) = mcp(url, token, session, "tools/list", json!({})).await;
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0]["name"], "posts.draft");
+    assert_eq!(tools[0]["inputSchema"]["required"], json!(["text"]));
+
+    let draft = |text: &str| json!({ "name": "posts.draft", "arguments": { "text": text } });
+    let (_, first) = mcp(url, token, session, "tools/call", draft("Release notes")).await;
+    assert_eq!(
+        first["result"]["structuredContent"]["draft"], "Draft: Release notes",
+        "{first}"
+    );
+    assert_eq!(first["result"]["structuredContent"]["run_id"], run.as_str());
+
+    // Refused before anything runs, and not counted by the guardrails.
+    let (_, unfit) = mcp(
+        url,
+        token,
+        session,
+        "tools/call",
+        json!({ "name": "posts.draft", "arguments": {} }),
+    )
+    .await;
+    assert_eq!(unfit["result"]["isError"], true);
+    assert!(
+        unfit["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("text is missing")
+    );
+    let (_, other) = mcp(
+        url,
+        token,
+        session,
+        "tools/call",
+        json!({ "name": "posts.publish" }),
+    )
+    .await;
+    assert!(
+        other["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("may not use the tool posts.publish")
+    );
+
+    let (_, second) = mcp(url, token, session, "tools/call", draft("Again")).await;
+    assert_eq!(
+        second["result"]["structuredContent"]["draft"],
+        "Draft: Again"
+    );
+    let (_, third) = mcp(url, token, session, "tools/call", draft("Once more")).await;
+    assert_eq!(
+        third["result"]["content"][0]["text"], "Two drafts a run.",
+        "{third}"
+    );
+    assert_eq!(
+        done.load(Ordering::Relaxed),
+        2,
+        "refused calls never reach the application"
+    );
+    let (_, fourth) = mcp(url, token, session, "tools/call", draft("And more")).await;
+    assert!(
+        fourth["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("This run is now stopped.")
+    );
+
+    let ended = wait_run(&addr, &key, &run, |r| r["status"] == "ended").await;
+    assert_eq!(ended["outcome"], "breaker", "{ended}");
+    assert_eq!(ended["reason"], "a guardrail stopped it: two-drafts");
+    for _ in 0..250 {
+        if fake.revokes() > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(fake.revokes(), 1, "its session was stopped");
+    assert_eq!(
+        mcp(url, token, session, "ping", json!({})).await.0,
+        StatusCode::UNAUTHORIZED,
+        "the token ends with its run"
+    );
+
+    let events: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let events = events["events"].as_array().unwrap();
+    let calls: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["action"] == "tool.called")
+        .collect();
+    assert_eq!(calls.len(), 6, "every call, allowed or not");
+    assert!(calls.iter().all(|e| e["actor"]["kind"] == "agent"));
+    for action in ["policy.set", "webhook_secret.made", "run.breaker"] {
+        assert!(events.iter().any(|e| e["action"] == action), "{action}");
+    }
+    assert!(
+        !serde_json::to_string(events)
+            .unwrap()
+            .contains("Release notes"),
+        "arguments are never in the audit chain"
+    );
 }

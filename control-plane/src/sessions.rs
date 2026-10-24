@@ -18,6 +18,7 @@ use agent_workspace::{Client, CreateSessionRequest};
 use crate::Error;
 use crate::agents;
 use crate::audit::Actor;
+use crate::gateway;
 use crate::ledger;
 use crate::org;
 use crate::profiles::{self, KeyLookup};
@@ -31,10 +32,22 @@ pub fn system() -> Actor {
     }
 }
 
+/// What agent-workspace calls the tool gateway in a session; a harness
+/// with its own MCP client names the tools `project_<tool>`.
+pub const TOOL_SERVICE: &str = "project";
+
+/// The tool gateway as one session sees it: where it is, and the run's own
+/// token for it.
+pub struct ToolService {
+    pub url: String,
+    pub token: String,
+}
+
 /// The session's manifest, as JSON, which agent-workspace reads as YAML:
-/// the run's harness, model, time limit and budget, and no network but
-/// the agent's hosts. The model is always reached through the gateway.
-pub fn manifest(run: &Run, settings: &agents::Settings) -> String {
+/// the run's harness, model, time limit and budget, no network but the
+/// agent's hosts, and the tool gateway when the agent has tools. The model
+/// is always reached through agent-workspace's own gateway.
+pub fn manifest(run: &Run, settings: &agents::Settings, tools: Option<&ToolService>) -> String {
     let mut agent = json!({
         "harnesses": [run.harness.clone().unwrap_or_else(|| "pi".into())],
         "permissions": { "mode": "full" },
@@ -43,7 +56,7 @@ pub fn manifest(run: &Run, settings: &agents::Settings) -> String {
         agent["model"] = json!(model);
     }
     let short = run.id.split('-').next().unwrap_or(&run.id);
-    json!({
+    let mut m = json!({
         "version": 1,
         "name": format!("run-{short}"),
         "duration": format!("{}m", settings.run_minutes),
@@ -51,13 +64,30 @@ pub fn manifest(run: &Run, settings: &agents::Settings) -> String {
         "agent": agent,
         "budget": { "cost_usd": run.budget_usd },
         "network": { "egress": "deny", "allow": settings.hosts },
-    })
-    .to_string()
+    });
+    if let Some(t) = tools {
+        m["tools"] =
+            json!({ "services": [{ "name": TOOL_SERVICE, "url": t.url, "token": t.token }] });
+    }
+    m.to_string()
 }
 
-/// The prompt: the agent's instructions, then its task.
-pub fn prompt(settings: &agents::Settings, task: &str) -> String {
-    format!("{}\n\nYour task:\n{task}", settings.instructions)
+/// The prompt: the agent's instructions, its task, and how to call its
+/// tools when it has any. pi has no MCP client of its own, so it calls
+/// them with agent-workspace's `aw-tool`.
+pub fn prompt(settings: &agents::Settings, task: &str, tools: bool) -> String {
+    let mut p = format!("{}\n\nYour task:\n{task}", settings.instructions);
+    if tools && settings.harness == "pi" {
+        p.push_str(&format!(
+            "\n\nTools: run `aw-tool {TOOL_SERVICE}` to list the ones you may use, and \
+             `aw-tool {TOOL_SERVICE} <tool> '<JSON arguments>'` to call one."
+        ));
+    } else if tools {
+        p.push_str(&format!(
+            "\n\nTools: the tools whose names start with `{TOOL_SERVICE}_` are the ones you may use."
+        ));
+    }
+    p
 }
 
 /// Takes up to `limit` queued runs of any project for starting: each is
@@ -120,8 +150,19 @@ async fn end(pool: &Pool, run: &Run, outcome: &str, reason: &str) -> Result<Run,
 }
 
 /// Starts a claimed run's session, or ends the run as `error` when it
-/// cannot start. Answers the run as it then is.
-pub async fn start(pool: &Pool, keys: &KeyLookup, run: &Run) -> Result<Run, Error> {
+/// cannot start. An agent with tools gets the gateway at `tools_url`, with
+/// a token made for this run. Answers the run as it then is.
+///
+/// Starting again after a crash between agent-workspace making the session
+/// and the session's id being kept gets the session made the first time,
+/// whose token the new hash does not match: that run's tool calls are then
+/// refused, and it ends as its session does.
+pub async fn start(
+    pool: &Pool,
+    keys: &KeyLookup,
+    tools_url: &str,
+    run: &Run,
+) -> Result<Run, Error> {
     let agent = {
         let conn = pool.get().await?;
         agents::get(&**conn, &run.project_id, &run.agent_id).await?
@@ -130,9 +171,28 @@ pub async fn start(pool: &Pool, keys: &KeyLookup, run: &Run) -> Result<Run, Erro
         Ok(c) => c,
         Err(e) => return end(pool, run, "error", &e.to_string()).await,
     };
+    let has_tools = {
+        let conn = pool.get().await?;
+        !gateway::tools_of(&**conn, run).await?.is_empty()
+    };
+    let tools = if has_tools {
+        let (token, hash) = gateway::new_token()?;
+        let conn = pool.get().await?;
+        conn.execute(
+            "UPDATE agent_runtime.runs SET tool_token_hash = $2 WHERE id::text = $1",
+            &[&run.id, &hash],
+        )
+        .await?;
+        Some(ToolService {
+            url: tools_url.to_string(),
+            token,
+        })
+    } else {
+        None
+    };
     let request = CreateSessionRequest {
-        manifest: manifest(run, &agent.settings),
-        prompt: prompt(&agent.settings, &run.task),
+        manifest: manifest(run, &agent.settings, tools.as_ref()),
+        prompt: prompt(&agent.settings, &run.task, tools.is_some()),
         output_format: "stream-json".into(),
         idempotency_key: Some(format!("run-{}", run.id)),
     };
@@ -239,6 +299,7 @@ pub fn outcome_of(session_outcome: &str, error: &str) -> (&'static str, String) 
 pub async fn step(
     pool: &Pool,
     keys: &KeyLookup,
+    tools_url: &str,
     run_id: &str,
     project_id: &str,
 ) -> Result<bool, Error> {
@@ -257,7 +318,7 @@ pub async fn step(
         // Claimed but never started: start it again; the run's id makes
         // that safe.
         if run.status == "running" {
-            start(pool, keys, &run).await?;
+            start(pool, keys, tools_url, &run).await?;
         }
         return Ok(run.status == "ended");
     };

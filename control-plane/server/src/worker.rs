@@ -30,7 +30,7 @@ pub async fn run_worker(api: Api, every: Duration) {
         match sessions::claim(&api.pool, BATCH).await {
             Ok(claimed) => {
                 for run in claimed {
-                    let started = sessions::start(&api.pool, &api.keys, &run).await;
+                    let started = sessions::start(&api.pool, &api.keys, &api.tools_url, &run).await;
                     match started {
                         Ok(run) if run.status != "ended" => {
                             follow(&api, &following, run.id, run.project_id, every)
@@ -65,7 +65,7 @@ fn follow(
     tokio::spawn(async move {
         let mut failures = 0;
         loop {
-            match sessions::step(&api.pool, &api.keys, &run_id, &project_id).await {
+            match sessions::step(&api.pool, &api.keys, &api.tools_url, &run_id, &project_id).await {
                 Ok(true) => break,
                 Ok(false) => failures = 0,
                 Err(e) => {
