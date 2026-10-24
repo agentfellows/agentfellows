@@ -645,7 +645,7 @@ export interface paths {
     put?: never;
     /**
      * Ask for a run
-     * @description Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, and the agent's settings against its grade now. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.
+     * @description Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.
      */
     post: operations["requestRun"];
     delete?: never;
@@ -946,6 +946,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/members/{id}/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Pause, resume or retire a member
+     * @description Needs the scope `org:write`, or a person's session. A paused member starts no run until it is resumed; its runs already going carry on. Retiring is for good: the member stops leading any group, its runs not yet ended are stopped, and anyone who answers to it must answer to someone else first. Recorded as `member.paused`, `member.resumed` or `member.retired`, with the reason.
+     */
+    put: operations["setMemberStatus"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/budgets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The budgets, with what each has spent
+     * @description Needs the scope `holds:read`, or a person's session.
+     */
+    get: operations["listBudgets"];
+    /**
+     * Set a budget
+     * @description Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is refused at pre-flight. Recorded as `budget.set`.
+     */
+    put: operations["setBudget"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/budgets/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove a budget
+     * @description Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`.
+     */
+    delete: operations["removeBudget"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1147,6 +1211,11 @@ export interface components {
       person_id: string | null;
       /** Format: date-time */
       created_at: string;
+      /**
+       * @description A paused member starts no run until it is resumed; retired is for good.
+       * @enum {string}
+       */
+      status: "active" | "paused" | "retired";
     };
     Tool: {
       name: string;
@@ -1275,6 +1344,8 @@ export interface components {
       answer: string;
       /** @description What the run has cost: the sum of its ledger entries, each model reply once. */
       cost_usd: number;
+      /** @description The labels the application gave the run, such as the work it is for. */
+      labels: string[];
     };
     Hold: {
       /** Format: uuid */
@@ -1380,6 +1451,34 @@ export interface components {
         /** @description Whether the project has given this key; null when the broker cannot be reached. */
         set: boolean | null;
       }[];
+    };
+    NewBudget: {
+      /** @enum {string} */
+      scope: "project" | "group" | "member" | "label";
+      /** @description The group's or member's id, or the label; none for the project. */
+      scope_id?: string;
+      /**
+       * @description In UTC; a week starts on Monday.
+       * @enum {string}
+       */
+      period: "day" | "week" | "month";
+      limit_usd: number;
+    };
+    Budget: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      scope: "project" | "group" | "member" | "label";
+      scope_id: string;
+      /** @enum {string} */
+      period: "day" | "week" | "month";
+      limit_usd: number;
+      /** @description Spent since the period began, from the ledger. A group's counts its subgroups. */
+      spent_usd: number;
+      /** Format: date-time */
+      period_start: string;
+      /** Format: date-time */
+      created_at: string;
     };
   };
   responses: {
@@ -2493,6 +2592,8 @@ export interface operations {
     parameters: {
       query?: {
         agent_id?: string;
+        /** @description Only runs with this label. */
+        label?: string;
         limit?: number;
       };
       header?: never;
@@ -2532,6 +2633,8 @@ export interface operations {
           /** Format: uuid */
           agent_id: string;
           task: string;
+          /** @description Labels for budgets and lists, such as `story:42` or `origin:chat`. */
+          labels?: string[];
         };
       };
     };
@@ -3088,6 +3191,115 @@ export interface operations {
           "application/json": components["schemas"]["Error"];
         };
       };
+    };
+  };
+  setMemberStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          status: "active" | "paused" | "retired";
+          reason?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The member as it now is. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Member"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listBudgets: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The budgets. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            budgets: components["schemas"]["Budget"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  setBudget: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewBudget"];
+      };
+    };
+    responses: {
+      /** @description The budget. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Budget"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  removeBudget: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
 }
