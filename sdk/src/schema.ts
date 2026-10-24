@@ -1050,6 +1050,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/wakes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Wake an agent
+     * @description Needs the scope `runs:start`, or a person's session. The agent runs because something happened: its wakes that arrive within five seconds of each other become one shift, and so one run with every wake's task, at most one shift per agent at a time. Before each shift the agent's pre-flight is checked, as for every run; a shift it refuses asks for no run. The run carries the wakes' labels and `shift:<id>`. Recorded as `agent.woken`.
+     */
+    post: operations["wakeAgent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1534,6 +1554,16 @@ export interface components {
       notices: number[];
       /** Format: date-time */
       sent_at: string;
+    };
+    NewWake: {
+      /** Format: uuid */
+      agent_id: string;
+      /** @description What the agent is to do, as its run's task. */
+      task: string;
+      /** @description The run's labels, such as `story:42`. */
+      labels?: string[];
+      /** @description What the wake answers, such as `story:42:assigned`: a second wake with the same key, before the first is answered, wakes nothing more. */
+      key?: string;
     };
   };
   responses: {
@@ -3411,6 +3441,37 @@ export interface operations {
           };
         };
       };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  wakeAgent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewWake"];
+      };
+    };
+    responses: {
+      /** @description Woken, or already waiting with the same key. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Whether the wake was new. */
+            woken: boolean;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
