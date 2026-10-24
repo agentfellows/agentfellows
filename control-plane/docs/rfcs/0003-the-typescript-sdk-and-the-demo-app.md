@@ -1,6 +1,6 @@
 # RFC 0003: The TypeScript SDK and the demo app
 
-**Status:** Proposed, 2026-10-24; questions 1 to 3 answered as recommended, the demo in `examples/`. The first application on the server, as [RFC 0001](0001-server-and-api.md) asks: "one agent, a daily budget, web search, one webhook tool, a proposal and its audit log, built with the SDK from a fresh clone."
+**Status:** Accepted, 2026-10-24, every question answered as recommended, the demo in `examples/`. The first application on the server, as [RFC 0001](0001-server-and-api.md) asks: "one agent, a daily budget, web search, one webhook tool, a proposal and its audit log, built with the SDK from a fresh clone."
 
 ## Summary
 
@@ -41,7 +41,7 @@ A news desk, in `examples/news-desk/`, built with the SDK alone; `examples/` is 
 
 ## Questions
 
-Answered on 2026-10-24: 1 and 2 as recommended; 3 as recommended, the app in an `examples/` folder.
+Answered on 2026-10-24: 1, 2 and 4 as recommended; 3 as recommended, the app in an `examples/` folder.
 
 1. **The SDK first, then the demo built on it,** both here? Recommended: yes, as RFC 0001 says "built with the SDK".
 2. **Generated types with `openapi-typescript`, the client on `openapi-fetch`,** or a client written by hand? Recommended: generated, so it cannot drift from the description; `openapi-fetch` is about 6 kB with no dependencies of its own.
