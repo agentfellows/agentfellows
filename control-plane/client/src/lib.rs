@@ -103,6 +103,16 @@ pub const OPERATIONS: &[&str] = &[
     "removeConnectorSecret",
     "checkConnectorSecret",
     "wakeAgent",
+    "listEscalations",
+    "raiseEscalation",
+    "getEscalation",
+    "endEscalation",
+    "answerEscalation",
+    "markEscalationSeen",
+    "getEscalationPolicies",
+    "setEscalationPolicies",
+    "getEscalationLimits",
+    "setEscalationLimits",
     "noticeFeed",
     "markNoticeSeen",
 ];
@@ -805,6 +815,86 @@ impl Client {
     ) -> Result<Checked, Error> {
         let path = format!("/v1/connectors/{connector}/secrets/{secret}/check");
         self.send(self.request(Method::POST, &path)).await
+    }
+
+    // Escalations: stuck work, stepped through the project's policy.
+
+    /// The open escalations, newest first, of one kind when given.
+    pub async fn escalations(&self, kind: Option<&str>) -> Result<Vec<Escalation>, Error> {
+        let query: Vec<(&str, &str)> = kind.map(|k| ("kind", k)).into_iter().collect();
+        let answer: Value = self
+            .send(self.request(Method::GET, "/v1/escalations").query(&query))
+            .await?;
+        field(answer, "escalations")
+    }
+
+    /// One escalation, with the steps it took.
+    pub async fn escalation(&self, id: &str) -> Result<Escalation, Error> {
+        self.get(&format!("/v1/escalations/{id}")).await
+    }
+
+    /// Raises one of the application's escalations; its first step is
+    /// taken at once. One open already for the same kind and subject is
+    /// answered as it is, `raised` false:
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client, group: &str) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::Stuck;
+    /// let stuck = Stuck::new("blocked", "story:42", "Story 42 is blocked", "It has waited two days for story 41")
+    ///     .in_group(group)
+    ///     .link("/work/42");
+    /// let raised = fella.raise_escalation(&stuck).await?;
+    /// println!("{} step(s) so far", raised.escalation.steps.map_or(0, |s| s.len()));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn raise_escalation(&self, stuck: &Stuck) -> Result<Raised, Error> {
+        self.with_body(Method::POST, "/v1/escalations", stuck).await
+    }
+
+    /// Ends one because the work moved, with why.
+    pub async fn end_escalation(&self, id: &str, why: &str) -> Result<Escalation, Error> {
+        let body = json!({ "why": why });
+        self.with_body(Method::POST, &format!("/v1/escalations/{id}/end"), &body)
+            .await
+    }
+
+    /// A signed-in person answers one: what they did, or why it can stay.
+    pub async fn answer_escalation(&self, id: &str, answer: &str) -> Result<Escalation, Error> {
+        let body = json!({ "answer": answer });
+        self.with_body(Method::POST, &format!("/v1/escalations/{id}/answer"), &body)
+            .await
+    }
+
+    /// A signed-in person marks one seen, which ends it.
+    pub async fn mark_escalation_seen(&self, id: &str) -> Result<Escalation, Error> {
+        self.send(self.request(Method::POST, &format!("/v1/escalations/{id}/seen")))
+            .await
+    }
+
+    pub async fn escalation_policies(&self) -> Result<EscalationPolicies, Error> {
+        self.get("/v1/escalation-policies").await
+    }
+
+    /// Replaces the policies and their rules, checked whole.
+    pub async fn set_escalation_policies(
+        &self,
+        policies: &EscalationPolicies,
+    ) -> Result<EscalationPolicies, Error> {
+        self.with_body(Method::PUT, "/v1/escalation-policies", policies)
+            .await
+    }
+
+    pub async fn escalation_limits(&self) -> Result<EscalationLimits, Error> {
+        self.get("/v1/escalation-limits").await
+    }
+
+    pub async fn set_escalation_limits(
+        &self,
+        limits: &EscalationLimits,
+    ) -> Result<EscalationLimits, Error> {
+        self.with_body(Method::PUT, "/v1/escalation-limits", limits)
+            .await
     }
 
     // Notices: a person's own feed, with their session only.

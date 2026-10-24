@@ -765,3 +765,180 @@ pub struct Feed {
     pub messages: Vec<FeedMessage>,
     pub cursor: i64,
 }
+
+words! {
+    /// Where an escalation is.
+    EscalationStatus { Open, Ended }
+}
+
+words! {
+    /// What one step of an escalation did.
+    StepOutcome {
+        /// An agent was woken to act on it.
+        Woken,
+        /// People were told on their feeds.
+        Told,
+        /// Its target could not act; the step's detail says why.
+        Skipped,
+    }
+}
+
+/// Who a policy's step tells. On the wire, `{"kind": "group_lead"}` and
+/// the like.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Target {
+    /// One member, an agent or a person.
+    Member { member_id: String },
+    /// The lead of the group whose work it is.
+    GroupLead,
+    /// The member the group's lead answers to.
+    LeadManager,
+    /// The people among the members of a grade at or above `level`; with
+    /// none, the most senior such agent.
+    GradeAtLeast { level: i64 },
+    /// One person, or with none named every person of the project; urgent
+    /// is told at once, at night too.
+    Person {
+        #[serde(default)]
+        person_id: Option<String>,
+        #[serde(default)]
+        urgent: bool,
+    },
+}
+
+/// One step of a policy.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PolicyStep {
+    pub target: Target,
+    /// How long the target has to act; the last step may have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act_within_hours: Option<i64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct EscalationPolicy {
+    pub name: String,
+    pub steps: Vec<PolicyStep>,
+    /// How many times it starts again from the first step.
+    #[serde(default)]
+    pub repeats: i64,
+}
+
+/// Which policy an escalation follows: the first rule matching its kind
+/// and group.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct EscalationRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    pub policy: String,
+}
+
+/// A project's policies, rules and default.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct EscalationPolicies {
+    pub policies: Vec<EscalationPolicy>,
+    #[serde(default)]
+    pub rules: Vec<EscalationRule>,
+    pub default: String,
+}
+
+/// When the server's own kinds are stuck.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct EscalationLimits {
+    /// An agent's runs ending in error in a row.
+    pub errors: i64,
+    /// Hours a proposal may wait.
+    pub proposal_hours: i64,
+}
+
+/// Something of the application's that is stuck, to raise.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct Stuck {
+    pub kind: String,
+    pub subject_kind: String,
+    pub subject_id: String,
+    pub title: String,
+    pub reason: String,
+    pub link: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    /// The agent whose work it is, never woken for its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member_id: Option<String>,
+}
+
+impl Stuck {
+    /// `kind` about `subject_id`, with a title and a reason a person reads.
+    pub fn new(kind: &str, subject_id: &str, title: &str, reason: &str) -> Stuck {
+        Stuck {
+            kind: kind.to_string(),
+            subject_kind: "application".into(),
+            subject_id: subject_id.to_string(),
+            title: title.to_string(),
+            reason: reason.to_string(),
+            ..Stuck::default()
+        }
+    }
+
+    /// The group whose work it is, whose lead a policy may wake.
+    pub fn in_group(mut self, id: &str) -> Stuck {
+        self.group_id = Some(id.to_string());
+        self
+    }
+
+    pub fn link(mut self, link: &str) -> Stuck {
+        self.link = link.to_string();
+        self
+    }
+}
+
+/// One step an escalation took.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct EscalationStep {
+    pub step: i64,
+    pub round: i64,
+    pub outcome: StepOutcome,
+    pub target: Value,
+    /// Who was woken or told, or why the step was passed over.
+    pub detail: String,
+    pub at: DateTime<Utc>,
+}
+
+/// Stuck work, stepped through its policy.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Escalation {
+    pub id: String,
+    pub kind: String,
+    pub subject_kind: String,
+    pub subject_id: String,
+    pub title: String,
+    pub reason: String,
+    pub link: String,
+    pub group_id: Option<String>,
+    pub member_id: Option<String>,
+    pub policy: String,
+    pub step: i64,
+    pub round: i64,
+    pub step_since: DateTime<Utc>,
+    /// No step left: it stays with its last target.
+    pub exhausted: bool,
+    pub status: EscalationStatus,
+    pub raised_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+    pub ended_by: Option<Actor>,
+    pub ended_why: String,
+    /// The steps taken, when one escalation is read.
+    #[serde(default)]
+    pub steps: Option<Vec<EscalationStep>>,
+}
+
+/// What raising answered: the escalation, and whether it was new.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Raised {
+    pub raised: bool,
+    pub escalation: Escalation,
+}

@@ -9,9 +9,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use agentfellows_client::{
-    Client, Decision, Error, GradeInput, GroupInput, MemberStatus, NOT_HERE, NewBudget, NewHold,
-    NewMember, NewRun, NewWake, OPERATIONS, Outcome, Period, Place, Profile, ProposalStatus,
-    RoleInput, RunStatus, RunsQuery, Scope, Settings, Tier, Tool, webhook,
+    Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput, GroupInput,
+    MemberStatus, NOT_HERE, NewBudget, NewHold, NewMember, NewRun, NewWake, OPERATIONS, Outcome,
+    Period, Place, Profile, ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope, Settings,
+    StepOutcome, Stuck, Target, Tier, Tool, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -450,6 +451,73 @@ async fn every_method_reads_its_answer() {
         ),
         "invalid"
     );
+    // Escalations: the default policy, the limits, one raised, seen.
+    let policies = fella.escalation_policies().await.unwrap();
+    assert_eq!(policies.default, "Lead, then the person");
+    assert_eq!(policies.policies[0].steps[0].target, Target::GroupLead);
+    fella.set_escalation_policies(&policies).await.unwrap();
+    let limits = fella.escalation_limits().await.unwrap();
+    assert_eq!((limits.errors, limits.proposal_hours), (2, 24));
+    fella
+        .set_escalation_limits(&EscalationLimits {
+            errors: 3,
+            ..limits
+        })
+        .await
+        .unwrap();
+    let stuck = Stuck::new(
+        "blocked",
+        "story:9",
+        "Story 9 is blocked",
+        "It waits for story 8",
+    )
+    .in_group(&group.id);
+    let raised = fella.raise_escalation(&stuck).await.unwrap();
+    assert!(raised.raised);
+    let steps = raised.escalation.steps.clone().unwrap();
+    assert_eq!(
+        steps[0].outcome,
+        StepOutcome::Skipped,
+        "Ada leads, but is paused"
+    );
+    assert!(!fella.raise_escalation(&stuck).await.unwrap().raised);
+    assert_eq!(fella.escalations(Some("blocked")).await.unwrap().len(), 1);
+    let id = raised.escalation.id.clone();
+    assert_eq!(
+        fella.escalation(&id).await.unwrap().title,
+        "Story 9 is blocked"
+    );
+    assert_eq!(
+        code(fella.mark_escalation_seen(&id).await),
+        "forbidden",
+        "a person's"
+    );
+    let seen = as_rosa.mark_escalation_seen(&id).await.unwrap();
+    assert_eq!(seen.status, EscalationStatus::Ended);
+    let other = fella
+        .raise_escalation(&Stuck::new(
+            "blocked",
+            "story:10",
+            "Story 10 is blocked",
+            "It waits",
+        ))
+        .await
+        .unwrap();
+    let answered = as_rosa
+        .answer_escalation(&other.escalation.id, "Moved it to next week.")
+        .await
+        .unwrap();
+    assert_eq!(answered.ended_why, "answered: Moved it to next week.");
+    let third = fella
+        .raise_escalation(&Stuck::new("blocked", "story:11", "Story 11", "It waits"))
+        .await
+        .unwrap();
+    let ended = fella
+        .end_escalation(&third.escalation.id, "story 10 landed")
+        .await
+        .unwrap();
+    assert_eq!(ended.ended_why, "story 10 landed");
+
     let feed = as_rosa
         .notice_feed(None, std::time::Duration::ZERO)
         .await

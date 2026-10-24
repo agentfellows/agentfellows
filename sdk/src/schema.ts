@@ -1070,6 +1070,158 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/escalations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's escalations
+     * @description Needs the scope `escalations:read`, or a person's session. Newest first; open ones unless `status` says.
+     */
+    get: operations["listEscalations"];
+    put?: never;
+    /**
+     * Raise one of the application's escalations
+     * @description Needs the scope `escalations:write`, or a person's session. Its first step is taken at once: an agent woken, or a person told. One already open for the same kind and subject is answered as it is, `raised` false. Recorded as `escalation.raised` and `escalation.stepped`.
+     */
+    post: operations["raiseEscalation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/escalations/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One escalation, with its steps
+     * @description Needs the scope `escalations:read`, or a person's session.
+     */
+    get: operations["getEscalation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/escalations/{id}/end": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * End an escalation: the work moved
+     * @description Needs the scope `escalations:write`, or a person's session. Its notices are cleared. Recorded as `escalation.ended` with why.
+     */
+    post: operations["endEscalation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/escalations/{id}/answer": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Answer an escalation as a person
+     * @description A person's session only: what they did, or why the work can stay as it is, which ends it. An agent answers with the server's tool `escalation_answer`, only one it was woken for. Recorded as `escalation.answered` and `escalation.ended`.
+     */
+    post: operations["answerEscalation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/escalations/{id}/seen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Mark an escalation seen
+     * @description A person's session only. It ends, and its notices are cleared.
+     */
+    post: operations["markEscalationSeen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/escalation-policies": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The escalation policies and their rules
+     * @description Needs the scope `policy:read`, or a person's session. A project that set none has the default: its group's lead for 24 hours, then its people, urgently.
+     */
+    get: operations["getEscalationPolicies"];
+    /**
+     * Replace the escalation policies
+     * @description Needs the scope `policy:write`, or a person's session. Checked whole, every problem listed at once. Recorded as `escalation_policies.set`.
+     */
+    put: operations["setEscalationPolicies"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/escalation-limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * When the server's own kinds are stuck
+     * @description Needs the scope `policy:read`, or a person's session. Two errors in a row, and a proposal waiting 24 hours, until set.
+     */
+    get: operations["getEscalationLimits"];
+    /**
+     * Set the limits
+     * @description Needs the scope `policy:write`, or a person's session. Recorded as `escalation_limits.set`.
+     */
+    put: operations["setEscalationLimits"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1101,7 +1253,9 @@ export interface components {
       | "policy:read"
       | "policy:write"
       | "proposals:read"
-      | "connectors:read";
+      | "connectors:read"
+      | "escalations:read"
+      | "escalations:write";
     Project: {
       /** Format: uuid */
       id: string;
@@ -1280,7 +1434,7 @@ export interface components {
     Tool: {
       name: string;
       /**
-       * @description A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite.
+       * @description A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer`, named by it; its description and schema are the server's.
        * @enum {string}
        */
       kind: "connector" | "webhook" | "library";
@@ -1564,6 +1718,109 @@ export interface components {
       labels?: string[];
       /** @description What the wake answers, such as `story:42:assigned`: a second wake with the same key, before the first is answered, wakes nothing more. */
       key?: string;
+    };
+    EscalationPolicies: {
+      policies: {
+        name: string;
+        steps: {
+          /** @description `member` (with `member_id`), `group_lead`, `lead_manager`, `grade_at_least` (with `level`), or `person` (with an optional `person_id`, none for the project's people, and `urgent`). */
+          target: {
+            /** @enum {string} */
+            kind: "member" | "group_lead" | "lead_manager" | "grade_at_least" | "person";
+            member_id?: string;
+            level?: number;
+            person_id?: string | null;
+            urgent?: boolean;
+          };
+          /** @description How long the target has to act before the next step; the last step may have none, and keeps it. */
+          act_within_hours?: number;
+        }[];
+        /** @description How many times to start again from the first step. */
+        repeats?: number;
+      }[];
+      /** @description The first rule matching an escalation's kind and group chooses its policy. */
+      rules?: {
+        kind?: string;
+        /** Format: uuid */
+        group_id?: string;
+        policy: string;
+      }[];
+      /** @description The policy followed when no rule matches. */
+      default: string;
+    };
+    EscalationLimits: {
+      /** @description An agent's runs ending in error in a row before it is stuck. */
+      errors: number;
+      /** @description Hours a proposal may wait before it is stuck. */
+      proposal_hours: number;
+    };
+    Stuck: {
+      /** @description The application's kind, such as `blocked`; the server raises `errors`, `breaker` and `proposal` itself. */
+      kind: string;
+      /** @description What is stuck, in the application's word; `application` when not given. */
+      subject_kind?: string;
+      /** @description What is stuck, by id: one open escalation per kind and subject. */
+      subject_id: string;
+      title: string;
+      reason: string;
+      link?: string;
+      /**
+       * Format: uuid
+       * @description The group whose work it is, whose lead a policy may wake.
+       */
+      group_id?: string | null;
+      /**
+       * Format: uuid
+       * @description The agent whose work is stuck, never woken for its own.
+       */
+      member_id?: string | null;
+    };
+    Escalation: {
+      /** Format: uuid */
+      id: string;
+      kind: string;
+      subject_kind: string;
+      subject_id: string;
+      title: string;
+      reason: string;
+      link: string;
+      group_id: string | null;
+      member_id: string | null;
+      policy: string;
+      step: number;
+      round: number;
+      /**
+       * Format: date-time
+       * @description When its present target was woken or told.
+       */
+      step_since: string;
+      /** @description The policy has no step left: it stays with its last target. */
+      exhausted: boolean;
+      /** @enum {string} */
+      status: "open" | "ended";
+      /** Format: date-time */
+      raised_at: string;
+      /** Format: date-time */
+      ended_at: string | null;
+      ended_by: {
+        kind: string;
+        id: string;
+      } | null;
+      ended_why: string;
+      /** @description The steps it took, oldest first; when one escalation is read. */
+      steps?: {
+        step: number;
+        round: number;
+        /** @enum {string} */
+        outcome: "woken" | "told" | "skipped";
+        target: {
+          [key: string]: unknown;
+        };
+        /** @description Who was woken or told, or why the step was passed over. */
+        detail: string;
+        /** Format: date-time */
+        at: string;
+      }[];
     };
   };
   responses: {
@@ -3475,6 +3732,289 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  listEscalations: {
+    parameters: {
+      query?: {
+        status?: "open" | "ended";
+        kind?: string;
+        subject_id?: string;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The escalations. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            escalations: components["schemas"]["Escalation"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  raiseEscalation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Stuck"];
+      };
+    };
+    responses: {
+      /** @description Already open. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            raised: boolean;
+            escalation: components["schemas"]["Escalation"];
+          };
+        };
+      };
+      /** @description Raised. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            raised: boolean;
+            escalation: components["schemas"]["Escalation"];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getEscalation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The escalation. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Escalation"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  endEscalation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          why: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Ended, or already ended. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Escalation"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  answerEscalation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          answer: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Answered and ended. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Escalation"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  markEscalationSeen: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ended. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Escalation"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getEscalationPolicies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The policies. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EscalationPolicies"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  setEscalationPolicies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EscalationPolicies"];
+      };
+    };
+    responses: {
+      /** @description Set. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EscalationPolicies"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getEscalationLimits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The limits. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EscalationLimits"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  setEscalationLimits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EscalationLimits"];
+      };
+    };
+    responses: {
+      /** @description Set. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EscalationLimits"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
 }
