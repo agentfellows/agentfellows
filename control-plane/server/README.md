@@ -10,6 +10,7 @@ An agent system's runtime behind one HTTP API at `/v1`, for any application: [RF
 export FELLA_DATABASE_URL=postgres://user:password@127.0.0.1:5432/fella
 fella-server migrate          # install the schema, as the database's owner
 fella-server init "My desk"   # make the project and its first key, shown once
+# or: fella-server init "My desk" --key-file ~/.config/desk/key   # kept in a file, mode 600; again, it does nothing
 fella-server serve            # answer /v1 on 127.0.0.1:7080
 fella-broker serve            # beside it: the only program that reads connectors' keys
 ```
