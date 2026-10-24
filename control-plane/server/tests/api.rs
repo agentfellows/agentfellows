@@ -46,6 +46,25 @@ async fn start() -> (String, String) {
 
 /// The same, and the database's URL, for a test that moves time on.
 async fn start_on_db() -> (String, String, String) {
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    (s.addr, s.key, s.url)
+}
+
+/// A server started with its broker beside it.
+struct Started {
+    addr: String,
+    key: String,
+    url: String,
+    /// The broker's secrets file, which a person's keys go into.
+    secrets: std::path::PathBuf,
+    /// The broker's socket, to ask it directly.
+    socket: std::path::PathBuf,
+}
+
+/// A server, as `start_on_db`, with a `fella-broker` of its own on a
+/// socket of its own, keeping keys in a file and searching the web at
+/// `brave`.
+async fn start_with_broker(brave: &str) -> Started {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -62,6 +81,23 @@ async fn start_on_db() -> (String, String, String) {
     runtime::schema::migrate(&mut connect(&url).await)
         .await
         .unwrap();
+    agent_coffer::schema::migrate(&mut connect(&url).await)
+        .await
+        .unwrap();
+
+    let dir = std::env::temp_dir().join(format!("fb-{}-{n}", std::process::id()));
+    let (socket, secrets) = (dir.join("broker.sock"), dir.join("secrets"));
+    let broker = agentfellows_server::broker::Broker::new(
+        pool(&url).unwrap(),
+        runtime::secrets::SecretStore::file(&secrets),
+        runtime::web::Web::new(runtime::web::Engine::Brave, brave),
+    );
+    let listener = agentfellows_server::broker::bind(&socket).unwrap();
+    tokio::spawn(agentfellows_server::broker::serve(
+        broker,
+        listener,
+        std::future::pending(),
+    ));
 
     let mut api = Api::new(pool(&url).unwrap(), ORIGIN, fake_keys())
         .await
@@ -81,12 +117,19 @@ async fn start_on_db() -> (String, String, String) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = format!("http://{}", listener.local_addr().unwrap());
     api.tools_url = format!("{addr}/v1/tools/mcp");
+    api.broker = runtime::broker::Client::new(&socket).unwrap();
     tokio::spawn(agentfellows_server::run_worker(
         api.clone(),
         std::time::Duration::from_millis(20),
     ));
     tokio::spawn(async move { axum::serve(listener, router(api)).await.unwrap() });
-    (addr, key.secret, url)
+    Started {
+        addr,
+        key: key.secret,
+        url,
+        secrets,
+        socket,
+    }
 }
 
 fn http() -> reqwest::Client {
@@ -105,6 +148,8 @@ async fn every_operation_in_the_description_answers() {
                 "{addr}{}",
                 path.replace("{id}", "0196f6a2-0000-7000-8000-000000000001")
                     .replace("{tier}", "1")
+                    .replace("{name}", "web")
+                    .replace("{secret}", "brave_search_api_key")
             );
             let req = match method.as_str() {
                 "get" => http().get(&url),
@@ -120,7 +165,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 53);
+    assert_eq!(operations, 57);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -796,11 +841,14 @@ async fn agents_get_the_settings_their_grade_allows() {
     let post = reqwest::Method::POST;
     let put = reqwest::Method::PUT;
 
-    for (name, outside) in [("web.search", true), ("posts.draft", false)] {
+    for (name, kind, outside) in [
+        ("web.search", "connector", true),
+        ("posts.draft", "library", false),
+    ] {
         ok(send(
             post.clone(),
             "/v1/tools",
-            json!({ "name": name, "kind": "connector", "outside": outside }),
+            json!({ "name": name, "kind": kind, "outside": outside }),
         )
         .await
         .unwrap())
@@ -1898,4 +1946,327 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
             "{action} by {by}: {seen:?}"
         );
     }
+}
+
+/// Brave Search as the broker reaches it: one result for a search sent
+/// with the right key, 401 otherwise. Answers its address and how many
+/// searches it answered.
+async fn fake_brave() -> (String, Arc<AtomicU64>) {
+    use axum::http::HeaderMap;
+    use axum::response::IntoResponse;
+    let searched = Arc::new(AtomicU64::new(0));
+    let counted = searched.clone();
+    let app = axum::Router::new().route(
+        "/search",
+        axum::routing::get(move |headers: HeaderMap| {
+            let counted = counted.clone();
+            async move {
+                let key = headers
+                    .get("X-Subscription-Token")
+                    .and_then(|v| v.to_str().ok());
+                if key != Some(BRAVE_KEY) {
+                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                }
+                counted.fetch_add(1, Ordering::Relaxed);
+                axum::Json(json!({ "web": { "results": [{
+                    "url": "https://example.com/rust", "title": "<strong>Rust</strong> news",
+                    "description": "What changed.", "age": "2 days ago",
+                }] } }))
+                .into_response()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}/search", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, searched)
+}
+
+const BRAVE_KEY: &str = "brv-test-key-1";
+
+/// A person signed in with a new passkey: their session.
+async fn signed_in_person(addr: &str, key: &str, name: &str) -> String {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let person = person_with_passkey(addr, key, name, &mut device).await;
+    let started: Value = http()
+        .post(format!("{addr}/v1/passkeys/sign-in/start"))
+        .json(&json!({ "person_id": person }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let options = serde_json::from_value(started["options"].clone()).unwrap();
+    let assertion = device
+        .do_authentication(url::Url::parse(ORIGIN).unwrap(), options)
+        .unwrap();
+    let signed_in: Value = http()
+        .post(format!("{addr}/v1/passkeys/sign-in/finish"))
+        .json(&json!({ "ceremony": started["ceremony"], "credential": assertion }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    signed_in["session"].as_str().unwrap().to_string()
+}
+
+/// Step 4's last exit (RFC 0002): an agent calls web.search through the
+/// gateway; the broker answers with the key read from its store, which the
+/// server never reads; a person's session puts the key and an API key
+/// cannot; a run's grants are revoked when it ends.
+#[tokio::test]
+async fn an_agent_searches_the_web_through_the_broker() {
+    let (brave, searched) = fake_brave().await;
+    let fake = common::Fake::start().await;
+    let s = start_with_broker(&brave).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let secret_url = format!("{addr}/v1/connectors/web/secrets/brave_search_api_key");
+
+    // The connector, with its key not set yet.
+    let listed: Value = http()
+        .get(format!("{addr}/v1/connectors"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["store"]["status"], "ok", "{listed}");
+    let web = &listed["connectors"][0];
+    assert_eq!(web["name"], "web");
+    assert_eq!(web["actions"][0]["name"], "web.search");
+    assert_eq!(
+        web["secrets"],
+        json!([{ "name": "brave_search_api_key", "set": false }])
+    );
+
+    // An API key may not give the project a key; a person may.
+    let refused = http()
+        .put(&secret_url)
+        .bearer_auth(key)
+        .json(&json!({ "value": BRAVE_KEY }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(!s.secrets.exists(), "nothing reached the store");
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let put = http()
+        .put(&secret_url)
+        .bearer_auth(&session)
+        .json(&json!({ "value": BRAVE_KEY }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put.status(), StatusCode::NO_CONTENT);
+    let project: Value = http()
+        .get(format!("{addr}/v1/project"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let project_id = project["id"].as_str().unwrap();
+    let stored = std::fs::read_to_string(&s.secrets).unwrap();
+    assert_eq!(
+        stored,
+        format!("{project_id}-brave_search_api_key = {BRAVE_KEY}\n"),
+        "kept under the project's own name"
+    );
+    let checked: Value = http()
+        .post(format!("{secret_url}/check"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(checked["ok"], true, "{checked}");
+
+    // The catalog takes the action from its manifest; a name that is not
+    // an action is refused.
+    let unknown = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "web.find", "kind": "connector" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+    let added: Value = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "web.search", "kind": "connector", "outside": false }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(added["outside"], true, "the manifest says what it is");
+    assert_eq!(added["input_schema"]["required"], json!(["query"]));
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(key)
+        .json(
+            &json!({ "instructions": "Find news.", "profile_id": profile, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0, "tools": ["web.search"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+
+    let run = ask_run(addr, key, &agent, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session_id);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let (_, listed) = mcp(url, token, session_id, "tools/list", json!({})).await;
+    assert_eq!(listed["result"]["tools"][0]["name"], "web.search");
+
+    let (_, found) = mcp(
+        url,
+        token,
+        session_id,
+        "tools/call",
+        json!({ "name": "web.search", "arguments": { "query": "rust", "count": 3 } }),
+    )
+    .await;
+    assert_eq!(
+        found["result"]["structuredContent"]["results"][0],
+        json!({ "url": "https://example.com/rust", "title": "Rust news",
+                "description": "What changed.", "age": "2 days ago" }),
+        "{found}"
+    );
+    assert_eq!(
+        searched.load(Ordering::Relaxed),
+        2,
+        "the check, then the search"
+    );
+    let (_, bad) = mcp(
+        url,
+        token,
+        session_id,
+        "tools/call",
+        json!({ "name": "web.search", "arguments": { "query": "rust", "count": 50 } }),
+    )
+    .await;
+    assert_eq!(bad["result"]["isError"], true, "{bad}");
+
+    // The use is in the audit chain, by the broker; the key is nowhere.
+    let audit = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!audit.contains(BRAVE_KEY), "no key in the audit chain");
+    let audit: Value = serde_json::from_str(&audit).unwrap();
+    let actions: Vec<(&str, &str)> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["action"].as_str().unwrap(),
+                e["actor"]["id"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+    assert!(
+        actions.contains(&("secret.used", "fella-broker")),
+        "{actions:?}"
+    );
+    assert!(actions.iter().any(|(a, _)| *a == "secret.set"));
+    assert!(actions.iter().any(|(a, _)| *a == "secret.checked"));
+
+    // Stopped, the run's grant is revoked, and the broker refuses it.
+    let stopped = http()
+        .post(format!("{addr}/v1/runs/{run}/stop"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), StatusCode::OK);
+    let db = connect(&s.url).await;
+    let mut revoked = false;
+    for _ in 0..250 {
+        let row = db
+            .query_one(
+                "SELECT count(*) FILTER (WHERE revoked_at IS NULL), count(*) FROM agent_coffer.grants
+                 WHERE holder = $1",
+                &[&format!("run:{run}")],
+            )
+            .await
+            .unwrap();
+        let (live, all): (i64, i64) = (row.get(0), row.get(1));
+        assert_eq!(all, 1, "one grant, for its one key");
+        if live == 0 {
+            revoked = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(revoked, "the ended run's grant was revoked");
+    let broker = runtime::broker::Client::new(&s.socket).unwrap();
+    let after = broker
+        .perform(&runtime::broker::Perform {
+            project_id: project_id.to_string(),
+            holder: format!("run:{run}"),
+            tool: "web.search".into(),
+            arguments: json!({ "query": "rust" }),
+        })
+        .await
+        .unwrap_err();
+    assert!(after.contains("no live grant"), "{after}");
+    assert_eq!(
+        searched.load(Ordering::Relaxed),
+        2,
+        "nothing searched after"
+    );
+
+    // Removed by a person, never by a key.
+    let refused = http()
+        .delete(&secret_url)
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let removed = http()
+        .delete(&secret_url)
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    assert_eq!(std::fs::read_to_string(&s.secrets).unwrap(), "");
 }

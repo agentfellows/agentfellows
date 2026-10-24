@@ -9,9 +9,11 @@
 //! A call that passes is done by its kind. A webhook tool is the
 //! application's own action: the gateway posts the call to the tool's
 //! address, signed with the project's webhook secret ([`sign`]), and gives
-//! the answer to the agent. A tool that needs approval is not done: the
-//! call waits as a proposal (`proposals`) for a person's passkey.
-//! Connector actions and library tools come next.
+//! the answer to the agent. A connector action is done by the broker,
+//! the only program that reads keys, on the run's grant, within the
+//! connector's limits (`connectors`, RFC 0002). A tool that needs approval
+//! is not done: the call waits as a proposal (`proposals`) for a person's
+//! passkey. Library tools come next.
 //!
 //! Every call, allowed or not, is in the run's history (`tool_calls`) and
 //! in the audit chain as `tool.called` by the agent, with its size but
@@ -35,6 +37,8 @@ use tokio_postgres::{GenericClient, Transaction};
 use crate::Error;
 use crate::agents::{Settings, Tool};
 use crate::audit::{self, Actor, Entry};
+use crate::broker::{self, Perform};
+use crate::connectors;
 use crate::keys;
 use crate::proposals;
 use crate::runs::{self, Run};
@@ -56,6 +60,9 @@ const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The most of a failed webhook's answer the agent is shown.
 const FAILURE_CHARS: usize = 300;
+
+/// What a call refused by its connector's limits is kept as refused by.
+pub const LIMITS_RULE: &str = "connector-limits";
 
 /// HMAC over SHA-256, the signature's algorithm.
 type HmacSha256 = Hmac<Sha256>;
@@ -267,6 +274,7 @@ pub struct Answer {
 pub async fn call(
     pool: &Pool,
     http: &reqwest::Client,
+    broker: &broker::Client,
     run: &Run,
     name: &str,
     arguments: Value,
@@ -331,12 +339,29 @@ pub async fn call(
             )
             .await;
         }
-        Verdict::Allow { .. } => Answer {
-            decision: "allowed",
-            rule: None,
-            result: done(pool, http, run, &tool, &arguments).await?,
-            stopped: false,
-        },
+        Verdict::Allow { .. } => {
+            let over = if tool.kind == "connector" {
+                let conn = pool.get().await?;
+                connectors::over_limits(&**conn, &run.project_id, name).await?
+            } else {
+                None
+            };
+            match over {
+                // Kept as refused by the limits, so the guardrails see it.
+                Some(why) => Answer {
+                    decision: "denied",
+                    rule: Some(LIMITS_RULE.into()),
+                    result: Err(why),
+                    stopped: false,
+                },
+                None => Answer {
+                    decision: "allowed",
+                    rule: None,
+                    result: done(pool, http, broker, run, &tool, &arguments).await?,
+                    stopped: false,
+                },
+            }
+        }
     };
     record(pool, run, name, &arguments, answer, None).await
 }
@@ -375,15 +400,28 @@ pub async fn history<C: GenericClient>(c: &C, run_id: &str) -> Result<Vec<Call>,
 async fn done(
     pool: &Pool,
     http: &reqwest::Client,
+    broker: &broker::Client,
     run: &Run,
     tool: &Tool,
     arguments: &Value,
 ) -> Result<Result<Value, String>, Error> {
-    if tool.kind != "webhook" {
-        return Ok(Err(format!(
-            "{} is a {} tool, which the gateway does not call yet",
-            tool.name, tool.kind
-        )));
+    match tool.kind.as_str() {
+        "webhook" => {}
+        "connector" => {
+            let p = Perform {
+                project_id: run.project_id.clone(),
+                holder: connectors::run_holder(&run.id),
+                tool: tool.name.clone(),
+                arguments: arguments.clone(),
+            };
+            return Ok(broker.perform(&p).await);
+        }
+        other => {
+            return Ok(Err(format!(
+                "{} is a {other} tool, which the gateway does not call yet",
+                tool.name
+            )));
+        }
     }
     let body = json!({
         "tool": tool.name,

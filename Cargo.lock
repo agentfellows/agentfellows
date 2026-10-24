@@ -122,6 +122,7 @@ dependencies = [
 name = "agentfellows-server"
 version = "0.0.0"
 dependencies = [
+ "agent-coffer",
  "agentfellows-control-plane",
  "axum",
  "chrono",

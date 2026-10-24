@@ -14,7 +14,9 @@
 //! the holds pre-flight checks (`runs`), and their sessions in
 //! agent-workspace (`sessions`); and the tool gateway every call of a run
 //! goes through (`gateway`), with the calls that wait for a person
-//! (`proposals`). More parts follow.
+//! (`proposals`); and the connectors whose actions are tools
+//! (`connectors`), done by the broker, the program that reads keys
+//! (`broker`). More parts follow.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -22,6 +24,8 @@
 pub mod agents;
 pub mod audit;
 pub mod bluesky;
+pub mod broker;
+pub mod connectors;
 mod error;
 pub mod gateway;
 pub mod github;

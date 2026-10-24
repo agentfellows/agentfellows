@@ -60,6 +60,10 @@
     {
       "name": "proposals",
       "description": "Tool calls waiting for a person, decided only with their passkey."
+    },
+    {
+      "name": "connectors",
+      "description": "The outside services whose actions are tools, and their keys, which only a person gives and only fella-broker reads."
     }
   ],
   "paths": {
@@ -2595,6 +2599,270 @@
           }
         }
       }
+    },
+    "/v1/connectors": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "listConnectors",
+        "summary": "The connectors, and which keys are set",
+        "description": "Needs the scope `connectors:read`, or a person's session. Each connector's manifest, and whether the project has given each key it needs, never a value; `store` is the broker's store and whether it can be read.",
+        "responses": {
+          "200": {
+            "description": "The connectors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "connectors",
+                    "store"
+                  ],
+                  "properties": {
+                    "connectors": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Connector"
+                      }
+                    },
+                    "store": {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "detail"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "down"
+                          ]
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "describe": {
+                          "type": "string"
+                        },
+                        "writable": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/connectors/{name}/secrets/{secret}": {
+      "put": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "putConnectorSecret",
+        "summary": "Give the project a connector's key",
+        "description": "A person's session only, never an API key. The key goes to fella-broker, which keeps it in its store as `<project id>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connector, such as web."
+          },
+          {
+            "name": "secret",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A key its manifest names, such as brave_search_api_key."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "description": "One line, without spaces at either end."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Kept."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "description": "The broker refused or cannot be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "removeConnectorSecret",
+        "summary": "Remove the project's key",
+        "description": "A person's session only. Recorded as `secret.removed`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connector, such as web."
+          },
+          {
+            "name": "secret",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A key its manifest names, such as brave_search_api_key."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed, or not there."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "description": "The broker refused or cannot be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connectors/{name}/secrets/{secret}/check": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "checkConnectorSecret",
+        "summary": "Try the project's key against its service",
+        "description": "A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connector, such as web."
+          },
+          {
+            "name": "secret",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A key its manifest names, such as brave_search_api_key."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What came of it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "message"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "description": "The broker refused or cannot be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2709,7 +2977,8 @@
           "holds:write",
           "policy:read",
           "policy:write",
-          "proposals:read"
+          "proposals:read",
+          "connectors:read"
         ]
       },
       "Project": {
@@ -3290,7 +3559,8 @@
               "connector",
               "webhook",
               "library"
-            ]
+            ],
+            "description": "A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite."
           },
           "description": {
             "type": "string"
@@ -3889,6 +4159,102 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "Connector": {
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "hosts",
+          "actions",
+          "limits",
+          "secrets"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The hosts the broker reaches for it."
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "description",
+                "input_schema",
+                "outside",
+                "needs_approval"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "input_schema": {
+                  "type": "object"
+                },
+                "outside": {
+                  "type": "boolean",
+                  "description": "Its answers are text from strangers."
+                },
+                "needs_approval": {
+                  "type": "boolean",
+                  "description": "A call always waits for a person's approval."
+                }
+              }
+            }
+          },
+          "limits": {
+            "type": "object",
+            "required": [
+              "per_minute",
+              "per_day"
+            ],
+            "properties": {
+              "per_minute": {
+                "type": "integer"
+              },
+              "per_day": {
+                "type": "integer"
+              }
+            },
+            "description": "Calls of its actions that ran, per project, in the last minute and day; a call past them is refused."
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "set"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "set": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whether the project has given this key; null when the broker cannot be reached."
+                }
+              }
+            }
           }
         }
       }

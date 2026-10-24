@@ -18,6 +18,7 @@ use agent_workspace::{Client, CreateSessionRequest};
 use crate::Error;
 use crate::agents;
 use crate::audit::Actor;
+use crate::connectors;
 use crate::gateway;
 use crate::ledger;
 use crate::org;
@@ -151,7 +152,8 @@ async fn end(pool: &Pool, run: &Run, outcome: &str, reason: &str) -> Result<Run,
 
 /// Starts a claimed run's session, or ends the run as `error` when it
 /// cannot start. An agent with tools gets the gateway at `tools_url`, with
-/// a token made for this run. Answers the run as it then is.
+/// a token made for this run, and the run a grant for each key its
+/// connector tools need. Answers the run as it then is.
 ///
 /// Starting again after a crash between agent-workspace making the session
 /// and the session's id being kept gets the session made the first time,
@@ -171,11 +173,22 @@ pub async fn start(
         Ok(c) => c,
         Err(e) => return end(pool, run, "error", &e.to_string()).await,
     };
-    let has_tools = {
+    let given = {
         let conn = pool.get().await?;
-        !gateway::tools_of(&**conn, run).await?.is_empty()
+        gateway::tools_of(&**conn, run).await?
     };
-    let tools = if has_tools {
+    if let Err(e) = connectors::grant_run(
+        pool,
+        &run.project_id,
+        &run.id,
+        agent.settings.run_minutes,
+        &given,
+    )
+    .await
+    {
+        return end(pool, run, "error", &format!("granting its keys: {e}")).await;
+    }
+    let tools = if !given.is_empty() {
         let (token, hash) = gateway::new_token()?;
         let conn = pool.get().await?;
         conn.execute(
