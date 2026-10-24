@@ -4,22 +4,30 @@
 //!
 //! ```no_run
 //! # async fn example() -> Result<(), agentfellows_client::Error> {
-//! use agentfellows_client::{Client, NewRun};
+//! use agentfellows_client::{Client, NewMember, NewRun, Outcome};
 //!
-//! let fella = Client::new("http://127.0.0.1:7080", "af_...");
-//! let project = fella.project().await?;
+//! let fella = Client::new("http://127.0.0.1:7080", "af_...")?;
+//! let ada = fella.add_member(&NewMember::agent("Ada")).await?;
+//! // ... her settings, with `revise_agent` ...
 //! let run = fella
-//!     .request_run(&NewRun::new("0196...", "Write a post about Rust."), None)
+//!     .request_run(&NewRun::new(&ada.id, "Write a post about Rust.").label("story:42"))
 //!     .await?;
-//! println!("{}: run {} is {}", project.name, run.id, run.status);
+//! if run.outcome == Some(Outcome::Refused) {
+//!     println!("held: {}", run.reason);
+//! }
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! An application's own webhook tools check each call with
-//! [`webhook::verify`] before acting on it.
+//! - **Retries:** a create sent again with the same idempotency key is done
+//!   once: `fella.with_idempotency_key("hire-ada").add_member(&ada)`.
+//! - **A person:** `fella.with_key(session)` acts as a signed-in person,
+//!   for what only a person may do.
+//! - **Webhook tools:** an application checks each call with
+//!   [`webhook::verify`] before acting on it.
 
 use std::fmt;
+use std::time::Duration;
 
 use reqwest::Method;
 use serde::Serialize;
@@ -102,6 +110,10 @@ pub const NOT_HERE: &[(&str, &str)] = &[(
     "agents call their tools there, through agent-workspace, with their run's token",
 )];
 
+/// How long a request may take, unless the client was given its own
+/// [`reqwest::Client`].
+pub const TIMEOUT: Duration = Duration::from_secs(30);
+
 /// A client for one server and one key: an application's API key,
 /// `af_...`, or a person's session, `fs_...`. Cloning is cheap: clones
 /// share their connections.
@@ -110,6 +122,8 @@ pub struct Client {
     base: String,
     key: String,
     http: reqwest::Client,
+    /// Sent with the next requests as `Idempotency-Key`.
+    idempotency_key: Option<String>,
 }
 
 /// What can go wrong: the server refused or failed the request, or it
@@ -196,28 +210,71 @@ pub struct RunsQuery {
 
 impl Client {
     /// A client for the server at `base`, such as `http://127.0.0.1:7080`,
-    /// sending `key` as `Authorization: Bearer` with every request.
-    pub fn new(base: &str, key: &str) -> Client {
+    /// sending `key` as `Authorization: Bearer` with every request, each
+    /// within [`TIMEOUT`].
+    pub fn new(base: &str, key: &str) -> Result<Client, Error> {
+        let http = reqwest::Client::builder().timeout(TIMEOUT).build()?;
+        Ok(Client::with_http(base, key, http))
+    }
+
+    /// The same, over an HTTP client of the caller's own: another timeout,
+    /// a proxy, a connection pool shared with the rest of the program.
+    pub fn with_http(base: &str, key: &str, http: reqwest::Client) -> Client {
         Client {
             base: base.trim_end_matches('/').to_string(),
             key: key.to_string(),
-            http: reqwest::Client::new(),
+            http,
+            idempotency_key: None,
         }
     }
 
-    /// The same server with another key, such as a person's session.
+    /// The same server with another key, such as a person's session:
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client, session: &str) -> Result<(), agentfellows_client::Error> {
+    /// let person = fella.with_key(session);
+    /// person.put_connector_secret("web", "brave_search_api_key", "BSA...").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn with_key(&self, key: &str) -> Client {
         Client {
-            base: self.base.clone(),
             key: key.to_string(),
-            http: self.http.clone(),
+            ..self.clone()
+        }
+    }
+
+    /// The same client, sending `key` as `Idempotency-Key`: a create sent
+    /// again with the same key, after a timeout or a lost answer, is done
+    /// once and answered as the first time. Use a new key for each thing
+    /// to make, and this client for that one request:
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::NewMember;
+    /// let ada = fella
+    ///     .with_idempotency_key("hire-ada-2026-10-24")
+    ///     .add_member(&NewMember::agent("Ada"))
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_idempotency_key(&self, key: &str) -> Client {
+        Client {
+            idempotency_key: Some(key.to_string()),
+            ..self.clone()
         }
     }
 
     fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
-        self.http
+        let req = self
+            .http
             .request(method, format!("{}{path}", self.base))
-            .bearer_auth(&self.key)
+            .bearer_auth(&self.key);
+        match &self.idempotency_key {
+            Some(k) => req.header("Idempotency-Key", k),
+            None => req,
+        }
     }
 
     /// Sends `req` and reads its JSON answer as `T`.
@@ -421,12 +478,20 @@ impl Client {
             .await
     }
 
-    /// `active`, `paused` or `retired`; retiring is for good and stops the
-    /// member's runs.
+    /// Pauses, resumes or retires a member. Retiring is for good: it ends
+    /// the member's lead of any group and stops its runs.
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client, ada: &str) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::MemberStatus;
+    /// fella.set_member_status(ada, MemberStatus::Paused, "her posts need a review").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn set_member_status(
         &self,
         id: &str,
-        status: &str,
+        status: MemberStatus,
         reason: &str,
     ) -> Result<Member, Error> {
         let body = json!({ "status": status, "reason": reason });
@@ -509,18 +574,11 @@ impl Client {
     }
 
     /// Asks for a run: queued for its session, or ended as refused with the
-    /// first hold's sentence. Send the same `idempotency_key` when
-    /// retrying, and the run is asked for once.
-    pub async fn request_run(
-        &self,
-        run: &NewRun,
-        idempotency_key: Option<&str>,
-    ) -> Result<Run, Error> {
-        let mut req = self.request(Method::POST, "/v1/runs").json(run);
-        if let Some(k) = idempotency_key {
-            req = req.header("Idempotency-Key", k);
-        }
-        self.send(req).await
+    /// first hold's sentence, which is the run's `reason`. A run asked for
+    /// again after a lost answer should go through
+    /// [`with_idempotency_key`](Client::with_idempotency_key).
+    pub async fn request_run(&self, run: &NewRun) -> Result<Run, Error> {
+        self.with_body(Method::POST, "/v1/runs", run).await
     }
 
     pub async fn run(&self, id: &str) -> Result<Run, Error> {
@@ -551,7 +609,18 @@ impl Client {
         field(self.get("/v1/budgets").await?, "budgets")
     }
 
-    /// Sets a budget, replacing the one for the same scope and period.
+    /// Sets a budget, replacing the one for the same scope and period:
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::{NewBudget, Period, Scope};
+    /// let budget = fella
+    ///     .set_budget(&NewBudget { scope: Scope::Label("story:42".into()), period: Period::Month, limit_usd: 5.0 })
+    ///     .await?;
+    /// println!("${} of ${} spent this month", budget.spent_usd, budget.limit_usd);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn set_budget(&self, budget: &NewBudget) -> Result<Budget, Error> {
         self.with_body(Method::PUT, "/v1/budgets", budget).await
     }
@@ -583,16 +652,15 @@ impl Client {
 
     // Proposals: what waits for a person.
 
-    /// Newest first, of one status when given (`pending`, `approved`,
-    /// `declined`, `expired`).
+    /// Newest first, of one status when given.
     pub async fn proposals(
         &self,
-        status: Option<&str>,
+        status: Option<ProposalStatus>,
         limit: Option<i64>,
     ) -> Result<Vec<Proposal>, Error> {
         let mut query: Vec<(&str, String)> = Vec::new();
         if let Some(s) = status {
-            query.push(("status", s.to_string()));
+            query.push(("status", word(&s)));
         }
         if let Some(n) = limit {
             query.push(("limit", n.to_string()));
@@ -607,14 +675,15 @@ impl Client {
         self.get(&format!("/v1/proposals/{id}")).await
     }
 
-    /// Starts the passkey assertion that decides proposal `id` (`approve`
-    /// or `decline`): for `person_id` when relayed with an API key, or for
-    /// the signed-in person when `None`.
+    /// Starts the passkey assertion that decides proposal `id`: for
+    /// `person_id` when relayed with an API key, or for the signed-in
+    /// person when `None`. Only the person's passkey answer, given to
+    /// [`finish_decision`](Client::finish_decision), decides it.
     pub async fn start_decision(
         &self,
         id: &str,
         person_id: Option<&str>,
-        decision: &str,
+        decision: Decision,
     ) -> Result<Ceremony, Error> {
         let mut body = json!({ "decision": decision });
         if let Some(p) = person_id {
@@ -635,7 +704,7 @@ impl Client {
         id: &str,
         ceremony: &str,
         credential: &Value,
-        decision: &str,
+        decision: Decision,
     ) -> Result<Proposal, Error> {
         let body = json!({ "ceremony": ceremony, "credential": credential, "decision": decision });
         self.with_body(
@@ -709,6 +778,14 @@ async fn refused(response: reqwest::Response) -> Result<reqwest::Response, Error
             .unwrap_or_else(|| format!("the server answered {status}")),
         request_id,
     })
+}
+
+/// An enum's word, as the wire has it, for a query.
+fn word(value: &impl Serialize) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_default()
 }
 
 /// One field of an answer, read as `T`.

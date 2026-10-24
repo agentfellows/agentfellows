@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use agentfellows_client::{
-    Client, Error, GradeInput, GroupInput, NOT_HERE, NewBudget, NewHold, NewMember, NewRun,
-    OPERATIONS, Place, Profile, RoleInput, RunsQuery, Settings, Tier, Tool, webhook,
+    Client, Decision, Error, GradeInput, GroupInput, MemberStatus, NOT_HERE, NewBudget, NewHold,
+    NewMember, NewRun, OPERATIONS, Outcome, Period, Place, Profile, ProposalStatus, RoleInput,
+    RunStatus, RunsQuery, Scope, Settings, Tier, Tool, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -109,7 +110,7 @@ fn code<T: std::fmt::Debug>(r: Result<T, Error>) -> String {
 #[tokio::test]
 async fn every_method_reads_its_answer() {
     let (addr, key) = start().await;
-    let fella = Client::new(&addr, &key);
+    let fella = Client::new(&addr, &key).unwrap();
 
     fella.health().await.unwrap();
     assert_eq!(
@@ -130,7 +131,7 @@ async fn every_method_reads_its_answer() {
             .revoked_at
             .is_some()
     );
-    let stranger = Client::new(&addr, &made.secret);
+    let stranger = Client::new(&addr, &made.secret).unwrap();
     assert_eq!(code(stranger.project().await), "unauthenticated");
 
     // The organisation.
@@ -173,20 +174,20 @@ async fn every_method_reads_its_answer() {
         })
         .await
         .unwrap();
+    let mut hire = NewMember::agent("Ada").in_group(&group.id);
+    hire.place.grade_id = Some(grade.id.clone());
     let ada = fella
-        .add_member(&NewMember {
-            kind: "agent".into(),
-            person_id: None,
-            place: Place {
-                name: "Ada".into(),
-                group_id: Some(group.id.clone()),
-                grade_id: Some(grade.id.clone()),
-                ..Default::default()
-            },
-        })
+        .with_idempotency_key("hire-ada")
+        .add_member(&hire)
         .await
         .unwrap();
-    assert_eq!(ada.status, "active");
+    assert_eq!(ada.status, MemberStatus::Active);
+    let again = fella
+        .with_idempotency_key("hire-ada")
+        .add_member(&hire)
+        .await
+        .unwrap();
+    assert_eq!(again.id, ada.id, "the same key hires once");
     let led = fella
         .replace_group(
             &group.id,
@@ -218,16 +219,23 @@ async fn every_method_reads_its_answer() {
 
     // Agents.
     let tool = fella
-        .add_tool(&Tool {
-            name: "posts.draft".into(),
-            kind: "webhook".into(),
-            url: "http://127.0.0.1:9/draft".into(),
-            ..Default::default()
-        })
+        .add_tool(
+            &Tool::webhook("posts.draft", "http://127.0.0.1:9/draft").description("Drafts a post."),
+        )
         .await
         .unwrap();
     assert_eq!(tool.approval_hours, 48);
-    assert_eq!(fella.tools().await.unwrap().len(), 1);
+    let publish = fella
+        .add_tool(&Tool::webhook("posts.publish", "http://127.0.0.1:9/publish").needs_approval(24))
+        .await
+        .unwrap();
+    assert_eq!((publish.needs_approval, publish.approval_hours), (true, 24));
+    let search = fella
+        .add_tool(&Tool::connector("web.search"))
+        .await
+        .unwrap();
+    assert!(search.outside, "from the connector's manifest");
+    assert_eq!(fella.tools().await.unwrap().len(), 3);
     let profile = fella
         .create_profile(&Profile {
             name: "Local".into(),
@@ -278,18 +286,21 @@ async fn every_method_reads_its_answer() {
     // Runs, budgets and holds.
     let budget = fella
         .set_budget(&NewBudget {
-            scope: "label".into(),
-            scope_id: "story:1".into(),
-            period: "month".into(),
+            scope: Scope::Label("story:1".into()),
+            period: Period::Month,
             limit_usd: 0.5,
         })
         .await
         .unwrap();
-    assert_eq!(budget.spent_usd, 0.0);
+    assert_eq!(
+        (budget.scope.clone(), budget.spent_usd),
+        (Scope::Label("story:1".into()), 0.0)
+    );
     let ask = NewRun::new(&ada.id, "Write a post.").label("story:1");
-    let run = fella.request_run(&ask, Some("ask-1")).await.unwrap();
-    assert_eq!((run.status.as_str(), run.budget_usd), ("queued", 0.5));
-    let again = fella.request_run(&ask, Some("ask-1")).await.unwrap();
+    let once = fella.with_idempotency_key("ask-1");
+    let run = once.request_run(&ask).await.unwrap();
+    assert_eq!((run.status, run.budget_usd), (RunStatus::Queued, 0.5));
+    let again = once.request_run(&ask).await.unwrap();
     assert_eq!(again.id, run.id, "the same key asks once");
     assert_eq!(fella.run(&run.id).await.unwrap().labels, vec!["story:1"]);
     let listed = fella
@@ -301,29 +312,26 @@ async fn every_method_reads_its_answer() {
         .unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(
-        fella.stop_run(&run.id).await.unwrap().outcome.as_deref(),
-        Some("stopped")
+        fella.stop_run(&run.id).await.unwrap().outcome,
+        Some(Outcome::Stopped)
     );
     assert_eq!(fella.budgets().await.unwrap().len(), 1);
     fella.remove_budget(&budget.id).await.unwrap();
     let paused = fella
-        .set_member_status(&ada.id, "paused", "a test")
+        .set_member_status(&ada.id, MemberStatus::Paused, "a test")
         .await
         .unwrap();
-    assert_eq!(paused.status, "paused");
+    assert_eq!(paused.status, MemberStatus::Paused);
     let held = fella
-        .request_run(&NewRun::new(&ada.id, "Write another."), None)
+        .request_run(&NewRun::new(&ada.id, "Write another."))
         .await
         .unwrap();
-    assert_eq!(held.outcome.as_deref(), Some("refused"));
-    let hold = fella
-        .set_hold(&NewHold {
-            kind: "stop_all".into(),
-            group_id: None,
-            reason: "a test".into(),
-        })
-        .await
-        .unwrap();
+    assert_eq!(held.outcome, Some(Outcome::Refused));
+    assert_eq!(
+        held.reason,
+        "Ada is paused: it starts no run until it is resumed"
+    );
+    let hold = fella.set_hold(&NewHold::stop_all("a test")).await.unwrap();
     assert_eq!(fella.holds().await.unwrap().len(), 1);
     fella.clear_hold(&hold.id).await.unwrap();
 
@@ -340,7 +348,7 @@ async fn every_method_reads_its_answer() {
     );
     assert!(
         fella
-            .proposals(Some("pending"), Some(10))
+            .proposals(Some(ProposalStatus::Pending), Some(10))
             .await
             .unwrap()
             .is_empty()
@@ -415,13 +423,17 @@ async fn every_method_reads_its_answer() {
         "broker"
     );
     assert_eq!(
-        code(as_rosa.start_decision(nobody, None, "approve").await),
+        code(
+            as_rosa
+                .start_decision(nobody, None, Decision::Approve)
+                .await
+        ),
         "not_found"
     );
     assert_eq!(
         code(
             fella
-                .finish_decision(nobody, "nope", &json!({}), "approve")
+                .finish_decision(nobody, "nope", &json!({}), Decision::Approve)
                 .await
         ),
         "invalid"
@@ -437,4 +449,22 @@ async fn every_method_reads_its_answer() {
         .unwrap();
     assert_eq!(older.events.len(), 1);
     assert!(fella.verify_audit().await.unwrap().ok);
+}
+
+#[test]
+fn a_word_a_newer_server_sends_still_reads() {
+    let status: MemberStatus = serde_json::from_value(json!("on_leave")).unwrap();
+    assert_eq!(status, MemberStatus::Unknown);
+    let scope: Scope = serde_json::from_value(json!({ "scope": "team", "scope_id": "x" })).unwrap();
+    assert_eq!(scope, Scope::Unknown("team".into()));
+    let written = serde_json::to_value(NewBudget {
+        scope: Scope::Group("g1".into()),
+        period: Period::Week,
+        limit_usd: 3.0,
+    })
+    .unwrap();
+    assert_eq!(
+        written,
+        json!({ "scope": "group", "scope_id": "g1", "period": "week", "limit_usd": 3.0 })
+    );
 }

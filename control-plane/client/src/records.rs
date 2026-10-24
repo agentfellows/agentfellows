@@ -6,10 +6,170 @@
 //! `#[serde(default)]` lets a field the server may leave out read as its
 //! empty value; `#[serde(flatten)]` reads a record that the description
 //! builds from two (`allOf`) as one struct inside another.
+//!
+//! Values the API fixes to a few words are enums. Each has an `Unknown`
+//! case, read for a word a newer server sends that this client does not
+//! know yet, so an older client keeps working; `#[non_exhaustive]` makes a
+//! `match` on one keep a `_` arm for the words still to come.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// An enum of the API's words, written as they are on the wire
+/// (`snake_case`), with an `Unknown` case for any other. The `$(#[$doc])*`
+/// parts carry each case's doc comment through.
+macro_rules! words {
+    ($(#[$meta:meta])* $name:ident { $($(#[$doc:meta])* $case:ident),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        #[non_exhaustive]
+        pub enum $name {
+            $($(#[$doc])* $case,)+
+            /// A word this client does not know: a newer server's.
+            #[serde(other)]
+            Unknown,
+        }
+    };
+}
+
+words! {
+    /// What a member is.
+    MemberKind { Person, Agent }
+}
+
+words! {
+    /// Whether a member's runs may start.
+    MemberStatus {
+        Active,
+        /// It starts no run until it is resumed.
+        Paused,
+        /// For good: it leads no group and its runs were stopped.
+        Retired,
+    }
+}
+
+words! {
+    /// How a tool is done.
+    ToolKind {
+        /// A connector's action, done by the broker with a key.
+        Connector,
+        /// The application's own action, posted to its address, signed.
+        Webhook,
+        /// One of the server's own libraries, such as memory.
+        Library,
+    }
+}
+
+words! {
+    /// Where a run is.
+    RunStatus { Queued, Running, Ended }
+}
+
+words! {
+    /// How a run ended.
+    Outcome {
+        Done,
+        Error,
+        /// Stopped by a person, a key, the kill switch or a retirement.
+        Stopped,
+        /// Held at pre-flight; its reason says why.
+        Refused,
+        /// A guardrail stopped it.
+        Breaker,
+        /// It spent its budget.
+        Budget,
+        /// agent-workspace no longer knew its session.
+        Lost,
+    }
+}
+
+words! {
+    /// A reason no run starts.
+    HoldKind {
+        /// The kill switch.
+        StopAll,
+        /// An update is on its way.
+        Draining,
+        /// One group, and the groups under it.
+        Paused,
+    }
+}
+
+words! {
+    /// Where a proposal is.
+    ProposalStatus { Pending, Approved, Declined, Expired }
+}
+
+words! {
+    /// A person's decision on a proposal.
+    Decision { Approve, Decline }
+}
+
+words! {
+    /// A budget's period, in UTC; a week starts on Monday.
+    Period { Day, Week, Month }
+}
+
+/// What a budget limits: the project, a group (with its subgroups), a
+/// member or a label. On the wire it is two fields, `scope` and
+/// `scope_id`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(from = "ScopeFields", into = "ScopeFields")]
+#[non_exhaustive]
+pub enum Scope {
+    Project,
+    /// A group, by id.
+    Group(String),
+    /// A member, by id.
+    Member(String),
+    /// A label, such as `story:42`.
+    Label(String),
+    /// A kind of scope this client does not know: a newer server's.
+    Unknown(String),
+}
+
+/// The two fields a [`Scope`] is written as.
+#[derive(Serialize, Deserialize)]
+struct ScopeFields {
+    scope: String,
+    #[serde(default)]
+    scope_id: String,
+}
+
+impl From<ScopeFields> for Scope {
+    fn from(f: ScopeFields) -> Scope {
+        match f.scope.as_str() {
+            "project" => Scope::Project,
+            "group" => Scope::Group(f.scope_id),
+            "member" => Scope::Member(f.scope_id),
+            "label" => Scope::Label(f.scope_id),
+            _ => Scope::Unknown(f.scope),
+        }
+    }
+}
+
+impl From<Scope> for ScopeFields {
+    fn from(s: Scope) -> ScopeFields {
+        let (scope, scope_id) = match s {
+            Scope::Project => ("project", String::new()),
+            Scope::Group(id) => ("group", id),
+            Scope::Member(id) => ("member", id),
+            Scope::Label(label) => ("label", label),
+            Scope::Unknown(word) => {
+                return ScopeFields {
+                    scope: word,
+                    scope_id: String::new(),
+                };
+            }
+        };
+        ScopeFields {
+            scope: scope.to_string(),
+            scope_id,
+        }
+    }
+}
 
 /// Who did something, in the audit chain and on records: a key, a person,
 /// an agent or the server, by id.
@@ -197,35 +357,64 @@ pub struct Place {
 }
 
 /// A member to add: an agent, or a person by their id.
-#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct NewMember {
-    /// `agent` or `person`.
-    pub kind: String,
+    pub kind: MemberKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub person_id: Option<String>,
     #[serde(flatten)]
     pub place: Place,
 }
 
+impl NewMember {
+    /// An agent called `name`, placed nowhere yet.
+    pub fn agent(name: &str) -> NewMember {
+        NewMember {
+            kind: MemberKind::Agent,
+            person_id: None,
+            place: Place {
+                name: name.to_string(),
+                ..Place::default()
+            },
+        }
+    }
+
+    /// A person who has joined the project, by their id.
+    pub fn person(person_id: &str, name: &str) -> NewMember {
+        NewMember {
+            kind: MemberKind::Person,
+            person_id: Some(person_id.to_string()),
+            place: Place {
+                name: name.to_string(),
+                ..Place::default()
+            },
+        }
+    }
+
+    /// The same member, in group `id`.
+    pub fn in_group(mut self, id: &str) -> NewMember {
+        self.place.group_id = Some(id.to_string());
+        self
+    }
+}
+
 /// A person or an agent in the project.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Member {
     pub id: String,
-    pub kind: String,
+    pub kind: MemberKind,
     pub person_id: Option<String>,
     #[serde(flatten)]
     pub place: Place,
-    /// `active`, `paused` or `retired`.
-    pub status: String,
+    pub status: MemberStatus,
     pub created_at: DateTime<Utc>,
 }
 
 /// A tool in the project's catalog.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Tool {
     pub name: String,
-    /// `connector`, `webhook` or `library`.
-    pub kind: String,
+    pub kind: ToolKind,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
@@ -245,6 +434,54 @@ pub struct Tool {
 
 fn is_zero(n: &i64) -> bool {
     *n == 0
+}
+
+impl Tool {
+    /// A connector's action, such as `web.search`: its description, schema
+    /// and `outside` come from the connector's manifest.
+    pub fn connector(action: &str) -> Tool {
+        Tool::new(action, ToolKind::Connector)
+    }
+
+    /// The application's own action, posted to `url`, signed.
+    pub fn webhook(name: &str, url: &str) -> Tool {
+        Tool {
+            url: url.to_string(),
+            ..Tool::new(name, ToolKind::Webhook)
+        }
+    }
+
+    fn new(name: &str, kind: ToolKind) -> Tool {
+        Tool {
+            name: name.to_string(),
+            kind,
+            description: String::new(),
+            outside: false,
+            input_schema: Value::Null,
+            url: String::new(),
+            needs_approval: false,
+            approval_hours: 0,
+        }
+    }
+
+    pub fn description(mut self, text: &str) -> Tool {
+        self.description = text.to_string();
+        self
+    }
+
+    /// The JSON Schema its arguments must fit, an object's.
+    pub fn input_schema(mut self, schema: Value) -> Tool {
+        self.input_schema = schema;
+        self
+    }
+
+    /// Each call waits as a proposal until a person approves it, for at
+    /// most `hours` before it expires.
+    pub fn needs_approval(mut self, hours: i64) -> Tool {
+        self.needs_approval = true;
+        self.approval_hours = hours;
+        self
+    }
 }
 
 /// A provider profile: an agent-workspace service agents run through.
@@ -323,11 +560,9 @@ pub struct Run {
     #[serde(default)]
     pub revision: Option<i64>,
     pub task: String,
-    /// `queued`, `running` or `ended`.
-    pub status: String,
-    /// When ended: `done`, `error`, `stopped`, `refused`, `breaker`,
-    /// `budget` or `lost`.
-    pub outcome: Option<String>,
+    pub status: RunStatus,
+    /// How it ended, once it has.
+    pub outcome: Option<Outcome>,
     /// Why it was refused or stopped, in words.
     pub reason: String,
     pub budget_usd: f64,
@@ -356,20 +591,40 @@ pub struct Run {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Hold {
     pub id: String,
-    /// `stop_all` (the kill switch), `draining` or `paused`.
-    pub kind: String,
+    pub kind: HoldKind,
     pub group_id: Option<String>,
     pub reason: String,
     pub set_at: DateTime<Utc>,
     pub set_by: Actor,
 }
 
-#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+/// A hold to set, with a sentence saying why.
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct NewHold {
-    pub kind: String,
+    pub kind: HoldKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group_id: Option<String>,
     pub reason: String,
+}
+
+impl NewHold {
+    /// The kill switch: every run of the project stops, and none starts.
+    pub fn stop_all(reason: &str) -> NewHold {
+        NewHold {
+            kind: HoldKind::StopAll,
+            group_id: None,
+            reason: reason.to_string(),
+        }
+    }
+
+    /// Group `id` and the groups under it start no run.
+    pub fn pause_group(id: &str, reason: &str) -> NewHold {
+        NewHold {
+            kind: HoldKind::Paused,
+            group_id: Some(id.to_string()),
+            reason: reason.to_string(),
+        }
+    }
 }
 
 /// A tool call waiting for a person.
@@ -382,8 +637,7 @@ pub struct Proposal {
     pub arguments: Value,
     /// The run had read something from outside before it proposed this.
     pub untrusted: bool,
-    /// `pending`, `approved`, `declined` or `expired`.
-    pub status: String,
+    pub status: ProposalStatus,
     pub expires_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     #[serde(default)]
@@ -456,14 +710,12 @@ pub struct Checked {
     pub message: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+/// A budget to set: what may be spent in each period.
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct NewBudget {
-    /// `project`, `group`, `member` or `label`.
-    pub scope: String,
-    /// The group's or member's id, or the label; empty for the project.
-    pub scope_id: String,
-    /// `day`, `week` or `month`, in UTC.
-    pub period: String,
+    #[serde(flatten)]
+    pub scope: Scope,
+    pub period: Period,
     pub limit_usd: f64,
 }
 
@@ -471,9 +723,9 @@ pub struct NewBudget {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Budget {
     pub id: String,
-    pub scope: String,
-    pub scope_id: String,
-    pub period: String,
+    #[serde(flatten)]
+    pub scope: Scope,
+    pub period: Period,
     pub limit_usd: f64,
     pub spent_usd: f64,
     pub period_start: DateTime<Utc>,
