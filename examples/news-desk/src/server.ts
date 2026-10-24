@@ -25,7 +25,15 @@ const port = Number(env("NEWS_DESK_PORT", "7090"));
 // localhost, not 127.0.0.1: browsers refuse passkeys on an IP address.
 const appUrl = `http://localhost:${port}`;
 const fellaUrl = env("FELLA_URL", "http://127.0.0.1:7080");
-const fella = createClient({ baseUrl: fellaUrl, key: env("FELLA_KEY") });
+/** The app's API key: `FELLA_KEY`, or the file `FELLA_KEY_FILE` names, as `fella-server init --key-file` writes it. */
+async function apiKey(): Promise<string> {
+  const file = process.env.FELLA_KEY_FILE?.trim();
+  if (!process.env.FELLA_KEY?.trim() && file) {
+    return (await readFile(file, "utf8")).trim();
+  }
+  return env("FELLA_KEY");
+}
+const fella = createClient({ baseUrl: fellaUrl, key: await apiKey() });
 
 const adaId = await setUp(fella, {
   appUrl,
