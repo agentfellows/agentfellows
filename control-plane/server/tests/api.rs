@@ -99,7 +99,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 37);
+    assert_eq!(operations, 38);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -878,4 +878,108 @@ async fn agents_get_the_settings_their_grade_allows() {
         .await
         .unwrap();
     assert_eq!(history["revisions"].as_array().unwrap().len(), 3);
+}
+
+/// A retried create carries the same idempotency key and gets the first
+/// answer, without the work done twice; retries at the same moment make
+/// one thing; the same key with another request is refused.
+#[tokio::test]
+async fn a_retried_create_is_done_once() {
+    let (addr, key) = start().await;
+    let create = |idem: &'static str, name: &'static str| {
+        http()
+            .post(format!("{addr}/v1/groups"))
+            .bearer_auth(&key)
+            .header("Idempotency-Key", idem)
+            .json(&json!({ "name": name }))
+            .send()
+    };
+    let first = create("make-marketing", "Marketing").await.unwrap();
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let first: Value = first.json().await.unwrap();
+    let again = create("make-marketing", "Marketing").await.unwrap();
+    assert_eq!(
+        again.status(),
+        StatusCode::CREATED,
+        "the first answer, again"
+    );
+    let again: Value = again.json().await.unwrap();
+    assert_eq!(again, first);
+
+    let other = create("make-marketing", "Sales").await.unwrap();
+    assert_eq!(other.status(), StatusCode::BAD_REQUEST);
+    let why: Value = other.json().await.unwrap();
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("different request")
+    );
+
+    // Five at once with one key: one group, five same answers.
+    let mut racing = tokio::task::JoinSet::new();
+    for _ in 0..5 {
+        let (addr, key) = (addr.clone(), key.clone());
+        racing.spawn(async move {
+            http()
+                .post(format!("{addr}/v1/groups"))
+                .bearer_auth(&key)
+                .header("Idempotency-Key", "make-sales")
+                .json(&json!({ "name": "Sales" }))
+                .send()
+                .await
+                .unwrap()
+        });
+    }
+    let mut ids = Vec::new();
+    while let Some(done) = racing.join_next().await {
+        let r = done.unwrap();
+        assert_eq!(r.status(), StatusCode::CREATED);
+        ids.push(r.json::<Value>().await.unwrap()["id"].clone());
+    }
+    assert!(ids.windows(2).all(|w| w[0] == w[1]), "{ids:?}");
+
+    let groups: Value = http()
+        .get(format!("{addr}/v1/groups"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(groups["groups"].as_array().unwrap().len(), 2);
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let made = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "group.created")
+        .count();
+    assert_eq!(made, 2, "each made once");
+
+    let metrics = http()
+        .get(format!("{addr}/v1/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let replayed: u64 = metrics
+        .lines()
+        .find_map(|l| l.strip_prefix("fella_replayed_total "))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(replayed, 5, "one retry and four racers: {metrics}");
+    assert!(metrics.contains("# TYPE fella_requests_total counter"));
 }

@@ -17,11 +17,12 @@
 //! with that id, so one request can be followed through the log.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use axum::extract::{FromRequestParts, Path, Query, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
@@ -29,13 +30,14 @@ use axum::{Json, Router};
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use runtime::agents::{self, Settings, Tool};
 use runtime::audit::{self, Actor};
+use runtime::idempotency::{self, Kept};
 use runtime::keys::{self, Key};
 use runtime::org::{self, GradeInput, GroupInput, Place, RoleInput};
 use runtime::people::{self, Person};
 use runtime::profiles::{self, Profile};
 use runtime::tiers::{self, Tier};
 use runtime::{Error, schema};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod passkeys;
@@ -49,6 +51,19 @@ pub const OPENAPI: &str = include_str!("../openapi.json");
 pub struct Api {
     pub pool: Pool,
     pub passkeys: Arc<Passkeys>,
+    pub counters: Arc<Counters>,
+}
+
+/// What the server has answered since it started, for `/v1/metrics`.
+#[derive(Default)]
+pub struct Counters {
+    pub requests: AtomicU64,
+    /// Answers in the 4xx range: refused requests.
+    pub refused: AtomicU64,
+    /// Answers in the 5xx range: the server's own failures.
+    pub failed: AtomicU64,
+    /// Answers replayed from an idempotency key.
+    pub replayed: AtomicU64,
 }
 
 impl Api {
@@ -62,7 +77,11 @@ impl Api {
             .await
             .map_err(|e| e.to_string())?;
         drop(conn);
-        Ok(Api { pool, passkeys })
+        Ok(Api {
+            pool,
+            passkeys,
+            counters: Arc::new(Counters::default()),
+        })
     }
 }
 
@@ -90,6 +109,7 @@ pub fn router(api: Api) -> Router {
     Router::new()
         .route("/v1/health", get(health))
         .route("/v1/openapi.json", get(openapi))
+        .route("/v1/metrics", get(metrics))
         .route("/v1/project", get(project))
         .route("/v1/keys", get(list_keys).post(create_key))
         .route("/v1/keys/{id}", delete(revoke_key))
@@ -117,7 +137,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/agents/{id}/settings", put(revise_agent))
         .route("/v1/agents/{id}/revisions", get(agent_revisions))
         .route("/v1/agents/{id}/restore", post(restore_agent))
-        .layer(middleware::from_fn(request_id))
+        .layer(middleware::from_fn_with_state(api.clone(), request_id))
         .with_state(api)
 }
 
@@ -155,13 +175,20 @@ fn request_id_of(req: &Request) -> String {
 /// Gives every request an id, answers with it, and logs one JSON line per
 /// request. A middleware is a function axum runs around every handler;
 /// `next.run` is the handler.
-async fn request_id(mut req: Request, next: Next) -> Response {
+async fn request_id(State(api): State<Api>, mut req: Request, next: Next) -> Response {
     let id = request_id_of(&req);
     let method = req.method().to_string();
     let path = req.uri().path().to_string();
     req.extensions_mut().insert(RequestId(id.clone()));
     let started = Instant::now();
     let mut resp = next.run(req).await;
+    let c = &api.counters;
+    c.requests.fetch_add(1, Ordering::Relaxed);
+    if resp.status().is_client_error() {
+        c.refused.fetch_add(1, Ordering::Relaxed);
+    } else if resp.status().is_server_error() {
+        c.failed.fetch_add(1, Ordering::Relaxed);
+    }
     if let Ok(value) = HeaderValue::from_str(&id) {
         resp.headers_mut().insert("x-request-id", value);
     }
@@ -308,6 +335,110 @@ impl FromRequestParts<Api> for Caller {
             Some(key) => Ok(Caller::Key(key)),
             None => Err(unauthenticated("this key is not valid, or was revoked")),
         }
+    }
+}
+
+/// The counters, in Prometheus' text format. They are counts only, so they
+/// need no key; the server answers on its own machine unless told
+/// otherwise.
+async fn metrics(State(api): State<Api>) -> Response {
+    let c = &api.counters;
+    let mut text = String::new();
+    for (name, help, value) in [
+        (
+            "fella_requests_total",
+            "Requests answered since the server started.",
+            &c.requests,
+        ),
+        (
+            "fella_refused_total",
+            "Requests answered with a 4xx status.",
+            &c.refused,
+        ),
+        (
+            "fella_failed_total",
+            "Requests answered with a 5xx status.",
+            &c.failed,
+        ),
+        (
+            "fella_replayed_total",
+            "Requests answered from an idempotency key.",
+            &c.replayed,
+        ),
+    ] {
+        text.push_str(&format!(
+            "# HELP {name} {help}\n# TYPE {name} counter\n{name} {}\n",
+            value.load(Ordering::Relaxed)
+        ));
+    }
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4",
+        )],
+        text,
+    )
+        .into_response()
+}
+
+/// A creating request's idempotency key, if it sent one, and what the
+/// request is. A handler checks it first in its transaction, and keeps its
+/// answer in the same transaction.
+struct Once {
+    key: Option<String>,
+    request: Vec<u8>,
+}
+
+impl Once {
+    fn new(headers: &HeaderMap, method: &str, uri: &Uri, body: &impl Serialize) -> Once {
+        let key = headers
+            .get("idempotency-key")
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.trim().to_string());
+        let body = serde_json::to_value(body).unwrap_or(Value::Null);
+        Once {
+            key,
+            request: idempotency::fingerprint(method, uri.path(), &body),
+        }
+    }
+
+    /// The first answer, when this request is a retry.
+    async fn replay(
+        &self,
+        api: &Api,
+        tx: &tokio_postgres::Transaction<'_>,
+        project_id: &str,
+    ) -> Result<Option<Response>, ApiError> {
+        let Some(key) = &self.key else {
+            return Ok(None);
+        };
+        match idempotency::begin(tx, project_id, key, &self.request).await? {
+            Some(kept) => {
+                api.counters.replayed.fetch_add(1, Ordering::Relaxed);
+                let status = StatusCode::from_u16(kept.status).unwrap_or(StatusCode::OK);
+                Ok(Some((status, Json(kept.body)).into_response()))
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// Keeps the answer with the key, and gives it.
+    async fn keep(
+        &self,
+        tx: &tokio_postgres::Transaction<'_>,
+        project_id: &str,
+        status: StatusCode,
+        body: &impl Serialize,
+    ) -> Result<Response, ApiError> {
+        let body = serde_json::to_value(body).map_err(|e| Error::Invalid(e.to_string()))?;
+        if let Some(key) = &self.key {
+            let kept = Kept {
+                status: status.as_u16(),
+                body: body.clone(),
+            };
+            idempotency::finish(tx, project_id, key, &self.request, &kept).await?;
+        }
+        Ok((status, Json(body)).into_response())
     }
 }
 
@@ -582,14 +713,23 @@ async fn list_grades(State(api): State<Api>, caller: Caller) -> Answer {
 async fn create_grade(
     State(api): State<Api>,
     caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
     Json(input): Json<GradeInput>,
 ) -> Answer {
     caller.needs("org:write")?;
+    let once = Once::new(&headers, "POST", &uri, &input);
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
     let grade = org::put_grade(&tx, &caller.actor(), caller.project_id(), None, input).await?;
+    let answer = once
+        .keep(&tx, caller.project_id(), StatusCode::CREATED, &grade)
+        .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok((StatusCode::CREATED, Json(grade)).into_response())
+    Ok(answer)
 }
 
 async fn replace_grade(
@@ -616,14 +756,23 @@ async fn list_roles(State(api): State<Api>, caller: Caller) -> Answer {
 async fn create_role(
     State(api): State<Api>,
     caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
     Json(input): Json<RoleInput>,
 ) -> Answer {
     caller.needs("org:write")?;
+    let once = Once::new(&headers, "POST", &uri, &input);
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
     let role = org::put_role(&tx, &caller.actor(), caller.project_id(), None, input).await?;
+    let answer = once
+        .keep(&tx, caller.project_id(), StatusCode::CREATED, &role)
+        .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok((StatusCode::CREATED, Json(role)).into_response())
+    Ok(answer)
 }
 
 async fn replace_role(
@@ -650,14 +799,23 @@ async fn list_groups(State(api): State<Api>, caller: Caller) -> Answer {
 async fn create_group(
     State(api): State<Api>,
     caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
     Json(input): Json<GroupInput>,
 ) -> Answer {
     caller.needs("org:write")?;
+    let once = Once::new(&headers, "POST", &uri, &input);
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
     let group = org::put_group(&tx, &caller.actor(), caller.project_id(), None, input).await?;
+    let answer = once
+        .keep(&tx, caller.project_id(), StatusCode::CREATED, &group)
+        .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok((StatusCode::CREATED, Json(group)).into_response())
+    Ok(answer)
 }
 
 async fn replace_group(
@@ -682,7 +840,7 @@ async fn list_members(State(api): State<Api>, caller: Caller) -> Answer {
 }
 
 /// A new member: a person of the project, or an agent, and their place.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct NewMember {
     kind: String,
@@ -700,8 +858,15 @@ struct NewMember {
     manager_id: Option<String>,
 }
 
-async fn add_member(State(api): State<Api>, caller: Caller, Json(req): Json<NewMember>) -> Answer {
+async fn add_member(
+    State(api): State<Api>,
+    caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
+    Json(req): Json<NewMember>,
+) -> Answer {
     caller.needs("org:write")?;
+    let once = Once::new(&headers, "POST", &uri, &req);
     let place = Place {
         name: req.name,
         group_id: req.group_id,
@@ -711,6 +876,9 @@ async fn add_member(State(api): State<Api>, caller: Caller, Json(req): Json<NewM
     };
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
     let member = org::add_member(
         &tx,
         &caller.actor(),
@@ -720,8 +888,11 @@ async fn add_member(State(api): State<Api>, caller: Caller, Json(req): Json<NewM
         place,
     )
     .await?;
+    let answer = once
+        .keep(&tx, caller.project_id(), StatusCode::CREATED, &member)
+        .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok((StatusCode::CREATED, Json(member)).into_response())
+    Ok(answer)
 }
 
 async fn move_member(
@@ -748,13 +919,26 @@ async fn list_tools(State(api): State<Api>, caller: Caller) -> Answer {
     Ok(Json(json!({ "tools": tools })).into_response())
 }
 
-async fn add_tool(State(api): State<Api>, caller: Caller, Json(tool): Json<Tool>) -> Answer {
+async fn add_tool(
+    State(api): State<Api>,
+    caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
+    Json(tool): Json<Tool>,
+) -> Answer {
     caller.needs("agents:write")?;
+    let once = Once::new(&headers, "POST", &uri, &tool);
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
     let tool = agents::add_tool(&tx, &caller.actor(), caller.project_id(), tool).await?;
+    let answer = once
+        .keep(&tx, caller.project_id(), StatusCode::CREATED, &tool)
+        .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok((StatusCode::CREATED, Json(tool)).into_response())
+    Ok(answer)
 }
 
 async fn list_profiles(State(api): State<Api>, caller: Caller) -> Answer {
@@ -809,15 +993,25 @@ async fn get_agent(State(api): State<Api>, caller: Caller, Path(id): Path<String
 async fn revise_agent(
     State(api): State<Api>,
     caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
     Path(id): Path<String>,
     Json(settings): Json<Settings>,
 ) -> Answer {
     caller.needs("agents:write")?;
+    // Each call makes a new revision, so a retry must say it is one.
+    let once = Once::new(&headers, "PUT", &uri, &settings);
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
     let agent = agents::revise(&tx, &caller.actor(), caller.project_id(), &id, settings).await?;
+    let answer = once
+        .keep(&tx, caller.project_id(), StatusCode::OK, &agent)
+        .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(agent).into_response())
+    Ok(answer)
 }
 
 async fn agent_revisions(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
@@ -827,7 +1021,7 @@ async fn agent_revisions(State(api): State<Api>, caller: Caller, Path(id): Path<
     Ok(Json(json!({ "revisions": list })).into_response())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct RestoreRequest {
     revision: i32,
@@ -836,14 +1030,23 @@ struct RestoreRequest {
 async fn restore_agent(
     State(api): State<Api>,
     caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
     Path(id): Path<String>,
     Json(req): Json<RestoreRequest>,
 ) -> Answer {
     caller.needs("agents:write")?;
+    let once = Once::new(&headers, "POST", &uri, &req);
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
     let agent =
         agents::restore(&tx, &caller.actor(), caller.project_id(), &id, req.revision).await?;
+    let answer = once
+        .keep(&tx, caller.project_id(), StatusCode::OK, &agent)
+        .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(agent).into_response())
+    Ok(answer)
 }

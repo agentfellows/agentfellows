@@ -153,6 +153,10 @@ Settings are checked against what the project holds and the agent's grade, never
 
 The server's schema has its own `provider_profiles` and `compute_tiers`, in the shape the `profiles` and `tiers` modules write.
 
+## Idempotency keys
+
+`idempotency` keeps a creating request's key, a fingerprint of the request and its answer, in the transaction that did the work: `begin` gives the first answer to a retry (waiting on a request still at work with the same key) and `finish` keeps the answer. The same key with another request is refused.
+
 ## Developing
 
 ```sh

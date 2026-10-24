@@ -203,8 +203,8 @@ Planned, each before the step that needs it:
 
 | What | Why | Before |
 |---|---|---|
-| Idempotency keys on every create | a retried request must not start a run twice | step 3, runs |
-| Counters (requests, errors, runs, spend) | to see the server's health without reading logs | step 3 |
+| Idempotency keys on every create | a retried request must not start a run twice | step 3, runs: built 2026-10-24, on every create but those answering a secret shown once |
+| Counters (requests, errors, runs, spend) | to see the server's health without reading logs | step 3: requests, refusals, failures and replays at `/v1/metrics` built 2026-10-24; runs and spend with runs |
 | Row-level security per project | a query that forgets its project filter must still see only its own | hosting many projects |
 | Rate limits per key | a runaway client must not flood the server | hosting |
 | A short cache of verified keys, cleared on revoke | each request looks its key up today | when traffic needs it |
