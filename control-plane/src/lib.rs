@@ -9,11 +9,13 @@
 //! one per task (`tiers`); and the server's own tables (`schema`), with
 //! its projects and API keys (`keys`) and the people who sign in with
 //! passkeys (`people`); and the organisation, grades, roles, groups and
-//! members with the rules over its tree (`org`). More parts follow.
+//! members with the rules over its tree (`org`); and agents' versioned
+//! settings with the project's tool catalog (`agents`). More parts follow.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
 
+pub mod agents;
 pub mod audit;
 pub mod bluesky;
 mod error;

@@ -2,7 +2,7 @@
 
 The runtime of an agent system, as a Rust library an application builds on: the records and rules every system that runs AI agents for people needs, so each application does not write them again.
 
-**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles, compute tiers, the server's own schema with its projects, API keys and people, and the organisation are built and tested; the server, [`fella-server`](server/), follows [RFC 0001](docs/rfcs/0001-server-and-api.md). The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
+**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles, compute tiers, the server's own schema with its projects, API keys and people, the organisation and agents' settings are built and tested; the server, [`fella-server`](server/), follows [RFC 0001](docs/rfcs/0001-server-and-api.md). The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
 
 ## The audit log
 
@@ -144,6 +144,14 @@ CREATE TABLE compute_tiers (
 - **Members** are a person of the project or an agent, each with a group, a role, a grade and the member they answer to.
 
 Every change takes the project's organisation lock and checks the rules over the whole tree before it returns: every reference is the project's own, no one answers to themself through others, no group is inside itself, and a group's lead is a member of it. A change that breaks one is refused with every problem it causes, and undone with the caller's transaction.
+
+## Agents
+
+`agents` keeps an agent member's settings as numbered revisions: its instructions, the model it runs on (a compute tier, or a provider profile and a model), its harness, its daily budget, a run's time limit, its runs a day, its tools and the hosts it may reach. Each change is a new revision, recorded as `agent.revised`; `restore` makes an earlier one the next.
+
+Settings are checked against what the project holds and the agent's grade, never a list written here: each tool must be in the project's catalog (`add_tool`; connector, webhook or library tools, those reaching outside never given unless named), the profile or tier must be the project's, and the grade's tier, models, daily budget and tools must allow them. With no tools given, an agent starts with its role's. Every problem is listed at once.
+
+The server's schema has its own `provider_profiles` and `compute_tiers`, in the shape the `profiles` and `tiers` modules write.
 
 ## Developing
 

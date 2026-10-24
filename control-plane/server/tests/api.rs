@@ -83,6 +83,7 @@ async fn every_operation_in_the_description_answers() {
             let url = format!(
                 "{addr}{}",
                 path.replace("{id}", "0196f6a2-0000-7000-8000-000000000001")
+                    .replace("{tier}", "1")
             );
             let req = match method.as_str() {
                 "get" => http().get(&url),
@@ -98,7 +99,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 27);
+    assert_eq!(operations, 37);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -750,4 +751,131 @@ async fn an_organisation_is_built_through_the_api_alone() {
         .await
         .unwrap();
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+}
+
+/// The rest of step 2: an agent's settings, given through the API, are
+/// checked against the catalog, the project's tiers and the agent's grade,
+/// and kept as revisions.
+#[tokio::test]
+async fn agents_get_the_settings_their_grade_allows() {
+    let (addr, key) = start().await;
+    let send = |method: reqwest::Method, path: &str, body: Value| {
+        http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send()
+    };
+    let ok = |resp: reqwest::Response| async move {
+        let status = resp.status();
+        let body: Value = resp.json().await.unwrap();
+        assert!(status.is_success(), "{status}: {body}");
+        body
+    };
+    let post = reqwest::Method::POST;
+    let put = reqwest::Method::PUT;
+
+    for (name, outside) in [("web.search", true), ("posts.draft", false)] {
+        ok(send(
+            post.clone(),
+            "/v1/tools",
+            json!({ "name": name, "kind": "connector", "outside": outside }),
+        )
+        .await
+        .unwrap())
+        .await;
+    }
+    let profile = ok(send(
+        post.clone(),
+        "/v1/profiles",
+        json!({ "name": "Local", "kind": "compatible", "service_url": "http://127.0.0.1:7171", "key_env": "AW_LOCAL_KEY" }),
+    )
+    .await
+    .unwrap())
+    .await;
+    for (tier, model) in [(1, "qwen2.5:7b"), (3, "qwen3:32b")] {
+        ok(send(
+            put.clone(),
+            &format!("/v1/tiers/{tier}"),
+            json!({ "model": model, "profile_id": profile["id"], "harness": "pi" }),
+        )
+        .await
+        .unwrap())
+        .await;
+    }
+    let grade = ok(send(
+        post.clone(),
+        "/v1/grades",
+        json!({ "slug": "specialist", "name": "Specialist", "level": 1, "max_tier": 1,
+                "daily_budget_max": 2, "tools": ["posts.draft"] }),
+    )
+    .await
+    .unwrap())
+    .await;
+    let agent = ok(send(
+        post.clone(),
+        "/v1/members",
+        json!({ "kind": "agent", "name": "Ben", "grade_id": grade["id"] }),
+    )
+    .await
+    .unwrap())
+    .await;
+    let id = agent["id"].as_str().unwrap();
+
+    let first = ok(send(
+        put.clone(),
+        &format!("/v1/agents/{id}/settings"),
+        json!({ "instructions": "Draft posts.", "tier": 1, "daily_budget_usd": 1.5, "tools": ["posts.draft"] }),
+    )
+    .await
+    .unwrap())
+    .await;
+    assert_eq!(first["revision"], 1);
+
+    let refused = send(
+        put.clone(),
+        &format!("/v1/agents/{id}/settings"),
+        json!({ "instructions": "Draft posts.", "tier": 3, "daily_budget_usd": 5, "tools": ["web.search"] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let why: Value = refused.json().await.unwrap();
+    let why = why["error"]["message"].as_str().unwrap();
+    for says in [
+        "up to T1, not T3",
+        "at most $2 a day",
+        "may not be given web.search",
+    ] {
+        assert!(why.contains(says), "{says}: {why}");
+    }
+
+    ok(send(
+        put.clone(),
+        &format!("/v1/agents/{id}/settings"),
+        json!({ "instructions": "Draft short posts.", "tier": 1, "daily_budget_usd": 2, "tools": ["posts.draft"] }),
+    )
+    .await
+    .unwrap())
+    .await;
+    let restored = ok(send(
+        post.clone(),
+        &format!("/v1/agents/{id}/restore"),
+        json!({ "revision": 1 }),
+    )
+    .await
+    .unwrap())
+    .await;
+    assert_eq!(restored["revision"], 3);
+    assert_eq!(restored["settings"]["instructions"], "Draft posts.");
+    let history: Value = http()
+        .get(format!("{addr}/v1/agents/{id}/revisions"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(history["revisions"].as_array().unwrap().len(), 3);
 }
