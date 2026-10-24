@@ -6,6 +6,7 @@ members = [
     "coffer",
     "control-plane",
     "control-plane/server",
+    "control-plane/client",
     "fella",
     "guard",
     "herald",
