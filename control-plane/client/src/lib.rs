@@ -102,6 +102,7 @@ pub const OPERATIONS: &[&str] = &[
     "putConnectorSecret",
     "removeConnectorSecret",
     "checkConnectorSecret",
+    "wakeAgent",
     "noticeFeed",
     "markNoticeSeen",
 ];
@@ -197,6 +198,38 @@ impl NewRun {
 
     pub fn label(mut self, label: &str) -> NewRun {
         self.labels.push(label.to_string());
+        self
+    }
+}
+
+/// A wake to send: an agent to run because something happened.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct NewWake {
+    pub agent_id: String,
+    pub task: String,
+    pub labels: Vec<String>,
+    /// What it answers; the same key while one waits wakes nothing more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+impl NewWake {
+    pub fn new(agent_id: &str, task: &str) -> NewWake {
+        NewWake {
+            agent_id: agent_id.to_string(),
+            task: task.to_string(),
+            labels: Vec::new(),
+            key: None,
+        }
+    }
+
+    pub fn label(mut self, label: &str) -> NewWake {
+        self.labels.push(label.to_string());
+        self
+    }
+
+    pub fn key(mut self, key: &str) -> NewWake {
+        self.key = Some(key.to_string());
         self
     }
 }
@@ -591,6 +624,25 @@ impl Client {
     pub async fn stop_run(&self, id: &str) -> Result<Run, Error> {
         self.send(self.request(Method::POST, &format!("/v1/runs/{id}/stop")))
             .await
+    }
+
+    /// Wakes an agent because something happened. Its wakes that arrive
+    /// together become one run, through its pre-flight; one with the same
+    /// key still waiting wakes nothing more. Answers whether it was new:
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client, ada: &str) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::NewWake;
+    /// let wake = NewWake::new(ada, "Your story 42 was sent back: see the review.")
+    ///     .label("story:42")
+    ///     .key("story:42:returned:3");
+    /// fella.wake_agent(&wake).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn wake_agent(&self, wake: &NewWake) -> Result<bool, Error> {
+        let answer: Value = self.with_body(Method::POST, "/v1/wakes", wake).await?;
+        field(answer, "woken")
     }
 
     pub async fn holds(&self) -> Result<Vec<Hold>, Error> {

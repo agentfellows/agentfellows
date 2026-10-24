@@ -10,8 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use agentfellows_client::{
     Client, Decision, Error, GradeInput, GroupInput, MemberStatus, NOT_HERE, NewBudget, NewHold,
-    NewMember, NewRun, OPERATIONS, Outcome, Period, Place, Profile, ProposalStatus, RoleInput,
-    RunStatus, RunsQuery, Scope, Settings, Tier, Tool, webhook,
+    NewMember, NewRun, NewWake, OPERATIONS, Outcome, Period, Place, Profile, ProposalStatus,
+    RoleInput, RunStatus, RunsQuery, Scope, Settings, Tier, Tool, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -82,6 +82,9 @@ async fn start() -> (String, String) {
         .await
         .unwrap();
     agent_herald::migrate(&mut connect(&url).await)
+        .await
+        .unwrap();
+    agent_shift::migrate(&mut connect(&url).await)
         .await
         .unwrap();
     let keys_of = Arc::new(|_: &str| Some("unused".to_string()));
@@ -333,6 +336,12 @@ async fn every_method_reads_its_answer() {
     assert_eq!(
         held.reason,
         "Ada is paused: it starts no run until it is resumed"
+    );
+    let wake = NewWake::new(&ada.id, "Write a post.").key("story:1:assigned");
+    assert!(fella.wake_agent(&wake).await.unwrap());
+    assert!(
+        !fella.wake_agent(&wake).await.unwrap(),
+        "the same key, still waiting"
     );
     let hold = fella.set_hold(&NewHold::stop_all("a test")).await.unwrap();
     assert_eq!(fella.holds().await.unwrap().len(), 1);
