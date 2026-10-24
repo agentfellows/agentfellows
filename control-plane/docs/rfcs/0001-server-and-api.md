@@ -223,7 +223,7 @@ Each step ends with the server running and its exit criterion met.
 5. **Escalation policies.** Exit: each kind of stuck work follows its policy's steps, targets and repeats to a person, and ends when the work moves.
 6. **Templates and trackers.** Exit: a template installed from a file makes its grades, roles, groups, policies, agents and work, kept in a GitHub repository, and the same in Linear.
 
-The first application on the server is a small demo app: one agent, a daily budget, web search, one webhook tool, a proposal and its audit log, built with the SDK from a fresh clone. It runs before any larger application moves onto the server.
+The first application on the server is a small demo app: one agent, a daily budget, web search, one webhook tool, a proposal and its audit log, built with the SDK from a fresh clone. It runs before any larger application moves onto the server. Its design, with the SDK's, is [RFC 0003](0003-the-typescript-sdk-and-the-demo-app.md).
 
 ## Answers
 
