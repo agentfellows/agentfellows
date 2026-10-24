@@ -41,6 +41,7 @@ use runtime::{Error, gateway, proposals, schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub mod broker;
 mod mcp;
 mod passkeys;
 pub use passkeys::{Passkeys, Purpose};
@@ -64,6 +65,10 @@ pub struct Api {
     pub tools_url: String,
     /// The client webhook tools are called with.
     pub http: reqwest::Client,
+    /// The way to `fella-broker`, which does connector actions and keeps
+    /// the keys; by default at `FELLA_BROKER_SOCKET` or
+    /// `~/.fella/broker/broker.sock`.
+    pub broker: runtime::broker::Client,
 }
 
 /// What the server has answered since it started, for `/v1/metrics`.
@@ -99,6 +104,7 @@ impl Api {
             keys,
             tools_url: format!("{}/v1/tools/mcp", origin.trim_end_matches('/')),
             http: reqwest::Client::new(),
+            broker: runtime::broker::Client::new(runtime::broker::default_socket()?)?,
         })
     }
 }
@@ -166,6 +172,15 @@ pub fn router(api: Api) -> Router {
         .route("/v1/proposals/{id}", get(get_proposal))
         .route("/v1/proposals/{id}/decide/start", post(start_decision))
         .route("/v1/proposals/{id}/decide/finish", post(finish_decision))
+        .route("/v1/connectors", get(list_connectors))
+        .route(
+            "/v1/connectors/{name}/secrets/{secret}",
+            put(put_connector_secret).delete(remove_connector_secret),
+        )
+        .route(
+            "/v1/connectors/{name}/secrets/{secret}/check",
+            post(check_connector_secret),
+        )
         .route(
             "/v1/tools/mcp",
             post(mcp::handle).layer(axum::extract::DefaultBodyLimit::max(mcp::MAX_REQUEST_BYTES)),
@@ -315,6 +330,18 @@ impl Caller {
                 "forbidden",
                 format!("this key does not carry the scope {scope}"),
             )),
+        }
+    }
+
+    /// The signed-in person, refusing a key: what a key alone may never
+    /// do, such as giving the project a connector's key.
+    fn person(&self, what: &str) -> Result<&Person, ApiError> {
+        match self {
+            Caller::Person(person) => Ok(person),
+            Caller::Key(_) => Err(Error::Forbidden(format!(
+                "only a signed-in person may {what}, never an API key"
+            ))
+            .into()),
         }
     }
 
@@ -1350,9 +1377,159 @@ async fn finish_decision(
     let decided = proposals::decide(&tx, &signed.person, &id, approve).await?;
     tx.commit().await.map_err(Error::from)?;
     let answer = if approve {
-        proposals::carry_out(&api.pool, &api.http, caller.project_id(), &decided.id).await?
+        proposals::carry_out(
+            &api.pool,
+            &api.http,
+            &api.broker,
+            caller.project_id(),
+            &decided.id,
+        )
+        .await?
     } else {
         decided
     };
     Ok(Json(answer).into_response())
+}
+
+// Connectors: the outside services whose actions are tools (RFC 0002).
+// Their keys go from a person, through the server, to the broker, which
+// keeps them; the server keeps no key and logs none.
+
+/// Every connector, and whether the project has set each key it needs.
+/// When the broker cannot be reached, `set` is null and `store` says why.
+async fn list_connectors(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("connectors:read")?;
+    let status = api.broker.status().await;
+    let names = status.as_ref().map(|s| s.names.clone()).ok();
+    let store = match &status {
+        Ok(s) => json!({ "status": s.status, "detail": s.detail, "describe": s.describe,
+                         "writable": s.writable }),
+        Err(why) => json!({ "status": "down", "detail": why }),
+    };
+    let connectors: Vec<Value> = runtime::connectors::all()
+        .into_iter()
+        .map(|c| {
+            let secrets: Vec<Value> = c
+                .secrets
+                .iter()
+                .map(|s| {
+                    let name = runtime::connectors::secret_name(caller.project_id(), s);
+                    let set = names.as_ref().map(|n| n.contains(&name));
+                    json!({ "name": s, "set": set })
+                })
+                .collect();
+            json!({ "name": c.name, "title": c.title, "hosts": c.hosts, "actions": c.actions,
+                    "limits": c.limits, "secrets": secrets })
+        })
+        .collect();
+    Ok(Json(json!({ "connectors": connectors, "store": store })).into_response())
+}
+
+/// The store's name of `secret`, a key `connector` needs.
+fn connector_secret(project_id: &str, connector: &str, secret: &str) -> Result<String, Error> {
+    let c = runtime::connectors::find(connector)?;
+    if !c.secrets.contains(&secret) {
+        return Err(Error::NotFound(format!("{connector} has no key {secret}")));
+    }
+    Ok(runtime::connectors::secret_name(project_id, secret))
+}
+
+/// The broker's refusal, as the request's.
+fn broker_error(why: String) -> ApiError {
+    ApiError::new(StatusCode::BAD_GATEWAY, "broker", why)
+}
+
+/// Records a change to a key, without its value.
+async fn record_secret(
+    api: &Api,
+    person: &Person,
+    action: &str,
+    connector: &str,
+    secret: &str,
+    data: Value,
+) -> Result<(), Error> {
+    let mut conn = api.pool.get().await?;
+    let tx = conn.transaction().await?;
+    let mut data = data;
+    data["connector"] = json!(connector);
+    audit::append(
+        &tx,
+        &person.project_id,
+        audit::Entry {
+            actor: person.actor(),
+            action: action.into(),
+            target_kind: "secret".into(),
+            target_id: secret.into(),
+            data: audit::data(&data),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewSecret {
+    value: String,
+}
+
+/// Gives the project a connector's key: a person's alone.
+async fn put_connector_secret(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((connector, secret)): Path<(String, String)>,
+    Json(req): Json<NewSecret>,
+) -> Answer {
+    let person = caller.person("give the project a key")?;
+    let name = connector_secret(&person.project_id, &connector, &secret)?;
+    let value = agent_coffer::Secret::new(req.value);
+    api.broker.put(&name, &value).await.map_err(broker_error)?;
+    record_secret(&api, person, "secret.set", &connector, &secret, json!({})).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn remove_connector_secret(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((connector, secret)): Path<(String, String)>,
+) -> Answer {
+    let person = caller.person("remove the project's key")?;
+    let name = connector_secret(&person.project_id, &connector, &secret)?;
+    api.broker.remove(&name).await.map_err(broker_error)?;
+    record_secret(
+        &api,
+        person,
+        "secret.removed",
+        &connector,
+        &secret,
+        json!({}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Tries the project's key against its service, once.
+async fn check_connector_secret(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((connector, secret)): Path<(String, String)>,
+) -> Answer {
+    let person = caller.person("check the project's key")?;
+    connector_secret(&person.project_id, &connector, &secret)?;
+    let checked = api
+        .broker
+        .check(&person.project_id, &connector)
+        .await
+        .map_err(broker_error)?;
+    record_secret(
+        &api,
+        person,
+        "secret.checked",
+        &connector,
+        &secret,
+        json!({ "ok": checked.ok }),
+    )
+    .await?;
+    Ok(Json(checked).into_response())
 }

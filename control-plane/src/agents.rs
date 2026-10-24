@@ -410,7 +410,9 @@ pub struct Tool {
     pub approval_hours: i32,
 }
 
-/// Adds a tool to the project's catalog, recorded as `tool.added`.
+/// Adds a tool to the project's catalog, recorded as `tool.added`. A
+/// connector tool is named by its action, and takes its description,
+/// schema and `outside` from the connector's manifest.
 pub async fn add_tool(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -431,6 +433,20 @@ pub async fn add_tool(
         return Err(Error::Invalid(
             "a tool is a connector, webhook or library tool".into(),
         ));
+    }
+    if t.kind == "connector" {
+        let Some((_, a)) = crate::connectors::action(&t.name) else {
+            return Err(Error::Invalid(format!(
+                "{} is not a connector action; GET /v1/connectors lists them",
+                t.name
+            )));
+        };
+        // The manifest says what the action is. The project may make it
+        // need approval, never the opposite.
+        t.description = a.description.to_string();
+        t.input_schema = a.input_schema;
+        t.outside = a.outside;
+        t.needs_approval = t.needs_approval || a.needs_approval;
     }
     if t.input_schema.is_null() {
         t.input_schema = json!({ "type": "object" });

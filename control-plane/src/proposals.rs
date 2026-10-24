@@ -13,7 +13,9 @@
 //!
 //! An approved proposal is then done: a webhook tool is posted the call as
 //! the gateway would, with the proposal's id and who approved it, so the
-//! application can tell a repeated delivery after a crash.
+//! application can tell a repeated delivery after a crash; a connector
+//! action is done by the broker on a grant made for the proposal alone,
+//! for five minutes, revoked once it is done.
 
 use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
@@ -24,6 +26,8 @@ use tokio_postgres::{GenericClient, Transaction};
 use crate::Error;
 use crate::agents::{self, Tool};
 use crate::audit::{self, Actor, Entry};
+use crate::broker::{self, Perform};
+use crate::connectors;
 use crate::gateway;
 use crate::people::Person;
 use crate::runs::Run;
@@ -250,6 +254,7 @@ pub async fn decide(
 pub async fn carry_out(
     pool: &Pool,
     http: &reqwest::Client,
+    broker: &broker::Client,
     project_id: &str,
     id: &str,
 ) -> Result<Proposal, Error> {
@@ -280,6 +285,20 @@ pub async fn carry_out(
                 "approved_by": p.decided_by,
             });
             gateway::post_webhook(pool, http, project_id, &t, body).await?
+        }
+        Some(t) if t.kind == "connector" => {
+            connectors::grant_proposal(pool, project_id, &p.id, &t.name).await?;
+            let holder = connectors::proposal_holder(&p.id);
+            let done = broker
+                .perform(&Perform {
+                    project_id: project_id.to_string(),
+                    holder: holder.clone(),
+                    tool: t.name.clone(),
+                    arguments: p.arguments.clone(),
+                })
+                .await;
+            connectors::revoke(pool, &holder, "the proposal was done").await?;
+            done
         }
         Some(t) => Err(format!(
             "{} is a {} tool, which is not done on approval yet",

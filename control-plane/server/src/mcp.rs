@@ -116,10 +116,16 @@ async fn dispatch(
             let Some(name) = params["name"].as_str() else {
                 return Err((INVALID_PARAMS, "a tool name is required".into()));
             };
-            let answer =
-                gateway::call(&api.pool, &api.http, run, name, params["arguments"].clone())
-                    .await
-                    .map_err(internal)?;
+            let answer = gateway::call(
+                &api.pool,
+                &api.http,
+                &api.broker,
+                run,
+                name,
+                params["arguments"].clone(),
+            )
+            .await
+            .map_err(internal)?;
             // The tool's own failure, or a refusal, is an answer the agent
             // reads and can act on, not a protocol error.
             Ok(match answer.result {

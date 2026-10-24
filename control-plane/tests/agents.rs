@@ -28,10 +28,12 @@ async fn desk() -> Desk {
     let owner = Actor::owner();
     let tx = c.transaction().await.unwrap();
     let project = keys::create_project(&tx, &owner, "Desk").await.unwrap().id;
-    for (name, outside) in [
-        ("web.search", true),
-        ("posts.draft", false),
-        ("payments.send", true),
+    // A connector tool is one of a connector's actions; the others are the
+    // application's own.
+    for (name, kind, outside) in [
+        ("web.search", "connector", true),
+        ("posts.draft", "library", false),
+        ("payments.send", "library", true),
     ] {
         agents::add_tool(
             &tx,
@@ -39,7 +41,7 @@ async fn desk() -> Desk {
             &project,
             Tool {
                 name: name.into(),
-                kind: "connector".into(),
+                kind: kind.into(),
                 outside,
                 ..Default::default()
             },

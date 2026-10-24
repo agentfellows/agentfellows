@@ -1,9 +1,10 @@
 //! `fella-server migrate | init NAME | serve`.
 //!
-//! - `migrate` installs or updates the server's schema, as the role that
-//!   owns the database (`FELLA_OWNER_DATABASE_URL`, or
-//!   `FELLA_DATABASE_URL`), and with `FELLA_APP_ROLE` grants that role what
-//!   the server needs.
+//! - `migrate` installs or updates the server's schema and agent-coffer's,
+//!   whose grants let runs use connectors' keys, in one transaction, as
+//!   the role that owns the database (`FELLA_OWNER_DATABASE_URL`, or
+//!   `FELLA_DATABASE_URL`), and with `FELLA_APP_ROLE` grants that role
+//!   what the server and the broker need.
 //! - `init NAME` makes the project and its first key, with every scope,
 //!   and prints the key once. It refuses when a project exists.
 //! - `serve` answers `/v1` on `FELLA_LISTEN` (default `127.0.0.1:7080`)
@@ -11,6 +12,8 @@
 //!   (default `http://localhost:7080`), the address their pages are at.
 //!   Beside the API it runs the worker that starts runs' sessions, reading
 //!   each provider profile's key from the variable the profile names.
+//!   Connector actions are done by `fella-broker`, at
+//!   `FELLA_BROKER_SOCKET` (default `~/.fella/broker/broker.sock`).
 
 use std::process::ExitCode;
 
@@ -63,12 +66,24 @@ async fn migrate() -> Result<(), String> {
         .await
         .map_err(|e| format!("database: {e}"))?;
     tokio::spawn(conn);
-    schema::migrate(&mut client)
+    // Both schemas, or neither.
+    let tx = client
+        .transaction()
+        .await
+        .map_err(|e| format!("database: {e}"))?;
+    schema::migrate_in(&tx).await.map_err(|e| e.to_string())?;
+    agent_coffer::schema::migrate_in(&tx)
         .await
         .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| format!("database: {e}"))?;
     if let Some(role) = var("FELLA_APP_ROLE") {
+        let grants = format!(
+            "{}\n{}",
+            schema::grant_sql(&role),
+            agent_coffer::schema::grant_sql(&role)
+        );
         client
-            .batch_execute(&schema::grant_sql(&role))
+            .batch_execute(&grants)
             .await
             .map_err(|e| format!("granting {role}: {e}"))?;
     }

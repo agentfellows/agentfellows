@@ -11,8 +11,16 @@ publish = false # until v0.1.0
 name = "fella-server"
 path = "src/main.rs"
 
+# The only program that reads keys (RFC 0002).
+[[bin]]
+name = "fella-broker"
+path = "src/bin/fella-broker.rs"
+
 [dependencies]
 runtime = { package = "agentfellows-control-plane", path = ".." }
+# Grants for connector keys, redeemed by the broker; its schema is
+# installed by migrate.
+agent-coffer = { path = "../../coffer" }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 tokio-postgres = "0.7"

@@ -62,39 +62,30 @@ impl SecretStore {
     }
 
     /// Puts a secret in the store, replacing its value: a person giving the
-    /// application a key. Only the Keychain takes one; the file is edited
-    /// by hand, and Google's has its own tools.
+    /// application a key. The file and the Keychain take one; Google's is
+    /// changed with its own tools.
     pub async fn put(&self, name: &str, value: &Secret) -> Result<(), agent_coffer::Error> {
         match self {
+            SecretStore::File(f) => f.put(name, value).await,
             #[cfg(target_os = "macos")]
             SecretStore::Keychain(k) => k.put(name, value).await,
-            _ => {
-                // Used only by the Keychain, which exists only on macOS.
-                let _ = (name, value);
-                Err(read_only(self))
-            }
+            SecretStore::Google(_) => Err(read_only(self)),
         }
     }
 
-    /// Removes a secret from the store. Only the Keychain, as with `put`.
+    /// Removes a secret from the store, where `put` works.
     pub async fn remove(&self, name: &str) -> Result<(), agent_coffer::Error> {
         match self {
+            SecretStore::File(f) => f.remove(name).await,
             #[cfg(target_os = "macos")]
             SecretStore::Keychain(k) => k.remove(name).await,
-            _ => {
-                let _ = name;
-                Err(read_only(self))
-            }
+            SecretStore::Google(_) => Err(read_only(self)),
         }
     }
 
     /// Whether `put` and `remove` work on this store.
     pub fn writable(&self) -> bool {
-        match self {
-            #[cfg(target_os = "macos")]
-            SecretStore::Keychain(_) => true,
-            _ => false,
-        }
+        !matches!(self, SecretStore::Google(_))
     }
 
     /// What it is, for a person to read: the file's path or the project.
@@ -126,7 +117,7 @@ pub async fn file_to_keychain(
 
 fn read_only(store: &SecretStore) -> agent_coffer::Error {
     agent_coffer::Error::Invalid(format!(
-        "{} is changed with its own tools; only the Keychain store takes a key here",
+        "{} is changed with its own tools; the file and the Keychain take a key here",
         store.describe()
     ))
 }
@@ -182,18 +173,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_file_store_is_read_and_never_written_from_here() {
+    async fn a_file_store_takes_a_key_and_removes_it() {
         let dir = std::env::temp_dir().join(format!("cp-secrets-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("secrets");
+        let _ = std::fs::remove_file(&path);
         let store = SecretStore::file(&path);
         assert!(store.names().await.unwrap().is_empty(), "no file, no names");
-        assert!(!store.writable());
-        let refused = store
+        assert!(store.writable());
+        store
             .put("a_key", &Secret::new("value".to_string()))
             .await
-            .unwrap_err();
-        assert!(refused.to_string().contains("its own tools"), "{refused}");
+            .unwrap();
+        assert_eq!(store.read("a_key").await.unwrap().expose(), "value");
+        store.remove("a_key").await.unwrap();
+        assert!(store.names().await.unwrap().is_empty());
         assert_eq!(store.describe(), format!("secrets file {}", path.display()));
     }
 }

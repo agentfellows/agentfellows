@@ -2,13 +2,14 @@
 //! session, and follows it until it ends, every `every`. On start it picks
 //! up the runs that were running, so a restarted server carries on where it
 //! stopped; copying events is safe to repeat. It also ends proposals past
-//! their time, and does approved ones a stopped server left undone.
+//! their time, does approved ones a stopped server left undone, and
+//! revokes the key grants of runs that have ended, however they ended.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runtime::{proposals, sessions};
+use runtime::{connectors, proposals, sessions};
 
 use crate::Api;
 
@@ -32,7 +33,9 @@ pub async fn run_worker(api: Api, every: Duration) {
     match proposals::unfinished(&api.pool).await {
         Ok(left) => {
             for (project, id) in left {
-                if let Err(e) = proposals::carry_out(&api.pool, &api.http, &project, &id).await {
+                let done =
+                    proposals::carry_out(&api.pool, &api.http, &api.broker, &project, &id).await;
+                if let Err(e) = done {
                     eprintln!("fella-server: worker: proposal {id}: {e}");
                 }
             }
@@ -57,6 +60,9 @@ pub async fn run_worker(api: Api, every: Duration) {
         }
         if let Err(e) = proposals::expire(&api.pool).await {
             eprintln!("fella-server: worker: expiring proposals: {e}");
+        }
+        if let Err(e) = connectors::revoke_ended(&api.pool).await {
+            eprintln!("fella-server: worker: revoking ended runs' grants: {e}");
         }
         tokio::time::sleep(every).await;
     }
