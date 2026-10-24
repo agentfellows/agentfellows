@@ -448,6 +448,14 @@ pub async fn add_tool(
         t.outside = a.outside;
         t.needs_approval = t.needs_approval || a.needs_approval;
     }
+    // One of the server's own tools: its description and schema are the
+    // server's.
+    if t.kind == "library"
+        && let Some(own) = crate::library::find(&t.name)
+    {
+        t.description = own.description.to_string();
+        t.input_schema = own.input_schema;
+    }
     if t.input_schema.is_null() {
         t.input_schema = json!({ "type": "object" });
     }

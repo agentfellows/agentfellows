@@ -2,19 +2,23 @@
 //! session, and follows it until it ends, every `every`. On start it picks
 //! up the runs that were running, so a restarted server carries on where it
 //! stopped; copying events is safe to repeat. It also ends proposals past
-//! their time, does approved ones a stopped server left undone, and
-//! revokes the key grants of runs that have ended, however they ended.
+//! their time, does approved ones a stopped server left undone, revokes
+//! the key grants of runs that have ended, however they ended, and runs
+//! escalations' timed checks.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use runtime::{connectors, proposals, sessions};
+use runtime::{connectors, escalations, proposals, sessions};
 
 use crate::Api;
 
 /// Runs taken at once.
 const BATCH: i64 = 8;
+
+/// How many cycles between escalations' timed checks.
+const ESCALATION_CYCLES: u64 = 30;
 
 /// Runs the worker until the program ends.
 pub async fn run_worker(api: Api, every: Duration) {
@@ -42,7 +46,9 @@ pub async fn run_worker(api: Api, every: Duration) {
         }
         Err(e) => eprintln!("fella-server: worker: reading proposals: {e}"),
     }
+    let mut cycle: u64 = 0;
     loop {
+        cycle += 1;
         match sessions::claim(&api.pool, BATCH).await {
             Ok(claimed) => {
                 for run in claimed {
@@ -63,6 +69,13 @@ pub async fn run_worker(api: Api, every: Duration) {
         }
         if let Err(e) = connectors::revoke_ended(&api.pool).await {
             eprintln!("fella-server: worker: revoking ended runs' grants: {e}");
+        }
+        // Escalations' timers and proposals waiting too long, every 30
+        // cycles: a target's time to act is counted in hours.
+        if cycle.is_multiple_of(ESCALATION_CYCLES)
+            && let Err(e) = escalations::check(&api.pool, chrono::Utc::now()).await
+        {
+            eprintln!("fella-server: worker: escalations: {e}");
         }
         tokio::time::sleep(every).await;
     }

@@ -176,7 +176,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 64);
+    assert_eq!(operations, 74);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2684,4 +2684,423 @@ async fn a_wake_becomes_one_run_through_pre_flight() {
         .filter(|e| e["action"] == "agent.woken")
         .count();
     assert_eq!(woken, 4, "every new wake, not the repeated key");
+}
+
+/// What RFC 0004's tests share: a desk with an agent, Ben, and its lead,
+/// Cleo, in one group, and a person signed in, Rosa.
+struct Desk {
+    s: Started,
+    ben: String,
+    cleo: String,
+    group: String,
+    rosa: String,
+    rosa_id: String,
+}
+
+async fn desk(fake: &common::Fake) -> Desk {
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let ben = agent_on(addr, key, fake, 5.0).await;
+    let get = |path: &str| {
+        let r = http().get(format!("{addr}{path}")).bearer_auth(key).send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let ben_agent = get(&format!("/v1/agents/{ben}")).await;
+    let group = ben_agent["member"]["group_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let profile = ben_agent["settings"]["profile_id"].clone();
+    // The server's own tool for answering, given to the lead.
+    let tool = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "escalation_answer", "kind": "library" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(tool.status(), StatusCode::CREATED);
+    let cleo: Value = http()
+        .post(format!("{addr}/v1/members"))
+        .bearer_auth(key)
+        .json(&json!({ "kind": "agent", "name": "Cleo", "group_id": group }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let cleo = cleo["id"].as_str().unwrap().to_string();
+    // Her runs hang until stopped, so a test can call her tools.
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{cleo}/settings"))
+        .bearer_auth(key)
+        .json(&json!({ "instructions": "Lead the desk; hang on in each run.", "profile_id": profile,
+                       "model": "qwen2.5:7b", "daily_budget_usd": 5.0, "tools": ["escalation_answer"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    let led = http()
+        .put(format!("{addr}/v1/groups/{group}"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "Social", "lead_id": cleo }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(led.status(), StatusCode::OK);
+    let rosa = signed_in_person(addr, key, "Rosa").await;
+    let me: Value = http()
+        .get(format!("{addr}/v1/people"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rosa_id = me["people"][0]["id"].as_str().unwrap().to_string();
+    Desk {
+        s,
+        ben,
+        cleo,
+        group,
+        rosa,
+        rosa_id,
+    }
+}
+
+impl Desk {
+    async fn get(&self, path: &str) -> Value {
+        http()
+            .get(format!("{}{path}", self.s.addr))
+            .bearer_auth(&self.s.key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+
+    /// The timed checks, as at `hours` from now.
+    async fn later(&self, hours: i64) {
+        let pool = pool(&self.s.url).unwrap();
+        runtime::escalations::check(&pool, chrono::Utc::now() + chrono::Duration::hours(hours))
+            .await
+            .unwrap();
+    }
+
+    async fn open(&self) -> Vec<Value> {
+        self.get("/v1/escalations").await["escalations"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    async fn steps(&self, id: &str) -> Vec<(String, String)> {
+        self.get(&format!("/v1/escalations/{id}")).await["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s["outcome"].as_str().unwrap().to_string(),
+                    s["detail"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// Rosa's feed after `after`, waited for.
+    async fn feed(&self, after: i64) -> Value {
+        http()
+            .get(format!(
+                "{}/v1/notices/feed?after={after}&wait=10",
+                self.s.addr
+            ))
+            .bearer_auth(&self.rosa)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+}
+
+/// RFC 0004's exit, its first half: an agent's runs failing twice wake
+/// its group's lead; the lead's time passing takes it to the person,
+/// urgently, on their feed; the agent's next good run ends it.
+#[tokio::test]
+async fn failing_runs_go_to_the_lead_then_the_person() {
+    let fake = common::Fake::start().await;
+    let d = desk(&fake).await;
+    let (addr, key) = (d.s.addr.as_str(), d.s.key.as_str());
+    let cursor = d.feed(0).await["cursor"].as_i64().unwrap();
+    let cursor = d.feed(cursor).await["cursor"].as_i64().unwrap_or(cursor);
+
+    for i in 0..2 {
+        let run = ask_run(addr, key, &d.ben, &format!("please-crash {i}")).await;
+        let ended = wait_run(addr, key, &run, |r| r["status"] == "ended").await;
+        assert_eq!(ended["outcome"], "error", "{ended}");
+    }
+    let open = d.open().await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    let e = &open[0];
+    assert_eq!(
+        (e["kind"].as_str(), e["subject_id"].as_str()),
+        (Some("errors"), Some(d.ben.as_str()))
+    );
+    assert_eq!(e["title"], "Ben's runs keep failing");
+    let id = e["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        d.steps(&id).await,
+        [("woken".to_string(), "Cleo".to_string())]
+    );
+    // Cleo is woken: a run of hers starts, for the escalation.
+    let cleos = {
+        let mut found = Value::Null;
+        for _ in 0..300 {
+            let runs = d.get(&format!("/v1/runs?label=escalation:{id}")).await;
+            if !runs["runs"].as_array().unwrap().is_empty() {
+                found = runs["runs"][0].clone();
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        found
+    };
+    assert_eq!(cleos["agent_id"], d.cleo.as_str(), "{cleos}");
+    assert!(
+        cleos["task"]
+            .as_str()
+            .unwrap()
+            .contains("Ben's runs keep failing")
+    );
+
+    // Her day passes: the person is told, urgently.
+    d.later(25).await;
+    let steps = d.steps(&id).await;
+    assert_eq!(
+        steps[1],
+        ("told".to_string(), d.rosa_id.clone()),
+        "{steps:?}"
+    );
+    let told = d.feed(cursor).await;
+    let m = &told["messages"][0];
+    assert_eq!(
+        (m["title"].as_str(), m["severity"].as_str()),
+        (Some("Ben's runs keep failing"), Some("urgent")),
+        "{told}"
+    );
+
+    // A good run ends it.
+    let good = ask_run(addr, key, &d.ben, "Draft a post.").await;
+    assert_eq!(
+        wait_run(addr, key, &good, |r| r["status"] == "ended").await["outcome"],
+        "done"
+    );
+    let ended = d.get(&format!("/v1/escalations/{id}")).await;
+    assert_eq!(
+        (ended["status"].as_str(), ended["ended_why"].as_str()),
+        (Some("ended"), Some("its next run ended done"))
+    );
+    assert!(d.open().await.is_empty());
+    let _ = d.group;
+}
+
+/// RFC 0004's exit, its second half: an application's own kind follows
+/// a policy that repeats; the woken lead answers it with the server's
+/// tool; and a proposal waiting too long passes over every agent.
+#[tokio::test]
+async fn a_policy_repeats_and_the_lead_answers() {
+    let fake = common::Fake::start().await;
+    let d = desk(&fake).await;
+    let (addr, key) = (d.s.addr.as_str(), d.s.key.as_str());
+    let policies = json!({
+        "policies": [
+            { "name": "Lead, then the person", "steps": [{ "target": { "kind": "group_lead" }, "act_within_hours": 24 }, { "target": { "kind": "person", "urgent": true } }] },
+            { "name": "Lead twice", "steps": [{ "target": { "kind": "group_lead" }, "act_within_hours": 1 }, { "target": { "kind": "person" }, "act_within_hours": 1 }], "repeats": 1 },
+        ],
+        "rules": [{ "kind": "blocked", "policy": "Lead twice" }],
+        "default": "Lead, then the person",
+    });
+    let set = http()
+        .put(format!("{addr}/v1/escalation-policies"))
+        .bearer_auth(key)
+        .json(&policies)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let bad = http()
+        .put(format!("{addr}/v1/escalation-policies"))
+        .bearer_auth(key)
+        .json(&json!({ "policies": [], "default": "Nothing" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+    let stuck = json!({ "kind": "blocked", "subject_kind": "story", "subject_id": "story:9",
+                        "title": "Story 9 is blocked", "reason": "It has waited two days for story 8",
+                        "link": "/work/9", "group_id": d.group });
+    let raised = http()
+        .post(format!("{addr}/v1/escalations"))
+        .bearer_auth(key)
+        .json(&stuck)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(raised.status(), StatusCode::CREATED);
+    let raised: Value = raised.json().await.unwrap();
+    let id = raised["escalation"]["id"].as_str().unwrap().to_string();
+    assert_eq!(raised["escalation"]["policy"], "Lead twice");
+    let again: Value = http()
+        .post(format!("{addr}/v1/escalations"))
+        .bearer_auth(key)
+        .json(&stuck)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            again["raised"].as_bool(),
+            again["escalation"]["id"].as_str()
+        ),
+        (Some(false), Some(id.as_str()))
+    );
+
+    // Cleo's run for it starts, and hangs on: she will answer from it.
+    let run = loop {
+        let runs = d.get(&format!("/v1/runs?label=escalation:{id}")).await;
+        if let Some(r) = runs["runs"].as_array().unwrap().first()
+            && r["session_id"].is_string()
+        {
+            break r.clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+
+    // Each hour moves it on: the person, then Cleo again, then the person,
+    // then it stays.
+    for h in [2, 4, 6, 8] {
+        d.later(h).await;
+    }
+    let outcomes: Vec<String> = d.steps(&id).await.into_iter().map(|(o, _)| o).collect();
+    assert_eq!(outcomes, ["woken", "told", "woken", "told"]);
+    let now = d.get(&format!("/v1/escalations/{id}")).await;
+    assert_eq!(
+        (now["round"].as_i64(), now["exhausted"].as_bool()),
+        (Some(1), Some(true))
+    );
+
+    // Cleo answers it with the server's own tool.
+    let session = run["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let (_, answered) = mcp(
+        url,
+        token,
+        session,
+        "tools/call",
+        json!({ "name": "escalation_answer", "arguments": { "escalation_id": id, "answer": "Story 8 is mine; it lands today." } }),
+    )
+    .await;
+    assert_eq!(
+        answered["result"]["structuredContent"]["status"], "ended",
+        "{answered}"
+    );
+    let ended = d.get(&format!("/v1/escalations/{id}")).await;
+    assert_eq!(
+        ended["ended_why"],
+        "answered: Story 8 is mine; it lands today."
+    );
+    assert_eq!(ended["ended_by"]["id"], d.cleo.as_str());
+}
+
+/// A proposal waiting past its limit is stuck work that only a person
+/// decides: the lead is passed over, and the person is told.
+#[tokio::test]
+async fn a_proposal_waiting_too_long_goes_to_a_person() {
+    let fake = common::Fake::start().await;
+    let d = desk(&fake).await;
+    let (addr, key) = (d.s.addr.as_str(), d.s.key.as_str());
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, _) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    let tool = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "posts.publish", "kind": "webhook", "url": app, "needs_approval": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(tool.status(), StatusCode::CREATED);
+    let ben = d.get(&format!("/v1/agents/{}", d.ben)).await;
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{}/settings", d.ben))
+        .bearer_auth(key)
+        .json(&json!({ "instructions": "Draft posts.", "profile_id": ben["settings"]["profile_id"],
+                       "model": "qwen2.5:7b", "daily_budget_usd": 5.0, "tools": ["posts.publish"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    let run = ask_run(addr, key, &d.ben, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let (_, proposed) = mcp(
+        url,
+        token,
+        session,
+        "tools/call",
+        json!({ "name": "posts.publish", "arguments": { "text": "Hello" } }),
+    )
+    .await;
+    let proposal = proposed["result"]["structuredContent"]["proposal_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    d.later(25).await;
+    let open = d.open().await;
+    let e = open
+        .iter()
+        .find(|e| e["kind"] == "proposal")
+        .expect("raised");
+    assert_eq!(e["subject_id"], proposal.as_str());
+    let steps = d.steps(e["id"].as_str().unwrap()).await;
+    assert_eq!(
+        steps,
+        [
+            (
+                "skipped".to_string(),
+                "only a person decides a proposal".to_string()
+            ),
+            ("told".to_string(), d.rosa_id.clone()),
+        ]
+    );
+    let _ = d.cleo;
 }

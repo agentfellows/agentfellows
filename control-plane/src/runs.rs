@@ -539,6 +539,9 @@ pub async fn end(
                 serde_json::json!({ "reason": reason }),
             )
             .await?;
+            // Errors in a row and breakers are stuck work; a run done ends
+            // its agent's errors.
+            crate::escalations::after_run_ended(tx, project_id, &run).await?;
             Ok(run)
         }
         None => get(tx, project_id, id).await,
