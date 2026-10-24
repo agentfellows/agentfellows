@@ -1,0 +1,37 @@
+name: examples
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "examples/**"
+      - "sdk/**"
+      - .github/workflows/examples.yml
+  pull_request:
+    paths:
+      - "examples/**"
+      - "sdk/**"
+      - .github/workflows/examples.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  news-desk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      # The example uses the SDK from this repository, with its own dependencies.
+      - run: pnpm install --frozen-lockfile
+        working-directory: sdk
+      - run: pnpm install --frozen-lockfile
+        working-directory: examples/news-desk
+      - run: pnpm lint && pnpm typecheck && pnpm test
+        working-directory: examples/news-desk

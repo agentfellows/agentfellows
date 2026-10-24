@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>News desk</title>
+    <!-- The page imports the SDK's passkey helpers by name; the app serves them. -->
+    <script type="importmap">
+      { "imports": { "@agentfellows/sdk/passkeys": "/sdk/passkeys.js" } }
+    </script>
+    <style>
+      :root {
+        --bg: #fbfaf7;
+        --panel: #ffffff;
+        --ink: #1d1d1b;
+        --muted: #6b6a65;
+        --line: #e4e1d9;
+        --accent: #2f5d50;
+        --warn: #9a5b13;
+        --bad: #a3322b;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161614;
+          --panel: #1f1f1c;
+          --ink: #ecebe6;
+          --muted: #a09e96;
+          --line: #34332f;
+          --accent: #7fb8a4;
+          --warn: #e0a85a;
+          --bad: #ec7a70;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.5 system-ui, sans-serif;
+      }
+      main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      h2 { font-size: 15px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+      p.lede { margin: 0 0 24px; color: var(--muted); }
+      section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+      form { display: flex; gap: 8px; flex-wrap: wrap; }
+      input { flex: 1 1 220px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
+      button { padding: 8px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--panel); font: inherit; cursor: pointer; }
+      button.quiet { background: transparent; color: var(--accent); }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .muted { color: var(--muted); }
+      .warn { color: var(--warn); }
+      .bad { color: var(--bad); }
+      .item { border-top: 1px solid var(--line); padding: 10px 0; }
+      .item:first-child { border-top: 0; padding-top: 0; }
+      .post { font-size: 16px; margin: 4px 0; }
+      .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      td { padding: 4px 8px 4px 0; border-top: 1px solid var(--line); vertical-align: top; }
+      td:first-child { white-space: nowrap; color: var(--muted); }
+      code { font: 12px ui-monospace, monospace; }
+      #message:empty { display: none; }
+      #message { margin-bottom: 16px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>News desk</h1>
+      <p class="lede">
+        Ada searches the web and drafts a post. Publishing it waits for a person, who decides with a
+        passkey. Built with <code>@agentfellows/sdk</code> on fella-server.
+      </p>
+      <p id="message" class="bad"></p>
+
+      <section id="you"></section>
+
+      <section>
+        <h2>Ask Ada</h2>
+        <form id="ask">
+          <input name="topic" placeholder="A topic, such as this week's Rust release" required />
+          <button type="submit">Ask for a post</button>
+        </form>
+      </section>
+
+      <section>
+        <h2>Waiting for you</h2>
+        <div id="proposals"></div>
+        <div id="decided" style="margin-top: 12px"></div>
+      </section>
+
+      <section>
+        <h2>Ada's runs</h2>
+        <div id="runs"></div>
+      </section>
+
+      <section>
+        <h2>Drafts</h2>
+        <div id="drafts"></div>
+      </section>
+
+      <section>
+        <h2>Audit log</h2>
+        <table id="audit"></table>
+      </section>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
