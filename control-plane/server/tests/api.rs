@@ -87,6 +87,9 @@ async fn start_with_broker(brave: &str) -> Started {
     agent_herald::migrate(&mut connect(&url).await)
         .await
         .unwrap();
+    agent_shift::migrate(&mut connect(&url).await)
+        .await
+        .unwrap();
 
     let dir = std::env::temp_dir().join(format!("fb-{}-{n}", std::process::id()));
     let (socket, secrets) = (dir.join("broker.sock"), dir.join("secrets"));
@@ -122,6 +125,9 @@ async fn start_with_broker(brave: &str) -> Started {
     api.tools_url = format!("{addr}/v1/tools");
     api.broker = runtime::broker::Client::new(&socket).unwrap();
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await.unwrap());
+    runtime::wakes::start(&url, api.pool.clone(), std::future::pending())
+        .await
+        .unwrap();
     tokio::spawn(agentfellows_server::run_worker(
         api.clone(),
         std::time::Duration::from_millis(20),
@@ -170,7 +176,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 63);
+    assert_eq!(operations, 64);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2576,4 +2582,106 @@ async fn a_person_reads_their_notices_on_their_feed() {
     assert_eq!(marked["was_new"], true);
     let again: Value = seen(&rosa).await.json().await.unwrap();
     assert_eq!(again["was_new"], false);
+}
+
+/// RFC 0004's delivery to agents: a wake becomes a run through the agent's
+/// pre-flight; the same key wakes once; wakes that arrive together are one
+/// run with every task; a paused agent's wake starts nothing.
+#[tokio::test]
+async fn a_wake_becomes_one_run_through_pre_flight() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let wake = |body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/wakes"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send();
+        async move { r.await.unwrap() }
+    };
+    let runs = || {
+        let r = http()
+            .get(format!("{addr}/v1/runs?agent_id={agent}"))
+            .bearer_auth(&key)
+            .send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap()["runs"].clone() }
+    };
+    let until_ended = |count: usize| async move {
+        for _ in 0..600 {
+            let all = runs().await;
+            let list = all.as_array().unwrap();
+            if list.len() >= count && list.iter().all(|r| r["status"] == "ended") {
+                return all;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("no {count} ended runs");
+    };
+
+    // One wake, and the same key again: one run, done.
+    let first = wake(json!({ "agent_id": agent, "task": "Draft a post.", "labels": ["story:7"], "key": "story:7:assigned" })).await;
+    assert_eq!(first.status(), StatusCode::ACCEPTED);
+    assert_eq!(first.json::<Value>().await.unwrap()["woken"], true);
+    let again =
+        wake(json!({ "agent_id": agent, "task": "Draft a post.", "key": "story:7:assigned" }))
+            .await;
+    assert_eq!(again.json::<Value>().await.unwrap()["woken"], false);
+    let done = until_ended(1).await;
+    let run = &done[0];
+    assert_eq!(run["outcome"], "done", "{run}");
+    assert_eq!(run["task"], "Draft a post.");
+    let labels = run["labels"].as_array().unwrap();
+    assert_eq!(labels[0], "story:7");
+    assert!(
+        labels[1].as_str().unwrap().starts_with("shift:"),
+        "{labels:?}"
+    );
+
+    // Two wakes together: one run with both tasks.
+    wake(json!({ "agent_id": agent, "task": "Answer Rosa." })).await;
+    wake(json!({ "agent_id": agent, "task": "Draft a post." })).await;
+    let both = until_ended(2).await;
+    let merged = &both[0];
+    assert_eq!(merged["outcome"], "done", "{merged}");
+    assert_eq!(
+        merged["task"],
+        "You were woken for 2 things:\n\n1. Answer Rosa.\n\n2. Draft a post."
+    );
+
+    // Paused: the gate refuses the shift, and no run is asked for.
+    let paused = http()
+        .put(format!("{addr}/v1/members/{agent}/status"))
+        .bearer_auth(&key)
+        .json(&json!({ "status": "paused" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(paused.status(), StatusCode::OK);
+    wake(json!({ "agent_id": agent, "task": "Draft another." })).await;
+    tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+    assert_eq!(
+        runs().await.as_array().unwrap().len(),
+        2,
+        "no run for the paused agent"
+    );
+
+    let bad = wake(json!({ "agent_id": agent, "task": "x", "labels": ["Bad Label"] })).await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let woken = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "agent.woken")
+        .count();
+    assert_eq!(woken, 4, "every new wake, not the repeated key");
 }

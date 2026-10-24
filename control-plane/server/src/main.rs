@@ -85,14 +85,18 @@ async fn migrate() -> Result<(), String> {
     agent_herald::migrate_in(&tx)
         .await
         .map_err(|e| e.to_string())?;
+    agent_shift::migrate_in(&tx)
+        .await
+        .map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| format!("database: {e}"))?;
     if let Some(role) = var("FELLA_APP_ROLE") {
-        let grants = format!(
-            "{}\n{}\n{}",
+        let grants = [
             schema::grant_sql(&role),
             agent_coffer::schema::grant_sql(&role),
-            agent_herald::grant_sql(&role)
-        );
+            agent_herald::grant_sql(&role),
+            agent_shift::grant_sql(&role),
+        ]
+        .join("\n");
         client
             .batch_execute(&grants)
             .await
@@ -197,15 +201,18 @@ async fn serve() -> Result<(), String> {
     .await?;
     let mut api = api;
     let listen = var("FELLA_LISTEN").unwrap_or("127.0.0.1:7080".into());
-    // agent-workspace reaches the gateway on this machine, where the server
-    // listens; the origin is where people's pages are, which may be an
-    // application's own address.
-    // agent-workspace calls `/mcp` under the service's address.
+    // agent-workspace reaches the tool service on this machine, where the
+    // server listens, and calls `/mcp` under it; the origin is where
+    // people's pages are, which may be an application's own address.
     api.tools_url = var("FELLA_TOOLS_URL").unwrap_or(format!("http://{listen}/v1/tools"));
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| format!("listening on {listen}: {e}"))?;
     println!("fella-server: serving /v1 on http://{listen}");
+    // Agents' wakes become shifts, each a run, beside the API.
+    runtime::wakes::start(&database_url()?, api.pool.clone(), std::future::pending())
+        .await
+        .map_err(|e| e.to_string())?;
     // Notices are routed and sent beside the API, every second.
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await?);
     // Runs are started and followed beside the API, every second.

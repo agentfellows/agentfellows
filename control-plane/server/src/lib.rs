@@ -196,6 +196,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/holds/{id}", delete(clear_hold))
         .route("/v1/budgets", get(list_budgets).put(set_budget))
         .route("/v1/budgets/{id}", delete(remove_budget))
+        .route("/v1/wakes", post(wake_agent))
         .route("/v1/notices/feed", get(notice_feed))
         .route("/v1/notices/{id}/seen", post(notice_seen))
         .route("/v1/policy", get(get_policy).put(set_policy))
@@ -1720,4 +1721,24 @@ async fn notice_seen(State(api): State<Api>, caller: Caller, Path(id): Path<i64>
     let conn = api.pool.get().await.map_err(Error::from)?;
     let new = runtime::notices::seen(&**conn, &person.id, id).await?;
     Ok(Json(json!({ "seen": true, "was_new": new })).into_response())
+}
+
+// Wakes: an application asks for an agent to run because something
+// happened. agent-shift merges an agent's wakes that arrive together into
+// one shift, one at a time, each through the agent's pre-flight.
+
+/// Wakes an agent, recorded as `agent.woken`. Answers whether the wake was
+/// new: one with the same key still waiting wakes nothing more.
+async fn wake_agent(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<runtime::wakes::NewWake>,
+) -> Answer {
+    caller.needs("runs:start")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let new =
+        runtime::wakes::wake(&tx, &caller.actor(), caller.project_id(), "api", &req, None).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "woken": new }))).into_response())
 }
