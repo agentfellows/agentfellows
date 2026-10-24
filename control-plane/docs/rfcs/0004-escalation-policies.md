@@ -1,6 +1,6 @@
 # RFC 0004: Escalation policies
 
-**Status:** Accepted, 2026-10-24, every question answered as recommended. Step 5 of [RFC 0001](0001-server-and-api.md): "each kind of stuck work follows its policy's steps, targets and repeats to a person, and ends when the work moves."
+**Status:** Accepted, 2026-10-24, every question answered as recommended; built on 2026-10-24, but for the time to act starting again whenever the work moves, which waits for the server to know when work moves. Step 5 of [RFC 0001](0001-server-and-api.md): "each kind of stuck work follows its policy's steps, targets and repeats to a person, and ends when the work moves."
 
 ## Summary
 
