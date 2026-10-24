@@ -1,6 +1,6 @@
 # RFC 0002: Connectors and the broker
 
-**Status:** Proposed, 2026-10-24. Completes step 4 of [RFC 0001](0001-server-and-api.md): its last exit, a connector action called by an agent.
+**Status:** Accepted, 2026-10-24, with every question answered as recommended; built on 2026-10-24. Completes step 4 of [RFC 0001](0001-server-and-api.md): its last exit, a connector action called by an agent.
 
 ## Summary
 
@@ -73,6 +73,8 @@ On a Mac this is also what keeps the Keychain's question to one program: the per
 - Model providers' keys, which agent-workspace's services read; they may move behind the broker later.
 
 ## Questions
+
+Answered on 2026-10-24, each as recommended: the broker is its own program, a key is put only by a person's session, key names are per project, and web search through Brave is first.
 
 1. **The broker as its own program**, `fella-broker` beside `fella-server`, or inside it? Recommended: its own program, so the server can never read a key whatever its flaws, and the Keychain allows one program.
 2. **Who puts a key:** only a person's session, or also an API key with a scope such as `connectors:write`? Recommended: a person only, as decisions are; an application's key that leaks then cannot swap a key for one an attacker controls.
