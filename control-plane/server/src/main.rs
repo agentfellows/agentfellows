@@ -1,0 +1,115 @@
+//! `fella-server migrate | init NAME | serve`.
+//!
+//! - `migrate` installs or updates the server's schema, as the role that
+//!   owns the database (`FELLA_OWNER_DATABASE_URL`, or
+//!   `FELLA_DATABASE_URL`), and with `FELLA_APP_ROLE` grants that role what
+//!   the server needs.
+//! - `init NAME` makes the project and its first key, with every scope,
+//!   and prints the key once. It refuses when a project exists.
+//! - `serve` answers `/v1` on `FELLA_LISTEN` (default `127.0.0.1:7080`)
+//!   with `FELLA_DATABASE_URL`.
+
+use std::process::ExitCode;
+
+use agentfellows_server::{Api, pool, router};
+use runtime::audit::Actor;
+use runtime::keys::SCOPES;
+use runtime::schema;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let done = match args.first().map(String::as_str) {
+        Some("migrate") => migrate().await,
+        Some("init") => match args.get(1) {
+            Some(name) => init(name).await,
+            None => Err("init needs the project's name: fella-server init NAME".into()),
+        },
+        Some("serve") => serve().await,
+        _ => Err("usage: fella-server migrate | init NAME | serve".into()),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("fella-server: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+}
+
+fn database_url() -> Result<String, String> {
+    var("FELLA_DATABASE_URL").ok_or_else(|| "set FELLA_DATABASE_URL".to_string())
+}
+
+async fn migrate() -> Result<(), String> {
+    let url = match var("FELLA_OWNER_DATABASE_URL") {
+        Some(url) => url,
+        None => database_url()?,
+    };
+    let (mut client, conn) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .map_err(|e| format!("database: {e}"))?;
+    tokio::spawn(conn);
+    schema::migrate(&mut client)
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(role) = var("FELLA_APP_ROLE") {
+        client
+            .batch_execute(&schema::grant_sql(&role))
+            .await
+            .map_err(|e| format!("granting {role}: {e}"))?;
+    }
+    println!("fella-server: schema at version {}", schema::SCHEMA_VERSION);
+    Ok(())
+}
+
+async fn init(name: &str) -> Result<(), String> {
+    let api = Api::new(pool(&database_url()?)?);
+    if !api
+        .keys
+        .projects()
+        .await
+        .map_err(|e| e.to_string())?
+        .is_empty()
+    {
+        return Err("a project exists already; make more keys through the API".into());
+    }
+    let actor = Actor {
+        kind: "system".into(),
+        id: "fella-server init".into(),
+    };
+    let project = api
+        .keys
+        .create_project(&actor, name)
+        .await
+        .map_err(|e| e.to_string())?;
+    let scopes: Vec<String> = SCOPES.iter().map(|s| s.to_string()).collect();
+    let made = api
+        .keys
+        .create_key(&actor, &project.id, "first key", &scopes)
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("project {} ({})", project.name, project.id);
+    println!("its first key, shown only now; keep it in your secret store:");
+    println!("{}", made.secret);
+    Ok(())
+}
+
+async fn serve() -> Result<(), String> {
+    let api = Api::new(pool(&database_url()?)?);
+    let listen = var("FELLA_LISTEN").unwrap_or("127.0.0.1:7080".into());
+    let listener = tokio::net::TcpListener::bind(&listen)
+        .await
+        .map_err(|e| format!("listening on {listen}: {e}"))?;
+    println!("fella-server: serving /v1 on http://{listen}");
+    axum::serve(listener, router(api))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+        .map_err(|e| e.to_string())
+}

@@ -1,0 +1,295 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "fella-server",
+    "version": "0.0.0",
+    "summary": "An agent system's runtime behind one HTTP API.",
+    "description": "The first step of RFC 0001: the project, the application's API keys with their scopes, and the project's audit chain. `/v1` only gains fields and endpoints; removing one takes `/v2`.",
+    "license": { "name": "Apache-2.0", "identifier": "Apache-2.0" }
+  },
+  "servers": [{ "url": "http://127.0.0.1:7080" }],
+  "security": [{ "key": [] }],
+  "tags": [
+    { "name": "server", "description": "The server itself." },
+    { "name": "project", "description": "The project a key belongs to." },
+    { "name": "keys", "description": "The application's API keys." },
+    { "name": "audit", "description": "The project's tamper-evident audit chain." }
+  ],
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "tags": ["server"],
+        "operationId": "health",
+        "summary": "Whether the server is up",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "It is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["ok"],
+                  "properties": { "ok": { "type": "boolean" } }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/openapi.json": {
+      "get": {
+        "tags": ["server"],
+        "operationId": "openapi",
+        "summary": "This description",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI description.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/v1/project": {
+      "get": {
+        "tags": ["project"],
+        "operationId": "getProject",
+        "summary": "The key's project",
+        "description": "Needs the scope `project:read`.",
+        "responses": {
+          "200": {
+            "description": "The project.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Project" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/v1/keys": {
+      "get": {
+        "tags": ["keys"],
+        "operationId": "listKeys",
+        "summary": "The project's keys, newest first, revoked ones included",
+        "description": "Needs the scope `keys:read`. A key's secret is never listed.",
+        "responses": {
+          "200": {
+            "description": "The keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["keys"],
+                  "properties": {
+                    "keys": { "type": "array", "items": { "$ref": "#/components/schemas/Key" } }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["keys"],
+        "operationId": "createKey",
+        "summary": "Make a key",
+        "description": "Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. Recorded as `key.created`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "scopes"],
+                "additionalProperties": false,
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+                  "scopes": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/Scope" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The key, and its secret.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["key", "secret"],
+                  "properties": {
+                    "key": { "$ref": "#/components/schemas/Key" },
+                    "secret": { "type": "string", "description": "`af_` and 64 hex digits." }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/v1/keys/{id}": {
+      "delete": {
+        "tags": ["keys"],
+        "operationId": "revokeKey",
+        "summary": "Revoke a key, at once",
+        "description": "Needs the scope `keys:write`. Revoking again changes nothing. Recorded as `key.revoked`.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key, revoked.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Key" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/v1/audit": {
+      "get": {
+        "tags": ["audit"],
+        "operationId": "listAudit",
+        "summary": "The project's audit events, newest first",
+        "description": "Needs the scope `audit:read`. Pass the answer's `before` to read the page after.",
+        "parameters": [
+          { "name": "before", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of events.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["events", "before"],
+                  "properties": {
+                    "events": { "type": "array", "items": { "$ref": "#/components/schemas/Event" } },
+                    "before": { "type": ["integer", "null"], "description": "The next page's `before`; null on the last page." }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/v1/audit/verify": {
+      "get": {
+        "tags": ["audit"],
+        "operationId": "verifyAudit",
+        "summary": "Recompute the project's chain from its first event",
+        "description": "Needs the scope `audit:read`.",
+        "responses": {
+          "200": {
+            "description": "Whether every event's hash matches, and the first that does not.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Verification" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "key": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API key, `af_` and 64 hex digits, sent as `Authorization: Bearer af_...`."
+      }
+    },
+    "responses": {
+      "Invalid": { "description": "The request is refused; the message says why.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Unauthenticated": { "description": "No valid key.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Forbidden": { "description": "The key lacks a scope; the message names it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "NotFound": { "description": "No such thing in the key's project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Conflict": { "description": "Something with that name exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string", "enum": ["invalid", "unauthenticated", "forbidden", "not_found", "conflict", "internal"] },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      },
+      "Scope": {
+        "type": "string",
+        "enum": ["project:read", "keys:read", "keys:write", "audit:read"]
+      },
+      "Project": {
+        "type": "object",
+        "required": ["id", "name", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Key": {
+        "type": "object",
+        "required": ["id", "project_id", "name", "prefix", "scopes", "created_at", "revoked_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "project_id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "prefix": { "type": "string", "description": "The key's first characters, to tell keys apart." },
+          "scopes": { "type": "array", "items": { "$ref": "#/components/schemas/Scope" } },
+          "created_at": { "type": "string", "format": "date-time" },
+          "revoked_at": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "required": ["seq", "occurred_at", "actor", "action", "target_kind", "target_id", "data", "hash"],
+        "properties": {
+          "seq": { "type": "integer" },
+          "occurred_at": { "type": "string", "format": "date-time" },
+          "actor": {
+            "type": "object",
+            "required": ["kind", "id"],
+            "properties": { "kind": { "type": "string" }, "id": { "type": "string" } }
+          },
+          "action": { "type": "string", "description": "noun.verb in the past tense, such as `key.created`." },
+          "target_kind": { "type": "string" },
+          "target_id": { "type": "string" },
+          "data": { "description": "The event's data, as recorded." },
+          "hash": { "type": "string", "description": "SHA-256 over the previous hash and this event, hex." }
+        }
+      },
+      "Verification": {
+        "type": "object",
+        "required": ["ok", "events"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "events": { "type": "integer" },
+          "head": { "type": "string", "description": "The last event's hash, hex." },
+          "broken_at": { "type": "integer", "description": "The first event whose hash does not match." },
+          "reason": { "type": "string" }
+        }
+      }
+    }
+  }
+}

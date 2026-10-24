@@ -118,6 +118,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentfellows-server"
+version = "0.0.0"
+dependencies = [
+ "agentfellows-control-plane",
+ "axum",
+ "deadpool-postgres",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
