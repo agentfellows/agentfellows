@@ -33,53 +33,17 @@ The app is one Node process with no framework and no build step (`src/server.ts`
 
 ## Running it
 
-You need Docker, Node 24 or later with pnpm, Rust, [Ollama](https://ollama.com), and [agent-workspace](https://github.com/kannandreams/agent-workspace) built (`make build image` there). From the repository's root, each step in a terminal of its own. The server, the broker and `migrate` all need the database's address, so in each of those terminals first:
+You need Docker, Node 24 or later with pnpm, Rust, [Ollama](https://ollama.com) running, and [agent-workspace](https://github.com/kannandreams/agent-workspace) checked out beside this repository and built (`make build image` there). From the repository's root:
 
 ```sh
-export FELLA_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5439/news_desk
+ollama pull qwen3.5:9b
+(cd sdk && pnpm install) && (cd examples/news-desk && pnpm install)
+cargo run -p fella -- up --foreground -c examples/news-desk/fella.toml
 ```
 
-1. **The model:**
+[`fella`](../../fella/) starts every part in order, each once the parts it needs answer ([`fella.toml`](fella.toml)): it builds `fella-server` and `fella-broker`, starts the control plane's Postgres in Docker and makes the database `news_desk`, installs the schema, makes the project with `fella-server init --key-file`, which keeps its key in `~/.config/news-desk/key` readable by you alone, and starts the broker, the server, agent-workspace in front of Ollama (`scripts/aw-local.sh`, every local model priced at zero) and the app. `cargo run -p fella -- status -c examples/news-desk/fella.toml` shows each part, and `logs PART` its log. Ctrl-C stops them all, in reverse order, the control plane's Postgres container with them. A later start finds the project and its key and leaves them as they are.
 
-   ```sh
-   ollama pull qwen3.5:9b
-   ```
-
-2. **Postgres and the server's schema:**
-
-   ```sh
-   (cd control-plane && docker compose up -d --wait)
-   docker compose -f control-plane/compose.yaml exec postgres createdb -U postgres news_desk
-   cargo build -p agentfellows-server
-   ./target/debug/fella-server migrate
-   ./target/debug/fella-server init "News desk"   # prints the project's first key, af_..., once
-   ```
-
-3. **agent-workspace in front of Ollama,** on port 7181, with a key of your choosing and every local model priced at zero:
-
-   ```sh
-   AW_API_KEY=news-desk-dev examples/news-desk/scripts/aw-local.sh
-   ```
-
-4. **The broker,** the only program that reads the Brave key:
-
-   ```sh
-   ./target/debug/fella-broker serve
-   ```
-
-5. **The server,** with people's passkeys belonging to the app's page, and the key agent-workspace takes:
-
-   ```sh
-   FELLA_ORIGIN=http://localhost:7090 AW_NEWS_DESK_KEY=news-desk-dev ./target/debug/fella-server serve
-   ```
-
-6. **The app:**
-
-   ```sh
-   (cd sdk && pnpm install)
-   cd examples/news-desk && pnpm install
-   FELLA_KEY=af_... pnpm demo
-   ```
+To run the parts yourself instead, run each part's command from `fella.toml` in a terminal of its own, with its `[env]` set.
 
 Open <http://localhost:7090> (localhost, not 127.0.0.1: browsers refuse passkeys on an IP address). Make a passkey, give Ada web search with a [Brave Search API](https://brave.com/search/api/) key if you have one, and ask for a post. Without the key, Ada's search fails and she writes from what she knows. Her draft appears, then the proposal to publish it: approve it with your passkey, and the draft is published, with every step in the audit log.
 
@@ -87,7 +51,7 @@ A small local model does not always use its tools: in about one run of four, Ada
 
 ## Settings
 
-- `FELLA_KEY` (required): the project's API key from `fella-server init`.
+- `FELLA_KEY`, or `FELLA_KEY_FILE`, a file holding it: the project's API key from `fella-server init`. `fella.toml` sets the file.
 - `FELLA_URL`: where fella-server answers, `http://127.0.0.1:7080` by default.
 - `NEWS_DESK_PORT`: the app's port, `7090` by default; the server's `FELLA_ORIGIN` must be `http://localhost:<port>`.
 - `NEWS_DESK_AW_URL`: the agent-workspace service, `http://127.0.0.1:7181` by default, and `NEWS_DESK_AW_KEY_ENV`, the variable fella-server reads its key from, `AW_NEWS_DESK_KEY` by default.
