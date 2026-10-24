@@ -84,6 +84,9 @@ async fn start_with_broker(brave: &str) -> Started {
     agent_coffer::schema::migrate(&mut connect(&url).await)
         .await
         .unwrap();
+    agent_herald::migrate(&mut connect(&url).await)
+        .await
+        .unwrap();
 
     let dir = std::env::temp_dir().join(format!("fb-{}-{n}", std::process::id()));
     let (socket, secrets) = (dir.join("broker.sock"), dir.join("secrets"));
@@ -118,6 +121,7 @@ async fn start_with_broker(brave: &str) -> Started {
     let addr = format!("http://{}", listener.local_addr().unwrap());
     api.tools_url = format!("{addr}/v1/tools");
     api.broker = runtime::broker::Client::new(&socket).unwrap();
+    api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await.unwrap());
     tokio::spawn(agentfellows_server::run_worker(
         api.clone(),
         std::time::Duration::from_millis(20),
@@ -146,7 +150,8 @@ async fn every_operation_in_the_description_answers() {
             operations += 1;
             let url = format!(
                 "{addr}{}",
-                path.replace("{id}", "0196f6a2-0000-7000-8000-000000000001")
+                path.replace("/v1/notices/{id}", "/v1/notices/1")
+                    .replace("{id}", "0196f6a2-0000-7000-8000-000000000001")
                     .replace("{tier}", "1")
                     .replace("{name}", "web")
                     .replace("{secret}", "brave_search_api_key")
@@ -165,7 +170,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 61);
+    assert_eq!(operations, 63);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2477,4 +2482,98 @@ async fn agents_are_paused_retired_and_held_by_budgets() {
     ] {
         assert!(actions.contains(&a), "{a} in {actions:?}");
     }
+}
+
+/// RFC 0004's delivery to people: a notice written in a transaction reaches
+/// its person's feed, waited for; only that person reads it or marks it
+/// seen, and never with an API key.
+#[tokio::test]
+async fn a_person_reads_their_notices_on_their_feed() {
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let rosa = signed_in_person(addr, key, "Rosa").await;
+    let ben = signed_in_person(addr, key, "Ben").await;
+    let feed = |session: &str, query: &str| {
+        let r = http()
+            .get(format!("{addr}/v1/notices/feed{query}"))
+            .bearer_auth(session)
+            .send();
+        async move { r.await.unwrap() }
+    };
+    assert_eq!(feed(key, "").await.status(), StatusCode::FORBIDDEN);
+    let start: Value = feed(&rosa, "").await.json().await.unwrap();
+    let cursor = start["cursor"].as_i64().unwrap();
+
+    // Told in a transaction, as an escalation will be.
+    let people: Value = http()
+        .get(format!("{addr}/v1/people"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rosa_id = people["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "Rosa")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pool = pool(&s.url).unwrap();
+    let mut conn = pool.get().await.unwrap();
+    let tx = conn.transaction().await.unwrap();
+    let notice = agent_herald::Notice::new(
+        "escalation.raised",
+        agent_herald::Severity::Urgent,
+        "Ada's runs keep failing",
+    )
+    .body("Her last two runs ended in error.")
+    .key("test-notice-1");
+    runtime::notices::tell(&*tx, &[rosa_id], &notice)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let got: Value = feed(&rosa, &format!("?after={cursor}&wait=10"))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let message = &got["messages"][0];
+    assert_eq!(
+        (message["title"].as_str(), message["severity"].as_str()),
+        (Some("Ada's runs keep failing"), Some("urgent")),
+        "{got}"
+    );
+    let notice_id = message["notices"][0].as_i64().unwrap();
+    let theirs: Value = feed(&ben, &format!("?after={cursor}"))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        theirs["messages"].as_array().unwrap().is_empty(),
+        "only Rosa's"
+    );
+
+    let seen = |session: &str| {
+        let r = http()
+            .post(format!("{addr}/v1/notices/{notice_id}/seen"))
+            .bearer_auth(session)
+            .send();
+        async move { r.await.unwrap() }
+    };
+    assert_eq!(
+        seen(&ben).await.status(),
+        StatusCode::NOT_FOUND,
+        "not Ben's"
+    );
+    let marked: Value = seen(&rosa).await.json().await.unwrap();
+    assert_eq!(marked["was_new"], true);
+    let again: Value = seen(&rosa).await.json().await.unwrap();
+    assert_eq!(again["was_new"], false);
 }

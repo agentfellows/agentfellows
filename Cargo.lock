@@ -103,6 +103,7 @@ dependencies = [
 name = "agentfellows-client"
 version = "0.0.0"
 dependencies = [
+ "agent-herald",
  "agentfellows-control-plane",
  "agentfellows-server",
  "axum",
@@ -124,6 +125,7 @@ version = "0.0.0"
 dependencies = [
  "agent-coffer",
  "agent-guard",
+ "agent-herald",
  "agent-workspace",
  "chrono",
  "deadpool-postgres",
@@ -142,6 +144,7 @@ name = "agentfellows-server"
 version = "0.0.0"
 dependencies = [
  "agent-coffer",
+ "agent-herald",
  "agentfellows-control-plane",
  "axum",
  "chrono",

@@ -23,6 +23,8 @@ hmac = "0.12"
 getrandom = "0.3"
 # A run's tool calls are kept as the history agent-guard checks.
 agent-guard = { path = "../guard" }
+# Notices to people, through agent-herald's outbox, rules and feed.
+agent-herald = { path = "../herald" }
 # Each provider profile is an agent-workspace service, reached with its SDK.
 agent-workspace = { path = "../vendor/agent-workspace" }
 # The outside services' clients read their keys as agent-coffer Secrets;
@@ -30,7 +32,7 @@ agent-workspace = { path = "../vendor/agent-workspace" }
 # only) beside its file store.
 agent-coffer = { path = "../coffer", features = ["google", "keychain"] }
 # Waiting between calls, and looking up a page's address before reading it.
-tokio = { version = "1", features = ["time", "net"] }
+tokio = { version = "1", features = ["time", "net", "sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 [dev-dependencies]
