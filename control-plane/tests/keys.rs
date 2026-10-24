@@ -262,6 +262,8 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
         "UPDATE agent_runtime.passkeys SET person_id = gen_random_uuid()",
         "UPDATE agent_runtime.sessions SET expires_at = now() + interval '1 year'",
         "DELETE FROM agent_runtime.invites",
+        "DELETE FROM agent_runtime.members",
+        "DELETE FROM agent_runtime.grades",
     ] {
         let err = app.batch_execute(sql).await.expect_err(sql);
         assert_eq!(

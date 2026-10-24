@@ -2,7 +2,7 @@
 
 The runtime of an agent system, as a Rust library an application builds on: the records and rules every system that runs AI agents for people needs, so each application does not write them again.
 
-**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles, compute tiers, and the server's own schema with its projects and API keys are built and tested; the server, [`fella-server`](server/), follows [RFC 0001](docs/rfcs/0001-server-and-api.md). The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
+**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles, compute tiers, the server's own schema with its projects, API keys and people, and the organisation are built and tested; the server, [`fella-server`](server/), follows [RFC 0001](docs/rfcs/0001-server-and-api.md). The rest of the runtime (runs, approvals, a tool gateway) moves in one part at a time. The API will change before v0.1.0, and it is not published.
 
 ## The audit log
 
@@ -133,6 +133,17 @@ CREATE TABLE compute_tiers (
 `schema` installs the schema `agent_runtime`: projects, API keys and the server's audit chain, by the rules of the repository's [ADR 0001](../docs/decisions/0001-schemas-only-add.md): `migrate` or `migrate_in(&tx)` in your own transaction, `migration_sql()` for a migration tool, and `grant_sql(role)` for the role the server runs as, which reads, adds and revokes but never deletes, and only adds to the audit chain. Connect with `search_path` set to `agent_runtime` (`schema::SEARCH_PATH`), so the audit module, which names its table without a schema, finds this one; `check_search_path` refuses a connection where it would not.
 
 `keys` makes projects and API keys, each change a function over the caller's transaction. A key is `af_` and 32 random bytes, shown once when it is made; only its SHA-256 hash is kept, with a prefix to tell keys apart. Each carries scopes (`keys::SCOPES`: `project:read`, `keys:read`, `keys:write`, `audit:read` so far), `verify` finds the key a request presents, and revoking takes effect at once. `project.created`, `key.created` and `key.revoked` are in the project's audit chain.
+
+## The organisation
+
+`org` is a framework, not a fixed shape: nothing in it names a level, a role or a department.
+
+- **Grades** are records the application defines: a slug and a name of its own, a level (an order, higher more senior), and the limits that go with it: the highest compute tier, the models allowed (names, or prefixes ending in `*`), a default model, the most a member may hold a day, the tools allowed, and the kinds of proposal it may decide. `Grade::allows_model` and `allows_tool` are what other checks read.
+- **Roles** are records too: what a member does, and the tools and settings an agent in it starts with.
+- **Groups** hold members, with an optional parent group and a lead.
+- **Members** are a person of the project or an agent, each with a group, a role, a grade and the member they answer to.
+
+Every change takes the project's organisation lock and checks the rules over the whole tree before it returns: every reference is the project's own, no one answers to themself through others, no group is inside itself, and a group's lead is a member of it. A change that breaks one is refused with every problem it causes, and undone with the caller's transaction.
 
 ## Developing
 

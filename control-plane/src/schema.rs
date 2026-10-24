@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,7 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -126,6 +126,67 @@ CREATE TABLE agent_runtime.sessions (
     expires_at timestamptz NOT NULL,
     ended_at   timestamptz
 );
+"#;
+
+/// Version 3: the organisation (RFC 0001, step 2): grades and roles as
+/// records the application defines, groups, and members, a person or an
+/// agent each, with their reporting lines.
+const V3: &str = r#"
+CREATE TABLE agent_runtime.grades (
+    id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id       uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    slug             text NOT NULL CHECK (slug ~ '^[a-z][a-z0-9_]{0,39}$'),
+    name             text NOT NULL,
+    description      text NOT NULL DEFAULT '',
+    level            integer NOT NULL CHECK (level BETWEEN 0 AND 100),
+    max_tier         smallint CHECK (max_tier BETWEEN 0 AND 5),
+    models           text[] NOT NULL DEFAULT '{}',
+    default_model    text,
+    daily_budget_max double precision CHECK (daily_budget_max > 0),
+    tools            text[],
+    may_decide       text[] NOT NULL DEFAULT '{}',
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (project_id, slug)
+);
+
+CREATE TABLE agent_runtime.roles (
+    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id  uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    slug        text NOT NULL CHECK (slug ~ '^[a-z][a-z0-9_]{0,39}$'),
+    name        text NOT NULL,
+    description text NOT NULL DEFAULT '',
+    tools       text[] NOT NULL DEFAULT '{}',
+    settings    jsonb NOT NULL DEFAULT '{}',
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (project_id, slug)
+);
+
+CREATE TABLE agent_runtime.groups (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    name       text NOT NULL,
+    parent_id  uuid REFERENCES agent_runtime.groups (id),
+    -- The lead is a member; the reference is checked with the tree's rules.
+    lead_id    uuid,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX groups_name_per_project ON agent_runtime.groups (project_id, lower(name));
+
+CREATE TABLE agent_runtime.members (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    kind       text NOT NULL CHECK (kind IN ('person', 'agent')),
+    name       text NOT NULL,
+    person_id  uuid UNIQUE REFERENCES agent_runtime.people (id),
+    group_id   uuid REFERENCES agent_runtime.groups (id),
+    role_id    uuid REFERENCES agent_runtime.roles (id),
+    grade_id   uuid REFERENCES agent_runtime.grades (id),
+    manager_id uuid REFERENCES agent_runtime.members (id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK ((kind = 'person') = (person_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX members_name_per_project ON agent_runtime.members (project_id, lower(name));
+ALTER TABLE agent_runtime.groups ADD FOREIGN KEY (lead_id) REFERENCES agent_runtime.members (id);
 "#;
 
 /// The statements that create the schema, the table recording its version,
@@ -263,8 +324,8 @@ pub fn migration_sql() -> String {
 
 /// What `role`, the role the server runs as, may do: read everything,
 /// add projects, keys, people, passkeys, invites and sessions, revoke a
-/// key, use an invite, end a session, update a passkey's counter, and only
-/// add to the audit chain.
+/// key, use an invite, end a session, update a passkey's counter, add and
+/// change the organisation's records, and only add to the audit chain.
 /// It never deletes, and never changes the schema's records. Run it as
 /// the owning role, after [`migrate`].
 pub fn grant_sql(role: &str) -> String {
@@ -278,6 +339,8 @@ pub fn grant_sql(role: &str) -> String {
          GRANT UPDATE (used_at) ON agent_runtime.invites TO {role};
          GRANT UPDATE (ended_at) ON agent_runtime.sessions TO {role};
          GRANT UPDATE (credential, last_used_at) ON agent_runtime.passkeys TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.grades, agent_runtime.roles, agent_runtime.groups,
+             agent_runtime.members TO {role};
          GRANT UPDATE (name) ON agent_runtime.projects TO {role};"
     )
 }

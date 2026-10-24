@@ -88,6 +88,7 @@ async fn every_operation_in_the_description_answers() {
                 "get" => http().get(&url),
                 "post" => http().post(&url).json(&json!({})),
                 "delete" => http().delete(&url),
+                "put" => http().put(&url).json(&json!({})),
                 other => panic!("{other} {path}: no test for this method"),
             };
             let status = req.send().await.unwrap().status();
@@ -97,7 +98,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 15);
+    assert_eq!(operations, 27);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -596,4 +597,157 @@ async fn a_key_needs_the_people_scopes() {
         .await
         .unwrap();
     assert_eq!(nobody.status(), StatusCode::NOT_FOUND);
+}
+
+/// Step 2 of RFC 0001, through the API alone: grades and a role the
+/// application defines, two groups, a lead, three agents, and the tree's
+/// rules refusing what breaks them.
+#[tokio::test]
+async fn an_organisation_is_built_through_the_api_alone() {
+    let (addr, key) = start().await;
+    let post = |path: &str, body: Value| {
+        http()
+            .post(format!("{addr}{path}"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send()
+    };
+    let made = |resp: reqwest::Response| async move {
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        resp.json::<Value>().await.unwrap()
+    };
+
+    let lead_grade = made(
+        post(
+            "/v1/grades",
+            json!({ "slug": "lead", "name": "Lead", "level": 3, "max_tier": 2,
+                    "models": ["deepseek-*"], "daily_budget_max": 5 }),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    let specialist = made(
+        post(
+            "/v1/grades",
+            json!({ "slug": "specialist", "name": "Specialist", "level": 1, "max_tier": 1 }),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    let writer_role = made(
+        post(
+            "/v1/roles",
+            json!({ "slug": "writer", "name": "Writer", "tools": ["posts.draft"] }),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    let marketing = made(
+        post("/v1/groups", json!({ "name": "Marketing" }))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let social = made(
+        post(
+            "/v1/groups",
+            json!({ "name": "Social", "parent_id": marketing["id"] }),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    let ada = made(
+        post(
+            "/v1/members",
+            json!({ "kind": "agent", "name": "Ada", "group_id": social["id"], "grade_id": lead_grade["id"] }),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    for name in ["Ben", "Cleo"] {
+        made(
+            post(
+                "/v1/members",
+                json!({ "kind": "agent", "name": name, "group_id": social["id"], "role_id": writer_role["id"],
+                        "grade_id": specialist["id"], "manager_id": ada["id"] }),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+    }
+    let led = http()
+        .put(format!(
+            "{addr}/v1/groups/{}",
+            social["id"].as_str().unwrap()
+        ))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "Social", "parent_id": marketing["id"], "lead_id": ada["id"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(led.status(), StatusCode::OK);
+
+    // A rule broken through the API is refused, with what is wrong.
+    let cycle = http()
+        .put(format!("{addr}/v1/members/{}", ada["id"].as_str().unwrap()))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "Ada", "group_id": marketing["id"], "manager_id": ada["id"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cycle.status(), StatusCode::BAD_REQUEST);
+    let why: Value = cycle.json().await.unwrap();
+    let why = why["error"]["message"].as_str().unwrap();
+    assert!(
+        why.contains("answers to themself") && why.contains("Ada leads Social"),
+        "{why}"
+    );
+
+    let members: Value = http()
+        .get(format!("{addr}/v1/members"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(members["members"].as_array().unwrap().len(), 3);
+    let groups: Value = http()
+        .get(format!("{addr}/v1/groups"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(groups["groups"].as_array().unwrap().len(), 2);
+
+    // A key without org:write may read, not change.
+    let reader: Value = http()
+        .post(format!("{addr}/v1/keys"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "org reader", "scopes": ["org:read"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let reader = reader["secret"].as_str().unwrap();
+    let refused = http()
+        .post(format!("{addr}/v1/groups"))
+        .bearer_auth(reader)
+        .json(&json!({ "name": "Sales" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
 }
