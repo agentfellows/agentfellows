@@ -12,6 +12,7 @@ Open-source infrastructure for building agent systems: the parts every applicati
 | [`lore/`](lore/) | agent-lore | Memory for agents: short records kept between runs, labelled by the trusted side, recalled by search. |
 | [`control-plane/`](control-plane/) | agentfellows-control-plane | The runtime of an agent system, as a library: a tamper-evident audit log first. |
 | [`fella/`](fella/) | fella | The command line: runs an agent system's parts on one machine, and updates them. |
+| [`sdk/`](sdk/) | @agentfellows/sdk | A typed TypeScript client for the server's `/v1` API, generated from its description. |
 
 Each folder is a product with its own README, documents (its ADRs and RFCs, numbered from 0001), tests and, when it is released, its own version. Use one without the others.
 
@@ -24,7 +25,7 @@ cargo build -p fella
 cargo test -p agent-guard
 ```
 
-The libraries' tests need Postgres: each folder's `compose.yaml` starts it (`docker compose up -d --wait`), and its README names the port.
+The SDK is TypeScript, with pnpm, in `sdk/`: its README says how to build and test it. The libraries' tests need Postgres: each folder's `compose.yaml` starts it (`docker compose up -d --wait`), and its README names the port.
 
 ## Vendored
 

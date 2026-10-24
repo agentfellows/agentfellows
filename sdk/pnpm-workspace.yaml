@@ -1,0 +1,4 @@
+# openapi-typescript builds its output with TypeScript 5's compiler API,
+# which TypeScript 7 does not have; the code itself is checked with 7.
+overrides:
+  openapi-typescript>typescript: 5.9.3
