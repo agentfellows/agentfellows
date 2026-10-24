@@ -264,6 +264,9 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
         "DELETE FROM agent_runtime.invites",
         "DELETE FROM agent_runtime.members",
         "DELETE FROM agent_runtime.grades",
+        "DELETE FROM agent_runtime.agent_revisions",
+        "UPDATE agent_runtime.agent_revisions SET settings = '{}'",
+        "DELETE FROM agent_runtime.tools",
     ] {
         let err = app.batch_execute(sql).await.expect_err(sql);
         assert_eq!(

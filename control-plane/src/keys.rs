@@ -28,6 +28,8 @@ pub const SCOPES: &[&str] = &[
     "people:write",
     "org:read",
     "org:write",
+    "agents:read",
+    "agents:write",
 ];
 
 /// What every key starts with, so one found in a log or a repository is

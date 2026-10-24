@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,7 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -189,6 +189,62 @@ CREATE UNIQUE INDEX members_name_per_project ON agent_runtime.members (project_i
 ALTER TABLE agent_runtime.groups ADD FOREIGN KEY (lead_id) REFERENCES agent_runtime.members (id);
 "#;
 
+/// Version 4: agents' settings (RFC 0001, step 2): the provider profiles
+/// and tiers they run on, the project's tool catalog, and each agent's
+/// settings as numbered revisions. The profiles and tiers have the shape
+/// the `profiles` and `tiers` modules write, `company_id` naming the
+/// project, and are found through `search_path` as the audit chain is.
+const V4: &str = r#"
+CREATE TABLE agent_runtime.provider_profiles (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    name            text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60),
+    kind            text NOT NULL CHECK (kind IN ('anthropic', 'compatible')),
+    service_url     text NOT NULL CHECK (service_url ~ '^https?://'),
+    key_env         text NOT NULL CHECK (key_env ~ '^[A-Z_][A-Z0-9_]*$'),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by_kind text NOT NULL,
+    created_by_id   text NOT NULL
+);
+CREATE UNIQUE INDEX provider_profiles_name_per_project
+    ON agent_runtime.provider_profiles (company_id, lower(name));
+
+CREATE TABLE agent_runtime.compute_tiers (
+    company_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    tier       smallint NOT NULL CHECK (tier BETWEEN 0 AND 5),
+    model      text NOT NULL,
+    profile_id uuid NOT NULL REFERENCES agent_runtime.provider_profiles (id),
+    harness    text NOT NULL,
+    thinking   boolean NOT NULL DEFAULT false,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_id, tier)
+);
+
+-- The tools agents of a project may be given, by name. How each is
+-- called comes with the tool gateway (step 4).
+CREATE TABLE agent_runtime.tools (
+    project_id  uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    name        text NOT NULL CHECK (name ~ '^[a-z][a-z0-9_.]{0,63}$'),
+    kind        text NOT NULL CHECK (kind IN ('connector', 'webhook', 'library')),
+    description text NOT NULL DEFAULT '',
+    -- Reaches outside the project: never given unless named.
+    outside     boolean NOT NULL DEFAULT false,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, name)
+);
+
+-- An agent member's settings, one row a revision; the newest is current.
+CREATE TABLE agent_runtime.agent_revisions (
+    member_id       uuid NOT NULL REFERENCES agent_runtime.members (id),
+    revision        integer NOT NULL CHECK (revision > 0),
+    settings        jsonb NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by_kind text NOT NULL,
+    created_by_id   text NOT NULL,
+    PRIMARY KEY (member_id, revision)
+);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -341,6 +397,9 @@ pub fn grant_sql(role: &str) -> String {
          GRANT UPDATE (credential, last_used_at) ON agent_runtime.passkeys TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.grades, agent_runtime.roles, agent_runtime.groups,
              agent_runtime.members TO {role};
+         GRANT INSERT ON agent_runtime.provider_profiles, agent_runtime.tools,
+             agent_runtime.agent_revisions TO {role};
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.compute_tiers TO {role};
          GRANT UPDATE (name) ON agent_runtime.projects TO {role};"
     )
 }

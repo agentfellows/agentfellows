@@ -1,0 +1,467 @@
+//! Agents' settings (RFC 0001, Agents). An agent is a member whose work is
+//! runs; its settings are one record, versioned: each change is a new
+//! revision, a run will record the revision it used, and any revision can
+//! be restored as a new one.
+//!
+//! Settings are checked against what the project holds and the agent's
+//! grade, never against a list written here: each tool must be in the
+//! project's catalog, the model's profile or tier the project's, and the
+//! grade's limits (tier, models, daily budget, tools) kept. Every problem
+//! is listed at once.
+
+use serde::{Deserialize, Serialize};
+use tokio_postgres::{GenericClient, Transaction};
+
+use crate::Error;
+use crate::audit::{self, Actor, Entry};
+use crate::org::{self, Grade, Member};
+use crate::tiers::HARNESSES;
+
+/// An agent's settings, as one revision keeps them.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    /// What the agent is for, and how it works.
+    pub instructions: String,
+    /// The provider profile and model it runs on, unless it runs on a tier.
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The compute tier it runs on, which names a model and a profile.
+    #[serde(default)]
+    pub tier: Option<i16>,
+    #[serde(default)]
+    pub harness: String,
+    pub daily_budget_usd: f64,
+    /// A run's time limit; 15 minutes when not given.
+    #[serde(default)]
+    pub run_minutes: i32,
+    /// The most runs it may start in a UTC day; 0 follows the project's.
+    #[serde(default)]
+    pub runs_per_day: i32,
+    /// The tools it may call; none given starts with its role's.
+    #[serde(default)]
+    pub tools: Option<Vec<String>>,
+    /// The hosts it may reach from its sandbox.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+}
+
+/// An agent: its member and its current settings.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Agent {
+    pub member: Member,
+    pub revision: i32,
+    pub settings: Settings,
+}
+
+/// One revision, for an agent's history.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Revision {
+    pub revision: i32,
+    pub settings: Settings,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub created_by: Actor,
+}
+
+/// A host name an agent may reach, such as `github.com`, `*.example.com`
+/// or `api.example.com:8443`; never an IP address.
+fn host_ok(h: &str) -> bool {
+    let h = h.strip_prefix("*.").unwrap_or(h);
+    let (name, port) = match h.split_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (h, None),
+    };
+    if let Some(port) = port
+        && (port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    let labels: Vec<&str> = name.split('.').collect();
+    // The last label has a letter, so an address such as 127.0.0.1 is not
+    // taken for a host name.
+    let tld_ok = labels
+        .last()
+        .is_some_and(|l| l.bytes().any(|b| b.is_ascii_lowercase()));
+    labels.len() >= 2
+        && tld_ok
+        && labels.iter().all(|l| {
+            let b = l.as_bytes();
+            !b.is_empty()
+                && b.iter()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+                && b[0] != b'-'
+                && b[b.len() - 1] != b'-'
+        })
+}
+
+/// Fills defaults and lists every problem with settings, against the
+/// project's records and the member's grade.
+async fn check<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    member: &Member,
+    s: &mut Settings,
+) -> Result<(), Error> {
+    let mut problems: Vec<String> = Vec::new();
+    s.instructions = s.instructions.trim().to_string();
+    if s.instructions.is_empty() || s.instructions.chars().count() > 20_000 {
+        problems.push("instructions are 1 to 20,000 characters".into());
+    }
+    if s.harness.is_empty() {
+        s.harness = "pi".into();
+    }
+    if !HARNESSES.contains(&s.harness.as_str()) {
+        problems.push(format!("the harness is one of {}", HARNESSES.join(", ")));
+    }
+    if s.run_minutes == 0 {
+        s.run_minutes = 15;
+    }
+    if !(1..=240).contains(&s.run_minutes) {
+        problems.push("a run's time limit is 1 to 240 minutes".into());
+    }
+    if s.runs_per_day != 0 && !(1..=500).contains(&s.runs_per_day) {
+        problems.push("runs a day are 1 to 500, or 0 to follow the project's".into());
+    }
+    if !(s.daily_budget_usd > 0.0 && s.daily_budget_usd <= 10_000.0) {
+        problems.push("the daily budget is more than $0 and at most $10,000".into());
+    }
+    for h in s.hosts.iter_mut() {
+        *h = h.trim().to_lowercase();
+        if !host_ok(h) {
+            problems.push(format!(
+                "{h:?} is not a host name such as github.com or *.example.com"
+            ));
+        }
+    }
+
+    // The model: a profile and a model of the project's, or a tier the
+    // project has set, never both.
+    let model: Option<String> = match (&s.tier, &s.profile_id) {
+        (Some(_), Some(_)) => {
+            problems.push("an agent runs on a tier or on a profile and model, not both".into());
+            None
+        }
+        (Some(t), None) => {
+            let row = c
+                .query_opt(
+                    "SELECT model FROM agent_runtime.compute_tiers WHERE company_id = $1::text::uuid AND tier = $2",
+                    &[&project_id, t],
+                )
+                .await?;
+            match row {
+                Some(r) => Some(r.get(0)),
+                None => {
+                    problems.push(format!("the project has no model for T{t}"));
+                    None
+                }
+            }
+        }
+        (None, Some(p)) => {
+            let known = c
+                .query_opt(
+                    "SELECT 1 FROM agent_runtime.provider_profiles
+                     WHERE company_id = $1::text::uuid AND id::text = $2",
+                    &[&project_id, p],
+                )
+                .await?;
+            if known.is_none() {
+                problems.push("the provider profile is not the project's".into());
+            }
+            match s.model.as_deref().map(str::trim) {
+                Some(m) if !m.is_empty() && !m.contains([' ', ',']) => Some(m.to_string()),
+                _ => {
+                    problems.push(
+                        "a model id is needed with a profile, without spaces or commas".into(),
+                    );
+                    None
+                }
+            }
+        }
+        (None, None) => {
+            problems.push("an agent runs on a tier, or on a provider profile and a model".into());
+            None
+        }
+    };
+
+    // Tools: from the role when none are given, then each in the catalog.
+    if s.tools.is_none() {
+        let from_role = match &member.place.role_id {
+            Some(role_id) => org::roles(c, project_id)
+                .await?
+                .into_iter()
+                .find(|r| &r.id == role_id)
+                .map(|r| r.input.tools)
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        s.tools = Some(from_role);
+    }
+    let tools = s.tools.clone().unwrap_or_default();
+    if !tools.is_empty() {
+        let rows = c
+            .query(
+                "SELECT name FROM agent_runtime.tools WHERE project_id = $1::text::uuid AND name = ANY($2)",
+                &[&project_id, &tools],
+            )
+            .await?;
+        let known: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
+        for t in &tools {
+            if !known.contains(t) {
+                problems.push(format!("{t} is not in the project's tool catalog"));
+            }
+        }
+    }
+
+    // The grade's limits.
+    if let Some(grade_id) = &member.place.grade_id {
+        let grade: Grade = org::grade(c, project_id, grade_id).await?;
+        let g = &grade.input;
+        if let (Some(t), Some(max)) = (s.tier, g.max_tier)
+            && t > max
+        {
+            problems.push(format!("{} may use tiers up to T{max}, not T{t}", g.name));
+        }
+        if let Some(m) = &model
+            && !grade.allows_model(m)
+        {
+            problems.push(format!("{} may not use the model {m}", g.name));
+        }
+        if let Some(max) = g.daily_budget_max
+            && s.daily_budget_usd > max
+        {
+            problems.push(format!("{} may hold at most ${max} a day", g.name));
+        }
+        for t in &tools {
+            if !grade.allows_tool(t) {
+                problems.push(format!("{} may not be given {t}", g.name));
+            }
+        }
+    }
+
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Invalid(problems.join("; ")))
+    }
+}
+
+/// The agent member `id` of the project, refusing a person.
+async fn agent_member<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    id: &str,
+) -> Result<Member, Error> {
+    let member = org::member(c, project_id, id).await?;
+    if member.kind != "agent" {
+        return Err(Error::Invalid(format!(
+            "{} is a person, not an agent",
+            member.place.name
+        )));
+    }
+    Ok(member)
+}
+
+/// Checks settings and keeps them as the agent's next revision, recorded
+/// as `agent.revised`.
+pub async fn revise(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    member_id: &str,
+    mut settings: Settings,
+) -> Result<Agent, Error> {
+    let member = agent_member(tx, project_id, member_id).await?;
+    // The member's row, locked, keeps two revisions from taking one number.
+    tx.execute(
+        "SELECT 1 FROM agent_runtime.members WHERE id::text = $1 FOR UPDATE",
+        &[&member_id],
+    )
+    .await?;
+    check(tx, project_id, &member, &mut settings).await?;
+    let stored = serde_json::to_value(&settings).map_err(|e| Error::Invalid(e.to_string()))?;
+    let row = tx
+        .query_one(
+            "INSERT INTO agent_runtime.agent_revisions (member_id, revision, settings, created_by_kind, created_by_id)
+             VALUES ($1::text::uuid,
+                     (SELECT coalesce(max(revision), 0) + 1 FROM agent_runtime.agent_revisions
+                      WHERE member_id = $1::text::uuid),
+                     $2, $3, $4)
+             RETURNING revision",
+            &[&member_id, &stored, &actor.kind, &actor.id],
+        )
+        .await?;
+    let revision: i32 = row.get(0);
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "agent.revised".into(),
+            target_kind: "agent".into(),
+            target_id: member_id.into(),
+            data: audit::data(&serde_json::json!({ "revision": revision, "settings": settings })),
+        },
+    )
+    .await?;
+    Ok(Agent {
+        member,
+        revision,
+        settings,
+    })
+}
+
+/// Restores an earlier revision as the next one, checked again against
+/// the project and grade as they are now.
+pub async fn restore(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    member_id: &str,
+    revision: i32,
+) -> Result<Agent, Error> {
+    let old = revisions(tx, project_id, member_id)
+        .await?
+        .into_iter()
+        .find(|r| r.revision == revision)
+        .ok_or_else(|| Error::NotFound(format!("revision {revision}")))?;
+    revise(tx, actor, project_id, member_id, old.settings).await
+}
+
+/// An agent with its current settings; an agent never revised has none.
+pub async fn get<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    member_id: &str,
+) -> Result<Agent, Error> {
+    let member = agent_member(c, project_id, member_id).await?;
+    let current = revisions(c, project_id, member_id)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::NotFound(format!("settings for {}", member.place.name)))?;
+    Ok(Agent {
+        member,
+        revision: current.revision,
+        settings: current.settings,
+    })
+}
+
+/// An agent's revisions, newest first.
+pub async fn revisions<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    member_id: &str,
+) -> Result<Vec<Revision>, Error> {
+    agent_member(c, project_id, member_id).await?;
+    let rows = c
+        .query(
+            "SELECT revision, settings, created_at, created_by_kind, created_by_id
+             FROM agent_runtime.agent_revisions WHERE member_id::text = $1 ORDER BY revision DESC",
+            &[&member_id],
+        )
+        .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(Revision {
+                revision: r.get(0),
+                settings: serde_json::from_value(r.get(1))
+                    .map_err(|e| Error::Invalid(format!("stored settings: {e}")))?,
+                created_at: r.get(2),
+                created_by: Actor {
+                    kind: r.get(3),
+                    id: r.get(4),
+                },
+            })
+        })
+        .collect()
+}
+
+/// A tool in the project's catalog.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Tool {
+    pub name: String,
+    /// `connector`, `webhook` or `library`.
+    pub kind: String,
+    #[serde(default)]
+    pub description: String,
+    /// Reaches outside the project; never given unless named.
+    #[serde(default)]
+    pub outside: bool,
+}
+
+/// Adds a tool to the project's catalog, recorded as `tool.added`.
+pub async fn add_tool(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    t: Tool,
+) -> Result<Tool, Error> {
+    let name_ok = t.name.len() <= 64
+        && t.name.starts_with(|c: char| c.is_ascii_lowercase())
+        && t.name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
+    if !name_ok {
+        return Err(Error::Invalid(
+            "a tool's name is lower-case letters, digits, _ and ., starting with a letter".into(),
+        ));
+    }
+    if !["connector", "webhook", "library"].contains(&t.kind.as_str()) {
+        return Err(Error::Invalid(
+            "a tool is a connector, webhook or library tool".into(),
+        ));
+    }
+    crate::keys::project(tx, project_id).await?;
+    let taken = tx
+        .query_opt(
+            "SELECT 1 FROM agent_runtime.tools WHERE project_id = $1::text::uuid AND name = $2",
+            &[&project_id, &t.name],
+        )
+        .await?;
+    if taken.is_some() {
+        return Err(Error::Exists(format!("a tool {}", t.name)));
+    }
+    tx.execute(
+        "INSERT INTO agent_runtime.tools (project_id, name, kind, description, outside)
+         VALUES ($1::text::uuid, $2, $3, $4, $5)",
+        &[&project_id, &t.name, &t.kind, &t.description, &t.outside],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "tool.added".into(),
+            target_kind: "tool".into(),
+            target_id: t.name.clone(),
+            data: audit::data(&t),
+        },
+    )
+    .await?;
+    Ok(t)
+}
+
+/// The project's tool catalog, by name.
+pub async fn tools<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Tool>, Error> {
+    let rows = c
+        .query(
+            "SELECT name, kind, description, outside FROM agent_runtime.tools
+             WHERE project_id = $1::text::uuid ORDER BY name",
+            &[&project_id],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| Tool {
+            name: r.get(0),
+            kind: r.get(1),
+            description: r.get(2),
+            outside: r.get(3),
+        })
+        .collect())
+}

@@ -27,10 +27,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
+use runtime::agents::{self, Settings, Tool};
 use runtime::audit::{self, Actor};
 use runtime::keys::{self, Key};
 use runtime::org::{self, GradeInput, GroupInput, Place, RoleInput};
 use runtime::people::{self, Person};
+use runtime::profiles::{self, Profile};
+use runtime::tiers::{self, Tier};
 use runtime::{Error, schema};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -106,6 +109,14 @@ pub fn router(api: Api) -> Router {
         .route("/v1/groups/{id}", put(replace_group))
         .route("/v1/members", get(list_members).post(add_member))
         .route("/v1/members/{id}", put(move_member))
+        .route("/v1/tools", get(list_tools).post(add_tool))
+        .route("/v1/profiles", get(list_profiles).post(create_profile))
+        .route("/v1/tiers", get(list_tiers))
+        .route("/v1/tiers/{tier}", put(set_tier))
+        .route("/v1/agents/{id}", get(get_agent))
+        .route("/v1/agents/{id}/settings", put(revise_agent))
+        .route("/v1/agents/{id}/revisions", get(agent_revisions))
+        .route("/v1/agents/{id}/restore", post(restore_agent))
         .layer(middleware::from_fn(request_id))
         .with_state(api)
 }
@@ -725,4 +736,114 @@ async fn move_member(
     let member = org::move_member(&tx, &caller.actor(), caller.project_id(), &id, place).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(member).into_response())
+}
+
+// Agents' settings and what they are checked against: the tool catalog,
+// provider profiles and tiers (RFC 0001, step 2).
+
+async fn list_tools(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("agents:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let tools = agents::tools(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "tools": tools })).into_response())
+}
+
+async fn add_tool(State(api): State<Api>, caller: Caller, Json(tool): Json<Tool>) -> Answer {
+    caller.needs("agents:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let tool = agents::add_tool(&tx, &caller.actor(), caller.project_id(), tool).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(tool)).into_response())
+}
+
+async fn list_profiles(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("agents:read")?;
+    let list = profiles::Store::new(api.pool.clone())
+        .list(caller.project_id())
+        .await?;
+    Ok(Json(json!({ "profiles": list })).into_response())
+}
+
+async fn create_profile(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(profile): Json<Profile>,
+) -> Answer {
+    caller.needs("agents:write")?;
+    let made = profiles::Store::new(api.pool.clone())
+        .create(&caller.actor(), caller.project_id(), profile)
+        .await?;
+    Ok((StatusCode::CREATED, Json(made)).into_response())
+}
+
+async fn list_tiers(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("agents:read")?;
+    let list = tiers::Store::new(api.pool.clone())
+        .list(caller.project_id())
+        .await?;
+    Ok(Json(json!({ "tiers": list })).into_response())
+}
+
+/// Sets what a tier runs on; a body of `null` clears it.
+async fn set_tier(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(tier): Path<i16>,
+    Json(to): Json<Option<Tier>>,
+) -> Answer {
+    caller.needs("agents:write")?;
+    let set = tiers::Store::new(api.pool.clone())
+        .set(&caller.actor(), caller.project_id(), tier, to)
+        .await?;
+    Ok(Json(json!({ "tier": tier, "to": set })).into_response())
+}
+
+async fn get_agent(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("agents:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let agent = agents::get(&**conn, caller.project_id(), &id).await?;
+    Ok(Json(agent).into_response())
+}
+
+async fn revise_agent(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(settings): Json<Settings>,
+) -> Answer {
+    caller.needs("agents:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let agent = agents::revise(&tx, &caller.actor(), caller.project_id(), &id, settings).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(agent).into_response())
+}
+
+async fn agent_revisions(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("agents:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = agents::revisions(&**conn, caller.project_id(), &id).await?;
+    Ok(Json(json!({ "revisions": list })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RestoreRequest {
+    revision: i32,
+}
+
+async fn restore_agent(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<RestoreRequest>,
+) -> Answer {
+    caller.needs("agents:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let agent =
+        agents::restore(&tx, &caller.actor(), caller.project_id(), &id, req.revision).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(agent).into_response())
 }

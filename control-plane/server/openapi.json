@@ -4,7 +4,7 @@
     "title": "fella-server",
     "version": "0.0.0",
     "summary": "An agent system's runtime behind one HTTP API.",
-    "description": "The first step of RFC 0001: the project, the application's API keys with their scopes, the people who sign in with passkeys, the organisation (grades, roles, groups and members, the rules over its tree checked in every change), and the project's audit chain. A request presents a key (`Bearer af_...`), which may do what its scopes allow, or a person's session (`Bearer fs_...`), which may do everything in its project. Every answer carries an `X-Request-Id` header: the request's own when it sent a sensible one, otherwise a new one. `/v1` only gains fields and endpoints; removing one takes `/v2`.",
+    "description": "The first step of RFC 0001: the project, the application's API keys with their scopes, the people who sign in with passkeys, the organisation (grades, roles, groups and members, the rules over its tree checked in every change), agents' versioned settings checked against the project's tool catalog, profiles, tiers and the agent's grade, and the project's audit chain. A request presents a key (`Bearer af_...`), which may do what its scopes allow, or a person's session (`Bearer fs_...`), which may do everything in its project. Every answer carries an `X-Request-Id` header: the request's own when it sent a sensible one, otherwise a new one. `/v1` only gains fields and endpoints; removing one takes `/v2`.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -44,6 +44,10 @@
     {
       "name": "org",
       "description": "The organisation: grades and roles the application defines, groups, and members with their reporting lines."
+    },
+    {
+      "name": "agents",
+      "description": "Agents' settings, and what they are checked against: the tool catalog, provider profiles and compute tiers."
     }
   ],
   "paths": {
@@ -1255,6 +1259,505 @@
           }
         }
       }
+    },
+    "/v1/tools": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "listTools",
+        "summary": "The project's tool catalog",
+        "description": "Needs the scope `agents:read`, or a person's session.",
+        "responses": {
+          "200": {
+            "description": "The tools.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tools"
+                  ],
+                  "properties": {
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Tool"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "addTool",
+        "summary": "Add a tool to the catalog",
+        "description": "Needs the scope `agents:write`, or a person's session. Recorded as `tool.added`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Tool"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tool"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/v1/profiles": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "listProfiles",
+        "summary": "The project's provider profiles",
+        "description": "Needs the scope `agents:read`, or a person's session.",
+        "responses": {
+          "200": {
+            "description": "The profiles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "profiles"
+                  ],
+                  "properties": {
+                    "profiles": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Profile"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "createProfile",
+        "summary": "Add a provider profile",
+        "description": "Needs the scope `agents:write`, or a person's session. Recorded as `provider_profile.created`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/v1/tiers": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "listTiers",
+        "summary": "The project's compute tiers that have a model",
+        "description": "Needs the scope `agents:read`, or a person's session.",
+        "responses": {
+          "200": {
+            "description": "The tiers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tiers"
+                  ],
+                  "properties": {
+                    "tiers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Tier"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/tiers/{tier}": {
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "setTier",
+        "summary": "Set what a tier runs on, or clear it with null",
+        "description": "Needs the scope `agents:write`, or a person's session. Recorded as `tier.set`.",
+        "parameters": [
+          {
+            "name": "tier",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Tier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tier",
+                    "to"
+                  ],
+                  "properties": {
+                    "tier": {
+                      "type": "integer"
+                    },
+                    "to": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/Tier"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "getAgent",
+        "summary": "An agent and its current settings",
+        "description": "Needs the scope `agents:read`, or a person's session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/settings": {
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "reviseAgent",
+        "summary": "Give an agent new settings, as its next revision",
+        "description": "Needs the scope `agents:write`, or a person's session. Checked against the tool catalog, the project's profiles and tiers, and the agent's grade; every problem is listed. Recorded as `agent.revised`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The agent, revised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/revisions": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "listRevisions",
+        "summary": "An agent's revisions, newest first",
+        "description": "Needs the scope `agents:read`, or a person's session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The revisions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "revisions"
+                  ],
+                  "properties": {
+                    "revisions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Revision"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/restore": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "restoreAgent",
+        "summary": "Restore an earlier revision as the next one",
+        "description": "Needs the scope `agents:write`, or a person's session. Checked again as the project and grade are now. Recorded as `agent.revised`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The agent, restored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1359,7 +1862,9 @@
           "people:read",
           "people:write",
           "org:read",
-          "org:write"
+          "org:write",
+          "agents:read",
+          "agents:write"
         ]
       },
       "Project": {
@@ -1921,6 +2426,252 @@
             }
           }
         ]
+      },
+      "Tool": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.]{0,63}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "connector",
+              "webhook",
+              "library"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "outside": {
+            "type": "boolean",
+            "description": "Reaches outside the project; never given unless named."
+          }
+        }
+      },
+      "Profile": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "service_url",
+          "key_env"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true,
+            "description": "The project."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "compatible"
+            ]
+          },
+          "service_url": {
+            "type": "string",
+            "description": "The agent-workspace service, http(s)://host:port."
+          },
+          "key_env": {
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]*$",
+            "description": "The environment variable holding the service's key; the key is never stored."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          }
+        }
+      },
+      "Tier": {
+        "type": "object",
+        "required": [
+          "model",
+          "profile_id",
+          "harness"
+        ],
+        "properties": {
+          "tier": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "readOnly": true
+          },
+          "model": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "harness": {
+            "type": "string",
+            "enum": [
+              "pi",
+              "opencode",
+              "claude-code"
+            ]
+          },
+          "thinking": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Settings": {
+        "type": "object",
+        "required": [
+          "instructions",
+          "daily_budget_usd"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "instructions": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "profile_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "With `model`, unless the agent runs on a tier."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 5
+          },
+          "harness": {
+            "type": "string",
+            "enum": [
+              "pi",
+              "opencode",
+              "claude-code"
+            ],
+            "description": "pi when not given."
+          },
+          "daily_budget_usd": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "run_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 240,
+            "description": "15 when 0 or not given."
+          },
+          "runs_per_day": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 500,
+            "description": "0 follows the project's."
+          },
+          "tools": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Each in the tool catalog; null starts with the role's."
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Host names the agent may reach, such as github.com or *.example.com."
+          }
+        }
+      },
+      "Agent": {
+        "type": "object",
+        "required": [
+          "member",
+          "revision",
+          "settings"
+        ],
+        "properties": {
+          "member": {
+            "$ref": "#/components/schemas/Member"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/Settings"
+          }
+        }
+      },
+      "Revision": {
+        "type": "object",
+        "required": [
+          "revision",
+          "settings",
+          "created_at",
+          "created_by"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/Settings"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            }
+          }
+        }
       }
     }
   }
