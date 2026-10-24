@@ -152,6 +152,9 @@ pub struct Member {
     pub person_id: Option<String>,
     #[serde(flatten)]
     pub place: Place,
+    /// `active`, `paused` (it starts no run until resumed) or `retired`
+    /// (for good).
+    pub status: String,
     #[serde(serialize_with = "crate::time::serialize")]
     pub created_at: DateTime<Utc>,
 }
@@ -539,7 +542,7 @@ pub async fn groups<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Gro
 // Members.
 
 const MEMBER_COLUMNS: &str = "id::text, kind, person_id::text, name, group_id::text, role_id::text,
-     grade_id::text, manager_id::text, created_at";
+     grade_id::text, manager_id::text, created_at, status";
 
 fn scan_member(r: &tokio_postgres::Row) -> Member {
     Member {
@@ -554,6 +557,7 @@ fn scan_member(r: &tokio_postgres::Row) -> Member {
             manager_id: r.get(7),
         },
         created_at: r.get(8),
+        status: r.get(9),
     }
 }
 
@@ -672,6 +676,86 @@ pub async fn move_member(
     Ok(member)
 }
 
+/// Sets a member's status, recorded as `member.paused`, `member.resumed`
+/// or `member.retired` with the reason. A paused member starts no run
+/// until it is resumed; its runs already going carry on. Retiring is for
+/// good: the member stops leading any group, its runs not yet ended are
+/// stopped, and anyone who answers to it must answer to someone else
+/// first.
+pub async fn set_status(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+    status: &str,
+    reason: &str,
+) -> Result<Member, Error> {
+    let action = match status {
+        "active" => "member.resumed",
+        "paused" => "member.paused",
+        "retired" => "member.retired",
+        _ => {
+            return Err(Error::Invalid(
+                "a status is active, paused or retired".into(),
+            ));
+        }
+    };
+    lock(tx, project_id).await?;
+    let before = member(tx, project_id, id).await?;
+    if before.status == "retired" {
+        return Err(Error::Invalid(format!(
+            "{} is retired, which is for good",
+            before.place.name
+        )));
+    }
+    if before.status == status {
+        return Ok(before);
+    }
+    if status == "retired" {
+        tx.execute(
+            "UPDATE agent_runtime.groups SET lead_id = NULL WHERE project_id = $1::text::uuid AND lead_id::text = $2",
+            &[&project_id, &id],
+        )
+        .await?;
+    }
+    let row = tx
+        .query_one(
+            &format!(
+                "UPDATE agent_runtime.members SET status = $3
+                 WHERE project_id = $1::text::uuid AND id::text = $2 RETURNING {MEMBER_COLUMNS}"
+            ),
+            &[&project_id, &id, &status],
+        )
+        .await?;
+    let member = scan_member(&row);
+    check_tree(tx, project_id).await?;
+    record(
+        tx,
+        project_id,
+        actor,
+        action,
+        "member",
+        &member.id,
+        serde_json::json!({ "reason": reason.trim() }),
+    )
+    .await?;
+    if status == "retired" {
+        let going = tx
+            .query(
+                "SELECT id::text FROM agent_runtime.runs
+                 WHERE project_id = $1::text::uuid AND member_id::text = $2 AND status <> 'ended'",
+                &[&project_id, &id],
+            )
+            .await?;
+        let why = format!("{} was retired", member.place.name);
+        for row in going {
+            let run: String = row.get(0);
+            crate::runs::end(tx, actor, project_id, &run, "stopped", &why).await?;
+        }
+    }
+    Ok(member)
+}
+
 async fn taken_name(
     tx: &Transaction<'_>,
     project_id: &str,
@@ -765,7 +849,6 @@ pub async fn check_tree<C: GenericClient>(c: &C, project_id: &str) -> Result<(),
     };
     let mut problems: Vec<String> = Vec::new();
     let group_ids: HashSet<&String> = groups.iter().map(|g| &g.id).collect();
-    let member_ids: HashSet<&String> = members.iter().map(|m| &m.id).collect();
 
     let roles: Vec<&String> = members
         .iter()
@@ -787,10 +870,17 @@ pub async fn check_tree<C: GenericClient>(c: &C, project_id: &str) -> Result<(),
         {
             problems.push(format!("{}'s group is not this project's", m.place.name));
         }
-        if let Some(boss) = &m.place.manager_id
-            && !member_ids.contains(boss)
-        {
-            problems.push(format!("{}'s manager is not this project's", m.place.name));
+        if let Some(boss) = &m.place.manager_id {
+            match members.iter().find(|b| &b.id == boss) {
+                None => problems.push(format!("{}'s manager is not this project's", m.place.name)),
+                Some(b) if b.status == "retired" && m.status != "retired" => {
+                    problems.push(format!(
+                        "{} answers to {}, who is retired",
+                        m.place.name, b.place.name
+                    ))
+                }
+                Some(_) => {}
+            }
         }
     }
     for g in &groups {
@@ -804,6 +894,10 @@ pub async fn check_tree<C: GenericClient>(c: &C, project_id: &str) -> Result<(),
         }
         if let Some(lead) = &g.input.lead_id {
             match members.iter().find(|m| &m.id == lead) {
+                Some(m) if m.status == "retired" => problems.push(format!(
+                    "{} leads {} but is retired",
+                    m.place.name, g.input.name
+                )),
                 Some(m) if m.place.group_id.as_ref() == Some(&g.id) => {}
                 Some(m) => problems.push(format!(
                     "{} leads {} but is not a member of it",

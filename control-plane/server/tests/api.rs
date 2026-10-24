@@ -165,7 +165,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 57);
+    assert_eq!(operations, 61);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -1264,12 +1264,13 @@ async fn a_run_is_started_followed_and_ended_with_its_exact_cost() {
     assert_eq!(run["answer"], "Here is the draft.");
     assert!(run["session_id"].as_str().unwrap().starts_with('S'));
 
-    // Budget: replies until the run's budget is gone; the ledger holds
-    // every one exactly once.
+    // Budget: replies until the run's budget, what was left of the day,
+    // is gone; the ledger holds every one exactly once.
     let spend = ask_run(&addr, &key, &agent, "spend everything").await;
     let run = wait_run(&addr, &key, &spend, |r| r["status"] == "ended").await;
     assert_eq!(run["outcome"], "budget", "{run}");
-    assert_eq!(run["cost_usd"], 1.0, "four replies of $0.25");
+    assert_eq!(run["budget_usd"], 0.75, "the day's $1 less the first run's $0.25");
+    assert_eq!(run["cost_usd"], 0.75, "three replies of $0.25");
 
     // The day's money is now spent: the next run is held before it starts.
     let held: Value = http()
@@ -2270,4 +2271,203 @@ async fn an_agent_searches_the_web_through_the_broker() {
         .unwrap();
     assert_eq!(removed.status(), StatusCode::NO_CONTENT);
     assert_eq!(std::fs::read_to_string(&s.secrets).unwrap(), "");
+}
+
+/// Item 1 on the way to an application with departments: a member is
+/// paused, resumed and retired; runs carry labels; and budgets on a label,
+/// a group and the project hold runs and cap what each may spend.
+#[tokio::test]
+async fn agents_are_paused_retired_and_held_by_budgets() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let send = |method: reqwest::Method, path: &str, body: Option<Value>| {
+        let req = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(&key);
+        match body {
+            Some(b) => req.json(&b),
+            None => req,
+        }
+        .send()
+    };
+    let ask = |task: &str, labels: Value| {
+        let body = json!({ "agent_id": agent, "task": task, "labels": labels });
+        let r = send(reqwest::Method::POST, "/v1/runs", Some(body));
+        async move { r.await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let ended = |id: Value| {
+        let id = id.as_str().unwrap().to_string();
+        let (addr, key) = (addr.clone(), key.clone());
+        async move { wait_run(&addr, &key, &id, |r| r["status"] == "ended").await }
+    };
+    let status = |s: &str| {
+        let r = send(
+            reqwest::Method::PUT,
+            &format!("/v1/members/{agent}/status"),
+            Some(json!({ "status": s, "reason": "testing" })),
+        );
+        async move { r.await.unwrap() }
+    };
+
+    // Paused: held, with a sentence; resumed: it runs.
+    assert_eq!(
+        status("paused").await.json::<Value>().await.unwrap()["status"],
+        "paused"
+    );
+    let held = ask("Draft a post.", json!([])).await;
+    assert_eq!(held["outcome"], "refused");
+    assert_eq!(
+        held["reason"],
+        "Ben is paused: it starts no run until it is resumed"
+    );
+    status("active").await;
+    let run = ended(ask("Draft a post.", json!([])).await["id"].clone()).await;
+    assert_eq!(run["outcome"], "done");
+
+    // A label's budget caps the runs that carry it, and then holds them.
+    let bad = send(
+        reqwest::Method::POST,
+        "/v1/runs",
+        Some(json!({ "agent_id": agent, "task": "x", "labels": ["Story 1"] })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let set = send(
+        reqwest::Method::PUT,
+        "/v1/budgets",
+        Some(
+            json!({ "scope": "label", "scope_id": "story:1", "period": "month", "limit_usd": 0.5 }),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let first = ask("spend everything", json!(["story:1", "origin:story"])).await;
+    assert_eq!(first["budget_usd"], 0.5, "what the label has left");
+    let first = ended(first["id"].clone()).await;
+    assert_eq!(
+        (first["outcome"].as_str(), first["cost_usd"].as_f64()),
+        (Some("budget"), Some(0.5))
+    );
+    assert_eq!(first["labels"], json!(["story:1", "origin:story"]));
+    let held = ask("Draft a post.", json!(["story:1"])).await;
+    assert_eq!(
+        held["reason"],
+        "the label story:1 has spent its $0.5 for this month"
+    );
+    let other = ended(ask("Draft a post.", json!(["story:2"])).await["id"].clone()).await;
+    assert_eq!(other["outcome"], "done", "another label is not held");
+    let by_label: Value = send(reqwest::Method::GET, "/v1/runs?label=story:1", None)
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        by_label["runs"].as_array().unwrap().len(),
+        2,
+        "the capped run and the held one"
+    );
+
+    // A group's budget counts its members' spend: $1.00 so far today.
+    let members: Value = send(reqwest::Method::GET, "/v1/members", None)
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let group = members["members"][0]["group_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let budget: Value = send(
+        reqwest::Method::PUT,
+        "/v1/budgets",
+        Some(json!({ "scope": "group", "scope_id": group, "period": "day", "limit_usd": 1.0 })),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(budget["spent_usd"], 1.0);
+    let held = ask("Draft a post.", json!([])).await;
+    assert_eq!(held["reason"], "Social has spent its $1 for this day");
+    let removed = send(
+        reqwest::Method::DELETE,
+        &format!("/v1/budgets/{}", budget["id"].as_str().unwrap()),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    let listed: Value = send(reqwest::Method::GET, "/v1/budgets", None)
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        listed["budgets"].as_array().unwrap().len(),
+        1,
+        "the label's is left"
+    );
+
+    // Retired, for good: it no longer leads its group, and its run stops.
+    let led = send(
+        reqwest::Method::PUT,
+        &format!("/v1/groups/{group}"),
+        Some(json!({ "name": "Social", "lead_id": agent })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(led.status(), StatusCode::OK);
+    let going = ask("hang around", json!([])).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_run(&addr, &key, &going, |r| r["session_id"].is_string()).await;
+    let retired: Value = status("retired").await.json().await.unwrap();
+    assert_eq!(retired["status"], "retired");
+    let stopped = wait_run(&addr, &key, &going, |r| r["status"] == "ended").await;
+    assert_eq!(
+        (stopped["outcome"].as_str(), stopped["reason"].as_str()),
+        (Some("stopped"), Some("Ben was retired"))
+    );
+    let groups: Value = send(reqwest::Method::GET, "/v1/groups", None)
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(groups["groups"][0]["lead_id"].is_null(), "{groups}");
+    assert_eq!(status("active").await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        ask("Draft a post.", json!([])).await["reason"],
+        "Ben is retired"
+    );
+
+    let audit: Value = send(reqwest::Method::GET, "/v1/audit?limit=200", None)
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let actions: Vec<&str> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    for a in [
+        "member.paused",
+        "member.resumed",
+        "member.retired",
+        "budget.set",
+        "budget.removed",
+    ] {
+        assert!(actions.contains(&a), "{a} in {actions:?}");
+    }
 }

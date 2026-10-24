@@ -37,7 +37,7 @@ use runtime::people::{self, Person};
 use runtime::profiles::{self, KeyLookup, Profile};
 use runtime::runs::{self, NewHold};
 use runtime::tiers::{self, Tier};
-use runtime::{Error, gateway, proposals, schema};
+use runtime::{Error, budgets, gateway, proposals, schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -154,6 +154,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/groups/{id}", put(replace_group))
         .route("/v1/members", get(list_members).post(add_member))
         .route("/v1/members/{id}", put(move_member))
+        .route("/v1/members/{id}/status", put(set_member_status))
         .route("/v1/tools", get(list_tools).post(add_tool))
         .route("/v1/profiles", get(list_profiles).post(create_profile))
         .route("/v1/tiers", get(list_tiers))
@@ -167,6 +168,8 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}/stop", post(stop_run))
         .route("/v1/holds", get(list_holds).post(set_hold))
         .route("/v1/holds/{id}", delete(clear_hold))
+        .route("/v1/budgets", get(list_budgets).put(set_budget))
+        .route("/v1/budgets/{id}", delete(remove_budget))
         .route("/v1/policy", get(get_policy).put(set_policy))
         .route("/v1/webhook-secret", post(new_webhook_secret))
         .route("/v1/proposals", get(list_proposals))
@@ -983,6 +986,39 @@ async fn move_member(
     Ok(Json(member).into_response())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewStatus {
+    /// `active`, `paused` or `retired`.
+    status: String,
+    #[serde(default)]
+    reason: String,
+}
+
+/// Pauses, resumes or retires a member. Retiring stops its runs not yet
+/// ended, in the same transaction.
+async fn set_member_status(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<NewStatus>,
+) -> Answer {
+    caller.needs("org:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let member = org::set_status(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        &id,
+        &req.status,
+        &req.reason,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(member).into_response())
+}
+
 // Agents' settings and what they are checked against: the tool catalog,
 // provider profiles and tiers (RFC 0001, step 2).
 
@@ -1132,6 +1168,9 @@ async fn restore_agent(
 struct RunRequest {
     agent_id: String,
     task: String,
+    /// Labels for budgets and lists, such as `story:42`.
+    #[serde(default)]
+    labels: Vec<String>,
 }
 
 /// Asks for a run: queued for its session, or ended as refused with the
@@ -1156,6 +1195,7 @@ async fn request_run(
         caller.project_id(),
         &req.agent_id,
         &req.task,
+        &req.labels,
     )
     .await?;
     let answer = once
@@ -1172,6 +1212,7 @@ async fn request_run(
 #[derive(Deserialize)]
 struct RunsQuery {
     agent_id: Option<String>,
+    label: Option<String>,
     limit: Option<i64>,
 }
 
@@ -1179,7 +1220,14 @@ async fn list_runs(State(api): State<Api>, caller: Caller, Query(q): Query<RunsQ
     caller.needs("runs:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
-    let list = runs::list(&**conn, caller.project_id(), q.agent_id.as_deref(), limit).await?;
+    let list = runs::list(
+        &**conn,
+        caller.project_id(),
+        q.agent_id.as_deref(),
+        q.label.as_deref(),
+        limit,
+    )
+    .await?;
     Ok(Json(json!({ "runs": list })).into_response())
 }
 
@@ -1214,6 +1262,46 @@ async fn set_hold(State(api): State<Api>, caller: Caller, Json(req): Json<NewHol
     let hold = runs::set_hold(&tx, &caller.actor(), caller.project_id(), req).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::CREATED, Json(hold)).into_response())
+}
+
+// Budgets: what the project, a group, a member or a label may spend in a
+// UTC day, week or month, checked at pre-flight like every hold.
+
+async fn list_budgets(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("holds:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = budgets::list(&**conn, caller.project_id(), chrono::Utc::now()).await?;
+    Ok(Json(json!({ "budgets": list })).into_response())
+}
+
+/// Sets a budget, replacing the one for the same scope and period.
+async fn set_budget(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<budgets::NewBudget>,
+) -> Answer {
+    caller.needs("holds:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let budget = budgets::set(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        &req,
+        chrono::Utc::now(),
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(budget).into_response())
+}
+
+async fn remove_budget(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("holds:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    budgets::remove(&tx, &caller.actor(), caller.project_id(), &id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 async fn clear_hold(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {

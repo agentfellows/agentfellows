@@ -1850,6 +1850,15 @@
             }
           },
           {
+            "name": "label",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            },
+            "description": "Only runs with this label."
+          },
+          {
             "name": "limit",
             "in": "query",
             "schema": {
@@ -1896,7 +1905,7 @@
         ],
         "operationId": "requestRun",
         "summary": "Ask for a run",
-        "description": "Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, and the agent's settings against its grade now. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.",
+        "description": "Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1922,6 +1931,15 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20000
+                  },
+                  "labels": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9:_.-]{1,100}$"
+                    },
+                    "description": "Labels for budgets and lists, such as `story:42` or `origin:chat`."
                   }
                 }
               }
@@ -2871,6 +2889,194 @@
           }
         }
       }
+    },
+    "/v1/members/{id}/status": {
+      "put": {
+        "tags": [
+          "org"
+        ],
+        "operationId": "setMemberStatus",
+        "summary": "Pause, resume or retire a member",
+        "description": "Needs the scope `org:write`, or a person's session. A paused member starts no run until it is resumed; its runs already going carry on. Retiring is for good: the member stops leading any group, its runs not yet ended are stopped, and anyone who answers to it must answer to someone else first. Recorded as `member.paused`, `member.resumed` or `member.retired`, with the reason.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "paused",
+                      "retired"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The member as it now is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/budgets": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "listBudgets",
+        "summary": "The budgets, with what each has spent",
+        "description": "Needs the scope `holds:read`, or a person's session.",
+        "responses": {
+          "200": {
+            "description": "The budgets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "budgets"
+                  ],
+                  "properties": {
+                    "budgets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Budget"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "setBudget",
+        "summary": "Set a budget",
+        "description": "Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is refused at pre-flight. Recorded as `budget.set`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBudget"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The budget.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Budget"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/budgets/{id}": {
+      "delete": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "removeBudget",
+        "summary": "Remove a budget",
+        "description": "Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3522,7 +3728,8 @@
               "id",
               "kind",
               "person_id",
-              "created_at"
+              "created_at",
+              "status"
             ],
             "properties": {
               "id": {
@@ -3546,6 +3753,15 @@
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "retired"
+                ],
+                "description": "A paused member starts no run until it is resumed; retired is for good."
               }
             }
           }
@@ -3831,7 +4047,8 @@
           "project_id",
           "last_seq",
           "answer",
-          "cost_usd"
+          "cost_usd",
+          "labels"
         ],
         "properties": {
           "id": {
@@ -3943,6 +4160,13 @@
           "cost_usd": {
             "type": "number",
             "description": "What the run has cost: the sum of its ledger entries, each model reply once."
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The labels the application gave the run, such as the work it is for."
           }
         }
       },
@@ -4268,6 +4492,98 @@
                 }
               }
             }
+          }
+        }
+      },
+      "NewBudget": {
+        "type": "object",
+        "required": [
+          "scope",
+          "period",
+          "limit_usd"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "group",
+              "member",
+              "label"
+            ]
+          },
+          "scope_id": {
+            "type": "string",
+            "description": "The group's or member's id, or the label; none for the project."
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "description": "In UTC; a week starts on Monday."
+          },
+          "limit_usd": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000
+          }
+        }
+      },
+      "Budget": {
+        "type": "object",
+        "required": [
+          "id",
+          "scope",
+          "scope_id",
+          "period",
+          "limit_usd",
+          "spent_usd",
+          "period_start",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "group",
+              "member",
+              "label"
+            ]
+          },
+          "scope_id": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ]
+          },
+          "limit_usd": {
+            "type": "number"
+          },
+          "spent_usd": {
+            "type": "number",
+            "description": "Spent since the period began, from the ledger. A group's counts its subgroups."
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

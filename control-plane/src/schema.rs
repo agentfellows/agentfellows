@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 9;
+pub const SCHEMA_VERSION: i32 = 10;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,7 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -414,6 +414,33 @@ CREATE INDEX proposals_pending ON agent_runtime.proposals (project_id, expires_a
     WHERE status = 'pending';
 "#;
 
+/// Version 10: members' status, runs' labels and budgets (RFC 0001, Holds):
+/// a member is active, paused or retired; a run carries labels the
+/// application gives it, such as the work it is for; and a budget limits
+/// what the project, a group, a member or a label may spend in a day, a
+/// week or a month in UTC.
+const V10: &str = r#"
+ALTER TABLE agent_runtime.members ADD COLUMN status text NOT NULL DEFAULT 'active'
+    CHECK (status IN ('active', 'paused', 'retired'));
+
+ALTER TABLE agent_runtime.runs ADD COLUMN labels text[] NOT NULL DEFAULT '{}';
+CREATE INDEX runs_by_label ON agent_runtime.runs USING gin (labels);
+
+CREATE TABLE agent_runtime.budgets (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    scope           text NOT NULL CHECK (scope IN ('project', 'group', 'member', 'label')),
+    -- The group's or member's id, or the label; empty for the project.
+    scope_id        text NOT NULL,
+    period          text NOT NULL CHECK (period IN ('day', 'week', 'month')),
+    limit_usd       double precision NOT NULL CHECK (limit_usd > 0 AND limit_usd <= 1000000),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by_kind text NOT NULL,
+    created_by_id   text NOT NULL
+);
+CREATE UNIQUE INDEX budgets_one_per_scope ON agent_runtime.budgets (project_id, scope, scope_id, period);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -550,9 +577,10 @@ pub fn migration_sql() -> String {
 /// What `role`, the role the server runs as, may do: read everything,
 /// add projects, keys, people, passkeys, invites and sessions, revoke a
 /// key, use an invite, end a session, update a passkey's counter, add and
-/// change the organisation's records, and only add to the audit chain.
-/// It never deletes, and never changes the schema's records. Run it as
-/// the owning role, after [`migrate`].
+/// change the organisation's records and a member's status, set and
+/// remove compute tiers and budgets, and only add to the audit chain. It
+/// deletes nothing else, and never changes the schema's records. Run it
+/// as the owning role, after [`migrate`].
 pub fn grant_sql(role: &str) -> String {
     let role = format!("\"{}\"", role.replace('"', "\"\""));
     format!(
@@ -579,6 +607,8 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT ON agent_runtime.tool_calls, agent_runtime.proposals TO {role};
          GRANT UPDATE (status, decided_by_kind, decided_by_id, decided_at, result, failure, done_at)
              ON agent_runtime.proposals TO {role};
-         GRANT UPDATE (name) ON agent_runtime.projects TO {role};"
+         GRANT UPDATE (name) ON agent_runtime.projects TO {role};
+         GRANT UPDATE (status) ON agent_runtime.members TO {role};
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.budgets TO {role};"
     )
 }
