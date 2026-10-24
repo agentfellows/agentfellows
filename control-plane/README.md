@@ -130,9 +130,9 @@ CREATE TABLE compute_tiers (
 
 ## The server's own tables
 
-`schema` installs the schema `agent_runtime`: projects, API keys and the server's audit chain, by the rules of the repository's [ADR 0001](../docs/decisions/0001-schemas-only-add.md): `migrate` or `migrate_in(&tx)` in your own transaction, `migration_sql()` for a migration tool, and `grant_sql(role)` for the role the server runs as, which reads, adds and revokes but never deletes, and only adds to the audit chain. Connect with `search_path` set to `agent_runtime` (`schema::SEARCH_PATH`), so the modules that name their tables without a schema find these.
+`schema` installs the schema `agent_runtime`: projects, API keys and the server's audit chain, by the rules of the repository's [ADR 0001](../docs/decisions/0001-schemas-only-add.md): `migrate` or `migrate_in(&tx)` in your own transaction, `migration_sql()` for a migration tool, and `grant_sql(role)` for the role the server runs as, which reads, adds and revokes but never deletes, and only adds to the audit chain. Connect with `search_path` set to `agent_runtime` (`schema::SEARCH_PATH`), so the audit module, which names its table without a schema, finds this one; `check_search_path` refuses a connection where it would not.
 
-`keys` makes projects and API keys. A key is `af_` and 32 random bytes, shown once when it is made; only its SHA-256 hash is kept, with a prefix to tell keys apart. Each carries scopes (`keys::SCOPES`: `project:read`, `keys:read`, `keys:write`, `audit:read` so far), `verify` finds the key a request presents, and revoking takes effect at once. `project.created`, `key.created` and `key.revoked` are in the project's audit chain.
+`keys` makes projects and API keys, each change a function over the caller's transaction. A key is `af_` and 32 random bytes, shown once when it is made; only its SHA-256 hash is kept, with a prefix to tell keys apart. Each carries scopes (`keys::SCOPES`: `project:read`, `keys:read`, `keys:write`, `audit:read` so far), `verify` finds the key a request presents, and revoking takes effect at once. `project.created`, `key.created` and `key.revoked` are in the project's audit chain.
 
 ## Developing
 

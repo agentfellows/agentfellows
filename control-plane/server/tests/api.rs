@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use reqwest::StatusCode;
 use runtime::audit::Actor;
-use runtime::keys::SCOPES;
+use runtime::keys::{self, SCOPES};
 use serde_json::{Value, json};
 
 static MADE: AtomicU64 = AtomicU64::new(0);
@@ -46,18 +46,18 @@ async fn start() -> (String, String) {
         .await
         .unwrap();
 
-    let api = Api::new(pool(&url).unwrap());
-    let project = api
-        .keys
-        .create_project(&Actor::owner(), "Desk")
+    let api = Api::new(pool(&url).unwrap()).await.unwrap();
+    let mut conn = api.pool.get().await.unwrap();
+    let tx = conn.transaction().await.unwrap();
+    let project = keys::create_project(&tx, &Actor::owner(), "Desk")
         .await
         .unwrap();
     let all: Vec<String> = SCOPES.iter().map(|s| s.to_string()).collect();
-    let key = api
-        .keys
-        .create_key(&Actor::owner(), &project.id, "first key", &all)
+    let key = keys::create_key(&tx, &Actor::owner(), &project.id, "first key", &all)
         .await
         .unwrap();
+    tx.commit().await.unwrap();
+    drop(conn);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = format!("http://{}", listener.local_addr().unwrap());
@@ -320,4 +320,80 @@ async fn the_audit_chain_is_read_by_page_and_verified() {
         (v["ok"].as_bool(), v["events"].as_i64()),
         (Some(true), Some(5))
     );
+}
+
+#[tokio::test]
+async fn every_answer_carries_a_request_id() {
+    let (addr, _) = start().await;
+    let fresh = http()
+        .get(format!("{addr}/v1/health"))
+        .send()
+        .await
+        .unwrap();
+    let id = fresh.headers()["x-request-id"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(id.starts_with("req_") && id.len() == 4 + 24, "{id}");
+    let given = http()
+        .get(format!("{addr}/v1/project"))
+        .header("X-Request-Id", "client-trace_42")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        given.status(),
+        StatusCode::UNAUTHORIZED,
+        "errors carry it too"
+    );
+    assert_eq!(given.headers()["x-request-id"], "client-trace_42");
+    let odd = http()
+        .get(format!("{addr}/v1/health"))
+        .header("X-Request-Id", "has spaces and; more")
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        odd.headers()["x-request-id"]
+            .to_str()
+            .unwrap()
+            .starts_with("req_")
+    );
+}
+
+#[tokio::test]
+async fn the_server_will_not_start_on_the_wrong_search_path() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("fella_server_plain_{}_{nanos}", std::process::id());
+    let server = server_url();
+    connect(&server)
+        .await
+        .batch_execute(&format!("CREATE DATABASE {name}"))
+        .await
+        .unwrap();
+    let url = format!("{}/{name}", server.rsplit_once('/').unwrap().0);
+    let plain = connect(&url).await;
+    plain
+        .batch_execute("CREATE TABLE public.audit_events (x int)")
+        .await
+        .unwrap();
+    // Built by hand without the setting, as a mistaken program would.
+    let cfg = deadpool_postgres::Config {
+        url: Some(url),
+        ..Default::default()
+    };
+    let wrong = cfg
+        .create_pool(
+            Some(deadpool_postgres::Runtime::Tokio1),
+            tokio_postgres::NoTls,
+        )
+        .unwrap();
+    let err = match Api::new(wrong).await {
+        Ok(_) => panic!("the server started on another table"),
+        Err(e) => e,
+    };
+    assert!(err.contains("public.audit_events"), "{err}");
 }

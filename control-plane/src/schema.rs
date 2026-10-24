@@ -5,9 +5,11 @@
 //! it.
 //!
 //! The audit chain's table is here too, as `agent_runtime.audit_events`.
-//! The `audit` module names its table without a schema, so a program using
-//! these tables connects with `search_path` set to `agent_runtime`
-//! ([`SEARCH_PATH`]).
+//! The `audit` module names its table without a schema, as applications
+//! with their own `audit_events` use it too, so a program using these
+//! tables connects with `search_path` set to `agent_runtime`
+//! ([`SEARCH_PATH`]) and checks it with [`check_search_path`] before it
+//! writes anything. Every other module names these tables in full.
 
 use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client, GenericClient, Transaction};
@@ -169,6 +171,31 @@ fn readable(current: i32, oldest: i32) -> Result<(), Error> {
         )));
     }
     Ok(())
+}
+
+/// Refuses a connection on which `audit_events` is not this schema's, so
+/// a program started with the wrong setting stops before it writes an
+/// audit event into another application's table.
+pub async fn check_search_path<C: GenericClient>(c: &C) -> Result<(), Error> {
+    // The schema the name resolves to, looked up: a regclass as text
+    // leaves the schema out when it is on the search path.
+    let found: Option<String> = c
+        .query_opt(
+            "SELECT n.nspname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE c.oid = to_regclass('audit_events')",
+            &[],
+        )
+        .await?
+        .map(|r| r.get(0));
+    match found.as_deref() {
+        Some("agent_runtime") => Ok(()),
+        Some(other) => Err(Error::Schema(format!(
+            "audit_events is {other}.audit_events on this connection, not agent_runtime.audit_events; connect with search_path={SEARCH_PATH}"
+        ))),
+        None => Err(Error::Schema(format!(
+            "audit_events is not found on this connection; run migrate, and connect with search_path={SEARCH_PATH}"
+        ))),
+    }
 }
 
 /// The SQL [`migrate`] would run on an empty database, as one script, for

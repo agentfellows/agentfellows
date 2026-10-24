@@ -4,14 +4,15 @@
 //! need a slow one. Each key carries scopes, and every key made or revoked
 //! is in the project's audit chain.
 //!
-//! The tables are in the `agent_runtime` schema (`schema`), found through
-//! the connection's `search_path`.
+//! The tables are in the `agent_runtime` schema (`schema`), named in full.
+//! Each change is a function over the caller's transaction, so a caller
+//! makes a project and its first key, or any other steps, together or not
+//! at all; reads take any client.
 
 use chrono::{DateTime, Utc};
-use deadpool_postgres::Pool;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tokio_postgres::error::SqlState;
+use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
@@ -72,12 +73,6 @@ impl std::fmt::Debug for NewKey {
     }
 }
 
-/// Reads and changes projects and keys.
-#[derive(Clone)]
-pub struct Store {
-    pool: Pool,
-}
-
 const KEY_COLUMNS: &str =
     "id::text, project_id::text, name, prefix, scopes, created_at, revoked_at";
 
@@ -93,194 +88,217 @@ fn scan_key(row: &tokio_postgres::Row) -> Key {
     }
 }
 
-impl Store {
-    pub fn new(pool: Pool) -> Store {
-        Store { pool }
+/// Makes a project, its audit chain starting with `project.created`.
+pub async fn create_project(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    name: &str,
+) -> Result<Project, Error> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(Error::Invalid(
+            "a project name is 1 to 100 characters".into(),
+        ));
     }
-
-    /// Makes a project, its audit chain starting with `project.created`.
-    pub async fn create_project(&self, actor: &Actor, name: &str) -> Result<Project, Error> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 100 {
-            return Err(Error::Invalid(
-                "a project name is 1 to 100 characters".into(),
-            ));
-        }
-        let mut conn = self.pool.get().await?;
-        let tx = conn.transaction().await?;
-        let row = tx
-            .query_one(
-                "INSERT INTO projects (name) VALUES ($1) RETURNING id::text, name, created_at",
-                &[&name],
-            )
-            .await?;
-        let project = Project {
-            id: row.get(0),
-            name: row.get(1),
-            created_at: row.get(2),
-        };
-        audit::append(
-            &tx,
-            &project.id,
-            Entry {
-                actor: actor.clone(),
-                action: "project.created".into(),
-                target_kind: "project".into(),
-                target_id: project.id.clone(),
-                data: audit::data(&serde_json::json!({ "name": project.name })),
-            },
+    let row = tx
+        .query_one(
+            "INSERT INTO agent_runtime.projects (name) VALUES ($1)
+             RETURNING id::text, name, created_at",
+            &[&name],
         )
         .await?;
-        tx.commit().await?;
-        Ok(project)
-    }
+    let project = Project {
+        id: row.get(0),
+        name: row.get(1),
+        created_at: row.get(2),
+    };
+    audit::append(
+        tx,
+        &project.id,
+        Entry {
+            actor: actor.clone(),
+            action: "project.created".into(),
+            target_kind: "project".into(),
+            target_id: project.id.clone(),
+            data: audit::data(&serde_json::json!({ "name": project.name })),
+        },
+    )
+    .await?;
+    Ok(project)
+}
 
-    /// The projects, oldest first. A local install has one.
-    pub async fn projects(&self) -> Result<Vec<Project>, Error> {
-        let conn = self.pool.get().await?;
-        let rows = conn
-            .query(
-                "SELECT id::text, name, created_at FROM projects ORDER BY created_at, id",
-                &[],
-            )
-            .await?;
-        Ok(rows
-            .iter()
-            .map(|r| Project {
-                id: r.get(0),
-                name: r.get(1),
-                created_at: r.get(2),
-            })
-            .collect())
-    }
-
-    /// Makes a key for a project with these scopes, and records it. The
-    /// secret in the answer is never kept.
-    pub async fn create_key(
-        &self,
-        actor: &Actor,
-        project_id: &str,
-        name: &str,
-        scopes: &[String],
-    ) -> Result<NewKey, Error> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 60 {
-            return Err(Error::Invalid("a key name is 1 to 60 characters".into()));
-        }
-        if scopes.is_empty() {
-            return Err(Error::Invalid("a key needs at least one scope".into()));
-        }
-        for s in scopes {
-            if !SCOPES.contains(&s.as_str()) {
-                return Err(Error::Invalid(format!(
-                    "unknown scope {s:?} (known: {})",
-                    SCOPES.join(", ")
-                )));
-            }
-        }
-        let secret = new_secret()?;
-        let prefix = secret[..KEY_START.len() + 8].to_string();
-        let mut conn = self.pool.get().await?;
-        let tx = conn.transaction().await?;
-        let row = tx
-            .query_one(
-                &format!(
-                    "INSERT INTO api_keys (project_id, name, prefix, hash, scopes, created_by_kind, created_by_id)
-                     VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7) RETURNING {KEY_COLUMNS}"
-                ),
-                &[&project_id, &name, &prefix, &hash(&secret), &scopes, &actor.kind, &actor.id],
-            )
-            .await;
-        let key = match row {
-            Err(e) if e.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
-                return Err(Error::Exists(format!("a key named {name:?}")));
-            }
-            Err(e) if e.code() == Some(&SqlState::FOREIGN_KEY_VIOLATION) => {
-                return Err(Error::NotFound("project".into()));
-            }
-            other => scan_key(&other?),
-        };
-        audit::append(
-            &tx,
-            project_id,
-            Entry {
-                actor: actor.clone(),
-                action: "key.created".into(),
-                target_kind: "key".into(),
-                target_id: key.id.clone(),
-                data: audit::data(&serde_json::json!({
-                    "name": key.name, "prefix": key.prefix, "scopes": key.scopes,
-                })),
-            },
+/// The projects, oldest first. A local install has one.
+pub async fn projects<C: GenericClient>(c: &C) -> Result<Vec<Project>, Error> {
+    let rows = c
+        .query(
+            "SELECT id::text, name, created_at FROM agent_runtime.projects ORDER BY created_at, id",
+            &[],
         )
         .await?;
-        tx.commit().await?;
-        Ok(NewKey { key, secret })
-    }
+    Ok(rows
+        .iter()
+        .map(|r| Project {
+            id: r.get(0),
+            name: r.get(1),
+            created_at: r.get(2),
+        })
+        .collect())
+}
 
-    /// The key a request presents, when it is one of ours and not revoked.
-    pub async fn verify(&self, secret: &str) -> Result<Option<Key>, Error> {
-        if !secret.starts_with(KEY_START) {
-            return Ok(None);
+/// One project.
+pub async fn project<C: GenericClient>(c: &C, id: &str) -> Result<Project, Error> {
+    let row = c
+        .query_opt(
+            "SELECT id::text, name, created_at FROM agent_runtime.projects WHERE id::text = $1",
+            &[&id],
+        )
+        .await?
+        .ok_or_else(|| Error::NotFound("project".into()))?;
+    Ok(Project {
+        id: row.get(0),
+        name: row.get(1),
+        created_at: row.get(2),
+    })
+}
+
+/// Makes a key for a project with these scopes, and records it. The
+/// secret in the answer is never kept.
+pub async fn create_key(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+    scopes: &[String],
+) -> Result<NewKey, Error> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(Error::Invalid("a key name is 1 to 60 characters".into()));
+    }
+    if scopes.is_empty() {
+        return Err(Error::Invalid("a key needs at least one scope".into()));
+    }
+    for s in scopes {
+        if !SCOPES.contains(&s.as_str()) {
+            return Err(Error::Invalid(format!(
+                "unknown scope {s:?} (known: {})",
+                SCOPES.join(", ")
+            )));
         }
-        let conn = self.pool.get().await?;
-        let row = conn
-            .query_opt(
-                &format!(
-                    "SELECT {KEY_COLUMNS} FROM api_keys WHERE hash = $1 AND revoked_at IS NULL"
-                ),
-                &[&hash(secret)],
-            )
-            .await?;
-        Ok(row.as_ref().map(scan_key))
     }
-
-    /// A project's keys, newest first, revoked ones included.
-    pub async fn keys(&self, project_id: &str) -> Result<Vec<Key>, Error> {
-        let conn = self.pool.get().await?;
-        let rows = conn
-            .query(
-                &format!(
-                    "SELECT {KEY_COLUMNS} FROM api_keys WHERE project_id = $1::text::uuid
-                     ORDER BY created_at DESC, id"
-                ),
-                &[&project_id],
-            )
-            .await?;
-        Ok(rows.iter().map(scan_key).collect())
-    }
-
-    /// Revokes a key at once, and records it. Revoking twice changes
-    /// nothing the second time.
-    pub async fn revoke(&self, actor: &Actor, project_id: &str, id: &str) -> Result<Key, Error> {
-        let mut conn = self.pool.get().await?;
-        let tx = conn.transaction().await?;
-        let row = tx
-            .query_opt(
-                &format!(
-                    "UPDATE api_keys SET revoked_at = coalesce(revoked_at, now())
-                     WHERE id::text = $1 AND project_id = $2::text::uuid RETURNING {KEY_COLUMNS}"
-                ),
-                &[&id, &project_id],
-            )
-            .await?
-            .ok_or_else(|| Error::NotFound("key".into()))?;
-        let key = scan_key(&row);
-        audit::append(
-            &tx,
-            project_id,
-            Entry {
-                actor: actor.clone(),
-                action: "key.revoked".into(),
-                target_kind: "key".into(),
-                target_id: key.id.clone(),
-                data: audit::data(&serde_json::json!({ "prefix": key.prefix })),
-            },
+    let secret = new_secret()?;
+    let prefix = secret[..KEY_START.len() + 8].to_string();
+    // Checked first, so a refusal leaves the caller's transaction usable;
+    // the unique index still guards two requests racing.
+    project(tx, project_id).await?;
+    let taken = tx
+        .query_opt(
+            "SELECT 1 FROM agent_runtime.api_keys
+             WHERE project_id = $1::text::uuid AND lower(name) = lower($2) AND revoked_at IS NULL",
+            &[&project_id, &name],
         )
         .await?;
-        tx.commit().await?;
-        Ok(key)
+    if taken.is_some() {
+        return Err(Error::Exists(format!("a key named {name:?}")));
     }
+    let row = tx
+        .query_one(
+            &format!(
+                "INSERT INTO agent_runtime.api_keys
+                     (project_id, name, prefix, hash, scopes, created_by_kind, created_by_id)
+                 VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7) RETURNING {KEY_COLUMNS}"
+            ),
+            &[
+                &project_id,
+                &name,
+                &prefix,
+                &hash(&secret),
+                &scopes,
+                &actor.kind,
+                &actor.id,
+            ],
+        )
+        .await?;
+    let key = scan_key(&row);
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "key.created".into(),
+            target_kind: "key".into(),
+            target_id: key.id.clone(),
+            data: audit::data(&serde_json::json!({
+                "name": key.name, "prefix": key.prefix, "scopes": key.scopes,
+            })),
+        },
+    )
+    .await?;
+    Ok(NewKey { key, secret })
+}
+
+/// The key a request presents, when it is one of ours and not revoked.
+pub async fn verify<C: GenericClient>(c: &C, secret: &str) -> Result<Option<Key>, Error> {
+    if !secret.starts_with(KEY_START) {
+        return Ok(None);
+    }
+    let row = c
+        .query_opt(
+            &format!(
+                "SELECT {KEY_COLUMNS} FROM agent_runtime.api_keys
+                 WHERE hash = $1 AND revoked_at IS NULL"
+            ),
+            &[&hash(secret)],
+        )
+        .await?;
+    Ok(row.as_ref().map(scan_key))
+}
+
+/// A project's keys, newest first, revoked ones included.
+pub async fn keys<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Key>, Error> {
+    let rows = c
+        .query(
+            &format!(
+                "SELECT {KEY_COLUMNS} FROM agent_runtime.api_keys WHERE project_id = $1::text::uuid
+                 ORDER BY created_at DESC, id"
+            ),
+            &[&project_id],
+        )
+        .await?;
+    Ok(rows.iter().map(scan_key).collect())
+}
+
+/// Revokes a key at once, and records it. Revoking twice changes nothing
+/// the second time.
+pub async fn revoke(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+) -> Result<Key, Error> {
+    let row = tx
+        .query_opt(
+            &format!(
+                "UPDATE agent_runtime.api_keys SET revoked_at = coalesce(revoked_at, now())
+                 WHERE id::text = $1 AND project_id = $2::text::uuid RETURNING {KEY_COLUMNS}"
+            ),
+            &[&id, &project_id],
+        )
+        .await?
+        .ok_or_else(|| Error::NotFound("key".into()))?;
+    let key = scan_key(&row);
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "key.revoked".into(),
+            target_kind: "key".into(),
+            target_id: key.id.clone(),
+            data: audit::data(&serde_json::json!({ "prefix": key.prefix })),
+        },
+    )
+    .await?;
+    Ok(key)
 }
 
 /// `af_` and 32 random bytes as lower-case hex.
