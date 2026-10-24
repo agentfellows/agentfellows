@@ -167,6 +167,10 @@ A hold is data: `stop_all` (the kill switch, which also stops every run not yet 
 
 `sessions` runs a queued run in agent-workspace: `claim` takes queued runs, two servers never the same one; `start` makes the session with the run's manifest (its harness, model, time limit, budget, and no network but the agent's hosts) and prompt, the run's id as the session's idempotency key, so a start repeated after a crash makes no second session; `step` copies new events, each metered reply into the ledger once in the transaction that moves the run's place, revokes the session of a run stopped here, and when the session ends keeps the agent's answer and ends the run: `done`, `budget`, `stopped`, `error`, or `lost` when agent-workspace no longer knows it.
 
+## The tool gateway
+
+`gateway` is where every tool call of a run goes. An agent with tools gets the gateway in its session's manifest, with a token made for its run (`ft_...`, kept only as its hash, refused once the run ends), which agent-workspace keeps outside the sandbox and adds to each call with the session's id. A call is checked three times before anything runs: the tool must be one the agent's settings gave it at the run's revision, its arguments must fit the tool's `input_schema`, and the project's guardrail policy (agent-guard's rules, `set_policy`) must allow it against the run's earlier calls. A rule with `stop_after` that has refused that many times ends the run as `breaker`. An allowed webhook tool is posted to its `url` with the call, signed in `Fella-Signature` with the project's webhook secret (`sign`; the application checks it with `verify`), and its JSON answer goes to the agent. Every call is in the audit chain as `tool.called` by the agent, with its size and never its arguments; those the guardrails checked are in `tool_calls`, the history they count.
+
 ## Developing
 
 ```sh

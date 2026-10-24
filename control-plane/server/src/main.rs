@@ -121,6 +121,10 @@ async fn serve() -> Result<(), String> {
         runtime::profiles::env_keys(),
     )
     .await?;
+    let mut api = api;
+    if let Some(url) = var("FELLA_TOOLS_URL") {
+        api.tools_url = url;
+    }
     let listen = var("FELLA_LISTEN").unwrap_or("127.0.0.1:7080".into());
     let listener = tokio::net::TcpListener::bind(&listen)
         .await

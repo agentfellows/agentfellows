@@ -10,6 +10,7 @@
 //! is listed at once.
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
@@ -392,6 +393,14 @@ pub struct Tool {
     /// Reaches outside the project; never given unless named.
     #[serde(default)]
     pub outside: bool,
+    /// The JSON Schema of its arguments, an object's; none given takes
+    /// any object.
+    #[serde(default)]
+    pub input_schema: Value,
+    /// A webhook tool's address, which the gateway calls signed; only a
+    /// webhook tool has one.
+    #[serde(default)]
+    pub url: String,
 }
 
 /// Adds a tool to the project's catalog, recorded as `tool.added`.
@@ -399,7 +408,7 @@ pub async fn add_tool(
     tx: &Transaction<'_>,
     actor: &Actor,
     project_id: &str,
-    t: Tool,
+    mut t: Tool,
 ) -> Result<Tool, Error> {
     let name_ok = t.name.len() <= 64
         && t.name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -416,6 +425,27 @@ pub async fn add_tool(
             "a tool is a connector, webhook or library tool".into(),
         ));
     }
+    if t.input_schema.is_null() {
+        t.input_schema = json!({ "type": "object" });
+    }
+    if t.input_schema["type"] != "object" {
+        return Err(Error::Invalid(
+            "a tool's input_schema is a JSON Schema of type object".into(),
+        ));
+    }
+    let web = t.url.starts_with("https://") || t.url.starts_with("http://");
+    match t.kind.as_str() {
+        "webhook" if !web => {
+            return Err(Error::Invalid(
+                "a webhook tool needs the url the gateway calls, http:// or https://".into(),
+            ));
+        }
+        "webhook" => {}
+        _ if !t.url.is_empty() => {
+            return Err(Error::Invalid("only a webhook tool has a url".into()));
+        }
+        _ => {}
+    }
     crate::keys::project(tx, project_id).await?;
     let taken = tx
         .query_opt(
@@ -427,9 +457,17 @@ pub async fn add_tool(
         return Err(Error::Exists(format!("a tool {}", t.name)));
     }
     tx.execute(
-        "INSERT INTO agent_runtime.tools (project_id, name, kind, description, outside)
-         VALUES ($1::text::uuid, $2, $3, $4, $5)",
-        &[&project_id, &t.name, &t.kind, &t.description, &t.outside],
+        "INSERT INTO agent_runtime.tools (project_id, name, kind, description, outside, input_schema, url)
+         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7)",
+        &[
+            &project_id,
+            &t.name,
+            &t.kind,
+            &t.description,
+            &t.outside,
+            &t.input_schema,
+            &t.url,
+        ],
     )
     .await?;
     audit::append(
@@ -451,7 +489,7 @@ pub async fn add_tool(
 pub async fn tools<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Tool>, Error> {
     let rows = c
         .query(
-            "SELECT name, kind, description, outside FROM agent_runtime.tools
+            "SELECT name, kind, description, outside, input_schema, url FROM agent_runtime.tools
              WHERE project_id = $1::text::uuid ORDER BY name",
             &[&project_id],
         )
@@ -463,6 +501,8 @@ pub async fn tools<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Tool
             kind: r.get(1),
             description: r.get(2),
             outside: r.get(3),
+            input_schema: r.get(4),
+            url: r.get(5),
         })
         .collect())
 }

@@ -37,6 +37,7 @@ async fn desk() -> Desk {
         Tool {
             name: "posts.draft".into(),
             kind: "webhook".into(),
+            url: "https://desk.example.com/draft".into(),
             ..Default::default()
         },
     )

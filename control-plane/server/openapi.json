@@ -52,6 +52,10 @@
     {
       "name": "runs",
       "description": "Runs, and the holds that keep them from starting."
+    },
+    {
+      "name": "tools",
+      "description": "The tool gateway: the policy every call is checked against, webhook signing, and the agents' door."
     }
   ],
   "paths": {
@@ -2138,6 +2142,201 @@
           }
         }
       }
+    },
+    "/v1/policy": {
+      "get": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "getPolicy",
+        "summary": "The guardrail policy",
+        "description": "Needs the scope `policy:read`, or a person's session. No rules until one is set.",
+        "responses": {
+          "200": {
+            "description": "The policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "setPolicy",
+        "summary": "Replace the guardrail policy",
+        "description": "Needs the scope `policy:write`, or a person's session. Checked before it is kept; recorded as `policy.set` with how many rules it has.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Policy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The policy as kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/webhook-secret": {
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "newWebhookSecret",
+        "summary": "Make a new webhook secret",
+        "description": "Needs the scope `keys:write`, or a person's session. Replaces the one before. Every webhook tool call is signed with it in the `Fella-Signature` header, `t=<unix seconds>,v1=<hex HMAC-SHA256 of the seconds, a full stop and the body>`; check it, and that the time is within five minutes, before acting. Shown only in this answer. Recorded as `webhook_secret.made`, without it.",
+        "responses": {
+          "201": {
+            "description": "The secret, shown once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "secret"
+                  ],
+                  "properties": {
+                    "secret": {
+                      "type": "string",
+                      "pattern": "^whs_[0-9a-f]{64}$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/tools/mcp": {
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "toolsMcp",
+        "summary": "The agents' door to their tools (MCP)",
+        "security": [],
+        "description": "A stateless MCP server: one JSON-RPC message a request (`initialize`, `ping`, `tools/list`, `tools/call`), one JSON answer. Only a running run's calls are taken: its gateway token as `Authorization: Bearer ft_...` and its session in `X-Agent-Workspace-Session`, both added by agent-workspace outside the sandbox. Every call is checked (the agent's tools, the arguments' schema, the guardrail policy) and recorded as `tool.called` by the agent. A refusal or a tool's failure is an answer with `isError`.",
+        "parameters": [
+          {
+            "name": "X-Agent-Workspace-Session",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "properties": {
+                  "jsonrpc": {
+                    "type": "string",
+                    "const": "2.0"
+                  },
+                  "id": {},
+                  "method": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The JSON-RPC answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "jsonrpc"
+                  ],
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string"
+                    },
+                    "id": {},
+                    "result": {
+                      "type": "object"
+                    },
+                    "error": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A notification, which has no answer."
+          },
+          "400": {
+            "description": "Not one JSON-RPC message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not a running run's call."
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2249,7 +2448,9 @@
           "runs:start",
           "runs:stop",
           "holds:read",
-          "holds:write"
+          "holds:write",
+          "policy:read",
+          "policy:write"
         ]
       },
       "Project": {
@@ -2838,6 +3039,14 @@
           "outside": {
             "type": "boolean",
             "description": "Reaches outside the project; never given unless named."
+          },
+          "input_schema": {
+            "type": "object",
+            "description": "The JSON Schema of its arguments, of type object; none given takes any object."
+          },
+          "url": {
+            "type": "string",
+            "description": "A webhook tool's address, which the gateway calls signed; only a webhook tool has one."
           }
         }
       },
@@ -3267,6 +3476,50 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "Policy": {
+        "type": "object",
+        "required": [
+          "rules"
+        ],
+        "description": "agent-guard's rules, each checked against the run's earlier calls.",
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "id",
+                "tool"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "deny_pattern",
+                    "max_length",
+                    "max_calls",
+                    "max_repeats",
+                    "require_source",
+                    "numbers_from_source"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "stop_after": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Refusals of this rule after which the run is stopped, outcome breaker."
+                }
+              }
+            }
           }
         }
       }

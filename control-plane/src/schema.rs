@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 7;
+pub const SCHEMA_VERSION: i32 = 8;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,7 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -339,6 +339,48 @@ ALTER TABLE agent_runtime.runs ADD CONSTRAINT runs_outcome_check
     CHECK (outcome IN ('done', 'error', 'stopped', 'refused', 'breaker', 'budget', 'lost'));
 "#;
 
+/// Version 8: the tool gateway (RFC 0001, step 4): how a tool is called,
+/// its arguments' schema and a webhook tool's address; each run's token
+/// for the gateway, kept as its hash; the project's guardrail policy and
+/// the secret its webhooks are signed with; and every call a run made,
+/// the history the guardrails check.
+const V8: &str = r#"
+ALTER TABLE agent_runtime.tools ADD COLUMN input_schema jsonb NOT NULL DEFAULT '{"type": "object"}';
+ALTER TABLE agent_runtime.tools ADD COLUMN url text NOT NULL DEFAULT '';
+ALTER TABLE agent_runtime.runs ADD COLUMN tool_token_hash bytea;
+CREATE UNIQUE INDEX runs_by_tool_token ON agent_runtime.runs (tool_token_hash)
+    WHERE tool_token_hash IS NOT NULL;
+
+-- agent-guard's rules, {"rules": [...]}; no row is no rules.
+CREATE TABLE agent_runtime.policies (
+    project_id uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    policy     jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- The secret webhook calls are signed with. The server signs, so it keeps
+-- the secret itself, not a hash.
+CREATE TABLE agent_runtime.webhook_secrets (
+    project_id uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    secret     text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- A run's tool calls: those that ran, with what they returned, and those
+-- the guardrails refused, so a loop can be counted.
+CREATE TABLE agent_runtime.tool_calls (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    run_id     uuid NOT NULL REFERENCES agent_runtime.runs (id),
+    tool       text NOT NULL,
+    arguments  jsonb NOT NULL,
+    result     jsonb,
+    refused_by text,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX tool_calls_by_run ON agent_runtime.tool_calls (run_id, created_at);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -499,6 +541,9 @@ pub fn grant_sql(role: &str) -> String {
          GRANT UPDATE (cleared_at) ON agent_runtime.holds TO {role};
          GRANT UPDATE (status, outcome, reason, session_id, started_at, ended_at, last_seq, answer)
              ON agent_runtime.runs TO {role};
+         GRANT UPDATE (tool_token_hash) ON agent_runtime.runs TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.policies, agent_runtime.webhook_secrets TO {role};
+         GRANT INSERT ON agent_runtime.tool_calls TO {role};
          GRANT UPDATE (name) ON agent_runtime.projects TO {role};"
     )
 }

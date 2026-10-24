@@ -31,6 +31,8 @@ struct Session {
 #[derive(Default)]
 struct Inner {
     sessions: HashMap<String, Session>,
+    /// Each session's manifest, as it was sent.
+    manifests: HashMap<String, Value>,
     /// Session ids by idempotency key.
     keys: HashMap<String, String>,
     created: usize,
@@ -62,6 +64,11 @@ impl Fake {
     /// Sessions started, a repeated start with the same key not counted.
     pub fn created(&self) -> usize {
         self.inner.lock().unwrap().created
+    }
+
+    /// The manifest a session was started with.
+    pub fn manifest(&self, id: &str) -> Value {
+        self.inner.lock().unwrap().manifests[id].clone()
     }
 
     pub fn revokes(&self) -> usize {
@@ -173,6 +180,7 @@ async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Va
         inner.created += 1;
         let id = format!("S{:04}", inner.created);
         inner.sessions.insert(id.clone(), Session::default());
+        inner.manifests.insert(id.clone(), manifest.clone());
         if let Some(k) = key {
             inner.keys.insert(k, id.clone());
         }

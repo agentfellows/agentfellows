@@ -1,0 +1,563 @@
+//! The tool gateway (RFC 0001, The tool catalog): every tool call a run
+//! makes comes here. A call is checked three times before anything runs:
+//! the tool must be one the run's agent was given, its arguments must fit
+//! the tool's schema, and the project's guardrails (agent-guard's policy)
+//! must allow it against what the run's earlier calls did. A rule that has
+//! refused `stop_after` times stops the run as a circuit breaker, outcome
+//! `breaker`.
+//!
+//! A call that passes is done by its kind. A webhook tool is the
+//! application's own action: the gateway posts the call to the tool's
+//! address, signed with the project's webhook secret ([`sign`]), and gives
+//! the answer to the agent. Connector actions and library tools come next.
+//!
+//! Every call, allowed or not, is in the run's history (`tool_calls`) and
+//! in the audit chain as `tool.called` by the agent, with its size but
+//! never its arguments.
+//!
+//! A run reaches the gateway with a token of its own, made when its
+//! session starts and given to agent-workspace, which keeps it outside the
+//! sandbox and adds it to the agent's calls with the session's id. Only
+//! the token's hash is kept, and it stops working when the run ends.
+
+use std::time::Duration;
+
+use agent_guard::{Call, Policy, Verdict};
+use deadpool_postgres::Pool;
+use hmac::{Hmac, Mac};
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::Sha256;
+use tokio_postgres::{GenericClient, Transaction};
+
+use crate::Error;
+use crate::agents::{Settings, Tool};
+use crate::audit::{self, Actor, Entry};
+use crate::keys;
+use crate::runs::{self, Run};
+
+/// How a run's gateway token begins.
+pub const TOKEN_START: &str = "ft_";
+
+/// The header agent-workspace's gateway names the session in.
+pub const SESSION_HEADER: &str = "X-Agent-Workspace-Session";
+
+/// The header a webhook call's signature is in.
+pub const SIGNATURE_HEADER: &str = "Fella-Signature";
+
+/// How old a signed webhook call may be when the application checks it.
+pub const SIGNATURE_TOLERANCE_SECONDS: i64 = 300;
+
+/// How long a webhook tool has to answer.
+const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The most of a failed webhook's answer the agent is shown.
+const FAILURE_CHARS: usize = 300;
+
+/// HMAC over SHA-256, the signature's algorithm.
+type HmacSha256 = Hmac<Sha256>;
+
+/// A new gateway token for a run, and the hash that is kept of it.
+pub fn new_token() -> Result<(String, Vec<u8>), Error> {
+    let token = keys::token(TOKEN_START)?;
+    let hash = keys::hash(&token);
+    Ok((token, hash))
+}
+
+/// The running run a call belongs to: its token's, when the call names the
+/// run's own session. `None` is not a running run's call.
+pub async fn caller<C: GenericClient>(
+    c: &C,
+    token: &str,
+    session_id: &str,
+) -> Result<Option<Run>, Error> {
+    if !token.starts_with(TOKEN_START) {
+        return Ok(None);
+    }
+    let row = c
+        .query_opt(
+            "SELECT id::text, project_id::text FROM agent_runtime.runs
+             WHERE tool_token_hash = $1 AND status = 'running'",
+            &[&keys::hash(token)],
+        )
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let (id, project): (String, String) = (row.get(0), row.get(1));
+    let run = runs::get(c, &project, &id).await?;
+    if run.session_id.as_deref() != Some(session_id) {
+        return Ok(None);
+    }
+    Ok(Some(run))
+}
+
+/// The tools a run may call: those its agent's settings gave it at the
+/// run's revision, as the catalog has them.
+pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, Error> {
+    let row = c
+        .query_opt(
+            "SELECT settings FROM agent_runtime.agent_revisions
+             WHERE member_id::text = $1 AND revision = $2",
+            &[&run.agent_id, &run.revision],
+        )
+        .await?;
+    let Some(row) = row else {
+        return Ok(Vec::new());
+    };
+    let settings: Settings =
+        serde_json::from_value(row.get(0)).map_err(|e| Error::Invalid(e.to_string()))?;
+    let given = settings.tools.unwrap_or_default();
+    Ok(crate::agents::tools(c, &run.project_id)
+        .await?
+        .into_iter()
+        .filter(|t| given.contains(&t.name))
+        .collect())
+}
+
+/// The project's guardrail policy; no rules when it has set none.
+pub async fn policy<C: GenericClient>(c: &C, project_id: &str) -> Result<Value, Error> {
+    let row = c
+        .query_opt(
+            "SELECT policy FROM agent_runtime.policies WHERE project_id::text = $1",
+            &[&project_id],
+        )
+        .await?;
+    Ok(row
+        .map(|r| r.get(0))
+        .unwrap_or_else(|| json!({ "rules": [] })))
+}
+
+/// Replaces the project's guardrail policy, agent-guard's JSON form
+/// `{"rules": [...]}`, checked before it is kept. Recorded as `policy.set`
+/// with how many rules it has.
+pub async fn set_policy(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    policy: &Value,
+) -> Result<Value, Error> {
+    let checked = Policy::from_json(&policy.to_string())
+        .map_err(|e| Error::Invalid(format!("the policy: {e}")))?;
+    keys::project(tx, project_id).await?;
+    tx.execute(
+        "INSERT INTO agent_runtime.policies (project_id, policy) VALUES ($1::text::uuid, $2)
+         ON CONFLICT (project_id) DO UPDATE SET policy = EXCLUDED.policy, updated_at = now()",
+        &[&project_id, policy],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "policy.set".into(),
+            target_kind: "project".into(),
+            target_id: project_id.to_string(),
+            data: audit::data(&json!({ "rules": checked.rules().len() })),
+        },
+    )
+    .await?;
+    Ok(policy.clone())
+}
+
+/// Makes the project a new webhook secret, replacing the one before, and
+/// answers it: it is shown once, to the application, which checks each
+/// call's signature with it. Recorded as `webhook_secret.made`, without it.
+pub async fn new_webhook_secret(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+) -> Result<String, Error> {
+    keys::project(tx, project_id).await?;
+    let secret = keys::token("whs_")?;
+    tx.execute(
+        "INSERT INTO agent_runtime.webhook_secrets (project_id, secret) VALUES ($1::text::uuid, $2)
+         ON CONFLICT (project_id) DO UPDATE SET secret = EXCLUDED.secret, created_at = now()",
+        &[&project_id, &secret],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "webhook_secret.made".into(),
+            target_kind: "project".into(),
+            target_id: project_id.to_string(),
+            data: String::new(),
+        },
+    )
+    .await?;
+    Ok(secret)
+}
+
+/// A webhook call's signature header: `t=<unix seconds>,v1=<hex>`, where
+/// the hex is HMAC-SHA256, keyed by the secret, of the seconds, a full
+/// stop and the body. The time is signed too, so an old call cannot be
+/// sent again later.
+pub fn sign(secret: &str, unix_seconds: i64, body: &[u8]) -> String {
+    format!(
+        "t={unix_seconds},v1={}",
+        audit::hex(&mac(secret, unix_seconds, body))
+    )
+}
+
+/// Whether a signature header is the secret's over this body, made within
+/// [`SIGNATURE_TOLERANCE_SECONDS`] of `now`: what an application checks
+/// before acting on a webhook call.
+pub fn verify(secret: &str, header: &str, body: &[u8], now: i64) -> bool {
+    let mut t = None;
+    let mut v1 = None;
+    for part in header.split(',') {
+        match part.trim().split_once('=') {
+            Some(("t", value)) => t = value.parse::<i64>().ok(),
+            Some(("v1", value)) => v1 = unhex(value),
+            _ => {}
+        }
+    }
+    let (Some(t), Some(v1)) = (t, v1) else {
+        return false;
+    };
+    if (now - t).abs() > SIGNATURE_TOLERANCE_SECONDS {
+        return false;
+    }
+    let mut m = HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC takes any key");
+    m.update(format!("{t}.").as_bytes());
+    m.update(body);
+    // `verify_slice` compares in constant time, so the answer's timing
+    // tells nothing about the right signature.
+    m.verify_slice(&v1).is_ok()
+}
+
+fn mac(secret: &str, unix_seconds: i64, body: &[u8]) -> Vec<u8> {
+    let mut m = HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC takes any key");
+    m.update(format!("{unix_seconds}.").as_bytes());
+    m.update(body);
+    m.finalize().into_bytes().to_vec()
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+/// What the gateway answers a call.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Answer {
+    /// `allowed` or `denied`.
+    pub decision: &'static str,
+    /// The guardrail rule that refused it, if one did.
+    pub rule: Option<String>,
+    /// The tool's result, or why not, for the agent to read.
+    pub result: Result<Value, String>,
+    /// The call stopped the run: a guardrail's circuit breaker.
+    pub stopped: bool,
+}
+
+/// One call by a run: checked, done when allowed, and recorded.
+pub async fn call(
+    pool: &Pool,
+    http: &reqwest::Client,
+    run: &Run,
+    name: &str,
+    arguments: Value,
+) -> Result<Answer, Error> {
+    // Absent arguments are no arguments.
+    let arguments = if arguments.is_null() {
+        json!({})
+    } else {
+        arguments
+    };
+    let (tool, history, policy) = {
+        let conn = pool.get().await?;
+        let tool = tools_of(&**conn, run)
+            .await?
+            .into_iter()
+            .find(|t| t.name == name);
+        let history = history(&**conn, &run.id).await?;
+        (tool, history, policy(&**conn, &run.project_id).await?)
+    };
+    let refuse = |why: String| Answer {
+        decision: "denied",
+        rule: None,
+        result: Err(why),
+        stopped: false,
+    };
+    let Some(tool) = tool else {
+        let answer = refuse(format!("this agent may not use the tool {name}"));
+        record(pool, run, name, &arguments, &answer).await?;
+        return Ok(answer);
+    };
+    if let Err(why) = conforms(&tool.input_schema, &arguments) {
+        let answer = refuse(format!("the arguments do not fit {name}'s schema: {why}"));
+        record(pool, run, name, &arguments, &answer).await?;
+        return Ok(answer);
+    }
+    let policy = Policy::from_json(&policy.to_string())
+        .map_err(|e| Error::Invalid(format!("the project's policy: {e}")))?;
+    let answer = match policy.check(&history, name, &arguments) {
+        Verdict::Deny { rule, reason, stop } => Answer {
+            decision: "denied",
+            rule: Some(rule),
+            result: Err(if stop {
+                format!("{reason}. This run is now stopped.")
+            } else {
+                reason
+            }),
+            stopped: stop,
+        },
+        Verdict::Allow { .. } => Answer {
+            decision: "allowed",
+            rule: None,
+            result: done(pool, http, run, &tool, &arguments).await?,
+            stopped: false,
+        },
+    };
+    record(pool, run, name, &arguments, &answer).await?;
+    Ok(answer)
+}
+
+/// A run's calls so far, oldest first, as agent-guard reads them.
+pub async fn history<C: GenericClient>(c: &C, run_id: &str) -> Result<Vec<Call>, Error> {
+    let rows = c
+        .query(
+            "SELECT tool, arguments, result, refused_by FROM agent_runtime.tool_calls
+             WHERE run_id::text = $1 ORDER BY created_at, id",
+            &[&run_id],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| Call {
+            tool: r.get(0),
+            arguments: r.get(1),
+            result: r.get(2),
+            refused_by: r.get(3),
+        })
+        .collect())
+}
+
+/// Does an allowed call, by its tool's kind. A tool's own failure is its
+/// answer, for the agent to read and act on.
+async fn done(
+    pool: &Pool,
+    http: &reqwest::Client,
+    run: &Run,
+    tool: &Tool,
+    arguments: &Value,
+) -> Result<Result<Value, String>, Error> {
+    if tool.kind != "webhook" {
+        return Ok(Err(format!(
+            "{} is a {} tool, which the gateway does not call yet",
+            tool.name, tool.kind
+        )));
+    }
+    let secret: Option<String> = {
+        let conn = pool.get().await?;
+        conn.query_opt(
+            "SELECT secret FROM agent_runtime.webhook_secrets WHERE project_id::text = $1",
+            &[&run.project_id],
+        )
+        .await?
+        .map(|r| r.get(0))
+    };
+    let Some(secret) = secret else {
+        return Ok(Err(format!(
+            "{} cannot be called: the project has no webhook secret yet",
+            tool.name
+        )));
+    };
+    let body = json!({
+        "tool": tool.name,
+        "arguments": arguments,
+        "run_id": run.id,
+        "agent_id": run.agent_id,
+        "project_id": run.project_id,
+    })
+    .to_string();
+    let now = chrono::Utc::now().timestamp();
+    let sent = http
+        .post(&tool.url)
+        .timeout(WEBHOOK_TIMEOUT)
+        .header("content-type", "application/json")
+        .header(SIGNATURE_HEADER, sign(&secret, now, body.as_bytes()))
+        .body(body)
+        .send()
+        .await;
+    let response = match sent {
+        Ok(r) => r,
+        Err(e) => return Ok(Err(format!("{} could not be reached: {e}", tool.name))),
+    };
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let shown: String = text.chars().take(FAILURE_CHARS).collect();
+        return Ok(Err(format!("{} failed: {status} {shown}", tool.name)));
+    }
+    Ok(serde_json::from_str(&text)
+        .map_err(|_| format!("{} answered with something that is not JSON", tool.name)))
+}
+
+/// Keeps a call in the audit chain and, when the guardrails checked it, in
+/// its run's history; and stops the run when the call tripped a breaker,
+/// all in one transaction. A call refused before the guardrails, for a
+/// tool not given or arguments that do not fit, never ran, so the
+/// guardrails do not count it.
+async fn record(
+    pool: &Pool,
+    run: &Run,
+    name: &str,
+    arguments: &Value,
+    answer: &Answer,
+) -> Result<(), Error> {
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    let checked = answer.decision == "allowed" || answer.rule.is_some();
+    if checked {
+        tx.execute(
+            "INSERT INTO agent_runtime.tool_calls (project_id, run_id, tool, arguments, result, refused_by)
+             VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6)",
+            &[
+                &run.project_id,
+                &run.id,
+                &name,
+                arguments,
+                &answer.result.as_ref().ok(),
+                &answer.rule,
+            ],
+        )
+        .await?;
+    }
+    let agent = Actor {
+        kind: "agent".into(),
+        id: run.agent_id.clone(),
+    };
+    audit::append(
+        &tx,
+        &run.project_id,
+        Entry {
+            actor: agent,
+            action: "tool.called".into(),
+            target_kind: "run".into(),
+            target_id: run.id.clone(),
+            data: audit::data(&json!({
+                "tool": name,
+                "decision": answer.decision,
+                "rule": answer.rule,
+                "argument_bytes": arguments.to_string().len(),
+                "failure": answer.result.as_ref().err(),
+            })),
+        },
+    )
+    .await?;
+    if answer.stopped {
+        let reason = format!(
+            "a guardrail stopped it: {}",
+            answer.rule.as_deref().unwrap_or("")
+        );
+        runs::end(
+            &tx,
+            &crate::sessions::system(),
+            &run.project_id,
+            &run.id,
+            "breaker",
+            &reason,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Whether `value` fits `schema`, for the parts of JSON Schema tools' input
+/// schemas use most: types, an object's properties, those required and
+/// whether others are allowed, and an array's items. The error names where
+/// it does not fit. Anything else in a schema is not checked here.
+pub fn conforms(schema: &Value, value: &Value) -> Result<(), String> {
+    let fits = match schema["type"].as_str() {
+        Some("object") => value.is_object(),
+        Some("array") => value.is_array(),
+        Some("string") => value.is_string(),
+        Some("number") => value.is_number(),
+        Some("integer") => value.is_i64() || value.is_u64(),
+        Some("boolean") => value.is_boolean(),
+        // No type, or one this check does not know: anything fits.
+        _ => true,
+    };
+    if !fits {
+        return Err(format!("{value} is not a {}", schema["type"]));
+    }
+    if let Some(fields) = value.as_object() {
+        for name in schema["required"].as_array().into_iter().flatten() {
+            let name = name.as_str().unwrap_or_default();
+            if !fields.contains_key(name) {
+                return Err(format!("{name} is missing"));
+            }
+        }
+        for (name, v) in fields {
+            match schema["properties"].get(name) {
+                Some(p) => conforms(p, v).map_err(|e| format!("{name}: {e}"))?,
+                None if schema["additionalProperties"] == false => {
+                    return Err(format!("{name} is not in the schema"));
+                }
+                None => {}
+            }
+        }
+    }
+    if let Some(items) = value.as_array() {
+        for (i, v) in items.iter().enumerate() {
+            conforms(&schema["items"], v).map_err(|e| format!("[{i}]: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_signature_is_checked_with_its_time() {
+        let body = br#"{"tool":"posts.draft"}"#;
+        let header = sign("whs_secret", 1_000, body);
+        assert!(header.starts_with("t=1000,v1="));
+        assert!(verify("whs_secret", &header, body, 1_100));
+        assert!(!verify("whs_other", &header, body, 1_100), "another secret");
+        assert!(!verify("whs_secret", &header, b"{}", 1_100), "another body");
+        assert!(!verify("whs_secret", &header, body, 1_000 + 301), "too old");
+        assert!(!verify("whs_secret", "t=1000", body, 1_000), "no signature");
+    }
+
+    #[test]
+    fn arguments_are_checked_as_the_schema_says() {
+        let schema = json!({
+            "type": "object",
+            "properties": { "text": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } } },
+            "required": ["text"],
+            "additionalProperties": false,
+        });
+        assert!(conforms(&schema, &json!({ "text": "Hello", "tags": ["a"] })).is_ok());
+        assert_eq!(
+            conforms(&schema, &json!({})).unwrap_err(),
+            "text is missing"
+        );
+        assert_eq!(
+            conforms(&schema, &json!({ "text": 3 })).unwrap_err(),
+            "text: 3 is not a \"string\""
+        );
+        assert_eq!(
+            conforms(&schema, &json!({ "text": "a", "tags": [1] })).unwrap_err(),
+            "tags: [0]: 1 is not a \"string\""
+        );
+        assert_eq!(
+            conforms(&schema, &json!({ "text": "a", "more": true })).unwrap_err(),
+            "more is not in the schema"
+        );
+    }
+}

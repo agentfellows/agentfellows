@@ -11,7 +11,9 @@
 //! passkeys (`people`); and the organisation, grades, roles, groups and
 //! members with the rules over its tree (`org`); and agents' versioned
 //! settings with the project's tool catalog (`agents`); and runs, with
-//! the holds pre-flight checks (`runs`). More parts follow.
+//! the holds pre-flight checks (`runs`), and their sessions in
+//! agent-workspace (`sessions`); and the tool gateway every call of a run
+//! goes through (`gateway`). More parts follow.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -20,6 +22,7 @@ pub mod agents;
 pub mod audit;
 pub mod bluesky;
 mod error;
+pub mod gateway;
 pub mod github;
 pub mod gojson;
 pub mod guardrails;

@@ -1,0 +1,147 @@
+//! The tool gateway's door for agents, `/v1/tools/mcp`: a small stateless
+//! MCP server (RFC 0001, step 4). Each POST carries one JSON-RPC message
+//! and gets one JSON answer, with no session to keep, so a harness's own
+//! MCP client and agent-workspace's `aw-tool` both reach it the same way.
+//!
+//! A call is a running run's when it carries the run's gateway token and
+//! names the run's session, both added by agent-workspace's gateway
+//! outside the sandbox. Everything a call does is the runtime library's
+//! `gateway`; this file only speaks the protocol.
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use runtime::gateway;
+use serde_json::{Value, json};
+
+use crate::Api;
+
+/// The most one MCP request may be, arguments included.
+pub const MAX_REQUEST_BYTES: usize = 1 << 20;
+
+/// MCP versions this server speaks, newest first. A client asking for one
+/// of them gets it; any other gets the newest, and decides for itself.
+const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// JSON-RPC's error codes.
+const PARSE: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
+const INTERNAL: i64 = -32603;
+
+/// A JSON-RPC error: its code and a sentence.
+type RpcError = (i64, String);
+
+pub async fn handle(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> Response {
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let token = header(header::AUTHORIZATION.as_str())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    let session = header(gateway::SESSION_HEADER).unwrap_or("");
+    let run = match api.pool.get().await {
+        Ok(conn) => gateway::caller(&**conn, token, session).await,
+        Err(e) => Err(e.into()),
+    };
+    let run = match run {
+        Ok(Some(run)) => run,
+        Ok(None) => {
+            return (StatusCode::UNAUTHORIZED, "not a running run's call\n").into_response();
+        }
+        Err(e) => {
+            eprintln!("fella-server: tool gateway: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "internal error\n").into_response();
+        }
+    };
+    let message: Value = match serde_json::from_slice(&body) {
+        Ok(Value::Object(m)) => Value::Object(m),
+        Ok(_) => {
+            let e = (INVALID_REQUEST, "one JSON-RPC message per request".into());
+            return (StatusCode::BAD_REQUEST, reply(&Value::Null, Err(e))).into_response();
+        }
+        Err(e) => {
+            let e = (PARSE, e.to_string());
+            return (StatusCode::BAD_REQUEST, reply(&Value::Null, Err(e))).into_response();
+        }
+    };
+    // A notification, such as notifications/initialized, has no id and gets
+    // no answer. Neither does a response, which has no method: this server
+    // sends the client no requests.
+    let (Some(id), Some(method)) = (message.get("id"), message["method"].as_str()) else {
+        return StatusCode::ACCEPTED.into_response();
+    };
+    let answer = dispatch(&api, &run, method, &message["params"]).await;
+    reply(id, answer).into_response()
+}
+
+async fn dispatch(
+    api: &Api,
+    run: &runtime::runs::Run,
+    method: &str,
+    params: &Value,
+) -> Result<Value, RpcError> {
+    let internal = |e: runtime::Error| {
+        eprintln!("fella-server: tool gateway: run {}: {e}", run.id);
+        (INTERNAL, "the call could not be done".to_string())
+    };
+    match method {
+        "initialize" => {
+            let asked = params["protocolVersion"].as_str().unwrap_or("");
+            let version = PROTOCOL_VERSIONS
+                .iter()
+                .find(|v| **v == asked)
+                .unwrap_or(&PROTOCOL_VERSIONS[0]);
+            Ok(json!({
+                "protocolVersion": version,
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "fella-server", "title": "The project's tools", "version": "1" },
+            }))
+        }
+        "ping" => Ok(json!({})),
+        "tools/list" => {
+            let conn = api.pool.get().await.map_err(|e| internal(e.into()))?;
+            let tools: Vec<Value> = gateway::tools_of(&**conn, run)
+                .await
+                .map_err(internal)?
+                .into_iter()
+                .map(|t| {
+                    json!({ "name": t.name, "description": t.description, "inputSchema": t.input_schema })
+                })
+                .collect();
+            Ok(json!({ "tools": tools }))
+        }
+        "tools/call" => {
+            let Some(name) = params["name"].as_str() else {
+                return Err((INVALID_PARAMS, "a tool name is required".into()));
+            };
+            let answer =
+                gateway::call(&api.pool, &api.http, run, name, params["arguments"].clone())
+                    .await
+                    .map_err(internal)?;
+            // The tool's own failure, or a refusal, is an answer the agent
+            // reads and can act on, not a protocol error.
+            Ok(match answer.result {
+                Ok(out) => json!({
+                    "content": [{ "type": "text", "text": out.to_string() }],
+                    "structuredContent": out,
+                }),
+                Err(why) => {
+                    json!({ "content": [{ "type": "text", "text": why }], "isError": true })
+                }
+            })
+        }
+        other => Err((METHOD_NOT_FOUND, format!("method not found: {other}"))),
+    }
+}
+
+/// A JSON-RPC response.
+fn reply(id: &Value, answer: Result<Value, RpcError>) -> Json<Value> {
+    Json(match answer {
+        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Err((code, message)) => {
+            json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+        }
+    })
+}
