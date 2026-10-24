@@ -37,6 +37,7 @@ pub const SCOPES: &[&str] = &[
     "holds:write",
     "policy:read",
     "policy:write",
+    "proposals:read",
 ];
 
 /// What every key starts with, so one found in a log or a repository is

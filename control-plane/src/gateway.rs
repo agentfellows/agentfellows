@@ -9,7 +9,9 @@
 //! A call that passes is done by its kind. A webhook tool is the
 //! application's own action: the gateway posts the call to the tool's
 //! address, signed with the project's webhook secret ([`sign`]), and gives
-//! the answer to the agent. Connector actions and library tools come next.
+//! the answer to the agent. A tool that needs approval is not done: the
+//! call waits as a proposal (`proposals`) for a person's passkey.
+//! Connector actions and library tools come next.
 //!
 //! Every call, allowed or not, is in the run's history (`tool_calls`) and
 //! in the audit chain as `tool.called` by the agent, with its size but
@@ -34,6 +36,7 @@ use crate::Error;
 use crate::agents::{Settings, Tool};
 use crate::audit::{self, Actor, Entry};
 use crate::keys;
+use crate::proposals;
 use crate::runs::{self, Run};
 
 /// How a run's gateway token begins.
@@ -274,15 +277,13 @@ pub async fn call(
     } else {
         arguments
     };
-    let (tool, history, policy) = {
+    let (given, history, policy) = {
         let conn = pool.get().await?;
-        let tool = tools_of(&**conn, run)
-            .await?
-            .into_iter()
-            .find(|t| t.name == name);
+        let given = tools_of(&**conn, run).await?;
         let history = history(&**conn, &run.id).await?;
-        (tool, history, policy(&**conn, &run.project_id).await?)
+        (given, history, policy(&**conn, &run.project_id).await?)
     };
+    let tool = given.iter().find(|t| t.name == name).cloned();
     let refuse = |why: String| Answer {
         decision: "denied",
         rule: None,
@@ -291,13 +292,11 @@ pub async fn call(
     };
     let Some(tool) = tool else {
         let answer = refuse(format!("this agent may not use the tool {name}"));
-        record(pool, run, name, &arguments, &answer).await?;
-        return Ok(answer);
+        return record(pool, run, name, &arguments, answer, None).await;
     };
     if let Err(why) = conforms(&tool.input_schema, &arguments) {
         let answer = refuse(format!("the arguments do not fit {name}'s schema: {why}"));
-        record(pool, run, name, &arguments, &answer).await?;
-        return Ok(answer);
+        return record(pool, run, name, &arguments, answer, None).await;
     }
     let policy = Policy::from_json(&policy.to_string())
         .map_err(|e| Error::Invalid(format!("the project's policy: {e}")))?;
@@ -312,6 +311,26 @@ pub async fn call(
             }),
             stopped: stop,
         },
+        // A tool that needs approval is not done: it waits as a proposal,
+        // made with the call's record.
+        Verdict::Allow { .. } if tool.needs_approval => {
+            let answer = Answer {
+                decision: "allowed",
+                rule: None,
+                result: Ok(Value::Null),
+                stopped: false,
+            };
+            let untrusted = read_outside(&history, &given);
+            return record(
+                pool,
+                run,
+                name,
+                &arguments,
+                answer,
+                Some((&tool, untrusted)),
+            )
+            .await;
+        }
         Verdict::Allow { .. } => Answer {
             decision: "allowed",
             rule: None,
@@ -319,8 +338,16 @@ pub async fn call(
             stopped: false,
         },
     };
-    record(pool, run, name, &arguments, &answer).await?;
-    Ok(answer)
+    record(pool, run, name, &arguments, answer, None).await
+}
+
+/// Whether a run's earlier calls read anything from outside: a call that
+/// ran of a tool marked `outside`. What it read may have been written by
+/// anyone, so a proposal it makes afterwards says so.
+fn read_outside(history: &[Call], given: &[Tool]) -> bool {
+    history
+        .iter()
+        .any(|c| c.refused_by.is_none() && given.iter().any(|t| t.outside && t.name == c.tool))
 }
 
 /// A run's calls so far, oldest first, as agent-guard reads them.
@@ -358,11 +385,31 @@ async fn done(
             tool.name, tool.kind
         )));
     }
+    let body = json!({
+        "tool": tool.name,
+        "arguments": arguments,
+        "run_id": run.id,
+        "agent_id": run.agent_id,
+        "project_id": run.project_id,
+    });
+    post_webhook(pool, http, &run.project_id, tool, body).await
+}
+
+/// Posts `body` to a webhook tool, signed with the project's secret, and
+/// gives its JSON answer, or why there is none, for the agent or the
+/// proposal to keep.
+pub(crate) async fn post_webhook(
+    pool: &Pool,
+    http: &reqwest::Client,
+    project_id: &str,
+    tool: &Tool,
+    body: Value,
+) -> Result<Result<Value, String>, Error> {
     let secret: Option<String> = {
         let conn = pool.get().await?;
         conn.query_opt(
             "SELECT secret FROM agent_runtime.webhook_secrets WHERE project_id::text = $1",
-            &[&run.project_id],
+            &[&project_id],
         )
         .await?
         .map(|r| r.get(0))
@@ -373,14 +420,7 @@ async fn done(
             tool.name
         )));
     };
-    let body = json!({
-        "tool": tool.name,
-        "arguments": arguments,
-        "run_id": run.id,
-        "agent_id": run.agent_id,
-        "project_id": run.project_id,
-    })
-    .to_string();
+    let body = body.to_string();
     let now = chrono::Utc::now().timestamp();
     let sent = http
         .post(&tool.url)
@@ -405,19 +445,30 @@ async fn done(
 }
 
 /// Keeps a call in the audit chain and, when the guardrails checked it, in
-/// its run's history; and stops the run when the call tripped a breaker,
-/// all in one transaction. A call refused before the guardrails, for a
-/// tool not given or arguments that do not fit, never ran, so the
-/// guardrails do not count it.
+/// its run's history; makes its proposal when it is to wait for one, and
+/// stops the run when the call tripped a breaker, all in one transaction.
+/// A call refused before the guardrails, for a tool not given or arguments
+/// that do not fit, never ran, so the guardrails do not count it. Answers
+/// the call's answer, with the proposal when one was made.
 async fn record(
     pool: &Pool,
     run: &Run,
     name: &str,
     arguments: &Value,
-    answer: &Answer,
-) -> Result<(), Error> {
+    mut answer: Answer,
+    proposal: Option<(&Tool, bool)>,
+) -> Result<Answer, Error> {
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
+    if let Some((tool, untrusted)) = proposal {
+        let p = proposals::create(&tx, run, tool, arguments, untrusted).await?;
+        answer.result = Ok(json!({
+            "proposal_id": p.id,
+            "status": p.status,
+            "expires_at": crate::gojson::time(&p.expires_at),
+            "message": "This waits for a person's approval; it is done only if they approve it.",
+        }));
+    }
     let checked = answer.decision == "allowed" || answer.rule.is_some();
     if checked {
         tx.execute(
@@ -472,7 +523,7 @@ async fn record(
         .await?;
     }
     tx.commit().await?;
-    Ok(())
+    Ok(answer)
 }
 
 /// Whether `value` fits `schema`, for the parts of JSON Schema tools' input

@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 8;
+pub const SCHEMA_VERSION: i32 = 9;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,7 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -381,6 +381,39 @@ CREATE TABLE agent_runtime.tool_calls (
 CREATE INDEX tool_calls_by_run ON agent_runtime.tool_calls (run_id, created_at);
 "#;
 
+/// Version 9: proposals (RFC 0001, Proposals): a call of a tool that needs
+/// a person's approval waits as one, until a person decides it with their
+/// passkey or it expires.
+const V9: &str = r#"
+ALTER TABLE agent_runtime.tools ADD COLUMN needs_approval boolean NOT NULL DEFAULT false;
+ALTER TABLE agent_runtime.tools ADD COLUMN approval_hours integer NOT NULL DEFAULT 48
+    CHECK (approval_hours BETWEEN 1 AND 720);
+
+CREATE TABLE agent_runtime.proposals (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    run_id          uuid NOT NULL REFERENCES agent_runtime.runs (id),
+    member_id       uuid NOT NULL REFERENCES agent_runtime.members (id),
+    -- The tool, which is the proposal's kind.
+    tool            text NOT NULL,
+    arguments       jsonb NOT NULL,
+    -- The run had read something from outside before it proposed this.
+    untrusted       boolean NOT NULL,
+    status          text NOT NULL CHECK (status IN ('pending', 'approved', 'declined', 'expired')),
+    expires_at      timestamptz NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    decided_by_kind text,
+    decided_by_id   text,
+    decided_at      timestamptz,
+    -- What the approved action answered, or why it failed.
+    result          jsonb,
+    failure         text NOT NULL DEFAULT '',
+    done_at         timestamptz
+);
+CREATE INDEX proposals_pending ON agent_runtime.proposals (project_id, expires_at)
+    WHERE status = 'pending';
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -543,7 +576,9 @@ pub fn grant_sql(role: &str) -> String {
              ON agent_runtime.runs TO {role};
          GRANT UPDATE (tool_token_hash) ON agent_runtime.runs TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.policies, agent_runtime.webhook_secrets TO {role};
-         GRANT INSERT ON agent_runtime.tool_calls TO {role};
+         GRANT INSERT ON agent_runtime.tool_calls, agent_runtime.proposals TO {role};
+         GRANT UPDATE (status, decided_by_kind, decided_by_id, decided_at, result, failure, done_at)
+             ON agent_runtime.proposals TO {role};
          GRANT UPDATE (name) ON agent_runtime.projects TO {role};"
     )
 }

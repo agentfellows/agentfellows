@@ -261,12 +261,7 @@ pub async fn sign_in(
     passkey_id: &str,
     credential: &Value,
 ) -> Result<String, Error> {
-    tx.execute(
-        "UPDATE agent_runtime.passkeys SET credential = $2, last_used_at = now()
-         WHERE id::text = $1",
-        &[&passkey_id, credential],
-    )
-    .await?;
+    used_passkey(tx, passkey_id, credential).await?;
     let session = token(SESSION_START)?;
     tx.execute(
         "INSERT INTO agent_runtime.sessions (hash, person_id, passkey_id, expires_at)
@@ -292,6 +287,22 @@ pub async fn sign_in(
     )
     .await?;
     Ok(session)
+}
+
+/// Keeps a passkey's credential after a use, with its counter moved on, so
+/// a copied passkey is noticed.
+pub async fn used_passkey(
+    tx: &Transaction<'_>,
+    passkey_id: &str,
+    credential: &Value,
+) -> Result<(), Error> {
+    tx.execute(
+        "UPDATE agent_runtime.passkeys SET credential = $2, last_used_at = now()
+         WHERE id::text = $1",
+        &[&passkey_id, credential],
+    )
+    .await?;
+    Ok(())
 }
 
 /// The person a session belongs to, while it has not ended or expired.
