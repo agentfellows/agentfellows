@@ -782,7 +782,12 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/v1/grades/{id}": {
@@ -921,7 +926,12 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/v1/roles/{id}": {
@@ -1060,7 +1070,12 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/v1/groups/{id}": {
@@ -1199,7 +1214,12 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/v1/members/{id}": {
@@ -1338,7 +1358,12 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/v1/profiles": {
@@ -1601,6 +1626,9 @@
               "format": "uuid"
             },
             "description": "The agent's member id."
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1711,6 +1739,9 @@
               "format": "uuid"
             },
             "description": "The agent's member id."
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1755,6 +1786,29 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/metrics": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "operationId": "metrics",
+        "summary": "Counters, in Prometheus' text format",
+        "description": "Requests answered, refused (4xx), failed (5xx) and replayed from an idempotency key, since the server started. Counts only, so no key is needed.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The counters.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -2671,6 +2725,19 @@
               }
             }
           }
+        }
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
         }
       }
     }
