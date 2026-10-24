@@ -3199,6 +3199,59 @@
           }
         }
       }
+    },
+    "/v1/wakes": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "wakeAgent",
+        "summary": "Wake an agent",
+        "description": "Needs the scope `runs:start`, or a person's session. The agent runs because something happened: its wakes that arrive within five seconds of each other become one shift, and so one run with every wake's task, at most one shift per agent at a time. Before each shift the agent's pre-flight is checked, as for every run; a shift it refuses asks for no run. The run carries the wakes' labels and `shift:<id>`. Recorded as `agent.woken`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWake"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Woken, or already waiting with the same key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "woken"
+                  ],
+                  "properties": {
+                    "woken": {
+                      "type": "boolean",
+                      "description": "Whether the wake was new."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4760,6 +4813,39 @@
           "sent_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "NewWake": {
+        "type": "object",
+        "required": [
+          "agent_id",
+          "task"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "description": "What the agent is to do, as its run's task."
+          },
+          "labels": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            },
+            "description": "The run's labels, such as `story:42`."
+          },
+          "key": {
+            "type": "string",
+            "description": "What the wake answers, such as `story:42:assigned`: a second wake with the same key, before the first is answered, wakes nothing more."
           }
         }
       }

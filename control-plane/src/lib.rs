@@ -46,6 +46,7 @@ pub mod secrets;
 pub mod sessions;
 pub mod tiers;
 pub mod time;
+pub mod wakes;
 pub mod web;
 
 pub use error::Error;
