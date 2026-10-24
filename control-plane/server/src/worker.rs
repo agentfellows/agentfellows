@@ -1,0 +1,88 @@
+//! The worker that runs runs: it takes queued runs, starts each one's
+//! session, and follows it until it ends, every `every`. On start it picks
+//! up the runs that were running, so a restarted server carries on where it
+//! stopped; copying events is safe to repeat.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use runtime::sessions;
+
+use crate::Api;
+
+/// Runs taken at once.
+const BATCH: i64 = 8;
+
+/// Runs the worker until the program ends.
+pub async fn run_worker(api: Api, every: Duration) {
+    // The runs being followed, so each has one follower.
+    let following: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+    match sessions::running(&api.pool).await {
+        Ok(runs) => {
+            for run in runs {
+                follow(&api, &following, run.id, run.project_id, every);
+            }
+        }
+        Err(e) => eprintln!("fella-server: worker: reading runs: {e}"),
+    }
+    loop {
+        match sessions::claim(&api.pool, BATCH).await {
+            Ok(claimed) => {
+                for run in claimed {
+                    let started = sessions::start(&api.pool, &api.keys, &run).await;
+                    match started {
+                        Ok(run) if run.status != "ended" => {
+                            follow(&api, &following, run.id, run.project_id, every)
+                        }
+                        Ok(_) => {}
+                        Err(e) => eprintln!("fella-server: worker: starting {}: {e}", run.id),
+                    }
+                }
+            }
+            Err(e) => eprintln!("fella-server: worker: {e}"),
+        }
+        tokio::time::sleep(every).await;
+    }
+}
+
+/// Follows one run in a task of its own until it is finished with.
+fn follow(
+    api: &Api,
+    following: &Arc<Mutex<HashSet<String>>>,
+    run_id: String,
+    project_id: String,
+    every: Duration,
+) {
+    if !following
+        .lock()
+        .expect("the followers' lock")
+        .insert(run_id.clone())
+    {
+        return;
+    }
+    let (api, following) = (api.clone(), following.clone());
+    tokio::spawn(async move {
+        let mut failures = 0;
+        loop {
+            match sessions::step(&api.pool, &api.keys, &run_id, &project_id).await {
+                Ok(true) => break,
+                Ok(false) => failures = 0,
+                Err(e) => {
+                    failures += 1;
+                    eprintln!("fella-server: following {run_id}: {e}");
+                    // Five failures in a row: the run is left running, and
+                    // the next server start follows it again.
+                    if failures >= 5 {
+                        break;
+                    }
+                }
+            }
+            tokio::time::sleep(every).await;
+        }
+        following
+            .lock()
+            .expect("the followers' lock")
+            .remove(&run_id);
+    });
+}

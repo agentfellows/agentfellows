@@ -9,6 +9,8 @@
 //! - `serve` answers `/v1` on `FELLA_LISTEN` (default `127.0.0.1:7080`)
 //!   with `FELLA_DATABASE_URL`; people's passkeys belong to `FELLA_ORIGIN`
 //!   (default `http://localhost:7080`), the address their pages are at.
+//!   Beside the API it runs the worker that starts runs' sessions, reading
+//!   each provider profile's key from the variable the profile names.
 
 use std::process::ExitCode;
 
@@ -75,7 +77,12 @@ async fn migrate() -> Result<(), String> {
 }
 
 async fn init(name: &str) -> Result<(), String> {
-    let api = Api::new(pool(&database_url()?)?, &origin()).await?;
+    let api = Api::new(
+        pool(&database_url()?)?,
+        &origin(),
+        runtime::profiles::env_keys(),
+    )
+    .await?;
     let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
     let tx = conn
         .transaction()
@@ -108,12 +115,22 @@ async fn init(name: &str) -> Result<(), String> {
 }
 
 async fn serve() -> Result<(), String> {
-    let api = Api::new(pool(&database_url()?)?, &origin()).await?;
+    let api = Api::new(
+        pool(&database_url()?)?,
+        &origin(),
+        runtime::profiles::env_keys(),
+    )
+    .await?;
     let listen = var("FELLA_LISTEN").unwrap_or("127.0.0.1:7080".into());
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| format!("listening on {listen}: {e}"))?;
     println!("fella-server: serving /v1 on http://{listen}");
+    // Runs are started and followed beside the API, every second.
+    tokio::spawn(agentfellows_server::run_worker(
+        api.clone(),
+        std::time::Duration::from_secs(1),
+    ));
     axum::serve(listener, router(api))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;

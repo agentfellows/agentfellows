@@ -1881,7 +1881,7 @@
         ],
         "operationId": "requestRun",
         "summary": "Ask for a run",
-        "description": "Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, and the agent's settings against its grade now. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. Recorded as `run.requested`, and `run.refused` when held.",
+        "description": "Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, and the agent's settings against its grade now. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -3068,7 +3068,11 @@
           "outcome",
           "reason",
           "budget_usd",
-          "created_at"
+          "created_at",
+          "project_id",
+          "last_seq",
+          "answer",
+          "cost_usd"
         ],
         "properties": {
           "id": {
@@ -3096,7 +3100,7 @@
               "running",
               "ended"
             ],
-            "description": "queued: waiting for its session."
+            "description": "queued: waiting for its session; running: started, or starting; ended."
           },
           "outcome": {
             "type": [
@@ -3109,8 +3113,11 @@
               "stopped",
               "refused",
               "breaker",
+              "budget",
+              "lost",
               null
-            ]
+            ],
+            "description": "budget: it spent its budget; lost: agent-workspace no longer knows its session."
           },
           "reason": {
             "type": "string",
@@ -3161,6 +3168,22 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_seq": {
+            "type": "integer",
+            "description": "The last session event copied."
+          },
+          "answer": {
+            "type": "string",
+            "description": "The agent's final reply: its own account, not evidence."
+          },
+          "cost_usd": {
+            "type": "number",
+            "description": "What the run has cost: the sum of its ledger entries, each model reply once."
           }
         }
       },

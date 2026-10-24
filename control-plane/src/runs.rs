@@ -58,7 +58,8 @@ pub struct Run {
     pub task: String,
     /// `queued`, `running` or `ended`.
     pub status: String,
-    /// When ended: `done`, `error`, `stopped`, `refused` or `breaker`.
+    /// When ended: `done`, `error`, `stopped`, `refused`, `breaker`,
+    /// `budget` (it spent its budget) or `lost` (its session was lost).
     pub outcome: Option<String>,
     /// Why it was refused or stopped, in words.
     pub reason: String,
@@ -73,10 +74,20 @@ pub struct Run {
     pub started_at: Option<DateTime<Utc>>,
     #[serde(serialize_with = "crate::time::serialize_option")]
     pub ended_at: Option<DateTime<Utc>>,
+    pub project_id: String,
+    /// The last session event copied.
+    pub last_seq: i64,
+    /// The agent's final reply: its own account, not evidence.
+    pub answer: String,
+    /// What the run has cost so far: the sum of its ledger entries.
+    pub cost_usd: f64,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
-     budget_usd, model, profile_id::text, harness, session_id, created_at, started_at, ended_at";
+     budget_usd, model, profile_id::text, harness, session_id, created_at, started_at, ended_at,
+     project_id::text, last_seq, answer,
+     (SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
+      WHERE l.run_id = agent_runtime.runs.id)";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -95,6 +106,10 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         created_at: r.get(12),
         started_at: r.get(13),
         ended_at: r.get(14),
+        project_id: r.get(15),
+        last_seq: r.get(16),
+        answer: r.get(17),
+        cost_usd: r.get(18),
     }
 }
 

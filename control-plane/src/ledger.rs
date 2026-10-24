@@ -14,7 +14,7 @@ use tokio_postgres::GenericClient;
 use crate::Error;
 
 /// One metered model reply. `department_id` is the group the agent
-/// belongs to, so spend can be capped per group.
+/// belongs to, so spend can be capped per group; empty when it has none.
 pub struct Entry {
     pub company_id: String,
     pub session_id: String,
@@ -41,7 +41,7 @@ pub async fn record<C: GenericClient>(tx: &C, e: &Entry) -> Result<bool, Error> 
             "INSERT INTO ledger_entries
                  (company_id, session_id, seq, run_id, agent_id, department_id, model, input_tokens, output_tokens,
                   cache_read_tokens, cache_write_tokens, cost_usd, notional, price_unknown, occurred_at)
-             VALUES ($1::text::uuid, $2, $3, $4::text::uuid, $5::text::uuid, $6::text::uuid, $7, $8, $9, $10, $11,
+             VALUES ($1::text::uuid, $2, $3, $4::text::uuid, $5::text::uuid, NULLIF($6, '')::uuid, $7, $8, $9, $10, $11,
                      $12::float8, $13, $14, $15)
              ON CONFLICT (run_id, seq) DO NOTHING",
             &[

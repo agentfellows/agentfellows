@@ -34,7 +34,7 @@ use runtime::idempotency::{self, Kept};
 use runtime::keys::{self, Key};
 use runtime::org::{self, GradeInput, GroupInput, Place, RoleInput};
 use runtime::people::{self, Person};
-use runtime::profiles::{self, Profile};
+use runtime::profiles::{self, KeyLookup, Profile};
 use runtime::runs::{self, NewHold};
 use runtime::tiers::{self, Tier};
 use runtime::{Error, schema};
@@ -43,6 +43,8 @@ use serde_json::{Value, json};
 
 mod passkeys;
 pub use passkeys::Passkeys;
+mod worker;
+pub use worker::run_worker;
 
 /// The API's description, OpenAPI 3.1, served at `/v1/openapi.json`.
 pub const OPENAPI: &str = include_str!("../openapi.json");
@@ -53,6 +55,9 @@ pub struct Api {
     pub pool: Pool,
     pub passkeys: Arc<Passkeys>,
     pub counters: Arc<Counters>,
+    /// Where the keys of agent-workspace's services are read, by the name
+    /// each provider profile gives.
+    pub keys: KeyLookup,
 }
 
 /// What the server has answered since it started, for `/v1/metrics`.
@@ -74,7 +79,7 @@ impl Api {
     /// The server's state on `pool`, with passkeys for pages at `origin`,
     /// after checking its connections find the server's own audit table: a
     /// wrong setting stops here, before an event is written anywhere else.
-    pub async fn new(pool: Pool, origin: &str) -> Result<Api, String> {
+    pub async fn new(pool: Pool, origin: &str, keys: KeyLookup) -> Result<Api, String> {
         let passkeys = Arc::new(Passkeys::new(origin)?);
         let conn = pool.get().await.map_err(|e| format!("database: {e}"))?;
         schema::check_search_path(&**conn)
@@ -85,6 +90,7 @@ impl Api {
             pool,
             passkeys,
             counters: Arc::new(Counters::default()),
+            keys,
         })
     }
 }

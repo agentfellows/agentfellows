@@ -2,6 +2,9 @@
 //! answers, keys and scopes decide what may be done, and changes are in
 //! the audit chain as the key that made them.
 
+mod common;
+
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,6 +15,11 @@ use runtime::keys::{self, SCOPES};
 use serde_json::{Value, json};
 
 static MADE: AtomicU64 = AtomicU64::new(0);
+
+/// Every profile's key, for the fake agent-workspace.
+fn fake_keys() -> runtime::profiles::KeyLookup {
+    Arc::new(|_: &str| Some(common::KEY.to_string()))
+}
 
 /// Where people's pages are, for their passkeys.
 const ORIGIN: &str = "http://localhost:7080";
@@ -49,7 +57,9 @@ async fn start() -> (String, String) {
         .await
         .unwrap();
 
-    let api = Api::new(pool(&url).unwrap(), ORIGIN).await.unwrap();
+    let api = Api::new(pool(&url).unwrap(), ORIGIN, fake_keys())
+        .await
+        .unwrap();
     let mut conn = api.pool.get().await.unwrap();
     let tx = conn.transaction().await.unwrap();
     let project = keys::create_project(&tx, &Actor::owner(), "Desk")
@@ -64,6 +74,10 @@ async fn start() -> (String, String) {
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(agentfellows_server::run_worker(
+        api.clone(),
+        std::time::Duration::from_millis(20),
+    ));
     tokio::spawn(async move { axum::serve(listener, router(api)).await.unwrap() });
     (addr, key.secret)
 }
@@ -396,7 +410,7 @@ async fn the_server_will_not_start_on_the_wrong_search_path() {
             tokio_postgres::NoTls,
         )
         .unwrap();
-    let err = match Api::new(wrong, ORIGIN).await {
+    let err = match Api::new(wrong, ORIGIN, fake_keys()).await {
         Ok(_) => panic!("the server started on another table"),
         Err(e) => e,
     };
@@ -989,6 +1003,7 @@ async fn a_retried_create_is_done_once() {
 /// lets runs start again.
 #[tokio::test]
 async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
+    let fake = common::Fake::start().await;
     let (addr, key) = start().await;
     let send = |method: reqwest::Method, path: &str, body: Value| {
         http()
@@ -1001,7 +1016,7 @@ async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
     let profile: Value = send(
         post.clone(),
         "/v1/profiles",
-        json!({ "name": "Local", "kind": "compatible", "service_url": "http://127.0.0.1:7171", "key_env": "AW_LOCAL_KEY" }),
+        json!({ "name": "Fake", "kind": "compatible", "service_url": fake.url, "key_env": "AW_FAKE_KEY" }),
     )
     .await
     .unwrap()
@@ -1032,7 +1047,7 @@ async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
         let r = http()
             .post(format!("{addr}/v1/runs"))
             .bearer_auth(&key)
-            .json(&json!({ "agent_id": id, "task": "Draft a post." }))
+            .json(&json!({ "agent_id": id, "task": "hang around" }))
             .send()
             .await
             .unwrap();
@@ -1040,7 +1055,10 @@ async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
         r.json::<Value>().await.unwrap()
     };
     let queued = ask().await;
-    assert_eq!(queued["status"], "queued");
+    assert!(
+        queued["status"] == "queued" || queued["status"] == "running",
+        "{queued}"
+    );
 
     let kill: Value = send(
         post.clone(),
@@ -1073,7 +1091,11 @@ async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
         .await
         .unwrap();
     assert_eq!(cleared.status(), StatusCode::NO_CONTENT);
-    assert_eq!(ask().await["status"], "queued");
+    assert_ne!(
+        ask().await["outcome"],
+        "refused",
+        "runs start again once cleared"
+    );
 
     let metrics = http()
         .get(format!("{addr}/v1/metrics"))
@@ -1088,4 +1110,178 @@ async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
         "{metrics}"
     );
     assert!(metrics.contains("fella_runs_refused_total 1"), "{metrics}");
+}
+
+/// An agent on a profile served by the fake agent-workspace, and a way to
+/// ask it for a run and wait for that run to end.
+async fn agent_on(addr: &str, key: &str, fake: &common::Fake, budget: f64) -> String {
+    let profile: Value = http()
+        .post(format!("{addr}/v1/profiles"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "Fake", "kind": "compatible", "service_url": fake.url, "key_env": "AW_FAKE_KEY" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let group: Value = http()
+        .post(format!("{addr}/v1/groups"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "Social" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let agent: Value = http()
+        .post(format!("{addr}/v1/members"))
+        .bearer_auth(key)
+        .json(&json!({ "kind": "agent", "name": "Ben", "group_id": group["id"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = agent["id"].as_str().unwrap().to_string();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{id}/settings"))
+        .bearer_auth(key)
+        .json(&json!({ "instructions": "Draft posts.", "profile_id": profile["id"], "model": "qwen2.5:7b",
+                        "daily_budget_usd": budget, "hosts": ["example.com"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    id
+}
+
+async fn ask_run(addr: &str, key: &str, agent: &str, task: &str) -> String {
+    let r: Value = http()
+        .post(format!("{addr}/v1/runs"))
+        .bearer_auth(key)
+        .header("Idempotency-Key", format!("ask-{task}"))
+        .json(&json!({ "agent_id": agent, "task": task }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    r["id"].as_str().unwrap().to_string()
+}
+
+/// The run as it is once `until` holds, waiting up to five seconds.
+async fn wait_run(addr: &str, key: &str, id: &str, until: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..250 {
+        let run: Value = http()
+            .get(format!("{addr}/v1/runs/{id}"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if until(&run) {
+            return run;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("run {id} never reached the state waited for");
+}
+
+/// Step 3's exit: a run started through the API ends in each outcome, its
+/// cost exact.
+#[tokio::test]
+async fn a_run_is_started_followed_and_ended_with_its_exact_cost() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 1.0).await;
+
+    // Done: one reply, its cost, the agent's answer.
+    let done = ask_run(&addr, &key, &agent, "Draft a post.").await;
+    let run = wait_run(&addr, &key, &done, |r| r["status"] == "ended").await;
+    assert_eq!(run["outcome"], "done", "{run}");
+    assert_eq!(run["cost_usd"], common::COST);
+    assert_eq!(run["answer"], "Here is the draft.");
+    assert!(run["session_id"].as_str().unwrap().starts_with('S'));
+
+    // Budget: replies until the run's budget is gone; the ledger holds
+    // every one exactly once.
+    let spend = ask_run(&addr, &key, &agent, "spend everything").await;
+    let run = wait_run(&addr, &key, &spend, |r| r["status"] == "ended").await;
+    assert_eq!(run["outcome"], "budget", "{run}");
+    assert_eq!(run["cost_usd"], 1.0, "four replies of $0.25");
+
+    // The day's money is now spent: the next run is held before it starts.
+    let held: Value = http()
+        .post(format!("{addr}/v1/runs"))
+        .bearer_auth(&key)
+        .json(&json!({ "agent_id": agent, "task": "Draft another." }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(held["outcome"], "refused");
+    assert!(
+        held["reason"].as_str().unwrap().contains("has spent its $"),
+        "{held}"
+    );
+    assert_eq!(fake.created(), 2, "a held run starts no session");
+}
+
+/// Stopping a running run stops its session too; the kill switch does it
+/// for every run.
+#[tokio::test]
+async fn stopping_a_run_revokes_its_session() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+
+    let hanging = ask_run(&addr, &key, &agent, "hang around").await;
+    wait_run(&addr, &key, &hanging, |r| r["session_id"].is_string()).await;
+    let stopped: Value = http()
+        .post(format!("{addr}/v1/runs/{hanging}/stop"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stopped["outcome"], "stopped");
+    for _ in 0..250 {
+        if fake.revokes() > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(fake.revokes(), 1, "the session was revoked");
+
+    let other = ask_run(&addr, &key, &agent, "hang again").await;
+    wait_run(&addr, &key, &other, |r| r["session_id"].is_string()).await;
+    http()
+        .post(format!("{addr}/v1/holds"))
+        .bearer_auth(&key)
+        .json(&json!({ "kind": "stop_all" }))
+        .send()
+        .await
+        .unwrap();
+    let run = wait_run(&addr, &key, &other, |r| r["status"] == "ended").await;
+    assert_eq!(
+        (run["outcome"].as_str(), run["reason"].as_str()),
+        (Some("stopped"), Some("the kill switch was set"))
+    );
+    for _ in 0..250 {
+        if fake.revokes() > 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(fake.revokes(), 2);
 }
