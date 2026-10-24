@@ -13,6 +13,9 @@ use serde_json::{Value, json};
 
 static MADE: AtomicU64 = AtomicU64::new(0);
 
+/// Where people's pages are, for their passkeys.
+const ORIGIN: &str = "http://localhost:7080";
+
 fn server_url() -> String {
     std::env::var("AGENTFELLOWS_CONTROL_PLANE_TEST_DATABASE_URL")
         .unwrap_or_else(|_| "postgres://postgres:postgres@127.0.0.1:5439/postgres".into())
@@ -46,7 +49,7 @@ async fn start() -> (String, String) {
         .await
         .unwrap();
 
-    let api = Api::new(pool(&url).unwrap()).await.unwrap();
+    let api = Api::new(pool(&url).unwrap(), ORIGIN).await.unwrap();
     let mut conn = api.pool.get().await.unwrap();
     let tx = conn.transaction().await.unwrap();
     let project = keys::create_project(&tx, &Actor::owner(), "Desk")
@@ -94,7 +97,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 8);
+    assert_eq!(operations, 15);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -391,9 +394,206 @@ async fn the_server_will_not_start_on_the_wrong_search_path() {
             tokio_postgres::NoTls,
         )
         .unwrap();
-    let err = match Api::new(wrong).await {
+    let err = match Api::new(wrong, ORIGIN).await {
         Ok(_) => panic!("the server started on another table"),
         Err(e) => e,
     };
     assert!(err.contains("public.audit_events"), "{err}");
+}
+
+/// A person is invited with a key, registers a passkey with the invite,
+/// signs in with the passkey, may then do what the project allows, and
+/// signs out; every step is in the audit chain as that person.
+#[tokio::test]
+async fn a_person_registers_a_passkey_and_signs_in_with_it() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    use webauthn_rs::prelude::{CreationChallengeResponse, RequestChallengeResponse};
+
+    let (addr, key) = start().await;
+    let origin = url::Url::parse(ORIGIN).unwrap();
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+
+    let invited = http()
+        .post(format!("{addr}/v1/people"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "Rosa" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invited.status(), StatusCode::CREATED);
+    let invited: Value = invited.json().await.unwrap();
+    let invite = invited["invite"].as_str().unwrap().to_string();
+    let person_id = invited["person"]["id"].as_str().unwrap().to_string();
+    assert!(invite.starts_with("fi_"));
+
+    // Register: the invite is the only proof.
+    let started: Value = http()
+        .post(format!("{addr}/v1/passkeys/register/start"))
+        .json(&json!({ "invite": invite }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let options: CreationChallengeResponse =
+        serde_json::from_value(started["options"].clone()).unwrap();
+    let credential = device.do_registration(origin.clone(), options).unwrap();
+    let registered = http()
+        .post(format!("{addr}/v1/passkeys/register/finish"))
+        .json(
+            &json!({ "ceremony": started["ceremony"], "credential": credential, "name": "laptop" }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(registered.status(), StatusCode::CREATED);
+    let registered: Value = registered.json().await.unwrap();
+    let session = registered["session"].as_str().unwrap().to_string();
+    assert!(session.starts_with("fs_"));
+    assert_eq!(registered["person"]["passkeys"], 1);
+
+    // The invite is used up, and the ceremony cannot be answered twice.
+    let again = http()
+        .post(format!("{addr}/v1/passkeys/register/start"))
+        .json(&json!({ "invite": invite }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(again.status(), StatusCode::BAD_REQUEST);
+    let replay = http()
+        .post(format!("{addr}/v1/passkeys/register/finish"))
+        .json(&json!({ "ceremony": started["ceremony"], "credential": credential }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+
+    // A person may do what the project allows, with no scope of their own.
+    let people: Value = http()
+        .get(format!("{addr}/v1/people"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(people["people"][0]["name"], "Rosa");
+
+    // Sign in again with the same passkey.
+    let started: Value = http()
+        .post(format!("{addr}/v1/passkeys/sign-in/start"))
+        .json(&json!({ "person_id": person_id }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let options: RequestChallengeResponse =
+        serde_json::from_value(started["options"].clone()).unwrap();
+    let assertion = device.do_authentication(origin.clone(), options).unwrap();
+    let signed_in = http()
+        .post(format!("{addr}/v1/passkeys/sign-in/finish"))
+        .json(&json!({ "ceremony": started["ceremony"], "credential": assertion }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(signed_in.status(), StatusCode::OK);
+    let second: Value = signed_in.json().await.unwrap();
+    let second = second["session"].as_str().unwrap().to_string();
+
+    // Signing out ends that session at once, and only that one.
+    let out = http()
+        .post(format!("{addr}/v1/sign-out"))
+        .bearer_auth(&second)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(out.status(), StatusCode::NO_CONTENT);
+    let ended = http()
+        .get(format!("{addr}/v1/project"))
+        .bearer_auth(&second)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ended.status(), StatusCode::UNAUTHORIZED);
+    let still = http()
+        .get(format!("{addr}/v1/project"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(still.status(), StatusCode::OK);
+
+    let page: Value = http()
+        .get(format!("{addr}/v1/audit"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let actions: Vec<(&str, &str)> = page["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["action"].as_str().unwrap(),
+                e["actor"]["kind"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        &actions[..5],
+        &[
+            ("person.signed_out", "person"),
+            ("person.signed_in", "person"),
+            ("person.signed_in", "person"),
+            ("passkey.registered", "person"),
+            ("person.invited", "key"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_key_needs_the_people_scopes() {
+    let (addr, key) = start().await;
+    let made: Value = http()
+        .post(format!("{addr}/v1/keys"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "reader", "scopes": ["people:read"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let reader = made["secret"].as_str().unwrap();
+    let refused = http()
+        .post(format!("{addr}/v1/people"))
+        .bearer_auth(reader)
+        .json(&json!({ "name": "Someone" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let unknown = http()
+        .post(format!("{addr}/v1/passkeys/register/start"))
+        .json(&json!({ "invite": "fi_0000" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+    let nobody = http()
+        .post(format!("{addr}/v1/passkeys/sign-in/start"))
+        .json(&json!({ "person_id": "0196f6a2-0000-7000-8000-0000000000ff" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(nobody.status(), StatusCode::NOT_FOUND);
 }

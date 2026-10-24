@@ -2,7 +2,7 @@
 
 An agent system's runtime behind one HTTP API at `/v1`, for any application: [RFC 0001](../docs/rfcs/0001-server-and-api.md).
 
-**Status:** step 1 of RFC 0001 is being built. Today the server holds the project, the application's API keys with their scopes, and the project's audit chain; people with passkeys come next. The API will change before v0.1.0, and it is not published.
+**Status:** step 1 of RFC 0001 is built: the project, the application's API keys with their scopes, people who sign in with passkeys, and the project's audit chain. The API will change before v0.1.0, and it is not published.
 
 ## Running it
 
@@ -15,6 +15,7 @@ fella-server serve            # answer /v1 on 127.0.0.1:7080
 
 - `FELLA_OWNER_DATABASE_URL`: the role that owns the database, for `migrate`, when the server runs as another role. With `FELLA_APP_ROLE`, `migrate` grants that role what the server needs: it reads, adds and revokes, and never deletes or rewrites the audit chain.
 - `FELLA_LISTEN`: the address to answer on, `127.0.0.1:7080` by default.
+- `FELLA_ORIGIN`: where people's pages are served, `http://localhost:7080` by default. A passkey belongs to this origin's host name, and browsers refuse passkeys on a bare IP address.
 
 ## The API
 
@@ -26,6 +27,7 @@ curl -H "Authorization: Bearer $AF_KEY" http://127.0.0.1:7080/v1/audit/verify
 ```
 
 - **Keys:** `af_` and 64 hex digits, sent as `Authorization: Bearer`. Only a hash is kept; a key is shown once, when it is made. Each carries scopes (`project:read`, `keys:read`, `keys:write`, `audit:read`), and a key can only give a new key scopes it holds itself.
+- **People:** a key with `people:write` invites a person (`POST /v1/people`), and gets a one-time invite, `fi_...`, valid for 24 hours and never shown again. With it the person registers a passkey (`/v1/passkeys/register/start` and `/finish`, the browser's `navigator.credentials.create` between them) and is signed in. Later they sign in with the passkey (`/v1/passkeys/sign-in/start` and `/finish`). A session, `fs_...`, lasts 12 hours, is sent as `Bearer` like a key, may do everything in its project, and ends at once with `POST /v1/sign-out`. Invites and sessions are kept only as hashes; a passkey is kept as its public key and counter. A ceremony's state is kept in memory for five minutes between its steps.
 - **Errors:** `{"error": {"code": "...", "message": "..."}}`, the code one of `invalid`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `internal`.
 - **The audit chain:** every change is recorded as the key that made it (`"actor": {"kind": "key", "id": ...}`); `GET /v1/audit` pages it newest first, `GET /v1/audit/verify` recomputes it.
 - **Request ids:** every answer carries `X-Request-Id`, the client's own when it is up to 64 letters, digits, `-` and `_`, otherwise a new `req_...`; every request is one JSON line on standard output with it, its method, path, status and time.
