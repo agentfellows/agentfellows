@@ -234,6 +234,10 @@ async fn request_id(State(api): State<Api>, mut req: Request, next: Next) -> Res
     req.extensions_mut().insert(RequestId(id.clone()));
     let started = Instant::now();
     let mut resp = next.run(req).await;
+    // The MCP door answers in JSON-RPC's own way.
+    if path != "/v1/tools/mcp" {
+        resp = in_the_apis_form(resp).await;
+    }
     let c = &api.counters;
     c.requests.fetch_add(1, Ordering::Relaxed);
     if resp.status().is_client_error() {
@@ -254,6 +258,40 @@ async fn request_id(State(api): State<Api>, mut req: Request, next: Next) -> Res
     });
     println!("{line}");
     resp
+}
+
+/// A refusal axum made before a handler ran, such as a body that is not
+/// the JSON the route takes or a path no route has, answered as every other
+/// refusal is: `{"error": {"code", "message"}}`.
+async fn in_the_apis_form(resp: Response) -> Response {
+    let json = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"application/json"));
+    let status = resp.status();
+    if !status.is_client_error() || json {
+        return resp;
+    }
+    let (code, status) = match status {
+        StatusCode::NOT_FOUND => ("not_found", status),
+        StatusCode::METHOD_NOT_ALLOWED | StatusCode::PAYLOAD_TOO_LARGE => ("invalid", status),
+        StatusCode::UNAUTHORIZED => ("unauthenticated", status),
+        // A body axum could not read as the route's JSON.
+        _ => ("invalid", StatusCode::BAD_REQUEST),
+    };
+    let text = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .map(|b| String::from_utf8_lossy(&b).trim().to_string())
+        .unwrap_or_default();
+    let message = if text.is_empty() {
+        status
+            .canonical_reason()
+            .unwrap_or("refused")
+            .to_lowercase()
+    } else {
+        text
+    };
+    ApiError::new(status, code, message).into_response()
 }
 
 /// The request's id, for handlers and errors that log.
