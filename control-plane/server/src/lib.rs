@@ -223,6 +223,10 @@ pub fn router(api: Api) -> Router {
         .route("/v1/proposals/{id}/decide/finish", post(finish_decision))
         .route("/v1/connectors", get(list_connectors))
         .route(
+            "/v1/connectors/{name}/settings",
+            put(set_connector_settings),
+        )
+        .route(
             "/v1/connectors/{name}/secrets/{secret}",
             put(put_connector_secret).delete(remove_connector_secret),
         )
@@ -1578,23 +1582,51 @@ async fn list_connectors(State(api): State<Api>, caller: Caller) -> Answer {
                          "writable": s.writable }),
         Err(why) => json!({ "status": "down", "detail": why }),
     };
-    let connectors: Vec<Value> = runtime::connectors::all()
-        .into_iter()
-        .map(|c| {
-            let secrets: Vec<Value> = c
-                .secrets
-                .iter()
-                .map(|s| {
-                    let name = runtime::connectors::secret_name(caller.project_id(), s);
-                    let set = names.as_ref().map(|n| n.contains(&name));
-                    json!({ "name": s, "set": set })
-                })
-                .collect();
-            json!({ "name": c.name, "title": c.title, "hosts": c.hosts, "actions": c.actions,
-                    "limits": c.limits, "secrets": secrets })
-        })
-        .collect();
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let mut connectors: Vec<Value> = Vec::new();
+    for c in runtime::connectors::all() {
+        let secrets: Vec<Value> = c
+            .secrets
+            .iter()
+            .map(|s| {
+                let name = runtime::connectors::secret_name(caller.project_id(), s);
+                let set = names.as_ref().map(|n| n.contains(&name));
+                json!({ "name": s, "set": set })
+            })
+            .collect();
+        let values = runtime::connectors::settings_of(&**conn, caller.project_id(), &c).await?;
+        let settings: Vec<Value> = c
+            .settings
+            .iter()
+            .map(|s| {
+                json!({ "name": s.name, "description": s.description, "required": s.required,
+                        "default": s.default, "value": values.get(s.name) })
+            })
+            .collect();
+        connectors.push(json!({
+            "name": c.name, "title": c.title, "hosts": c.hosts, "actions": c.actions,
+            "limits": c.limits, "secrets": secrets, "one_key": c.one_key, "settings": settings,
+        }));
+    }
     Ok(Json(json!({ "connectors": connectors, "store": store })).into_response())
+}
+
+/// Sets a connector's settings in the project: none is a secret.
+async fn set_connector_settings(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(settings): Json<serde_json::Map<String, Value>>,
+) -> Answer {
+    caller.needs("connectors:write")?;
+    let c = runtime::connectors::find(&name)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let set =
+        runtime::connectors::set_settings(&tx, &caller.actor(), caller.project_id(), &c, &settings)
+            .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(set).into_response())
 }
 
 /// The store's name of `secret`, a key `connector` needs.
@@ -1689,9 +1721,14 @@ async fn check_connector_secret(
 ) -> Answer {
     let person = caller.person("check the project's key")?;
     connector_secret(&person.project_id, &connector, &secret)?;
+    let settings = {
+        let c = runtime::connectors::find(&connector)?;
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::connectors::settings_of(&**conn, &person.project_id, &c).await?
+    };
     let checked = api
         .broker
-        .check(&person.project_id, &connector)
+        .check(&person.project_id, &connector, &settings)
         .await
         .map_err(broker_error)?;
     record_secret(

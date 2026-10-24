@@ -65,6 +65,11 @@ struct Started {
 /// socket of its own, keeping keys in a file and searching the web at
 /// `brave`.
 async fn start_with_broker(brave: &str) -> Started {
+    start_with_engines(brave, "http://127.0.0.1:9/").await
+}
+
+/// The same, with DeepSeek's search at `deepseek` too.
+async fn start_with_engines(brave: &str, deepseek: &str) -> Started {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -96,8 +101,10 @@ async fn start_with_broker(brave: &str) -> Started {
     let broker = agentfellows_server::broker::Broker::new(
         pool(&url).unwrap(),
         runtime::secrets::SecretStore::file(&secrets),
-        runtime::web::Web::new(runtime::web::Engine::Brave, brave),
-    );
+    )
+    .with_search_url(runtime::web::Engine::Brave, brave)
+    .with_search_url(runtime::web::Engine::DeepSeek, deepseek)
+    .reading_private_pages();
     let listener = agentfellows_server::broker::bind(&socket).unwrap();
     tokio::spawn(agentfellows_server::broker::serve(
         broker,
@@ -176,7 +183,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 74);
+    assert_eq!(operations, 75);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2064,7 +2071,7 @@ async fn an_agent_searches_the_web_through_the_broker() {
     assert_eq!(web["actions"][0]["name"], "web.search");
     assert_eq!(
         web["secrets"],
-        json!([{ "name": "brave_search_api_key", "set": false }])
+        json!([{ "name": "brave_search_api_key", "set": false }, { "name": "deepseek_api_key", "set": false }])
     );
 
     // An API key may not give the project a key; a person may.
@@ -2248,7 +2255,10 @@ async fn an_agent_searches_the_web_through_the_broker() {
             .await
             .unwrap();
         let (live, all): (i64, i64) = (row.get(0), row.get(1));
-        assert_eq!(all, 1, "one grant, for its one key");
+        assert_eq!(
+            all, 2,
+            "a grant for each key the connector takes, Brave's and DeepSeek's"
+        );
         if live == 0 {
             revoked = true;
             break;
@@ -2263,6 +2273,7 @@ async fn an_agent_searches_the_web_through_the_broker() {
             holder: format!("run:{run}"),
             tool: "web.search".into(),
             arguments: json!({ "query": "rust" }),
+            settings: Default::default(),
         })
         .await
         .unwrap_err();
@@ -3103,4 +3114,328 @@ async fn a_proposal_waiting_too_long_goes_to_a_person() {
         ]
     );
     let _ = d.cleo;
+}
+
+/// Stand-ins for the services item 4's connectors reach: DeepSeek's search,
+/// a Bluesky server, and a web page. Answers their addresses and what the
+/// Bluesky server was asked to post.
+struct Services {
+    deepseek: String,
+    pds: String,
+    page: String,
+    posted: Arc<std::sync::Mutex<Vec<Value>>>,
+}
+
+const DEEPSEEK_KEY: &str = "dsk-test-1";
+const BLUESKY_PASSWORD: &str = "app-pass-test-1";
+
+async fn services() -> Services {
+    use axum::http::HeaderMap;
+    use axum::response::IntoResponse;
+    let posted = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = posted.clone();
+    let app = axum::Router::new()
+        // DeepSeek's search: a model turn whose one tool result is the search.
+        .route(
+            "/deepseek",
+            axum::routing::post(|headers: HeaderMap| async move {
+                if headers.get("x-api-key").and_then(|v| v.to_str().ok()) != Some(DEEPSEEK_KEY) {
+                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                }
+                axum::Json(json!({ "content": [
+                    { "type": "server_tool_use", "name": "web_search" },
+                    { "type": "web_search_tool_result", "content": [
+                        { "type": "web_search_result", "url": "https://example.com/rust#1",
+                          "title": "Rust 2.0", "page_age": "1 day ago" },
+                    ] },
+                    { "type": "text", "text": "done" },
+                ] }))
+                .into_response()
+            }),
+        )
+        // A Bluesky server: sign in, search, post.
+        .route(
+            "/xrpc/com.atproto.server.createSession",
+            axum::routing::post(|axum::Json(body): axum::Json<Value>| async move {
+                if body["password"] != BLUESKY_PASSWORD {
+                    return (axum::http::StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "AuthenticationRequired" }))).into_response();
+                }
+                axum::Json(json!({ "accessJwt": "jwt", "did": "did:plc:desk", "handle": body["identifier"] })).into_response()
+            }),
+        )
+        .route(
+            "/xrpc/app.bsky.feed.searchPosts",
+            axum::routing::get(|| async {
+                axum::Json(json!({ "posts": [{
+                    "uri": "at://did:plc:other/app.bsky.feed.post/3k1", "cid": "bafy1",
+                    "author": { "handle": "rustacean.bsky.social" },
+                    "record": { "text": "Rust 2.0 is out", "createdAt": "2026-10-24T10:00:00Z" },
+                    "likeCount": 12,
+                }] }))
+            }),
+        )
+        .route(
+            "/xrpc/com.atproto.repo.createRecord",
+            axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
+                let kept = kept.clone();
+                async move {
+                    kept.lock().unwrap().push(body);
+                    axum::Json(json!({ "uri": "at://did:plc:desk/app.bsky.feed.post/3k9", "cid": "bafy9" }))
+                }
+            }),
+        )
+        // A page to read and to link to.
+        .route(
+            "/page",
+            axum::routing::get(|| async {
+                axum::response::Html(
+                    "<html><head><title>Rust 2.0 is out</title>\
+                     <meta name=\"description\" content=\"What changed in the release.\"></head>\
+                     <body><p>Rust 2.0 brings faster builds.</p></body></html>",
+                )
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Services {
+        deepseek: format!("{addr}/deepseek"),
+        pds: addr.clone(),
+        page: format!("{addr}/page"),
+        posted,
+    }
+}
+
+/// Item 4: web search through DeepSeek when that is the project's key,
+/// reading a page with no key at all, and Bluesky search and posting, the
+/// post published only after a person's passkey approves it, with the
+/// page it links to as its card.
+#[tokio::test]
+async fn an_agent_searches_reads_and_posts_through_the_connectors() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+
+    let svc = services().await;
+    let fake = common::Fake::start().await;
+    let s = start_with_engines("http://127.0.0.1:9/", &svc.deepseek).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+
+    // A person gives the keys; the key gives Bluesky's settings.
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let rosa = person_with_passkey(addr, key, "Rosa", &mut device).await;
+    let session = {
+        let started: Value = http()
+            .post(format!("{addr}/v1/passkeys/sign-in/start"))
+            .json(&json!({ "person_id": rosa }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let options = serde_json::from_value(started["options"].clone()).unwrap();
+        let assertion = device
+            .do_authentication(url::Url::parse(ORIGIN).unwrap(), options)
+            .unwrap();
+        let signed: Value = http()
+            .post(format!("{addr}/v1/passkeys/sign-in/finish"))
+            .json(&json!({ "ceremony": started["ceremony"], "credential": assertion }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        signed["session"].as_str().unwrap().to_string()
+    };
+    for (connector, secret, value) in [
+        ("web", "deepseek_api_key", DEEPSEEK_KEY),
+        ("bluesky", "bluesky_app_password", BLUESKY_PASSWORD),
+    ] {
+        let put = http()
+            .put(format!("{addr}/v1/connectors/{connector}/secrets/{secret}"))
+            .bearer_auth(&session)
+            .json(&json!({ "value": value }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(put.status(), StatusCode::NO_CONTENT, "{connector}");
+    }
+    let unset = http()
+        .put(format!("{addr}/v1/connectors/bluesky/settings"))
+        .bearer_auth(key)
+        .json(&json!({ "pds": svc.pds }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        unset.status(),
+        StatusCode::BAD_REQUEST,
+        "the handle is required"
+    );
+    let set: Value = http()
+        .put(format!("{addr}/v1/connectors/bluesky/settings"))
+        .bearer_auth(key)
+        .json(&json!({ "handle": "desk.bsky.social", "pds": svc.pds }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(set["handle"], "desk.bsky.social");
+    let checked: Value = http()
+        .post(format!(
+            "{addr}/v1/connectors/bluesky/secrets/bluesky_app_password/check"
+        ))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        checked["message"], "signed in to Bluesky as @desk.bsky.social",
+        "{checked}"
+    );
+
+    // Ben is given all four actions.
+    for action in ["web.search", "web.fetch", "bluesky.search", "bluesky.post"] {
+        let added = http()
+            .post(format!("{addr}/v1/tools"))
+            .bearer_auth(key)
+            .json(&json!({ "name": action, "kind": "connector" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(added.status(), StatusCode::CREATED, "{action}");
+    }
+    let tools: Value = http()
+        .get(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let post_tool = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "bluesky.post")
+        .unwrap();
+    assert_eq!(post_tool["needs_approval"], true, "from the manifest");
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(key)
+        .json(&json!({ "instructions": "Find news and post it.", "profile_id": profile, "model": "qwen2.5:7b",
+                       "daily_budget_usd": 5.0, "tools": ["web.search", "web.fetch", "bluesky.search", "bluesky.post"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+
+    let run = ask_run(addr, key, &agent, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session_id);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let call = |name: &str, arguments: Value| {
+        let body = json!({ "name": name, "arguments": arguments });
+        async move { mcp(url, token, session_id, "tools/call", body).await.1 }
+    };
+
+    let found = call("web.search", json!({ "query": "rust 2.0" })).await;
+    assert_eq!(
+        found["result"]["structuredContent"]["results"][0]["url"], "https://example.com/rust",
+        "through DeepSeek, its result mark taken off: {found}"
+    );
+    let page = call("web.fetch", json!({ "url": svc.page })).await;
+    assert_eq!(
+        page["result"]["structuredContent"]["title"], "Rust 2.0 is out",
+        "{page}"
+    );
+    assert!(
+        page["result"]["structuredContent"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("faster builds")
+    );
+    let posts = call("bluesky.search", json!({ "query": "rust" })).await;
+    assert_eq!(
+        posts["result"]["structuredContent"]["posts"][0]["author"], "rustacean.bsky.social",
+        "{posts}"
+    );
+
+    // Posting waits for Rosa, and is done when she approves.
+    let proposed = call(
+        "bluesky.post",
+        json!({ "text": "Rust 2.0 is out: faster builds.", "url": svc.page }),
+    )
+    .await;
+    let proposal = proposed["result"]["structuredContent"]["proposal_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        svc.posted.lock().unwrap().is_empty(),
+        "nothing posted before approval"
+    );
+    let body = passkey_decision(addr, key, &proposal, &rosa, "approve", &mut device).await;
+    let done: Value = http()
+        .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(done["status"], "approved", "{done}");
+    assert_eq!(
+        done["result"]["url"], "https://bsky.app/profile/desk.bsky.social/post/3k9",
+        "{done}"
+    );
+    let record = svc.posted.lock().unwrap()[0].clone();
+    assert_eq!(record["record"]["text"], "Rust 2.0 is out: faster builds.");
+    assert_eq!(
+        record["record"]["embed"]["external"],
+        json!({ "uri": svc.page, "title": "Rust 2.0 is out", "description": "What changed in the release." }),
+        "the card drawn from the page"
+    );
+
+    // Keys used were recorded, and none of them is in the audit chain.
+    let audit = http()
+        .get(format!("{addr}/v1/audit?limit=300"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!audit.contains(DEEPSEEK_KEY) && !audit.contains(BLUESKY_PASSWORD));
+    let used = audit.matches("\"secret.used\"").count();
+    assert_eq!(
+        used, 3,
+        "the search, Bluesky's search and its post; reading a page used no key"
+    );
 }
