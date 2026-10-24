@@ -39,6 +39,7 @@ pub const SCOPES: &[&str] = &[
     "policy:write",
     "proposals:read",
     "connectors:read",
+    "connectors:write",
     "escalations:read",
     "escalations:write",
 ];

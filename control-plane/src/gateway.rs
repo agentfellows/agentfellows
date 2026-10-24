@@ -415,11 +415,19 @@ async fn done(
             return crate::library::call(pool, run, &tool.name, arguments).await;
         }
         "connector" => {
+            let settings = match connectors::action(&tool.name) {
+                Some((c, _)) => {
+                    let conn = pool.get().await?;
+                    connectors::settings_of(&**conn, &run.project_id, &c).await?
+                }
+                None => Default::default(),
+            };
             let p = Perform {
                 project_id: run.project_id.clone(),
                 holder: connectors::run_holder(&run.id),
                 tool: tool.name.clone(),
                 arguments: arguments.clone(),
+                settings,
             };
             return Ok(broker.perform(&p).await);
         }

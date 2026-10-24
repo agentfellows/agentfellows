@@ -14,7 +14,7 @@ use std::time::Duration;
 use agent_coffer::Secret;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 /// One connector action, on the grant `holder` has to use its keys
 /// through `tool`.
@@ -24,6 +24,10 @@ pub struct Perform {
     pub holder: String,
     pub tool: String,
     pub arguments: Value,
+    /// The connector's settings in the project, such as an account's
+    /// handle: none is a secret.
+    #[serde(default)]
+    pub settings: Map<String, Value>,
 }
 
 /// A key a person gave, on its way to the store.
@@ -131,11 +135,18 @@ impl Client {
         self.call::<Result<(), String>>(req).await?
     }
 
-    /// Tries the project's key of `connector` against its service.
-    pub async fn check(&self, project_id: &str, connector: &str) -> Result<Checked, String> {
+    /// Tries the project's key of `connector` against its service, with
+    /// the connector's settings.
+    pub async fn check(
+        &self,
+        project_id: &str,
+        connector: &str,
+        settings: &Map<String, Value>,
+    ) -> Result<Checked, String> {
         let req = self
             .http
-            .post(format!("{BASE}/v1/check/{project_id}/{connector}"));
+            .post(format!("{BASE}/v1/check/{project_id}/{connector}"))
+            .json(&json!({ "settings": settings }));
         self.call::<Result<Checked, String>>(req).await?
     }
 

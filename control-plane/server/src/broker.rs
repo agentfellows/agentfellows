@@ -10,9 +10,10 @@
 //! program to allow. The two speak HTTP over a Unix socket in a directory
 //! only their user may open (`runtime::broker`).
 
+use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use agent_coffer::{Coffer, Secret, Store};
 use axum::extract::{Path as UrlPath, State};
@@ -22,16 +23,22 @@ use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{Checked, Key, Perform, StoreStatus};
 use runtime::secrets::SecretStore;
-use runtime::{connectors, web};
+use runtime::{bluesky, connectors, web};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::net::UnixListener;
 
 /// The broker's state: the store that reads, and the services it calls.
 pub struct Broker {
     coffer: Coffer<SecretStore>,
     pool: Pool,
-    web: web::Web,
+    /// Searching through each engine, and reading pages.
+    brave: web::Web,
+    deepseek: web::Web,
+    pages: web::Web,
+    /// Bluesky accounts, by server and handle, each with the limiter every
+    /// use of it shares, as only the broker signs in.
+    accounts: Mutex<HashMap<(String, String), bluesky::Account>>,
 }
 
 /// `web.search`'s arguments, as its manifest's schema has them.
@@ -45,15 +52,69 @@ struct Search {
     freshness: Option<String>,
 }
 
+/// `web.fetch`'s.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fetch {
+    url: String,
+}
+
+/// `bluesky.search`'s.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BlueskySearch {
+    query: String,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+/// `bluesky.post`'s.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BlueskyPost {
+    text: String,
+    #[serde(default)]
+    url: Option<String>,
+}
+
+/// The engine a web key is for.
+fn engine_of(secret: &str) -> Option<web::Engine> {
+    [web::Engine::Brave, web::Engine::DeepSeek]
+        .into_iter()
+        .find(|e| e.secret() == secret)
+}
+
 impl Broker {
     /// A broker over `store`, keeping grants and the record of each use in
-    /// the database `pool` reaches, searching the web through `web`.
-    pub fn new(pool: Pool, store: SecretStore, web: web::Web) -> Broker {
+    /// the database `pool` reaches, reaching each service at its own
+    /// address.
+    pub fn new(pool: Pool, store: SecretStore) -> Broker {
+        let engine = |e: web::Engine| web::Web::new(e, e.default_url());
         Broker {
             coffer: Coffer::new(store, pool.clone()),
             pool,
-            web,
+            brave: engine(web::Engine::Brave),
+            deepseek: engine(web::Engine::DeepSeek),
+            pages: engine(web::Engine::Brave),
+            accounts: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The same, searching through `engine` at `url`: a stand-in in tests.
+    pub fn with_search_url(mut self, engine: web::Engine, url: &str) -> Broker {
+        let w = web::Web::new(engine, url);
+        match engine {
+            web::Engine::Brave => self.brave = w,
+            web::Engine::DeepSeek => self.deepseek = w,
+        }
+        self
+    }
+
+    /// The same, reading pages on this machine too: for tests, whose pages
+    /// are served on 127.0.0.1. Nothing else should.
+    pub fn reading_private_pages(mut self) -> Broker {
+        self.pages.allow_private = true;
+        self
     }
 
     /// Redeems `holder`'s grant to use `secret` through `tool`, and records
@@ -95,34 +156,146 @@ impl Broker {
         Ok(value)
     }
 
+    /// The connector's key the project has set, by its name in the store:
+    /// the first set, for a connector any one of whose keys is enough.
+    async fn key_name(
+        &self,
+        project_id: &str,
+        c: &connectors::Connector,
+        tool: &str,
+    ) -> Result<(String, &'static str), String> {
+        if !c.one_key {
+            let secret = c.secrets[0];
+            return Ok((connectors::secret_name(project_id, secret), secret));
+        }
+        let names = self.coffer.store().names().await.map_err(|e| {
+            eprintln!("fella-broker: listing the keys for {tool}: {e}");
+            format!("{tool}'s key could not be read; the broker's log says why")
+        })?;
+        c.secrets
+            .iter()
+            .map(|s| (connectors::secret_name(project_id, s), *s))
+            .find(|(name, _)| names.contains(name))
+            .ok_or_else(|| {
+                format!("{tool} has no key yet: a signed-in person gives the project its key")
+            })
+    }
+
+    /// The Bluesky account the settings name, shared by every use of it.
+    fn account(&self, settings: &Map<String, Value>) -> Result<bluesky::Account, String> {
+        let handle = settings.get("handle").and_then(Value::as_str).ok_or(
+            "Bluesky's handle is not set: the project sets it in the connector's settings",
+        )?;
+        let pds = settings
+            .get("pds")
+            .and_then(Value::as_str)
+            .unwrap_or(bluesky::DEFAULT_PDS);
+        let mut accounts = self.accounts.lock().expect("the accounts' lock");
+        Ok(accounts
+            .entry((pds.to_string(), handle.to_string()))
+            .or_insert_with(|| bluesky::Account::new(handle, pds))
+            .clone())
+    }
+
     /// Does one connector action on its grant, and answers what came of
-    /// it. Neither the answer nor its error holds the key.
+    /// it. Neither the answer nor its error holds a key. The arguments are
+    /// read before a grant is redeemed, so a call that cannot be done is
+    /// not counted as a use.
     pub async fn perform(&self, p: &Perform) -> Result<Value, String> {
         let (connector, action) = connectors::action(&p.tool)
             .ok_or_else(|| format!("{} is not a connector action", p.tool))?;
-        // The arguments are read before the grant is redeemed, so a call
-        // that cannot be done is not counted as a use.
-        let search: Search = match action.name {
-            "web.search" => serde_json::from_value(p.arguments.clone())
-                .map_err(|e| format!("web.search's arguments: {e}"))?,
-            other => return Err(format!("the broker cannot do {other} yet")),
-        };
-        let count = search.count.unwrap_or(5);
+        let args = |what: &str| format!("{what}'s arguments");
+        match action.name {
+            "web.search" => {
+                let s: Search = serde_json::from_value(p.arguments.clone())
+                    .map_err(|e| format!("{}: {e}", args("web.search")))?;
+                self.search(p, &connector, s).await
+            }
+            "web.fetch" => {
+                let f: Fetch = serde_json::from_value(p.arguments.clone())
+                    .map_err(|e| format!("{}: {e}", args("web.fetch")))?;
+                let page = self.pages.fetch(&f.url).await?;
+                Ok(json!(page))
+            }
+            "bluesky.search" => {
+                let s: BlueskySearch = serde_json::from_value(p.arguments.clone())
+                    .map_err(|e| format!("{}: {e}", args("bluesky.search")))?;
+                let limit = s.limit.unwrap_or(10);
+                if !(1..=25).contains(&limit) {
+                    return Err("limit is 1 to 25".into());
+                }
+                let account = self.account(&p.settings)?;
+                let (secret, _) = self.key_name(&p.project_id, &connector, &p.tool).await?;
+                let key = self
+                    .redeem(&p.project_id, &p.holder, &p.tool, &secret)
+                    .await?;
+                let found = account
+                    .search(&key, &s.query, limit)
+                    .await
+                    .map(|posts| json!({ "posts": posts }));
+                scrub(found, &key)
+            }
+            "bluesky.post" => {
+                let post: BlueskyPost = serde_json::from_value(p.arguments.clone())
+                    .map_err(|e| format!("{}: {e}", args("bluesky.post")))?;
+                let text = post.text.trim();
+                if text.is_empty() || text.chars().count() > 300 {
+                    return Err("a post is 1 to 300 characters".into());
+                }
+                let account = self.account(&p.settings)?;
+                // The card is drawn from the page itself, read here.
+                let embed = match &post.url {
+                    Some(url) => {
+                        let page = self.pages.fetch(url).await?;
+                        Some(bluesky::Embed::Link {
+                            url: url.clone(),
+                            title: page.title,
+                            description: page.description,
+                        })
+                    }
+                    None => None,
+                };
+                let (secret, _) = self.key_name(&p.project_id, &connector, &p.tool).await?;
+                let key = self
+                    .redeem(&p.project_id, &p.holder, &p.tool, &secret)
+                    .await?;
+                let posted = account
+                    .post(&key, text, embed.as_ref())
+                    .await
+                    .map(|posted| json!(posted));
+                scrub(posted, &key)
+            }
+            other => Err(format!("the broker cannot do {other} yet")),
+        }
+    }
+
+    /// A web search, through the engine whose key the project has set.
+    async fn search(
+        &self,
+        p: &Perform,
+        connector: &connectors::Connector,
+        s: Search,
+    ) -> Result<Value, String> {
+        let count = s.count.unwrap_or(5);
         if !(1..=20).contains(&count) {
             return Err("count is 1 to 20".into());
         }
-        if let Some(f) = &search.freshness
+        if let Some(f) = &s.freshness
             && !web::FRESHNESS.contains(&f.as_str())
         {
             return Err(format!("freshness is one of {}", web::FRESHNESS.join(", ")));
         }
-        let secret = connectors::secret_name(&p.project_id, connector.secrets[0]);
+        let (secret, plain) = self.key_name(&p.project_id, connector, &p.tool).await?;
+        let engine = match engine_of(plain) {
+            Some(web::Engine::Brave) => &self.brave,
+            Some(web::Engine::DeepSeek) => &self.deepseek,
+            None => return Err(format!("{plain} names no search engine")),
+        };
         let key = self
             .redeem(&p.project_id, &p.holder, &p.tool, &secret)
             .await?;
-        let answer = self
-            .web
-            .search(&key, &search.query, count, search.freshness.as_deref())
+        let answer = engine
+            .search(&key, &s.query, count, s.freshness.as_deref())
             .await
             .map(|hits| json!({ "results": hits }));
         scrub(answer, &key)
@@ -131,9 +304,14 @@ impl Broker {
     /// Tries a project's key of `connector` against its service, once. The
     /// key is read without a grant: a person asked, and only what came of
     /// it goes back.
-    pub async fn check(&self, project_id: &str, connector: &str) -> Result<Checked, String> {
+    pub async fn check(
+        &self,
+        project_id: &str,
+        connector: &str,
+        settings: &Map<String, Value>,
+    ) -> Result<Checked, String> {
         let c = connectors::find(connector).map_err(|e| e.to_string())?;
-        let secret = connectors::secret_name(project_id, c.secrets[0]);
+        let (secret, plain) = self.key_name(project_id, &c, connector).await?;
         let key = match self.coffer.store().read(&secret).await {
             Ok(v) => v,
             Err(agent_coffer::Error::NotFound(_)) => {
@@ -141,13 +319,24 @@ impl Broker {
             }
             Err(e) => return Err(e.to_string()),
         };
-        let outcome = match c.name {
-            "web" => self
-                .web
-                .search(&key, "agentfellows", 1, None)
-                .await
-                .map(|_| "Brave Search accepts the key".to_string()),
-            other => Err(format!("there is no check for {other}")),
+        let outcome: Result<String, String> = match (c.name, engine_of(plain)) {
+            ("web", Some(engine)) => {
+                let w = match engine {
+                    web::Engine::Brave => &self.brave,
+                    web::Engine::DeepSeek => &self.deepseek,
+                };
+                w.search(&key, "agentfellows", 1, None)
+                    .await
+                    .map(|_| format!("{} accepts the key", engine.name()))
+            }
+            ("bluesky", _) => match self.account(settings) {
+                Ok(account) => account
+                    .check(&key)
+                    .await
+                    .map(|handle| format!("signed in to Bluesky as @{handle}")),
+                Err(why) => Err(why),
+            },
+            (other, _) => Err(format!("there is no check for {other}")),
         };
         let checked = match scrub(outcome.map(Value::String), &key) {
             Ok(Value::String(message)) => Checked { ok: true, message },
@@ -266,11 +455,19 @@ async fn store_remove(
     )
 }
 
+/// What a check is sent: the connector's settings in the project.
+#[derive(Deserialize)]
+struct CheckRequest {
+    #[serde(default)]
+    settings: Map<String, Value>,
+}
+
 async fn check_connector(
     State(b): Shared,
     UrlPath((project, connector)): UrlPath<(String, String)>,
+    Json(req): Json<CheckRequest>,
 ) -> Json<Result<Checked, String>> {
-    Json(b.check(&project, &connector).await)
+    Json(b.check(&project, &connector, &req.settings).await)
 }
 
 async fn perform(State(b): Shared, Json(p): Json<Perform>) -> Json<Result<Value, String>> {

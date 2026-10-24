@@ -11,7 +11,8 @@
 //!   `google`; `FELLA_SECRETS_FILE` (default `~/.config/fella/secrets`),
 //!   `FELLA_KEYCHAIN_SERVICE` (default `fella`) and `FELLA_GOOGLE_PROJECT`
 //!   say where.
-//! - `FELLA_BRAVE_URL`: Brave Search's address, for a stand-in in tests.
+//! - `FELLA_BRAVE_URL` and `FELLA_DEEPSEEK_URL`: the search engines'
+//!   addresses, for stand-ins in tests and trials.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,7 +20,7 @@ use std::process::ExitCode;
 use agentfellows_server::broker::{self, Broker};
 use agentfellows_server::pool;
 use runtime::secrets::SecretStore;
-use runtime::web::{Engine, Web};
+use runtime::web::Engine;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -75,8 +76,14 @@ async fn serve() -> Result<(), String> {
     let store = store().await?;
     let names = store.names().await.map_err(|e| e.to_string())?;
     eprintln!("fella-broker: {}: {} key(s)", store.describe(), names.len());
-    let brave = var("FELLA_BRAVE_URL").unwrap_or(Engine::Brave.default_url().into());
-    let broker = Broker::new(pool.clone(), store, Web::new(Engine::Brave, &brave));
+    let mut broker = Broker::new(pool.clone(), store);
+    // Stand-ins for the engines, for tests and trials.
+    if let Some(url) = var("FELLA_BRAVE_URL") {
+        broker = broker.with_search_url(Engine::Brave, &url);
+    }
+    if let Some(url) = var("FELLA_DEEPSEEK_URL") {
+        broker = broker.with_search_url(Engine::DeepSeek, &url);
+    }
     let socket = runtime::broker::default_socket()?;
     let listener = broker::bind(&socket)?;
     eprintln!("fella-broker: listening on {}", socket.display());

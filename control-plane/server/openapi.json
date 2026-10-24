@@ -3753,6 +3753,67 @@
           }
         }
       }
+    },
+    "/v1/connectors/{name}/settings": {
+      "put": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "setConnectorSettings",
+        "summary": "Set a connector's settings",
+        "description": "Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connector, such as bluesky."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The settings, with defaults.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3870,7 +3931,8 @@
           "proposals:read",
           "connectors:read",
           "escalations:read",
-          "escalations:write"
+          "escalations:write",
+          "connectors:write"
         ]
       },
       "Project": {
@@ -5084,7 +5146,9 @@
           "hosts",
           "actions",
           "limits",
-          "secrets"
+          "secrets",
+          "one_key",
+          "settings"
         ],
         "properties": {
           "name": {
@@ -5109,7 +5173,8 @@
                 "description",
                 "input_schema",
                 "outside",
-                "needs_approval"
+                "needs_approval",
+                "uses_key"
               ],
               "properties": {
                 "name": {
@@ -5129,6 +5194,10 @@
                 "needs_approval": {
                   "type": "boolean",
                   "description": "A call always waits for a person's approval."
+                },
+                "uses_key": {
+                  "type": "boolean",
+                  "description": "It uses the connector's key; one that does not, such as reading a public page, needs no grant."
                 }
               }
             }
@@ -5167,6 +5236,47 @@
                     "null"
                   ],
                   "description": "Whether the project has given this key; null when the broker cannot be reached."
+                }
+              }
+            }
+          },
+          "one_key": {
+            "type": "boolean",
+            "description": "Any one of its keys is enough, and the first the project has set is used, such as one search engine or another."
+          },
+          "settings": {
+            "type": "array",
+            "description": "What it needs that is not a secret, such as an account's handle, with the project's value or the default.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "description",
+                "required",
+                "default",
+                "value"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "default": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               }
             }
