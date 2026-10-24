@@ -1,6 +1,6 @@
 # RFC 0004: Escalation policies
 
-**Status:** Proposed, 2026-10-24. Step 5 of [RFC 0001](0001-server-and-api.md): "each kind of stuck work follows its policy's steps, targets and repeats to a person, and ends when the work moves."
+**Status:** Accepted, 2026-10-24, every question answered as recommended. Step 5 of [RFC 0001](0001-server-and-api.md): "each kind of stuck work follows its policy's steps, targets and repeats to a person, and ends when the work moves."
 
 ## Summary
 
@@ -76,6 +76,8 @@ A department is a group, its head the group's lead; the head's time and the jump
 - Waking agents on schedules and events generally, beyond escalations: next, through the same agent-shift.
 
 ## Questions
+
+Answered on 2026-10-24, each as recommended: agent-shift and agent-herald run inside the server; the default policy is the lead for 24 hours, then the person, urgently; the limits are two errors in a row and a proposal pending 24 hours, set per project; the feed comes first.
 
 1. **agent-shift and agent-herald inside the server,** or escalations delivered to the application by webhook for it to wake and tell? Recommended: inside, as RFC 0001 says; an application then needs neither, and the same two serve schedules and other notices next.
 2. **The default policy: the group's lead for 24 hours, then the person, urgently, no repeats?** Recommended: yes, as an application with departments works today.
