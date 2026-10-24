@@ -14,6 +14,8 @@ Open-source infrastructure for building agent systems: the parts every applicati
 | [`fella/`](fella/) | fella | The command line: runs an agent system's parts on one machine, and updates them. |
 | [`sdk/`](sdk/) | @agentfellows/sdk | A typed TypeScript client for the server's `/v1` API, generated from its description. |
 
+[`examples/`](examples/) holds applications built on AgentFellows. The first, [`news-desk`](examples/news-desk/), is an agent who searches the web and drafts posts, published only when a person approves with a passkey, built with the SDK alone.
+
 Each folder is a product with its own README, documents (its ADRs and RFCs, numbered from 0001), tests and, when it is released, its own version. Use one without the others.
 
 ## Building
