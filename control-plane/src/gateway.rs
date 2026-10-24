@@ -366,13 +366,16 @@ pub async fn call(
     record(pool, run, name, &arguments, answer, None).await
 }
 
-/// Whether a run's earlier calls read anything from outside: a call that
-/// ran of a tool marked `outside`. What it read may have been written by
-/// anyone, so a proposal it makes afterwards says so.
+/// Whether a run's earlier calls read anything from outside: a call of a
+/// tool marked `outside` that ran and answered. What it read may have
+/// been written by anyone, so a proposal it makes afterwards says so. A
+/// call that failed read nothing: its result is not kept.
 fn read_outside(history: &[Call], given: &[Tool]) -> bool {
-    history
-        .iter()
-        .any(|c| c.refused_by.is_none() && given.iter().any(|t| t.outside && t.name == c.tool))
+    history.iter().any(|c| {
+        c.refused_by.is_none()
+            && c.result.is_some()
+            && given.iter().any(|t| t.outside && t.name == c.tool)
+    })
 }
 
 /// A run's calls so far, oldest first, as agent-guard reads them.
@@ -621,6 +624,46 @@ mod tests {
         assert!(!verify("whs_secret", &header, b"{}", 1_100), "another body");
         assert!(!verify("whs_secret", &header, body, 1_000 + 301), "too old");
         assert!(!verify("whs_secret", "t=1000", body, 1_000), "no signature");
+    }
+
+    #[test]
+    fn only_an_outside_call_that_answered_read_from_outside() {
+        let given = vec![
+            Tool {
+                name: "web.search".into(),
+                kind: "connector".into(),
+                outside: true,
+                ..Default::default()
+            },
+            Tool {
+                name: "posts.draft".into(),
+                kind: "webhook".into(),
+                ..Default::default()
+            },
+        ];
+        let call = |tool: &str, result: Option<Value>, refused_by: Option<&str>| Call {
+            tool: tool.into(),
+            arguments: json!({}),
+            result,
+            refused_by: refused_by.map(String::from),
+        };
+        assert!(!read_outside(&[], &given));
+        assert!(!read_outside(
+            &[call("posts.draft", Some(json!({})), None)],
+            &given
+        ));
+        assert!(
+            !read_outside(&[call("web.search", None, None)], &given),
+            "the search failed"
+        );
+        assert!(
+            !read_outside(&[call("web.search", None, Some("two-searches"))], &given),
+            "refused"
+        );
+        assert!(read_outside(
+            &[call("web.search", Some(json!({ "results": [] })), None)],
+            &given
+        ));
     }
 
     #[test]
