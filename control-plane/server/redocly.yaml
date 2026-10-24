@@ -1,0 +1,7 @@
+# How CI checks openapi.json: Redocly's recommended rules, every one an
+# error. /v1/health and the description itself answer every request, so
+# they have no 4xx answer to describe.
+extends:
+  - recommended-strict
+rules:
+  operation-4xx-response: off
