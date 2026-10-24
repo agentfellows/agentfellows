@@ -64,6 +64,10 @@
     {
       "name": "connectors",
       "description": "The outside services whose actions are tools, and their keys, which only a person gives and only fella-broker reads."
+    },
+    {
+      "name": "notices",
+      "description": "What the project's people are told, on each person's own feed, through agent-herald's rules."
     }
   ],
   "paths": {
@@ -3077,6 +3081,124 @@
           }
         }
       }
+    },
+    "/v1/notices/feed": {
+      "get": {
+        "tags": [
+          "notices"
+        ],
+        "operationId": "noticeFeed",
+        "summary": "A person's feed",
+        "description": "A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, answers only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "The last message read."
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 30,
+              "default": 0
+            },
+            "description": "Seconds to wait for a message when there is none yet."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The messages after the cursor, oldest first, and the new cursor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "messages",
+                    "cursor"
+                  ],
+                  "properties": {
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FeedMessage"
+                      }
+                    },
+                    "cursor": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/notices/{id}/seen": {
+      "post": {
+        "tags": [
+          "notices"
+        ],
+        "operationId": "markNoticeSeen",
+        "summary": "Mark a notice seen",
+        "description": "A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Marked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "seen",
+                    "was_new"
+                  ],
+                  "properties": {
+                    "seen": {
+                      "type": "boolean"
+                    },
+                    "was_new": {
+                      "type": "boolean",
+                      "description": "Whether it was not seen before."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4582,6 +4704,60 @@
             "format": "date-time"
           },
           "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "FeedMessage": {
+        "type": "object",
+        "required": [
+          "id",
+          "digest",
+          "severity",
+          "title",
+          "body",
+          "link",
+          "notices",
+          "sent_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The cursor: pass the last one read as `after`."
+          },
+          "digest": {
+            "type": "boolean",
+            "description": "A digest of several notices, sent at the person's digest time."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "action",
+              "urgent"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The notices it carries, to mark seen."
+          },
+          "sent_at": {
             "type": "string",
             "format": "date-time"
           }

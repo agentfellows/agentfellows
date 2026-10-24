@@ -35,6 +35,7 @@ pub mod guardrails;
 pub mod idempotency;
 pub mod keys;
 pub mod ledger;
+pub mod notices;
 pub mod org;
 pub mod people;
 pub mod profiles;

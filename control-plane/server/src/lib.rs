@@ -48,6 +48,27 @@ pub use passkeys::{Passkeys, Purpose};
 mod worker;
 pub use worker::run_worker;
 
+/// Starts agent-herald's worker beside the API, after setting the server's
+/// rules if none are set: it routes notices and puts them on people's
+/// feeds. Answers what changes as it sends each one.
+pub async fn run_notices(pool: &Pool) -> Result<tokio::sync::watch::Receiver<i64>, String> {
+    let conn = pool.get().await.map_err(|e| format!("database: {e}"))?;
+    runtime::notices::ensure_rules(&**conn)
+        .await
+        .map_err(|e| e.to_string())?;
+    drop(conn);
+    // A notice always names its recipient here; the default is never used.
+    let worker = agent_herald::Worker::new(pool.clone(), agent_herald::Config::new("nobody"));
+    worker.check().await.map_err(|e| e.to_string())?;
+    let sent = worker.sent();
+    tokio::spawn(async move {
+        if let Err(e) = worker.run().await {
+            eprintln!("fella-server: notices: {e}");
+        }
+    });
+    Ok(sent)
+}
+
 /// The API's description, OpenAPI 3.1, served at `/v1/openapi.json`.
 pub const OPENAPI: &str = include_str!("../openapi.json");
 
@@ -70,6 +91,10 @@ pub struct Api {
     /// the keys; by default at `FELLA_BROKER_SOCKET` or
     /// `~/.fella/broker/broker.sock`.
     pub broker: runtime::broker::Client,
+    /// Changes as agent-herald's worker sends each notice, so a person's
+    /// feed request waiting for one is answered at once; `None` before the
+    /// worker runs, when the feed asks every second.
+    pub notices_sent: Option<tokio::sync::watch::Receiver<i64>>,
 }
 
 /// What the server has answered since it started, for `/v1/metrics`.
@@ -106,6 +131,7 @@ impl Api {
             tools_url: format!("{}/v1/tools", origin.trim_end_matches('/')),
             http: reqwest::Client::new(),
             broker: runtime::broker::Client::new(runtime::broker::default_socket()?)?,
+            notices_sent: None,
         })
     }
 }
@@ -170,6 +196,8 @@ pub fn router(api: Api) -> Router {
         .route("/v1/holds/{id}", delete(clear_hold))
         .route("/v1/budgets", get(list_budgets).put(set_budget))
         .route("/v1/budgets/{id}", delete(remove_budget))
+        .route("/v1/notices/feed", get(notice_feed))
+        .route("/v1/notices/{id}/seen", post(notice_seen))
         .route("/v1/policy", get(get_policy).put(set_policy))
         .route("/v1/webhook-secret", post(new_webhook_secret))
         .route("/v1/proposals", get(list_proposals))
@@ -1659,4 +1687,37 @@ async fn check_connector_secret(
     )
     .await?;
     Ok(Json(checked).into_response())
+}
+
+// Notices: what the project's people are told, on each person's own feed,
+// read by the application, which shows them as it likes (RFC 0004).
+
+#[derive(Deserialize)]
+struct FeedQuery {
+    /// The last message read; none answers only the cursor.
+    after: Option<i64>,
+    /// Seconds to wait for a message when there is none yet, up to 30.
+    wait: Option<u64>,
+}
+
+/// A person's own feed: their session only.
+async fn notice_feed(State(api): State<Api>, caller: Caller, Query(q): Query<FeedQuery>) -> Answer {
+    let person = caller.person("read a person's notices")?;
+    let wait = std::time::Duration::from_secs(q.wait.unwrap_or(0));
+    let (messages, cursor) = runtime::notices::feed(
+        &api.pool,
+        api.notices_sent.clone(),
+        &person.id,
+        q.after,
+        wait,
+    )
+    .await?;
+    Ok(Json(json!({ "messages": messages, "cursor": cursor })).into_response())
+}
+
+async fn notice_seen(State(api): State<Api>, caller: Caller, Path(id): Path<i64>) -> Answer {
+    let person = caller.person("mark a person's notices seen")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let new = runtime::notices::seen(&**conn, &person.id, id).await?;
+    Ok(Json(json!({ "seen": true, "was_new": new })).into_response())
 }

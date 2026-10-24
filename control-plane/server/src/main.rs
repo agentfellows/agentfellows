@@ -82,12 +82,16 @@ async fn migrate() -> Result<(), String> {
     agent_coffer::schema::migrate_in(&tx)
         .await
         .map_err(|e| e.to_string())?;
+    agent_herald::migrate_in(&tx)
+        .await
+        .map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| format!("database: {e}"))?;
     if let Some(role) = var("FELLA_APP_ROLE") {
         let grants = format!(
-            "{}\n{}",
+            "{}\n{}\n{}",
             schema::grant_sql(&role),
-            agent_coffer::schema::grant_sql(&role)
+            agent_coffer::schema::grant_sql(&role),
+            agent_herald::grant_sql(&role)
         );
         client
             .batch_execute(&grants)
@@ -202,6 +206,8 @@ async fn serve() -> Result<(), String> {
         .await
         .map_err(|e| format!("listening on {listen}: {e}"))?;
     println!("fella-server: serving /v1 on http://{listen}");
+    // Notices are routed and sent beside the API, every second.
+    api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await?);
     // Runs are started and followed beside the API, every second.
     tokio::spawn(agentfellows_server::run_worker(
         api.clone(),
