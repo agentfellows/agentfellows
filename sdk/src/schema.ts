@@ -1222,6 +1222,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/connectors/{name}/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set a connector's settings
+     * @description Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them.
+     */
+    put: operations["setConnectorSettings"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1255,7 +1275,8 @@ export interface components {
       | "proposals:read"
       | "connectors:read"
       | "escalations:read"
-      | "escalations:write";
+      | "escalations:write"
+      | "connectors:write";
     Project: {
       /** Format: uuid */
       id: string;
@@ -1654,6 +1675,8 @@ export interface components {
         outside: boolean;
         /** @description A call always waits for a person's approval. */
         needs_approval: boolean;
+        /** @description It uses the connector's key; one that does not, such as reading a public page, needs no grant. */
+        uses_key: boolean;
       }[];
       /** @description Calls of its actions that ran, per project, in the last minute and day; a call past them is refused. */
       limits: {
@@ -1664,6 +1687,16 @@ export interface components {
         name: string;
         /** @description Whether the project has given this key; null when the broker cannot be reached. */
         set: boolean | null;
+      }[];
+      /** @description Any one of its keys is enough, and the first the project has set is used, such as one search engine or another. */
+      one_key: boolean;
+      /** @description What it needs that is not a secret, such as an account's handle, with the project's value or the default. */
+      settings: {
+        name: string;
+        description: string;
+        required: boolean;
+        default: string | null;
+        value: string | null;
       }[];
     };
     NewBudget: {
@@ -4015,6 +4048,41 @@ export interface operations {
       400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+    };
+  };
+  setConnectorSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connector, such as bluesky. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The settings, with defaults. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
 }

@@ -99,6 +99,7 @@ pub const OPERATIONS: &[&str] = &[
     "startDecision",
     "finishDecision",
     "listConnectors",
+    "setConnectorSettings",
     "putConnectorSecret",
     "removeConnectorSecret",
     "checkConnectorSecret",
@@ -784,6 +785,25 @@ impl Client {
 
     pub async fn connectors(&self) -> Result<Connectors, Error> {
         self.get("/v1/connectors").await
+    }
+
+    /// Sets a connector's settings, which are not secrets, such as
+    /// Bluesky's `handle`; answers them with their defaults.
+    pub async fn set_connector_settings(
+        &self,
+        connector: &str,
+        settings: &[(&str, &str)],
+    ) -> Result<std::collections::BTreeMap<String, String>, Error> {
+        let body: serde_json::Map<String, Value> = settings
+            .iter()
+            .map(|(k, v)| (k.to_string(), json!(v)))
+            .collect();
+        self.with_body(
+            Method::PUT,
+            &format!("/v1/connectors/{connector}/settings"),
+            &body,
+        )
+        .await
     }
 
     pub async fn put_connector_secret(
