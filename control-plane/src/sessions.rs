@@ -1,0 +1,369 @@
+//! A run's session in agent-workspace (RFC 0001, Runs): starting it with
+//! the run's manifest, copying its events, and ending the run with the
+//! session's outcome. Every metered model reply goes into the ledger once,
+//! in the transaction that moves the run's place in the event record, so a
+//! run followed again after a restart picks up where it stopped and counts
+//! nothing twice.
+//!
+//! Starting a session is safe to repeat: the run's id is the session's
+//! idempotency key, so agent-workspace answers a second start with the
+//! session the first one made.
+
+use chrono::{DateTime, Utc};
+use deadpool_postgres::Pool;
+use serde_json::{Value, json};
+
+use agent_workspace::{Client, CreateSessionRequest};
+
+use crate::Error;
+use crate::agents;
+use crate::audit::Actor;
+use crate::ledger;
+use crate::org;
+use crate::profiles::{self, KeyLookup};
+use crate::runs::{self, Run};
+
+/// Who ends a run when its session does: the server itself.
+pub fn system() -> Actor {
+    Actor {
+        kind: "system".into(),
+        id: "fella-server".into(),
+    }
+}
+
+/// The session's manifest, as JSON, which agent-workspace reads as YAML:
+/// the run's harness, model, time limit and budget, and no network but
+/// the agent's hosts. The model is always reached through the gateway.
+pub fn manifest(run: &Run, settings: &agents::Settings) -> String {
+    let mut agent = json!({
+        "harnesses": [run.harness.clone().unwrap_or_else(|| "pi".into())],
+        "permissions": { "mode": "full" },
+    });
+    if let Some(model) = &run.model {
+        agent["model"] = json!(model);
+    }
+    let short = run.id.split('-').next().unwrap_or(&run.id);
+    json!({
+        "version": 1,
+        "name": format!("run-{short}"),
+        "duration": format!("{}m", settings.run_minutes),
+        "workspace": { "name": format!("agent-{}", run.agent_id) },
+        "agent": agent,
+        "budget": { "cost_usd": run.budget_usd },
+        "network": { "egress": "deny", "allow": settings.hosts },
+    })
+    .to_string()
+}
+
+/// The prompt: the agent's instructions, then its task.
+pub fn prompt(settings: &agents::Settings, task: &str) -> String {
+    format!("{}\n\nYour task:\n{task}", settings.instructions)
+}
+
+/// Takes up to `limit` queued runs of any project for starting: each is
+/// marked running, with no session yet, in one statement, and two servers
+/// never take the same run.
+pub async fn claim(pool: &Pool, limit: i64) -> Result<Vec<Run>, Error> {
+    let conn = pool.get().await?;
+    let rows = conn
+        .query(
+            "UPDATE agent_runtime.runs SET status = 'running', started_at = now()
+             WHERE id IN (SELECT id FROM agent_runtime.runs WHERE status = 'queued'
+                          ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+             RETURNING id::text, project_id::text",
+            &[&limit],
+        )
+        .await?;
+    let mut out = Vec::new();
+    for r in rows {
+        let (id, project): (String, String) = (r.get(0), r.get(1));
+        out.push(runs::get(&**conn, &project, &id).await?);
+    }
+    Ok(out)
+}
+
+/// Runs being run that have a session or are starting one: what a server
+/// follows when it starts again.
+pub async fn running(pool: &Pool) -> Result<Vec<Run>, Error> {
+    let conn = pool.get().await?;
+    let rows = conn
+        .query(
+            "SELECT id::text, project_id::text FROM agent_runtime.runs WHERE status = 'running'",
+            &[],
+        )
+        .await?;
+    let mut out = Vec::new();
+    for r in rows {
+        let (id, project): (String, String) = (r.get(0), r.get(1));
+        out.push(runs::get(&**conn, &project, &id).await?);
+    }
+    Ok(out)
+}
+
+/// The agent-workspace client for a run's profile.
+async fn client_of(pool: &Pool, keys: &KeyLookup, run: &Run) -> Result<Client, Error> {
+    let profile_id = run
+        .profile_id
+        .as_deref()
+        .ok_or_else(|| Error::Invalid("the run has no provider profile".into()))?;
+    let profile = profiles::Store::new(pool.clone()).get(profile_id).await?;
+    profiles::client(&profile, keys)
+}
+
+/// Ends a run through its own transaction.
+async fn end(pool: &Pool, run: &Run, outcome: &str, reason: &str) -> Result<Run, Error> {
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    let ended = runs::end(&tx, &system(), &run.project_id, &run.id, outcome, reason).await?;
+    tx.commit().await?;
+    Ok(ended)
+}
+
+/// Starts a claimed run's session, or ends the run as `error` when it
+/// cannot start. Answers the run as it then is.
+pub async fn start(pool: &Pool, keys: &KeyLookup, run: &Run) -> Result<Run, Error> {
+    let agent = {
+        let conn = pool.get().await?;
+        agents::get(&**conn, &run.project_id, &run.agent_id).await?
+    };
+    let client = match client_of(pool, keys, run).await {
+        Ok(c) => c,
+        Err(e) => return end(pool, run, "error", &e.to_string()).await,
+    };
+    let request = CreateSessionRequest {
+        manifest: manifest(run, &agent.settings),
+        prompt: prompt(&agent.settings, &run.task),
+        output_format: "stream-json".into(),
+        idempotency_key: Some(format!("run-{}", run.id)),
+    };
+    let session = match client.create_session(&request).await {
+        Ok(s) => s,
+        Err(e) => return end(pool, run, "error", &format!("starting the session: {e}")).await,
+    };
+    let conn = pool.get().await?;
+    conn.execute(
+        "UPDATE agent_runtime.runs SET session_id = $2 WHERE id::text = $1 AND status = 'running'",
+        &[&run.id, &session.id],
+    )
+    .await?;
+    runs::get(&**conn, &run.project_id, &run.id).await
+}
+
+/// Copies a session's events from where the run stopped, once over: each
+/// metered reply into the ledger, and the run's place, in one transaction
+/// per page. Answers whether the session has ended.
+pub async fn copy_events(pool: &Pool, client: &Client, run: &Run) -> Result<bool, Error> {
+    let session_id = run
+        .session_id
+        .as_deref()
+        .ok_or_else(|| Error::Invalid("the run has no session".into()))?;
+    let group = {
+        let conn = pool.get().await?;
+        org::member(&**conn, &run.project_id, &run.agent_id)
+            .await?
+            .place
+            .group_id
+            .unwrap_or_default()
+    };
+    let mut after = run.last_seq;
+    let mut ended = false;
+    loop {
+        let page = client.events(session_id, after).await.map_err(|e| {
+            if e.is_not_found() {
+                Error::NotFound("session".into())
+            } else {
+                Error::Invalid(format!("reading the session: {e}"))
+            }
+        })?;
+        if page.events.is_empty() {
+            return Ok(ended);
+        }
+        let mut conn = pool.get().await?;
+        let tx = conn.transaction().await?;
+        for event in &page.events {
+            if event.kind == "budget.consumed" {
+                let d = event.data.clone().unwrap_or(Value::Null);
+                let occurred_at = DateTime::parse_from_rfc3339(&event.time)
+                    .map(|t| t.with_timezone(&Utc))
+                    .map_err(|e| Error::Invalid(format!("event {}: its time: {e}", event.seq)))?;
+                let int = |v: &Value| v.as_i64().unwrap_or(0);
+                ledger::record(
+                    &*tx,
+                    &ledger::Entry {
+                        company_id: run.project_id.clone(),
+                        session_id: session_id.to_string(),
+                        seq: event.seq,
+                        run_id: run.id.clone(),
+                        agent_id: run.agent_id.clone(),
+                        department_id: group.clone(),
+                        model: d["model"].as_str().unwrap_or("").to_string(),
+                        input_tokens: int(&d["usage"]["input_tokens"]),
+                        output_tokens: int(&d["usage"]["output_tokens"]),
+                        cache_read_tokens: int(&d["usage"]["cache_read_input_tokens"]),
+                        cache_write_tokens: int(&d["usage"]["cache_creation_input_tokens"]),
+                        cost_usd: d["cost_usd"].as_f64().unwrap_or(0.0),
+                        notional: false,
+                        price_unknown: d["price_unknown"].as_bool().unwrap_or(false),
+                        occurred_at,
+                    },
+                )
+                .await?;
+            }
+            ended = ended || event.kind == "session.ended";
+            after = after.max(event.seq);
+        }
+        tx.execute(
+            "UPDATE agent_runtime.runs SET last_seq = GREATEST(last_seq, $2) WHERE id::text = $1",
+            &[&run.id, &after],
+        )
+        .await?;
+        tx.commit().await?;
+    }
+}
+
+/// What a session's outcome means for its run.
+pub fn outcome_of(session_outcome: &str, error: &str) -> (&'static str, String) {
+    match session_outcome {
+        "completed" => ("done", String::new()),
+        "budget_exhausted" => ("budget", "the run spent its budget".into()),
+        "revoked" => ("stopped", "its session was stopped".into()),
+        other if error.is_empty() => ("error", format!("the session ended: {other}")),
+        other => ("error", format!("the session ended: {other}: {error}")),
+    }
+}
+
+/// Follows a run once: stops its session when the run was stopped here,
+/// copies new events, and when the session has ended, keeps the agent's
+/// answer and ends the run with the session's outcome. Answers whether the
+/// run is finished with.
+pub async fn step(
+    pool: &Pool,
+    keys: &KeyLookup,
+    run_id: &str,
+    project_id: &str,
+) -> Result<bool, Error> {
+    let run = {
+        let conn = pool.get().await?;
+        runs::get(&**conn, project_id, run_id).await?
+    };
+    let client = match client_of(pool, keys, &run).await {
+        Ok(c) => c,
+        Err(e) => {
+            end(pool, &run, "error", &e.to_string()).await?;
+            return Ok(true);
+        }
+    };
+    let Some(session_id) = run.session_id.clone() else {
+        // Claimed but never started: start it again; the run's id makes
+        // that safe.
+        if run.status == "running" {
+            start(pool, keys, &run).await?;
+        }
+        return Ok(run.status == "ended");
+    };
+    if run.status == "ended" {
+        // Stopped here, by a person, a key or the kill switch: stop its
+        // session too. Revoking twice is harmless.
+        let _ = client.revoke(&session_id).await;
+        return Ok(true);
+    }
+    match copy_events(pool, &client, &run).await {
+        Ok(false) => Ok(false),
+        Ok(true) => {
+            let session = client
+                .session(&session_id)
+                .await
+                .map_err(|e| Error::Invalid(format!("reading the session: {e}")))?;
+            if let Ok(out) = client.output(&session_id).await {
+                let answer = answer(run.harness.as_deref().unwrap_or("pi"), &out);
+                let conn = pool.get().await?;
+                conn.execute(
+                    "UPDATE agent_runtime.runs SET answer = $2 WHERE id::text = $1",
+                    &[&run.id, &answer],
+                )
+                .await?;
+            }
+            let (outcome, reason) = outcome_of(&session.outcome, &session.error);
+            end(pool, &run, outcome, &reason).await?;
+            Ok(true)
+        }
+        Err(Error::NotFound(_)) => {
+            end(
+                pool,
+                &run,
+                "lost",
+                "agent-workspace no longer knows the session",
+            )
+            .await?;
+            Ok(true)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The harness's final reply, from its stream-json output.
+pub fn answer(harness: &str, out: &[u8]) -> String {
+    let mut texts: Vec<String> = Vec::new();
+    for line in String::from_utf8_lossy(out).lines() {
+        let Ok(e) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        match harness {
+            "claude-code" if e["type"] == "result" => {
+                if let Some(s) = e["result"].as_str() {
+                    texts.push(s.to_string());
+                }
+            }
+            "opencode" if e["type"] == "text" => {
+                if let Some(s) = e["part"]["text"].as_str() {
+                    texts.push(s.to_string());
+                }
+            }
+            "pi" if e["type"] == "agent_end" => {
+                for m in e["messages"].as_array().into_iter().flatten() {
+                    if m["role"] != "assistant" {
+                        continue;
+                    }
+                    for c in m["content"].as_array().into_iter().flatten() {
+                        if let Some(s) = c["text"].as_str()
+                            && c["type"] == "text"
+                            && !s.trim().is_empty()
+                        {
+                            texts.push(s.to_string());
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    texts.join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sessions_outcome_becomes_the_runs() {
+        assert_eq!(outcome_of("completed", "").0, "done");
+        assert_eq!(outcome_of("budget_exhausted", "").0, "budget");
+        assert_eq!(outcome_of("revoked", "").0, "stopped");
+        let (o, why) = outcome_of("failed", "the harness crashed");
+        assert_eq!(
+            (o, why.as_str()),
+            ("error", "the session ended: failed: the harness crashed")
+        );
+    }
+
+    #[test]
+    fn the_answer_is_the_harnesss_last_words() {
+        let pi = br#"{"type":"agent_end","messages":[{"role":"user","content":[{"type":"text","text":"task"}]},{"role":"assistant","content":[{"type":"text","text":"Here is the draft."}]}]}"#;
+        assert_eq!(answer("pi", pi), "Here is the draft.");
+        assert_eq!(
+            answer("claude-code", br#"{"type":"result","result":"Done."}"#),
+            "Done."
+        );
+        assert_eq!(answer("pi", b"not json\n"), "");
+    }
+}

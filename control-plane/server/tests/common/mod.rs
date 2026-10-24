@@ -1,0 +1,263 @@
+//! A stand-in for an agent-workspace service: it takes a session, writes
+//! the events a real one would, and ends it. What it does depends on the
+//! task: "spend" replies until the budget is gone, "hang" waits to be
+//! revoked, and anything else replies once and completes.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// The key the fake accepts.
+pub const KEY: &str = "fake-aw-key";
+
+/// What one reply costs.
+pub const COST: f64 = 0.25;
+
+#[derive(Default)]
+struct Session {
+    events: Vec<Value>,
+    outcome: String,
+    revoked: bool,
+}
+
+#[derive(Default)]
+struct Inner {
+    sessions: HashMap<String, Session>,
+    /// Session ids by idempotency key.
+    keys: HashMap<String, String>,
+    created: usize,
+    revokes: usize,
+}
+
+#[derive(Clone, Default)]
+pub struct Fake {
+    inner: Arc<Mutex<Inner>>,
+    pub url: String,
+}
+
+impl Fake {
+    pub async fn start() -> Fake {
+        let mut fake = Fake::default();
+        let app = Router::new()
+            .route("/v1/sessions", post(create))
+            .route("/v1/sessions/{id}", get(session))
+            .route("/v1/sessions/{id}/events", get(events))
+            .route("/v1/sessions/{id}/output", get(output))
+            .route("/v1/sessions/{id}/revoke", post(revoke))
+            .with_state(fake.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        fake.url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        fake
+    }
+
+    /// Sessions started, a repeated start with the same key not counted.
+    pub fn created(&self) -> usize {
+        self.inner.lock().unwrap().created
+    }
+
+    pub fn revokes(&self) -> usize {
+        self.inner.lock().unwrap().revokes
+    }
+
+    fn add(&self, id: &str, kind: &str, data: Value) {
+        let mut inner = self.inner.lock().unwrap();
+        let s = inner.sessions.get_mut(id).unwrap();
+        let seq = s.events.len() as i64 + 1;
+        s.events.push(json!({
+            "seq": seq, "time": chrono_now(), "session_id": id, "source": "gateway",
+            "type": kind, "data": data,
+        }));
+    }
+
+    fn end(&self, id: &str, outcome: &str) {
+        self.add(id, "session.ended", json!({ "outcome": outcome }));
+        self.inner
+            .lock()
+            .unwrap()
+            .sessions
+            .get_mut(id)
+            .unwrap()
+            .outcome = outcome.into();
+    }
+
+    fn reply(&self, id: &str) {
+        self.add(
+            id,
+            "budget.consumed",
+            json!({ "model": "qwen2.5:7b", "cost_usd": COST,
+                    "usage": { "input_tokens": 1000, "output_tokens": 50, "cache_read_input_tokens": 200 } }),
+        );
+    }
+}
+
+fn chrono_now() -> String {
+    // RFC 3339 in UTC, as the service writes it.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let secs = now.as_secs() as i64;
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let (y, m, d) = civil(days);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+/// Days since 1970-01-01 as a date (Howard Hinnant's algorithm).
+fn civil(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+fn authorised(headers: &HeaderMap) -> bool {
+    headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v == format!("Bearer {KEY}"))
+}
+
+fn session_json(id: &str, outcome: &str) -> Value {
+    json!({
+        "id": id, "status": if outcome.is_empty() { "running" } else { "ended" },
+        "outcome": outcome, "totals": { "requests": 0, "tokens": 0, "cost_usd": 0.0 },
+    })
+}
+
+async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Value>) -> Response {
+    if !authorised(&headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": { "code": "unauthenticated", "message": "no" } })),
+        )
+            .into_response();
+    }
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
+    if let Some(k) = &key
+        && let Some(id) = fake.inner.lock().unwrap().keys.get(k).cloned()
+    {
+        return (
+            StatusCode::OK,
+            [("idempotent-replayed", "true")],
+            Json(session_json(&id, "")),
+        )
+            .into_response();
+    }
+    let manifest: Value =
+        serde_json::from_str(req["manifest"].as_str().unwrap_or("")).unwrap_or(Value::Null);
+    let budget = manifest["budget"]["cost_usd"].as_f64().unwrap_or(1.0);
+    let prompt = req["prompt"].as_str().unwrap_or("").to_string();
+    let id = {
+        let mut inner = fake.inner.lock().unwrap();
+        inner.created += 1;
+        let id = format!("S{:04}", inner.created);
+        inner.sessions.insert(id.clone(), Session::default());
+        if let Some(k) = key {
+            inner.keys.insert(k, id.clone());
+        }
+        id
+    };
+    fake.add(&id, "session.started", Value::Null);
+    let (f, sid) = (fake.clone(), id.clone());
+    tokio::spawn(async move {
+        if prompt.contains("spend") {
+            let mut spent = 0.0;
+            while spent < budget {
+                f.reply(&sid);
+                spent += COST;
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            f.end(&sid, "budget_exhausted");
+        } else if prompt.contains("hang") {
+            f.reply(&sid);
+            loop {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                if f.inner.lock().unwrap().sessions[&sid].revoked {
+                    break;
+                }
+            }
+            f.end(&sid, "revoked");
+        } else {
+            f.reply(&sid);
+            f.end(&sid, "completed");
+        }
+    });
+    (StatusCode::CREATED, Json(session_json(&id, ""))).into_response()
+}
+
+async fn session(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
+    let inner = fake.inner.lock().unwrap();
+    match inner.sessions.get(&id) {
+        Some(s) => Json(session_json(&id, &s.outcome)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": { "code": "not_found", "message": "no session" } })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct After {
+    after: i64,
+}
+
+async fn events(
+    State(fake): State<Fake>,
+    Path(id): Path<String>,
+    Query(q): Query<After>,
+) -> Response {
+    let inner = fake.inner.lock().unwrap();
+    let Some(s) = inner.sessions.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": { "code": "not_found", "message": "no session" } })),
+        )
+            .into_response();
+    };
+    let page: Vec<Value> = s
+        .events
+        .iter()
+        .filter(|e| e["seq"].as_i64().unwrap() > q.after)
+        .cloned()
+        .collect();
+    let next = page
+        .last()
+        .and_then(|e| e["seq"].as_i64())
+        .unwrap_or(q.after);
+    Json(json!({ "events": page, "next": next })).into_response()
+}
+
+async fn output(Path(_id): Path<String>) -> Response {
+    r#"{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":"Here is the draft."}]}]}"#.into_response()
+}
+
+async fn revoke(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
+    let mut inner = fake.inner.lock().unwrap();
+    inner.revokes += 1;
+    if let Some(s) = inner.sessions.get_mut(&id) {
+        s.revoked = true;
+    }
+    StatusCode::NO_CONTENT.into_response()
+}

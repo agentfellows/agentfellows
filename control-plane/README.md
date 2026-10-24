@@ -163,6 +163,10 @@ The server's schema has its own `provider_profiles` and `compute_tiers`, in the 
 
 A hold is data: `stop_all` (the kill switch, which also stops every run not yet ended in the same transaction), `draining` (an update) or `paused` (one group and those inside it), each set and cleared on the record. `stop` ends one run and leaves its agent as it is.
 
+## Sessions
+
+`sessions` runs a queued run in agent-workspace: `claim` takes queued runs, two servers never the same one; `start` makes the session with the run's manifest (its harness, model, time limit, budget, and no network but the agent's hosts) and prompt, the run's id as the session's idempotency key, so a start repeated after a crash makes no second session; `step` copies new events, each metered reply into the ledger once in the transaction that moves the run's place, revokes the session of a run stopped here, and when the session ends keeps the agent's answer and ends the run: `done`, `budget`, `stopped`, `error`, or `lost` when agent-workspace no longer knows it.
+
 ## Developing
 
 ```sh
