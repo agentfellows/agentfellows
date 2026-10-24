@@ -80,8 +80,10 @@ pub fn prompt(settings: &agents::Settings, task: &str, tools: bool) -> String {
     let mut p = format!("{}\n\nYour task:\n{task}", settings.instructions);
     if tools && settings.harness == "pi" {
         p.push_str(&format!(
-            "\n\nTools: run `aw-tool {TOOL_SERVICE}` to list the ones you may use, and \
-             `aw-tool {TOOL_SERVICE} <tool> '<JSON arguments>'` to call one."
+            "\n\nTools: they are reached through one shell command, `aw-tool`, which you run \
+             with your bash tool. `aw-tool {TOOL_SERVICE}` lists the ones you may use, with the \
+             arguments each takes. Call one with its name and its arguments as one JSON object \
+             in single quotes: `aw-tool {TOOL_SERVICE} <tool> '{{\"name\": \"value\"}}'`."
         ));
     } else if tools {
         p.push_str(&format!(
