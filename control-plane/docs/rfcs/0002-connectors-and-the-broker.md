@@ -68,7 +68,7 @@ On a Mac this is also what keeps the Keychain's question to one program: the per
 
 ## Not in this RFC
 
-- Connectors written by others, run as WebAssembly with placeholders for keys (RFC-124's sketch), until it is decided to allow them.
+- Connectors written by others, run as WebAssembly with placeholders for keys, until it is decided to allow them.
 - Signing in to a service on a person's behalf (OAuth): every built-in connector takes a key today.
 - Model providers' keys, which agent-workspace's services read; they may move behind the broker later.
 
