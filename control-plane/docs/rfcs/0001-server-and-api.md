@@ -191,6 +191,27 @@ The parts of an install that are about one machine belong to `fella`, for any ap
 
 The server's tables are new, in a schema of their own (`agent_runtime`), installed with `migrate_in` in the caller's transaction and following the repository's ADR 0001: migrations only add, and the schema says which releases may read it. An application already holding its runtime tables keeps them until it moves; moving copies its data across, checks every audit chain, and keeps the original until the person confirms.
 
+## How the server is built
+
+Reviewed with the maintainer on 2026-10-24, after the first two pieces were built. Kept from the start:
+
+- **Changes compose.** Every change is a function over the caller's transaction, as `audit::append` is, so a run's many steps, or a project and its first key, happen together or not at all.
+- **Tables named in full**, `agent_runtime.<table>`, except the audit chain's, which applications share; the server refuses to start unless that name resolves to its own table.
+- **Every request has an id**, the client's `X-Request-Id` when sensible or a new one, on its answer and in one JSON log line per request.
+
+Planned, each before the step that needs it:
+
+| What | Why | Before |
+|---|---|---|
+| Idempotency keys on every create | a retried request must not start a run twice | step 3, runs |
+| Counters (requests, errors, runs, spend) | to see the server's health without reading logs | step 3 |
+| Row-level security per project | a query that forgets its project filter must still see only its own | hosting many projects |
+| Rate limits per key | a runaway client must not flood the server | hosting |
+| A short cache of verified keys, cleared on revoke | each request looks its key up today | when traffic needs it |
+| Time-ordered ids (UUIDv7) | random ids spread new rows across the index | when every database is Postgres 18 |
+
+Accepted: the audit chain takes one event at a time per project, which is what makes it tamper-evident and limits a project to hundreds of changes a second.
+
 ## Steps
 
 Each step ends with the server running and its exit criterion met.
