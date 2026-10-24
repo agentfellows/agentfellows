@@ -3,6 +3,18 @@
 //! `Fella-Signature: t=<unix seconds>,v1=<hex>`, where the hex is
 //! HMAC-SHA256, keyed by the secret, of the seconds, a full stop and the
 //! body. Check it before acting on the call: anyone can post to a URL.
+//!
+//! ```
+//! use agentfellows_client::webhook;
+//!
+//! // What a handler is given: the header and the body's bytes, unparsed.
+//! # let secret = "whs_test";
+//! # let body = br#"{"tool":"posts.draft","arguments":{"text":"Hello"}}"#;
+//! # let header = "t=1000,v1=00";
+//! if !webhook::verify(secret, header, body, 1_000) {
+//!     // Answer 401 and do nothing.
+//! }
+//! ```
 
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
