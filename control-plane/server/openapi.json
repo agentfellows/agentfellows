@@ -111,7 +111,8 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "additionalProperties": true
                 }
               }
             }
@@ -575,7 +576,8 @@
                   },
                   "credential": {
                     "type": "object",
-                    "description": "The browser's answer to `navigator.credentials.create`."
+                    "description": "The browser's answer to `navigator.credentials.create`.",
+                    "additionalProperties": true
                   },
                   "name": {
                     "type": "string",
@@ -678,7 +680,8 @@
                   },
                   "credential": {
                     "type": "object",
-                    "description": "The browser's answer to `navigator.credentials.get`."
+                    "description": "The browser's answer to `navigator.credentials.get`.",
+                    "additionalProperties": true
                   }
                 }
               }
@@ -2294,7 +2297,8 @@
                     "type": "string"
                   },
                   "params": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   }
                 }
               }
@@ -2317,10 +2321,12 @@
                     },
                     "id": {},
                     "result": {
-                      "type": "object"
+                      "type": "object",
+                      "additionalProperties": true
                     },
                     "error": {
-                      "type": "object"
+                      "type": "object",
+                      "additionalProperties": true
                     }
                   }
                 }
@@ -2335,7 +2341,8 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "additionalProperties": true
                 }
               }
             }
@@ -2560,7 +2567,8 @@
                   },
                   "credential": {
                     "type": "object",
-                    "description": "The browser's PublicKeyCredential, as JSON."
+                    "description": "The browser's PublicKeyCredential, as JSON.",
+                    "additionalProperties": true
                   },
                   "decision": {
                     "type": "string",
@@ -3188,7 +3196,8 @@
           },
           "options": {
             "type": "object",
-            "description": "WebAuthn options for the browser's `navigator.credentials.create` or `.get`."
+            "description": "WebAuthn options for the browser's `navigator.credentials.create` or `.get`.",
+            "additionalProperties": true
           }
         }
       },
@@ -3321,7 +3330,8 @@
           },
           "settings": {
             "type": "object",
-            "description": "Other settings an agent in this role starts with."
+            "description": "Other settings an agent in this role starts with.",
+            "additionalProperties": true
           }
         }
       },
@@ -3571,7 +3581,8 @@
           },
           "input_schema": {
             "type": "object",
-            "description": "The JSON Schema of its arguments, of type object; none given takes any object."
+            "description": "The JSON Schema of its arguments, of type object; none given takes any object.",
+            "additionalProperties": true
           },
           "url": {
             "type": "string",
@@ -4094,7 +4105,8 @@
             "description": "The tool, which is the proposal's kind."
           },
           "arguments": {
-            "type": "object"
+            "type": "object",
+            "additionalProperties": true
           },
           "untrusted": {
             "type": "boolean",
@@ -4205,7 +4217,8 @@
                   "type": "string"
                 },
                 "input_schema": {
-                  "type": "object"
+                  "type": "object",
+                  "additionalProperties": true
                 },
                 "outside": {
                   "type": "boolean",
