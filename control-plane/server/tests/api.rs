@@ -277,8 +277,10 @@ async fn keys_are_made_listed_and_revoked_within_their_scopes() {
             StatusCode::CONFLICT,
         ),
         (
+            // Refused by the framework before the handler, in the API's
+            // form all the same.
             json!({ "name": "x", "scopes": [], "extra": 1 }),
-            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::BAD_REQUEST,
         ),
     ] {
         let resp = http()
@@ -289,6 +291,8 @@ async fn keys_are_made_listed_and_revoked_within_their_scopes() {
             .await
             .unwrap();
         assert_eq!(resp.status(), status, "{body}");
+        let answer: Value = resp.json().await.unwrap();
+        assert!(answer["error"]["code"].is_string(), "{answer}");
     }
 
     let listed: Value = http()
@@ -1269,7 +1273,10 @@ async fn a_run_is_started_followed_and_ended_with_its_exact_cost() {
     let spend = ask_run(&addr, &key, &agent, "spend everything").await;
     let run = wait_run(&addr, &key, &spend, |r| r["status"] == "ended").await;
     assert_eq!(run["outcome"], "budget", "{run}");
-    assert_eq!(run["budget_usd"], 0.75, "the day's $1 less the first run's $0.25");
+    assert_eq!(
+        run["budget_usd"], 0.75,
+        "the day's $1 less the first run's $0.25"
+    );
     assert_eq!(run["cost_usd"], 0.75, "three replies of $0.25");
 
     // The day's money is now spent: the next run is held before it starts.
