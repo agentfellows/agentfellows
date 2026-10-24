@@ -24,11 +24,12 @@ use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use runtime::audit::{self, Actor};
 use runtime::keys::{self, Key};
+use runtime::org::{self, GradeInput, GroupInput, Place, RoleInput};
 use runtime::people::{self, Person};
 use runtime::{Error, schema};
 use serde::Deserialize;
@@ -97,6 +98,14 @@ pub fn router(api: Api) -> Router {
         .route("/v1/passkeys/sign-in/start", post(start_sign_in))
         .route("/v1/passkeys/sign-in/finish", post(finish_sign_in))
         .route("/v1/sign-out", post(sign_out))
+        .route("/v1/grades", get(list_grades).post(create_grade))
+        .route("/v1/grades/{id}", put(replace_grade))
+        .route("/v1/roles", get(list_roles).post(create_role))
+        .route("/v1/roles/{id}", put(replace_role))
+        .route("/v1/groups", get(list_groups).post(create_group))
+        .route("/v1/groups/{id}", put(replace_group))
+        .route("/v1/members", get(list_members).post(add_member))
+        .route("/v1/members/{id}", put(move_member))
         .layer(middleware::from_fn(request_id))
         .with_state(api)
 }
@@ -546,4 +555,174 @@ async fn sign_out(State(api): State<Api>, parts: axum::http::HeaderMap) -> Answe
     people::sign_out(&tx, token).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+// The organisation: grades, roles, groups and members (RFC 0001, step 2).
+// Each change runs in one transaction with the rules over the whole tree;
+// a change that breaks one is refused with every problem it causes.
+
+async fn list_grades(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("org:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let grades = org::grades(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "grades": grades })).into_response())
+}
+
+async fn create_grade(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(input): Json<GradeInput>,
+) -> Answer {
+    caller.needs("org:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let grade = org::put_grade(&tx, &caller.actor(), caller.project_id(), None, input).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(grade)).into_response())
+}
+
+async fn replace_grade(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(input): Json<GradeInput>,
+) -> Answer {
+    caller.needs("org:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let grade = org::put_grade(&tx, &caller.actor(), caller.project_id(), Some(&id), input).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(grade).into_response())
+}
+
+async fn list_roles(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("org:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let roles = org::roles(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "roles": roles })).into_response())
+}
+
+async fn create_role(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(input): Json<RoleInput>,
+) -> Answer {
+    caller.needs("org:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let role = org::put_role(&tx, &caller.actor(), caller.project_id(), None, input).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(role)).into_response())
+}
+
+async fn replace_role(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(input): Json<RoleInput>,
+) -> Answer {
+    caller.needs("org:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let role = org::put_role(&tx, &caller.actor(), caller.project_id(), Some(&id), input).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(role).into_response())
+}
+
+async fn list_groups(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("org:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let groups = org::groups(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "groups": groups })).into_response())
+}
+
+async fn create_group(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(input): Json<GroupInput>,
+) -> Answer {
+    caller.needs("org:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let group = org::put_group(&tx, &caller.actor(), caller.project_id(), None, input).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(group)).into_response())
+}
+
+async fn replace_group(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(input): Json<GroupInput>,
+) -> Answer {
+    caller.needs("org:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let group = org::put_group(&tx, &caller.actor(), caller.project_id(), Some(&id), input).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(group).into_response())
+}
+
+async fn list_members(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("org:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let members = org::members(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "members": members })).into_response())
+}
+
+/// A new member: a person of the project, or an agent, and their place.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewMember {
+    kind: String,
+    #[serde(default)]
+    person_id: Option<String>,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    group_id: Option<String>,
+    #[serde(default)]
+    role_id: Option<String>,
+    #[serde(default)]
+    grade_id: Option<String>,
+    #[serde(default)]
+    manager_id: Option<String>,
+}
+
+async fn add_member(State(api): State<Api>, caller: Caller, Json(req): Json<NewMember>) -> Answer {
+    caller.needs("org:write")?;
+    let place = Place {
+        name: req.name,
+        group_id: req.group_id,
+        role_id: req.role_id,
+        grade_id: req.grade_id,
+        manager_id: req.manager_id,
+    };
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let member = org::add_member(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        &req.kind,
+        req.person_id.as_deref(),
+        place,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(member)).into_response())
+}
+
+async fn move_member(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(place): Json<Place>,
+) -> Answer {
+    caller.needs("org:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let member = org::move_member(&tx, &caller.actor(), caller.project_id(), &id, place).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(member).into_response())
 }

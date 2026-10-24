@@ -8,7 +8,8 @@
 //! profiles agents run on (`profiles`) and the compute tiers that choose
 //! one per task (`tiers`); and the server's own tables (`schema`), with
 //! its projects and API keys (`keys`) and the people who sign in with
-//! passkeys (`people`). More parts follow, each a module.
+//! passkeys (`people`); and the organisation, grades, roles, groups and
+//! members with the rules over its tree (`org`). More parts follow.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -21,6 +22,7 @@ pub mod gojson;
 pub mod guardrails;
 pub mod keys;
 pub mod ledger;
+pub mod org;
 pub mod people;
 pub mod profiles;
 pub mod schema;
