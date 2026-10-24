@@ -30,6 +30,11 @@ pub const SCOPES: &[&str] = &[
     "org:write",
     "agents:read",
     "agents:write",
+    "runs:read",
+    "runs:start",
+    "runs:stop",
+    "holds:read",
+    "holds:write",
 ];
 
 /// What every key starts with, so one found in a log or a repository is

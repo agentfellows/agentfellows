@@ -1,0 +1,519 @@
+//! Runs and holds (RFC 0001, Holds and Runs). A run is one task given to
+//! one agent. It is recorded when it is asked for; pre-flight checks every
+//! hold, in a fixed order, and the first that holds is the run's reason
+//! for not starting, a sentence a person can read. A run that passes waits
+//! as `queued` for its session, which a worker starts; this module never
+//! talks to agent-workspace.
+//!
+//! A hold is data: the kill switch (`stop_all`), an update draining the
+//! project (`draining`), or one group paused (`paused`, its subgroups with
+//! it). Setting the kill switch also ends every run not yet ended, in the
+//! same transaction.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use tokio_postgres::{GenericClient, Transaction};
+
+use crate::Error;
+use crate::agents::{self, Agent};
+use crate::audit::{self, Actor, Entry};
+use crate::ledger;
+use crate::org;
+
+/// Runs an agent may start in a UTC day when neither its settings nor the
+/// project say otherwise.
+pub const DEFAULT_RUNS_PER_DAY: i32 = 20;
+
+/// A hold in force, or once in force.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Hold {
+    pub id: String,
+    pub kind: String,
+    pub group_id: Option<String>,
+    pub reason: String,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub set_at: DateTime<Utc>,
+    pub set_by: Actor,
+}
+
+/// What a caller asks to hold.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NewHold {
+    /// `stop_all`, `draining` or `paused`.
+    pub kind: String,
+    /// The group, for `paused`.
+    #[serde(default)]
+    pub group_id: Option<String>,
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// A run.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Run {
+    pub id: String,
+    pub agent_id: String,
+    pub revision: Option<i32>,
+    pub task: String,
+    /// `queued`, `running` or `ended`.
+    pub status: String,
+    /// When ended: `done`, `error`, `stopped`, `refused` or `breaker`.
+    pub outcome: Option<String>,
+    /// Why it was refused or stopped, in words.
+    pub reason: String,
+    pub budget_usd: f64,
+    pub model: Option<String>,
+    pub profile_id: Option<String>,
+    pub harness: Option<String>,
+    pub session_id: Option<String>,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub started_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub ended_at: Option<DateTime<Utc>>,
+}
+
+const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
+     budget_usd, model, profile_id::text, harness, session_id, created_at, started_at, ended_at";
+
+fn scan_run(r: &tokio_postgres::Row) -> Run {
+    Run {
+        id: r.get(0),
+        agent_id: r.get(1),
+        revision: r.get(2),
+        task: r.get(3),
+        status: r.get(4),
+        outcome: r.get(5),
+        reason: r.get(6),
+        budget_usd: r.get(7),
+        model: r.get(8),
+        profile_id: r.get(9),
+        harness: r.get(10),
+        session_id: r.get(11),
+        created_at: r.get(12),
+        started_at: r.get(13),
+        ended_at: r.get(14),
+    }
+}
+
+const HOLD_COLUMNS: &str = "id::text, kind, group_id::text, reason, set_at, set_by_kind, set_by_id";
+
+fn scan_hold(r: &tokio_postgres::Row) -> Hold {
+    Hold {
+        id: r.get(0),
+        kind: r.get(1),
+        group_id: r.get(2),
+        reason: r.get(3),
+        set_at: r.get(4),
+        set_by: Actor {
+            kind: r.get(5),
+            id: r.get(6),
+        },
+    }
+}
+
+/// The holds in force in a project, oldest first.
+pub async fn holds<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Hold>, Error> {
+    let rows = c
+        .query(
+            &format!(
+                "SELECT {HOLD_COLUMNS} FROM agent_runtime.holds
+                 WHERE project_id = $1::text::uuid AND cleared_at IS NULL ORDER BY set_at, id"
+            ),
+            &[&project_id],
+        )
+        .await?;
+    Ok(rows.iter().map(scan_hold).collect())
+}
+
+/// Sets a hold, recorded as `hold.set`. The kill switch also stops every
+/// run not yet ended, each recorded as `run.stopped`.
+pub async fn set_hold(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    h: NewHold,
+) -> Result<Hold, Error> {
+    match (h.kind.as_str(), &h.group_id) {
+        ("paused", Some(g)) => {
+            let known = org::groups(tx, project_id)
+                .await?
+                .iter()
+                .any(|x| &x.id == g);
+            if !known {
+                return Err(Error::NotFound("group".into()));
+            }
+        }
+        ("paused", None) => return Err(Error::Invalid("pausing needs the group to pause".into())),
+        ("stop_all" | "draining", None) => {}
+        ("stop_all" | "draining", Some(_)) => {
+            return Err(Error::Invalid(format!(
+                "{} holds the whole project, not a group",
+                h.kind
+            )));
+        }
+        _ => {
+            return Err(Error::Invalid(
+                "a hold is stop_all, draining or paused".into(),
+            ));
+        }
+    }
+    lock(tx, project_id).await?;
+    let row = tx
+        .query_one(
+            &format!(
+                "INSERT INTO agent_runtime.holds (project_id, kind, group_id, reason, set_by_kind, set_by_id)
+                 VALUES ($1::text::uuid, $2, $3::text::uuid, $4, $5, $6) RETURNING {HOLD_COLUMNS}"
+            ),
+            &[&project_id, &h.kind, &h.group_id, &h.reason.trim(), &actor.kind, &actor.id],
+        )
+        .await?;
+    let hold = scan_hold(&row);
+    record(
+        tx,
+        project_id,
+        actor,
+        "hold.set",
+        "hold",
+        &hold.id,
+        serde_json::to_value(&h).unwrap_or_default(),
+    )
+    .await?;
+    if hold.kind == "stop_all" {
+        let going = tx
+            .query(
+                "SELECT id::text FROM agent_runtime.runs WHERE project_id = $1::text::uuid AND status <> 'ended'",
+                &[&project_id],
+            )
+            .await?;
+        for row in going {
+            let id: String = row.get(0);
+            end(
+                tx,
+                actor,
+                project_id,
+                &id,
+                "stopped",
+                "the kill switch was set",
+            )
+            .await?;
+        }
+    }
+    Ok(hold)
+}
+
+/// Clears a hold, recorded as `hold.cleared`.
+pub async fn clear_hold(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+) -> Result<(), Error> {
+    lock(tx, project_id).await?;
+    let n = tx
+        .execute(
+            "UPDATE agent_runtime.holds SET cleared_at = now()
+             WHERE project_id = $1::text::uuid AND id::text = $2 AND cleared_at IS NULL",
+            &[&project_id, &id],
+        )
+        .await?;
+    if n == 0 {
+        return Err(Error::NotFound("hold in force".into()));
+    }
+    record(
+        tx,
+        project_id,
+        actor,
+        "hold.cleared",
+        "hold",
+        id,
+        serde_json::json!({}),
+    )
+    .await
+}
+
+/// Takes the project's runs lock: a hold set and a run started never pass
+/// each other.
+async fn lock(tx: &Transaction<'_>, project_id: &str) -> Result<(), Error> {
+    tx.execute(
+        "SELECT pg_advisory_xact_lock(hashtext('runs:' || $1::text))",
+        &[&project_id],
+    )
+    .await?;
+    Ok(())
+}
+
+async fn record(
+    tx: &Transaction<'_>,
+    project_id: &str,
+    actor: &Actor,
+    action: &str,
+    kind: &str,
+    id: &str,
+    data: serde_json::Value,
+) -> Result<(), Error> {
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: action.into(),
+            target_kind: kind.into(),
+            target_id: id.into(),
+            data: audit::data(&data),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Every hold on a run of `agent`, in a fixed order; the first is the
+/// answer. `Ok(None)`: nothing holds it.
+pub async fn preflight<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    agent: &Agent,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, Error> {
+    let name = &agent.member.place.name;
+    let in_force = holds(c, project_id).await?;
+    if in_force.iter().any(|h| h.kind == "stop_all") {
+        return Ok(Some(
+            "the kill switch is on: no run starts until it is cleared".into(),
+        ));
+    }
+    if in_force.iter().any(|h| h.kind == "draining") {
+        return Ok(Some(
+            "the project is updating: runs start again when it ends".into(),
+        ));
+    }
+    if let Some(group) = &agent.member.place.group_id {
+        let groups = org::groups(c, project_id).await?;
+        // The agent's group and every group above it.
+        let mut at = Some(group.clone());
+        while let Some(g) = at {
+            if in_force
+                .iter()
+                .any(|h| h.kind == "paused" && h.group_id.as_deref() == Some(&g))
+            {
+                let gname = groups
+                    .iter()
+                    .find(|x| x.id == g)
+                    .map(|x| x.input.name.clone())
+                    .unwrap_or_default();
+                return Ok(Some(format!(
+                    "{gname} is paused: {name} starts no run until it is resumed"
+                )));
+            }
+            at = groups
+                .iter()
+                .find(|x| x.id == g)
+                .and_then(|x| x.input.parent_id.clone());
+        }
+    }
+    let limit = if agent.settings.runs_per_day > 0 {
+        agent.settings.runs_per_day
+    } else {
+        DEFAULT_RUNS_PER_DAY
+    };
+    let started: i64 = c
+        .query_one(
+            "SELECT count(*) FROM agent_runtime.runs
+             WHERE member_id::text = $1 AND created_at >= $2 AND outcome IS DISTINCT FROM 'refused'",
+            &[&agent.member.id, &ledger::start_of_day(now)],
+        )
+        .await?
+        .get(0);
+    if started >= limit as i64 {
+        return Ok(Some(format!(
+            "{name} has started its {limit} runs for today"
+        )));
+    }
+    let spent = ledger::spent_today(c, &agent.member.id, now).await?;
+    if spent >= agent.settings.daily_budget_usd {
+        return Ok(Some(format!(
+            "{name} has spent its ${} for today",
+            agent.settings.daily_budget_usd
+        )));
+    }
+    // The settings again, as the grade and project are now: a grade
+    // lowered since the settings were saved holds the run.
+    let mut current = agent.settings.clone();
+    if let Err(e) = agents::check_settings(c, project_id, &agent.member, &mut current).await {
+        let why = e.to_string();
+        let why = why.strip_prefix("invalid: ").unwrap_or(&why);
+        return Ok(Some(format!(
+            "{name}'s settings are no longer allowed: {why}"
+        )));
+    }
+    Ok(None)
+}
+
+/// Asks for a run: records it, checks every hold, and leaves it `queued`
+/// for its session, or ends it as `refused` with the reason. Recorded as
+/// `run.requested`, and `run.refused` when held.
+pub async fn request(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    agent_id: &str,
+    task: &str,
+) -> Result<Run, Error> {
+    let task = task.trim();
+    if task.is_empty() || task.chars().count() > 20_000 {
+        return Err(Error::Invalid("a task is 1 to 20,000 characters".into()));
+    }
+    lock(tx, project_id).await?;
+    let agent = agents::get(tx, project_id, agent_id).await?;
+    // Checked before the run is written, so it does not count against
+    // its own day.
+    let held = preflight(tx, project_id, &agent, Utc::now()).await?;
+    let (model, profile_id, harness) = model_of(tx, project_id, &agent).await?;
+    let row = tx
+        .query_one(
+            &format!(
+                "INSERT INTO agent_runtime.runs (project_id, member_id, revision, task, status, budget_usd,
+                     model, profile_id, harness, created_by_kind, created_by_id)
+                 VALUES ($1::text::uuid, $2::text::uuid, $3, $4, 'queued', $5, $6, $7::text::uuid, $8, $9, $10)
+                 RETURNING {RUN_COLUMNS}"
+            ),
+            &[
+                &project_id,
+                &agent_id,
+                &agent.revision,
+                &task,
+                &agent.settings.daily_budget_usd,
+                &model,
+                &profile_id,
+                &harness,
+                &actor.kind,
+                &actor.id,
+            ],
+        )
+        .await?;
+    let run = scan_run(&row);
+    record(
+        tx,
+        project_id,
+        actor,
+        "run.requested",
+        "run",
+        &run.id,
+        serde_json::json!({ "agent_id": agent_id, "revision": agent.revision }),
+    )
+    .await?;
+    match held {
+        None => Ok(run),
+        Some(why) => end(tx, actor, project_id, &run.id, "refused", &why).await,
+    }
+}
+
+/// The model, profile and harness a run uses: its tier's, or its own.
+async fn model_of<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    agent: &Agent,
+) -> Result<(Option<String>, Option<String>, String), Error> {
+    let s = &agent.settings;
+    match s.tier {
+        Some(t) => {
+            let row = c
+                .query_opt(
+                    "SELECT model, profile_id::text, harness FROM agent_runtime.compute_tiers
+                     WHERE company_id = $1::text::uuid AND tier = $2",
+                    &[&project_id, &t],
+                )
+                .await?;
+            Ok(match row {
+                Some(r) => (Some(r.get(0)), Some(r.get(1)), r.get(2)),
+                None => (None, None, s.harness.clone()),
+            })
+        }
+        None => Ok((s.model.clone(), s.profile_id.clone(), s.harness.clone())),
+    }
+}
+
+/// Ends a run not yet ended with an outcome and its reason, recorded as
+/// `run.<outcome>`. A run already ended is left as it is.
+pub async fn end(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+    outcome: &str,
+    reason: &str,
+) -> Result<Run, Error> {
+    let row = tx
+        .query_opt(
+            &format!(
+                "UPDATE agent_runtime.runs SET status = 'ended', outcome = $3, reason = $4, ended_at = now()
+                 WHERE project_id = $1::text::uuid AND id::text = $2 AND status <> 'ended'
+                 RETURNING {RUN_COLUMNS}"
+            ),
+            &[&project_id, &id, &outcome, &reason],
+        )
+        .await?;
+    match row {
+        Some(r) => {
+            let run = scan_run(&r);
+            record(
+                tx,
+                project_id,
+                actor,
+                &format!("run.{outcome}"),
+                "run",
+                id,
+                serde_json::json!({ "reason": reason }),
+            )
+            .await?;
+            Ok(run)
+        }
+        None => get(tx, project_id, id).await,
+    }
+}
+
+/// Stops one run, leaving its agent as it is.
+pub async fn stop(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+) -> Result<Run, Error> {
+    get(tx, project_id, id).await?;
+    let who = format!("stopped by {}:{}", actor.kind, actor.id);
+    end(tx, actor, project_id, id, "stopped", &who).await
+}
+
+/// One run.
+pub async fn get<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<Run, Error> {
+    let row = c
+        .query_opt(
+            &format!("SELECT {RUN_COLUMNS} FROM agent_runtime.runs WHERE project_id = $1::text::uuid AND id::text = $2"),
+            &[&project_id, &id],
+        )
+        .await?
+        .ok_or_else(|| Error::NotFound("run".into()))?;
+    Ok(scan_run(&row))
+}
+
+/// A project's runs, newest first, for one agent when given.
+pub async fn list<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    agent_id: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Run>, Error> {
+    let rows = c
+        .query(
+            &format!(
+                "SELECT {RUN_COLUMNS} FROM agent_runtime.runs
+                 WHERE project_id = $1::text::uuid AND ($2::text IS NULL OR member_id::text = $2)
+                 ORDER BY created_at DESC, id LIMIT $3"
+            ),
+            &[&project_id, &agent_id, &limit],
+        )
+        .await?;
+    Ok(rows.iter().map(scan_run).collect())
+}

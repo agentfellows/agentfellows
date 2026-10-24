@@ -99,7 +99,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 38);
+    assert_eq!(operations, 45);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -982,4 +982,110 @@ async fn a_retried_create_is_done_once() {
         .unwrap();
     assert_eq!(replayed, 5, "one retry and four racers: {metrics}");
     assert!(metrics.contains("# TYPE fella_requests_total counter"));
+}
+
+/// Step 3's start, through the API: a run asked for is queued, the kill
+/// switch stops it and refuses the next with its sentence, and clearing it
+/// lets runs start again.
+#[tokio::test]
+async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
+    let (addr, key) = start().await;
+    let send = |method: reqwest::Method, path: &str, body: Value| {
+        http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send()
+    };
+    let post = reqwest::Method::POST;
+    let profile: Value = send(
+        post.clone(),
+        "/v1/profiles",
+        json!({ "name": "Local", "kind": "compatible", "service_url": "http://127.0.0.1:7171", "key_env": "AW_LOCAL_KEY" }),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let agent: Value = send(
+        post.clone(),
+        "/v1/members",
+        json!({ "kind": "agent", "name": "Ben" }),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let id = agent["id"].as_str().unwrap();
+    let revised = send(
+        reqwest::Method::PUT,
+        &format!("/v1/agents/{id}/settings"),
+        json!({ "instructions": "Draft posts.", "profile_id": profile["id"], "model": "qwen2.5:7b", "daily_budget_usd": 1 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+
+    let ask = || async {
+        let r = http()
+            .post(format!("{addr}/v1/runs"))
+            .bearer_auth(&key)
+            .json(&json!({ "agent_id": id, "task": "Draft a post." }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::CREATED);
+        r.json::<Value>().await.unwrap()
+    };
+    let queued = ask().await;
+    assert_eq!(queued["status"], "queued");
+
+    let kill: Value = send(
+        post.clone(),
+        "/v1/holds",
+        json!({ "kind": "stop_all", "reason": "checking something" }),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let stopped: Value = http()
+        .get(format!("{addr}/v1/runs/{}", queued["id"].as_str().unwrap()))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stopped["outcome"], "stopped");
+    let refused = ask().await;
+    assert_eq!(refused["outcome"], "refused");
+    assert!(refused["reason"].as_str().unwrap().contains("kill switch"));
+
+    let cleared = http()
+        .delete(format!("{addr}/v1/holds/{}", kill["id"].as_str().unwrap()))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cleared.status(), StatusCode::NO_CONTENT);
+    assert_eq!(ask().await["status"], "queued");
+
+    let metrics = http()
+        .get(format!("{addr}/v1/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        metrics.contains("fella_runs_requested_total 3"),
+        "{metrics}"
+    );
+    assert!(metrics.contains("fella_runs_refused_total 1"), "{metrics}");
 }

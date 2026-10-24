@@ -98,8 +98,9 @@ fn host_ok(h: &str) -> bool {
 }
 
 /// Fills defaults and lists every problem with settings, against the
-/// project's records and the member's grade.
-async fn check<C: GenericClient>(
+/// project's records and the member's grade as they are now. Pre-flight
+/// asks it again before a run, so a grade lowered since holds the run.
+pub async fn check_settings<C: GenericClient>(
     c: &C,
     project_id: &str,
     member: &Member,
@@ -280,7 +281,7 @@ pub async fn revise(
         &[&member_id],
     )
     .await?;
-    check(tx, project_id, &member, &mut settings).await?;
+    check_settings(tx, project_id, &member, &mut settings).await?;
     let stored = serde_json::to_value(&settings).map_err(|e| Error::Invalid(e.to_string()))?;
     let row = tx
         .query_one(

@@ -10,7 +10,8 @@
 //! its projects and API keys (`keys`) and the people who sign in with
 //! passkeys (`people`); and the organisation, grades, roles, groups and
 //! members with the rules over its tree (`org`); and agents' versioned
-//! settings with the project's tool catalog (`agents`). More parts follow.
+//! settings with the project's tool catalog (`agents`); and runs, with
+//! the holds pre-flight checks (`runs`). More parts follow.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -28,6 +29,7 @@ pub mod ledger;
 pub mod org;
 pub mod people;
 pub mod profiles;
+pub mod runs;
 pub mod schema;
 pub mod secrets;
 pub mod tiers;
