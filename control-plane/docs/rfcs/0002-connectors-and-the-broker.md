@@ -62,7 +62,7 @@ On a Mac this is also what keeps the Keychain's question to one program: the per
 
 ## What is built first
 
-`web.search` through Brave, which the demo app uses: its manifest, the broker with perform, put, check and remove, grants for runs, and the catalog's connector tools. Bluesky (search, post with approval) and GitHub follow with their manifests, each a small change once the contract exists.
+`web.search` through Brave, which the demo app uses: its manifest, the broker with perform, put, check and remove, grants for runs, and the catalog's connector tools. Bluesky (search, post with approval) and GitHub follow with their manifests, each a small change once the contract exists. Built on 2026-10-24: `web.fetch`, DeepSeek as a second engine of `web.search` (a connector may take any one of its keys), and Bluesky's search and posting, with settings that are not secrets, the account's handle and server, as part of a manifest. GitHub is still to come.
 
 **Exit:** an agent calls `web.search` through the gateway; the broker answers with the key read from its store; `fella-server` never holds a store that can read; a run's grants are revoked when it ends; a person's session puts the key and an API key cannot.
 
