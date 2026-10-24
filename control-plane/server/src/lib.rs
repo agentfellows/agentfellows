@@ -6,17 +6,24 @@
 //! Every request but `/v1/health` and the description presents a key as
 //! `Authorization: Bearer af_...`. The key decides the project and what may
 //! be done; a change made with it is recorded in the audit chain as that
-//! key.
+//! key, in the same transaction.
+//!
+//! Every answer carries an `X-Request-Id`, the client's own when it sent a
+//! sensible one, and every request is one JSON line on standard output
+//! with that id, so one request can be followed through the log.
 
-use axum::extract::{FromRequestParts, Path, Query, State};
-use axum::http::StatusCode;
+use std::time::Instant;
+
+use axum::extract::{FromRequestParts, Path, Query, Request, State};
 use axum::http::request::Parts;
+use axum::http::{HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use runtime::audit::{self, Actor};
-use runtime::keys::{Key, Store};
+use runtime::keys::{self, Key};
 use runtime::{Error, schema};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,15 +35,19 @@ pub const OPENAPI: &str = include_str!("../openapi.json");
 #[derive(Clone)]
 pub struct Api {
     pub pool: Pool,
-    pub keys: Store,
 }
 
 impl Api {
-    pub fn new(pool: Pool) -> Api {
-        Api {
-            keys: Store::new(pool.clone()),
-            pool,
-        }
+    /// The server's state on `pool`, after checking its connections find
+    /// the server's own audit table: a wrong setting stops here, before an
+    /// event is written anywhere else.
+    pub async fn new(pool: Pool) -> Result<Api, String> {
+        let conn = pool.get().await.map_err(|e| format!("database: {e}"))?;
+        schema::check_search_path(&**conn)
+            .await
+            .map_err(|e| e.to_string())?;
+        drop(conn);
+        Ok(Api { pool })
     }
 }
 
@@ -69,7 +80,72 @@ pub fn router(api: Api) -> Router {
         .route("/v1/keys/{id}", delete(revoke_key))
         .route("/v1/audit", get(list_audit))
         .route("/v1/audit/verify", get(verify_audit))
+        .layer(middleware::from_fn(request_id))
         .with_state(api)
+}
+
+/// The id a request is known by: the client's `X-Request-Id` when it is up
+/// to 64 letters, digits, `-` and `_`, otherwise a new one.
+fn request_id_of(req: &Request) -> String {
+    let given = req
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| {
+            !v.is_empty()
+                && v.len() <= 64
+                && v.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        });
+    match given {
+        Some(id) => id.to_string(),
+        None => {
+            let mut bytes = [0u8; 12];
+            // An id that only has to be unlikely to repeat: on the rare
+            // failure of the system's randomness, the time serves.
+            if getrandom::fill(&mut bytes).is_err() {
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                bytes.copy_from_slice(&nanos.to_le_bytes()[..12]);
+            }
+            format!("req_{}", audit::hex(&bytes))
+        }
+    }
+}
+
+/// Gives every request an id, answers with it, and logs one JSON line per
+/// request. A middleware is a function axum runs around every handler;
+/// `next.run` is the handler.
+async fn request_id(mut req: Request, next: Next) -> Response {
+    let id = request_id_of(&req);
+    let method = req.method().to_string();
+    let path = req.uri().path().to_string();
+    req.extensions_mut().insert(RequestId(id.clone()));
+    let started = Instant::now();
+    let mut resp = next.run(req).await;
+    if let Ok(value) = HeaderValue::from_str(&id) {
+        resp.headers_mut().insert("x-request-id", value);
+    }
+    let line = json!({
+        "time": runtime::gojson::time(&chrono_now()),
+        "request_id": id,
+        "method": method,
+        "path": path,
+        "status": resp.status().as_u16(),
+        "ms": started.elapsed().as_millis() as u64,
+    });
+    println!("{line}");
+    resp
+}
+
+/// The request's id, for handlers and errors that log.
+#[derive(Clone)]
+pub struct RequestId(pub String);
+
+fn chrono_now() -> chrono::DateTime<chrono::Utc> {
+    chrono::Utc::now()
 }
 
 /// An error as the API answers it: a status, a code a program can match,
@@ -162,7 +238,8 @@ impl FromRequestParts<Api> for Caller {
         let secret = header
             .strip_prefix("Bearer ")
             .ok_or_else(|| unauthenticated("the Authorization header is Bearer and a key"))?;
-        match api.keys.verify(secret.trim()).await? {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        match keys::verify(&**conn, secret.trim()).await? {
             Some(key) => Ok(Caller(key)),
             None => Err(unauthenticated("this key is not valid, or was revoked")),
         }
@@ -183,19 +260,15 @@ async fn openapi() -> Response {
 
 async fn project(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("project:read")?;
-    let project = api
-        .keys
-        .projects()
-        .await?
-        .into_iter()
-        .find(|p| p.id == caller.0.project_id)
-        .ok_or(Error::NotFound("project".into()))?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let project = keys::project(&**conn, &caller.0.project_id).await?;
     Ok(Json(project).into_response())
 }
 
 async fn list_keys(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("keys:read")?;
-    let keys = api.keys.keys(&caller.0.project_id).await?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let keys = keys::keys(&**conn, &caller.0.project_id).await?;
     Ok(Json(json!({ "keys": keys })).into_response())
 }
 
@@ -216,25 +289,27 @@ async fn create_key(
     for s in &req.scopes {
         caller.needs(s)?;
     }
-    let made = api
-        .keys
-        .create_key(
-            &caller.actor(),
-            &caller.0.project_id,
-            &req.name,
-            &req.scopes,
-        )
-        .await?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let made = keys::create_key(
+        &tx,
+        &caller.actor(),
+        &caller.0.project_id,
+        &req.name,
+        &req.scopes,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
     let body = json!({ "key": made.key, "secret": made.secret });
     Ok((StatusCode::CREATED, Json(body)).into_response())
 }
 
 async fn revoke_key(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     caller.needs("keys:write")?;
-    let key = api
-        .keys
-        .revoke(&caller.actor(), &caller.0.project_id, &id)
-        .await?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let key = keys::revoke(&tx, &caller.actor(), &caller.0.project_id, &id).await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(key).into_response())
 }
 

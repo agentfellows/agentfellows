@@ -123,7 +123,9 @@ version = "0.0.0"
 dependencies = [
  "agentfellows-control-plane",
  "axum",
+ "chrono",
  "deadpool-postgres",
+ "getrandom 0.3.4",
  "reqwest",
  "serde",
  "serde_json",

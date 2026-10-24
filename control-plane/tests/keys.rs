@@ -1,13 +1,14 @@
 //! The server's own schema, projects and API keys: installed by the rules
 //! of ADR 0001, keys shown once and kept only as hashes, scopes checked,
-//! revoking at once, every change in the project's audit chain.
+//! revoking at once, every change in the project's audit chain, and each
+//! change inside the caller's transaction.
 
 mod common;
 
 use agentfellows_control_plane::audit::{self, Actor};
-use agentfellows_control_plane::keys::Store;
+use agentfellows_control_plane::keys;
 use agentfellows_control_plane::{Error, schema};
-use common::{connect, fresh_runtime_db, pool, server_url};
+use common::{connect, fresh_runtime_db, server_url};
 
 fn scopes(s: &[&str]) -> Vec<String> {
     s.iter().map(|s| s.to_string()).collect()
@@ -16,59 +17,61 @@ fn scopes(s: &[&str]) -> Vec<String> {
 #[tokio::test]
 async fn a_key_is_shown_once_and_kept_only_as_a_hash() {
     let url = fresh_runtime_db().await;
-    let store = Store::new(pool(&url));
+    let mut c = connect(&url).await;
     let owner = Actor::owner();
-    let project = store
-        .create_project(&owner, " Marketing desk ")
+    let tx = c.transaction().await.unwrap();
+    let project = keys::create_project(&tx, &owner, " Marketing desk ")
         .await
         .unwrap();
+    let made = keys::create_key(
+        &tx,
+        &owner,
+        &project.id,
+        "demo app",
+        &scopes(&["project:read", "audit:read"]),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     assert_eq!(project.name, "Marketing desk");
-    assert_eq!(store.projects().await.unwrap(), vec![project.clone()]);
-
-    let made = store
-        .create_key(
-            &owner,
-            &project.id,
-            "demo app",
-            &scopes(&["project:read", "audit:read"]),
-        )
-        .await
-        .unwrap();
+    assert_eq!(keys::projects(&c).await.unwrap(), vec![project.clone()]);
     assert!(made.secret.starts_with("af_") && made.secret.len() == 3 + 64);
     assert!(made.secret.starts_with(&made.key.prefix));
+    assert!(
+        !format!("{made:?}").contains(&made.secret),
+        "debug output hides it"
+    );
 
-    let found = store.verify(&made.secret).await.unwrap().unwrap();
+    let found = keys::verify(&c, &made.secret).await.unwrap().unwrap();
     assert_eq!(found.id, made.key.id);
     assert!(found.allows("audit:read") && !found.allows("keys:write"));
-    assert_eq!(store.verify("af_not-a-key").await.unwrap(), None);
-    assert_eq!(store.verify("sk-other").await.unwrap(), None);
+    assert_eq!(keys::verify(&c, "af_not-a-key").await.unwrap(), None);
+    assert_eq!(keys::verify(&c, "sk-other").await.unwrap(), None);
 
     // The secret is nowhere in the database.
-    let c = connect(&url).await;
     let tail: &str = &made.secret[3..];
     let rows = c
         .query(
-            "SELECT count(*) FROM api_keys WHERE position($1 in prefix || encode(hash, 'hex')) > 0",
+            "SELECT count(*) FROM agent_runtime.api_keys WHERE position($1 in prefix || encode(hash, 'hex')) > 0",
             &[&tail],
         )
         .await
         .unwrap();
     assert_eq!(rows[0].get::<_, i64>(0), 0);
 
-    let revoked = store
-        .revoke(&owner, &project.id, &made.key.id)
-        .await
-        .unwrap();
-    assert!(revoked.revoked_at.is_some());
+    for _ in 0..2 {
+        let tx = c.transaction().await.unwrap();
+        let revoked = keys::revoke(&tx, &owner, &project.id, &made.key.id)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(revoked.revoked_at.is_some());
+    }
     assert_eq!(
-        store.verify(&made.secret).await.unwrap(),
+        keys::verify(&c, &made.secret).await.unwrap(),
         None,
         "revoked at once"
     );
-    store
-        .revoke(&owner, &project.id, &made.key.id)
-        .await
-        .unwrap();
 
     let actions: Vec<String> = audit::list(&c, &project.id, 0, 10)
         .await
@@ -89,42 +92,85 @@ async fn a_key_is_shown_once_and_kept_only_as_a_hash() {
 }
 
 #[tokio::test]
+async fn a_project_and_its_key_are_made_together_or_not_at_all() {
+    let url = fresh_runtime_db().await;
+    let mut c = connect(&url).await;
+    let tx = c.transaction().await.unwrap();
+    keys::create_project(&tx, &Actor::owner(), "Desk")
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert!(keys::projects(&c).await.unwrap().is_empty());
+    let events: i64 = c
+        .query_one("SELECT count(*) FROM agent_runtime.audit_events", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(events, 0, "the audit event went with it");
+}
+
+#[tokio::test]
 async fn a_key_needs_known_scopes_and_its_own_name() {
     let url = fresh_runtime_db().await;
-    let store = Store::new(pool(&url));
+    let mut c = connect(&url).await;
     let owner = Actor::owner();
-    let project = store.create_project(&owner, "Desk").await.unwrap();
+    let tx = c.transaction().await.unwrap();
+    let project = keys::create_project(&tx, &owner, "Desk").await.unwrap();
     for (name, s) in [
         ("a", scopes(&[])),
         ("b", scopes(&["runs:everything"])),
         (" ", scopes(&["project:read"])),
     ] {
-        let err = store
-            .create_key(&owner, &project.id, name, &s)
+        let err = keys::create_key(&tx, &owner, &project.id, name, &s)
             .await
             .unwrap_err();
         assert!(matches!(err, Error::Invalid(_)), "{err}");
     }
-    store
-        .create_key(&owner, &project.id, "demo", &scopes(&["project:read"]))
+    keys::create_key(&tx, &owner, &project.id, "demo", &scopes(&["project:read"]))
         .await
         .unwrap();
-    let again = store
-        .create_key(&owner, &project.id, "Demo", &scopes(&["project:read"]))
+    let again = keys::create_key(&tx, &owner, &project.id, "Demo", &scopes(&["project:read"]))
         .await
         .unwrap_err();
     assert!(matches!(again, Error::Exists(_)), "{again}");
-    let elsewhere = store
-        .create_key(
-            &owner,
-            "0196f6a2-0000-7000-8000-0000000000ff",
-            "x",
-            &scopes(&["project:read"]),
-        )
-        .await
-        .unwrap_err();
+    let elsewhere = keys::create_key(
+        &tx,
+        &owner,
+        "0196f6a2-0000-7000-8000-0000000000ff",
+        "x",
+        &scopes(&["project:read"]),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(elsewhere, Error::NotFound(_)), "{elsewhere}");
-    assert_eq!(store.keys(&project.id).await.unwrap().len(), 1);
+    // Each refusal left the transaction usable.
+    tx.commit().await.unwrap();
+    assert_eq!(keys::keys(&c, &project.id).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_wrong_search_path_is_refused() {
+    let url = fresh_runtime_db().await;
+    schema::check_search_path(&connect(&url).await)
+        .await
+        .unwrap();
+    let base = url.split('?').next().unwrap().to_string();
+    let plain = connect(&base).await;
+    let err = schema::check_search_path(&plain).await.unwrap_err();
+    assert!(
+        err.to_string().contains("search_path=agent_runtime"),
+        "{err}"
+    );
+    plain
+        .batch_execute("CREATE TABLE public.audit_events (x int)")
+        .await
+        .unwrap();
+    let err = schema::check_search_path(&plain).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("audit_events is public.audit_events"),
+        "{err}"
+    );
 }
 
 #[tokio::test]
@@ -197,16 +243,20 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
         ))
         .await
         .unwrap();
-    let store = Store::new(pool(&url));
-    let project = store.create_project(&Actor::owner(), "Desk").await.unwrap();
+    let mut c = connect(&url).await;
+    let tx = c.transaction().await.unwrap();
+    let project = keys::create_project(&tx, &Actor::owner(), "Desk")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 
     let app_url = url.replacen("postgres:postgres@", &format!("{role}:app@"), 1);
-    let app = connect(&app_url).await;
+    let mut app = connect(&app_url).await;
     for sql in [
-        "DELETE FROM api_keys",
-        "UPDATE audit_events SET action = 'x'",
-        "DELETE FROM projects",
-        "UPDATE api_keys SET scopes = '{keys:write}'",
+        "DELETE FROM agent_runtime.api_keys",
+        "UPDATE agent_runtime.audit_events SET action = 'x'",
+        "DELETE FROM agent_runtime.projects",
+        "UPDATE agent_runtime.api_keys SET scopes = '{keys:write}'",
     ] {
         let err = app.batch_execute(sql).await.expect_err(sql);
         assert_eq!(
@@ -216,13 +266,15 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
         );
     }
     // What it may do, it can.
-    Store::new(pool(&app_url))
-        .create_key(
-            &Actor::owner(),
-            &project.id,
-            "demo",
-            &scopes(&["project:read"]),
-        )
-        .await
-        .unwrap();
+    let tx = app.transaction().await.unwrap();
+    keys::create_key(
+        &tx,
+        &Actor::owner(),
+        &project.id,
+        "demo",
+        &scopes(&["project:read"]),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }

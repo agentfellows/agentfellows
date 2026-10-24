@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use agentfellows_server::{Api, pool, router};
 use runtime::audit::Actor;
-use runtime::keys::SCOPES;
+use runtime::keys::{self, SCOPES};
 use runtime::schema;
 
 #[tokio::main]
@@ -68,10 +68,13 @@ async fn migrate() -> Result<(), String> {
 }
 
 async fn init(name: &str) -> Result<(), String> {
-    let api = Api::new(pool(&database_url()?)?);
-    if !api
-        .keys
-        .projects()
+    let api = Api::new(pool(&database_url()?)?).await?;
+    let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
+    let tx = conn
+        .transaction()
+        .await
+        .map_err(|e| format!("database: {e}"))?;
+    if !keys::projects(&*tx)
         .await
         .map_err(|e| e.to_string())?
         .is_empty()
@@ -82,17 +85,15 @@ async fn init(name: &str) -> Result<(), String> {
         kind: "system".into(),
         id: "fella-server init".into(),
     };
-    let project = api
-        .keys
-        .create_project(&actor, name)
+    // The project and its first key together, or neither.
+    let project = keys::create_project(&tx, &actor, name)
         .await
         .map_err(|e| e.to_string())?;
     let scopes: Vec<String> = SCOPES.iter().map(|s| s.to_string()).collect();
-    let made = api
-        .keys
-        .create_key(&actor, &project.id, "first key", &scopes)
+    let made = keys::create_key(&tx, &actor, &project.id, "first key", &scopes)
         .await
         .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| format!("database: {e}"))?;
     println!("project {} ({})", project.name, project.id);
     println!("its first key, shown only now; keep it in your secret store:");
     println!("{}", made.secret);
@@ -100,7 +101,7 @@ async fn init(name: &str) -> Result<(), String> {
 }
 
 async fn serve() -> Result<(), String> {
-    let api = Api::new(pool(&database_url()?)?);
+    let api = Api::new(pool(&database_url()?)?).await?;
     let listen = var("FELLA_LISTEN").unwrap_or("127.0.0.1:7080".into());
     let listener = tokio::net::TcpListener::bind(&listen)
         .await

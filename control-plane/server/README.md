@@ -28,6 +28,8 @@ curl -H "Authorization: Bearer $AF_KEY" http://127.0.0.1:7080/v1/audit/verify
 - **Keys:** `af_` and 64 hex digits, sent as `Authorization: Bearer`. Only a hash is kept; a key is shown once, when it is made. Each carries scopes (`project:read`, `keys:read`, `keys:write`, `audit:read`), and a key can only give a new key scopes it holds itself.
 - **Errors:** `{"error": {"code": "...", "message": "..."}}`, the code one of `invalid`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `internal`.
 - **The audit chain:** every change is recorded as the key that made it (`"actor": {"kind": "key", "id": ...}`); `GET /v1/audit` pages it newest first, `GET /v1/audit/verify` recomputes it.
+- **Request ids:** every answer carries `X-Request-Id`, the client's own when it is up to 64 letters, digits, `-` and `_`, otherwise a new `req_...`; every request is one JSON line on standard output with it, its method, path, status and time.
+- **A wrong database setting stops it:** the server connects with `search_path=agent_runtime` and refuses to start unless its audit table is `agent_runtime.audit_events`.
 - **Compatibility:** `/v1` only gains fields and endpoints.
 
 ## Developing
