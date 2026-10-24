@@ -126,6 +126,10 @@ fn read_only(store: &SecretStore) -> agent_coffer::Error {
 impl Store for SecretStore {
     async fn read(&self, name: &str) -> Result<Secret, agent_coffer::Error> {
         match self {
+            // No file yet is no secrets yet, as for `names`.
+            SecretStore::File(f) if !f.path().exists() => {
+                Err(agent_coffer::Error::NotFound(name.to_string()))
+            }
             SecretStore::File(f) => f.read(name).await,
             SecretStore::Google(g) => g.read(name).await,
             #[cfg(target_os = "macos")]
@@ -180,6 +184,10 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let store = SecretStore::file(&path);
         assert!(store.names().await.unwrap().is_empty(), "no file, no names");
+        assert!(matches!(
+            store.read("a_key").await,
+            Err(agent_coffer::Error::NotFound(_))
+        ));
         assert!(store.writable());
         store
             .put("a_key", &Secret::new("value".to_string()))
