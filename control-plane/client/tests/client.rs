@@ -11,10 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use agentfellows_client::{
     Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput, GroupInput,
     MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewBudget, NewEventEndpoint, NewHold,
-    NewMember, NewMemoryRecord, NewRun, NewSchedule, NewWake, OPERATIONS, Outcome, PastLedgerEntry,
-    PastMemoryRecord, PastRun, PastToolCall, Period, Place, Profile, ProposalStatus, RoleInput,
-    RunStatus, RunsQuery, Scope, Settings, ShareTo, StepOutcome, Stuck, Target, Tier, Tool, Trust,
-    webhook,
+    NewMember, NewMemoryRecord, NewNotice, NewRun, NewSchedule, NewWake, NoticeSettings,
+    OPERATIONS, Outcome, PastLedgerEntry, PastMemoryRecord, PastRun, PastToolCall, Period, Place,
+    Profile, ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo,
+    StepOutcome, Stuck, Target, Tier, Tool, Trust, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -879,6 +879,62 @@ async fn every_method_reads_its_answer() {
         "forbidden"
     );
     assert_eq!(code(as_rosa.mark_notice_seen(999_999).await), "not_found");
+
+    // The application's own notices (RFC 0007).
+    let told = fella
+        .send_notice(
+            &NewNotice::new("budget.near", Severity::Action, "90% of the month")
+                .body("Runs stop at the cap.")
+                .link("/budget")
+                .key("budget:oct")
+                .to(&joined.person.id),
+        )
+        .await
+        .unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(
+        code(
+            fella
+                .send_notice(&NewNotice::new("escalation.x", Severity::Info, "no"))
+                .await
+        ),
+        "invalid"
+    );
+    let mine = as_rosa.notices(None, Some(10)).await.unwrap();
+    assert_eq!((mine.unacknowledged, mine.urgent), (1, 0));
+    assert_eq!(
+        (
+            mine.notices[0].id,
+            mine.notices[0].severity,
+            mine.notices[0].link.as_deref()
+        ),
+        (told[0], Severity::Action, Some("/budget"))
+    );
+    assert_eq!(mine.notices[0].acknowledged_at, None);
+    assert_eq!(fella.acknowledge_notices("budget:oct").await.unwrap(), 1);
+    let cleared = as_rosa.notices(Some(told[0] + 1), None).await.unwrap();
+    assert_eq!(cleared.unacknowledged, 0);
+    assert!(cleared.notices[0].acknowledged_at.is_some());
+    assert_eq!(code(fella.notices(None, None).await), "forbidden");
+    let settings = NoticeSettings {
+        time_zone: "Europe/London".into(),
+        quiet_from: Some("22:00".into()),
+        quiet_to: Some("07:00".into()),
+        digest_at: "09:00".into(),
+    };
+    assert_eq!(
+        as_rosa.set_notice_settings(&settings).await.unwrap(),
+        settings
+    );
+    assert_eq!(as_rosa.notice_settings().await.unwrap(), settings);
+    let lopsided = NoticeSettings {
+        quiet_to: None,
+        ..settings
+    };
+    assert_eq!(
+        code(as_rosa.set_notice_settings(&lopsided).await),
+        "invalid"
+    );
     as_rosa.sign_out().await.unwrap();
     assert_eq!(code(as_rosa.project().await), "unauthenticated");
 

@@ -149,6 +149,11 @@ pub const OPERATIONS: &[&str] = &[
     "removeEventEndpoint",
     "noticeFeed",
     "markNoticeSeen",
+    "sendNotice",
+    "acknowledgeNotices",
+    "listNotices",
+    "getNoticeSettings",
+    "setNoticeSettings",
 ];
 
 /// Operations an application does not call, and why.
@@ -1336,6 +1341,68 @@ impl Client {
             .query(&query)
             .timeout(wait + TIMEOUT);
         self.send(req).await
+    }
+
+    /// Tells the project's people, or the ones the notice names, of
+    /// something of the application's. Needs the scope `notices:write`.
+    /// Answers the notices' ids, one a person:
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::{NewNotice, Severity};
+    /// let notice = NewNotice::new("budget.near", Severity::Action, "The month's budget is 90% spent")
+    ///     .body("Runs stop at the cap.")
+    ///     .key("budget:2026-10");
+    /// fella.send_notice(&notice).await?;
+    /// // When it is no longer true:
+    /// fella.acknowledge_notices("budget:2026-10").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn send_notice(&self, notice: &NewNotice) -> Result<Vec<i64>, Error> {
+        let answer: Value = self.with_body(Method::POST, "/v1/notices", notice).await?;
+        field(answer, "notices")
+    }
+
+    /// Marks every notice that carries the application's `key` seen, for
+    /// every person. Needs the scope `notices:write`. Answers how many.
+    pub async fn acknowledge_notices(&self, key: &str) -> Result<u64, Error> {
+        let answer: Value = self
+            .with_body(
+                Method::POST,
+                "/v1/notices/acknowledge",
+                &json!({ "key": key }),
+            )
+            .await?;
+        field(answer, "acknowledged")
+    }
+
+    /// The signed-in person's notices, newest first, before the notice
+    /// `before`, at most `limit` (50 unless given, 200 at most), with how
+    /// many are unseen.
+    pub async fn notices(
+        &self,
+        before: Option<i64>,
+        limit: Option<u32>,
+    ) -> Result<NoticeList, Error> {
+        let mut query: Vec<(&str, i64)> = Vec::new();
+        if let Some(b) = before {
+            query.push(("before", b));
+        }
+        if let Some(l) = limit {
+            query.push(("limit", i64::from(l)));
+        }
+        self.send(self.request(Method::GET, "/v1/notices").query(&query))
+            .await
+    }
+
+    /// The signed-in person's time zone, quiet hours and digest time.
+    pub async fn notice_settings(&self) -> Result<NoticeSettings, Error> {
+        self.get("/v1/notices/settings").await
+    }
+
+    pub async fn set_notice_settings(&self, s: &NoticeSettings) -> Result<NoticeSettings, Error> {
+        self.with_body(Method::PUT, "/v1/notices/settings", s).await
     }
 
     /// Marks one of the signed-in person's notices seen. Answers whether it
