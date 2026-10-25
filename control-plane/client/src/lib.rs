@@ -133,6 +133,7 @@ pub const OPERATIONS: &[&str] = &[
     "getRunMemory",
     "getRunEvents",
     "getRunOutput",
+    "importRun",
     "getEventEndpoint",
     "setEventEndpoint",
     "removeEventEndpoint",
@@ -779,6 +780,12 @@ impl Client {
             .text()
             .await
             .map_err(|e| Error::Transport(format!("an answer not as described: {e}")))
+    }
+
+    /// Imports a run that ended elsewhere, kept under its own id; sent
+    /// again, it answers the run as kept and changes nothing.
+    pub async fn import_run(&self, run: &PastRun) -> Result<Run, Error> {
+        self.with_body(Method::POST, "/v1/imports/runs", run).await
     }
 
     /// Stops one run, leaving its agent as it is.

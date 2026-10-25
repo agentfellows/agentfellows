@@ -11,9 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use agentfellows_client::{
     Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput, GroupInput,
     MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewBudget, NewEventEndpoint, NewHold,
-    NewMember, NewMemoryRecord, NewRun, NewWake, OPERATIONS, Outcome, Period, Place, Profile,
-    ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope, Settings, ShareTo, StepOutcome, Stuck,
-    Target, Tier, Tool, Trust, webhook,
+    NewMember, NewMemoryRecord, NewRun, NewWake, OPERATIONS, Outcome, PastLedgerEntry, PastRun,
+    PastToolCall, Period, Place, Profile, ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope,
+    Settings, ShareTo, StepOutcome, Stuck, Target, Tier, Tool, Trust, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -369,6 +369,57 @@ async fn every_method_reads_its_answer() {
     assert_eq!(
         fella.stop_run(&run.id).await.unwrap().outcome,
         Some(Outcome::Stopped)
+    );
+    let at = |t: &str| t.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
+    let past = PastRun {
+        id: "0196f6a2-0000-7000-8000-0000000000aa".into(),
+        agent_id: ada.id.clone(),
+        revision: None,
+        task: "An old post.".into(),
+        outcome: Outcome::Done,
+        reason: String::new(),
+        answer: "Posted.".into(),
+        budget_usd: 0.5,
+        model: Some("qwen2.5:7b".into()),
+        harness: None,
+        session_id: Some("s-old".into()),
+        labels: vec!["story:9".into()],
+        created_by: agentfellows_client::Actor {
+            kind: "human".into(),
+            id: "owner".into(),
+        },
+        created_at: at("2026-10-05T09:00:00Z"),
+        started_at: Some(at("2026-10-05T09:00:01Z")),
+        ended_at: at("2026-10-05T09:02:00Z"),
+        ledger: vec![PastLedgerEntry {
+            seq: 4,
+            model: "qwen2.5:7b".into(),
+            input_tokens: 10,
+            output_tokens: 5,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            cost_usd: 0.002,
+            notional: false,
+            price_unknown: false,
+            occurred_at: at("2026-10-05T09:01:00Z"),
+        }],
+        tool_calls: vec![PastToolCall {
+            tool: "posts.draft".into(),
+            arguments: serde_json::json!({ "text": "hello" }),
+            result: None,
+            refused_by: None,
+            created_at: at("2026-10-05T09:01:30Z"),
+        }],
+    };
+    let imported = fella.import_run(&past).await.unwrap();
+    assert_eq!(
+        (imported.outcome, imported.cost_usd, imported.created_at),
+        (Some(Outcome::Done), 0.002, past.created_at)
+    );
+    assert_eq!(
+        fella.import_run(&past).await.unwrap(),
+        imported,
+        "kept once"
     );
     assert_eq!(fella.budgets().await.unwrap().len(), 1);
     fella.remove_budget(&budget.id).await.unwrap();
