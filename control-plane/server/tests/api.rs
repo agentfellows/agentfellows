@@ -133,9 +133,11 @@ async fn start_with_engines(brave: &str, deepseek: &str) -> Started {
     api.tools_url = format!("{addr}/v1/tools");
     api.broker = runtime::broker::Client::new(&socket).unwrap();
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await.unwrap());
-    runtime::wakes::start(&url, api.pool.clone(), std::future::pending())
-        .await
-        .unwrap();
+    api.wakes = Some(
+        runtime::wakes::start(&url, api.pool.clone(), std::future::pending())
+            .await
+            .unwrap(),
+    );
     tokio::spawn(agentfellows_server::run_worker(
         api.clone(),
         std::time::Duration::from_millis(20),
@@ -186,7 +188,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 101);
+    assert_eq!(operations, 108);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2796,6 +2798,182 @@ async fn woken_work_keeps_to_its_settings() {
             .iter()
             .any(|e| e["action"] == "wake_settings.set"),
         "{audit}"
+    );
+}
+
+/// RFC 0006's schedules and shift hook: a schedule is set, listed and
+/// removed; a wake that prepares asks the application's hook, signed, what
+/// to run, and its run carries the application's labels; a hook that
+/// answers skip asks for no run.
+#[tokio::test]
+async fn a_shift_that_prepares_asks_the_application() {
+    use axum::routing::post;
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let send = |method: reqwest::Method, path: &str, body: Option<Value>| {
+        let mut req = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(&key);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let r = req.send();
+        async move { r.await.unwrap() }
+    };
+
+    // Schedules.
+    let daily = json!({ "agent_id": agent, "cron": "0 9 * * 1-5", "time_zone": "Europe/London",
+                        "task": "Read the morning's news.", "labels": ["story:3"] });
+    let set = send(reqwest::Method::PUT, "/v1/schedules/morning", Some(daily)).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let kept: Value = set.json().await.unwrap();
+    assert_eq!(
+        (kept["key"].clone(), kept["cron"].clone()),
+        (json!("morning"), json!("0 9 * * 1-5"))
+    );
+    let bad = json!({ "agent_id": agent, "cron": "every morning", "task": "x" });
+    assert_eq!(
+        send(reqwest::Method::PUT, "/v1/schedules/bad", Some(bad))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let both = json!({ "agent_id": agent, "cron": "0 9 * * *", "task": "x", "prepare": true });
+    assert_eq!(
+        send(reqwest::Method::PUT, "/v1/schedules/both", Some(both))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let listed: Value = send(reqwest::Method::GET, "/v1/schedules", None)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["schedules"].as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!(
+        send(reqwest::Method::DELETE, "/v1/schedules/morning", None)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let listed: Value = send(reqwest::Method::GET, "/v1/schedules", None)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(listed["schedules"].as_array().unwrap().is_empty());
+
+    // The application's hook: runs for a story, or skip for another.
+    let secret: Value = send(reqwest::Method::POST, "/v1/webhook-secret", None)
+        .await
+        .json()
+        .await
+        .unwrap();
+    let secret = secret["secret"].as_str().unwrap().to_string();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<(Value, bool)>::new()));
+    let kept_seen = seen.clone();
+    let hook = axum::Router::new().route(
+        "/shift",
+        post(move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+            let seen = kept_seen.clone();
+            let secret = secret.clone();
+            async move {
+                let signed = headers
+                    .get("Fella-Signature")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|h| runtime::gateway::verify(&secret, h, &body, chrono::Utc::now().timestamp()));
+                let shift: Value = serde_json::from_slice(&body).unwrap();
+                let story = shift["wakes"][0]["data"]["story"].clone();
+                seen.lock().unwrap().push((shift, signed));
+                if story == json!(9) {
+                    axum::Json(json!({ "runs": [{ "task": "Draft story 9.", "labels": ["story:9"], "budget_usd": 0.5 }] }))
+                } else {
+                    axum::Json(json!({ "skip": "story 10 is done already" }))
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hook_url = format!("http://{}/shift", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, hook).await.unwrap() });
+    let set = send(
+        reqwest::Method::PUT,
+        "/v1/shift-hook",
+        Some(json!({ "url": hook_url })),
+    )
+    .await;
+    assert_eq!(set.status(), StatusCode::OK);
+
+    let woken = send(
+        reqwest::Method::POST,
+        "/v1/wakes",
+        Some(json!({ "agent_id": agent, "prepare": true, "data": { "story": 9 }, "key": "story:9:assigned" })),
+    )
+    .await;
+    assert_eq!(woken.status(), StatusCode::ACCEPTED);
+    let mut run = Value::Null;
+    for _ in 0..600 {
+        let runs: Value = send(
+            reqwest::Method::GET,
+            &format!("/v1/runs?agent_id={agent}"),
+            None,
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+        if let Some(r) = runs["runs"].as_array().unwrap().first()
+            && r["status"] == "ended"
+        {
+            run = r.clone();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(run["task"], "Draft story 9.", "{run}");
+    assert_eq!(run["budget_usd"], 0.5);
+    let labels = run["labels"].as_array().unwrap();
+    assert_eq!(labels[0], "story:9");
+    assert_eq!(labels[1], "woken");
+    assert!(
+        labels[2].as_str().unwrap().starts_with("shift:"),
+        "{labels:?}"
+    );
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0].1, "signed with the project's secret");
+        assert_eq!(seen[0].0["agent_id"], agent.as_str());
+    }
+
+    send(
+        reqwest::Method::POST,
+        "/v1/wakes",
+        Some(json!({ "agent_id": agent, "prepare": true, "data": { "story": 10 } })),
+    )
+    .await;
+    for _ in 0..200 {
+        if seen.lock().unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let runs: Value = send(
+        reqwest::Method::GET,
+        &format!("/v1/runs?agent_id={agent}"),
+        None,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(
+        runs["runs"].as_array().unwrap().len(),
+        1,
+        "skip asks for no run"
     );
 }
 

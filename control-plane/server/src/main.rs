@@ -264,9 +264,11 @@ async fn serve() -> Result<(), String> {
         .map_err(|e| format!("listening on {listen}: {e}"))?;
     println!("fella-server: serving /v1 on http://{listen}");
     // Agents' wakes become shifts, each a run, beside the API.
-    runtime::wakes::start(&database_url()?, api.pool.clone(), std::future::pending())
-        .await
-        .map_err(|e| e.to_string())?;
+    api.wakes = Some(
+        runtime::wakes::start(&database_url()?, api.pool.clone(), std::future::pending())
+            .await
+            .map_err(|e| e.to_string())?,
+    );
     // Notices are routed and sent beside the API, every second.
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await?);
     // Runs are started and followed beside the API, every second.

@@ -95,6 +95,9 @@ pub struct Api {
     /// feed request waiting for one is answered at once; `None` before the
     /// worker runs, when the feed asks every second.
     pub notices_sent: Option<tokio::sync::watch::Receiver<i64>>,
+    /// agent-shift's runtime, which keeps the schedules; `None` before its
+    /// worker runs, when schedules cannot be set.
+    pub wakes: Option<runtime::wakes::Runtime>,
 }
 
 /// What the server has answered since it started, for `/v1/metrics`.
@@ -132,6 +135,7 @@ impl Api {
             http: reqwest::Client::new(),
             broker: runtime::broker::Client::new(runtime::broker::default_socket()?)?,
             notices_sent: None,
+            wakes: None,
         })
     }
 }
@@ -211,6 +215,17 @@ pub fn router(api: Api) -> Router {
         .route(
             "/v1/wake-settings",
             get(get_wake_settings).put(set_wake_settings),
+        )
+        .route(
+            "/v1/shift-hook",
+            get(get_shift_hook)
+                .put(set_shift_hook)
+                .delete(remove_shift_hook),
+        )
+        .route("/v1/schedules", get(list_schedules))
+        .route(
+            "/v1/schedules/{key}",
+            get(get_schedule).put(put_schedule).delete(remove_schedule),
         )
         .route(
             "/v1/escalations",
@@ -2177,6 +2192,99 @@ async fn set_wake_settings(
         runtime::wake_settings::set(&tx, &caller.actor(), caller.project_id(), &req).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(settings).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShiftHook {
+    url: String,
+}
+
+/// Where the application is asked what a shift that prepares runs.
+async fn get_shift_hook(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("wakes:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    match runtime::shift_hook::get(&**conn, caller.project_id()).await? {
+        Some(url) => Ok(Json(json!({ "url": url })).into_response()),
+        None => Err(Error::NotFound("shift hook".into()).into()),
+    }
+}
+
+async fn set_shift_hook(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<ShiftHook>,
+) -> Answer {
+    caller.needs("wakes:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let url = runtime::shift_hook::set(&tx, &caller.actor(), caller.project_id(), &req.url).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(json!({ "url": url })).into_response())
+}
+
+async fn remove_shift_hook(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("wakes:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    runtime::shift_hook::remove(&tx, &caller.actor(), caller.project_id()).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+fn shift_runtime(api: &Api) -> Result<&runtime::wakes::Runtime, ApiError> {
+    api.wakes.as_ref().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "internal",
+            "the server's wakes are not running, so schedules cannot be set",
+        )
+    })
+}
+
+/// A project's schedules (RFC 0006).
+async fn list_schedules(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("wakes:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = runtime::schedules::list(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "schedules": list })).into_response())
+}
+
+async fn get_schedule(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
+    caller.needs("wakes:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    Ok(Json(runtime::schedules::get(&**conn, caller.project_id(), &key).await?).into_response())
+}
+
+async fn put_schedule(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(key): Path<String>,
+    Json(req): Json<runtime::schedules::NewSchedule>,
+) -> Answer {
+    caller.needs("wakes:write")?;
+    let rt = shift_runtime(&api)?;
+    let s = runtime::schedules::put(
+        &api.pool,
+        rt,
+        &caller.actor(),
+        caller.project_id(),
+        &key,
+        req,
+    )
+    .await?;
+    Ok(Json(s).into_response())
+}
+
+async fn remove_schedule(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(key): Path<String>,
+) -> Answer {
+    caller.needs("wakes:write")?;
+    let rt = shift_runtime(&api)?;
+    runtime::schedules::remove(&api.pool, rt, &caller.actor(), caller.project_id(), &key).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 async fn get_memory_settings(State(api): State<Api>, caller: Caller) -> Answer {
