@@ -1070,6 +1070,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/wake-settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * When woken work may start, and what it may spend
+     * @description Needs the scope `wakes:read`. A shift (RFC 0006) starts only while woken work is on, within the hours, and below the daily and weekly caps, which count the runs a shift asked for: each carries the label `woken`. Off, a shift is refused; outside the hours or past a cap, it waits for the next opening, its wakes kept.
+     */
+    get: operations["getWakeSettings"];
+    /**
+     * Set when woken work may start, and what it may spend
+     * @description Needs the scope `wakes:write`. Fields left out take their defaults. Recorded as `wake_settings.set`.
+     */
+    put: operations["setWakeSettings"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/escalations": {
     parameters: {
       query?: never;
@@ -1686,6 +1710,8 @@ export interface components {
       | "events:write"
       | "runs:import"
       | "memory:import"
+      | "wakes:read"
+      | "wakes:write"
       | "*";
     Project: {
       /** Format: uuid */
@@ -2493,6 +2519,22 @@ export interface components {
        * @description When it was first written, before now.
        */
       written_at: string;
+    };
+    WakeSettings: {
+      /** @description Off, every shift is refused. On unless set. */
+      on?: boolean;
+      /** @description An IANA time zone, such as Europe/London; UTC unless set. */
+      time_zone?: string;
+      /** @description When woken work may start each day, local time; with `to`, or neither for every hour. */
+      from?: string | null;
+      /** @description When it stops; before `from`, the hours cross midnight. */
+      to?: string | null;
+      /** @description 1 Monday to 7 Sunday; every day unless set. */
+      days?: number[];
+      /** @description The most runs labelled `woken` may spend in a UTC day; none is no cap. */
+      daily_cap_usd?: number | null;
+      /** @description The same for a UTC week, from Monday. */
+      weekly_cap_usd?: number | null;
     };
   };
   responses: {
@@ -4408,6 +4450,56 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  getWakeSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The settings, with their defaults. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WakeSettings"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  setWakeSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WakeSettings"];
+      };
+    };
+    responses: {
+      /** @description The settings as kept. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WakeSettings"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
   listEscalations: {

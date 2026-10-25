@@ -683,6 +683,22 @@ pub struct PastToolCall {
     pub created_at: DateTime<Utc>,
 }
 
+/// When woken work may start, and what it may spend (RFC 0006).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct WakeSettings {
+    /// Off, every shift is refused.
+    pub on: bool,
+    pub time_zone: String,
+    /// Local times such as `09:00`, both or neither: neither is every hour.
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// 1 Monday to 7 Sunday.
+    pub days: Vec<i16>,
+    /// What runs labelled `woken` may spend in a UTC day and week.
+    pub daily_cap_usd: Option<f64>,
+    pub weekly_cap_usd: Option<f64>,
+}
+
 /// A hold in force: a reason no run starts.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Hold {

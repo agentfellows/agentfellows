@@ -422,6 +422,18 @@ async fn every_method_reads_its_answer() {
         imported,
         "kept once"
     );
+    let mut hours = fella.wake_settings().await.unwrap();
+    assert!(hours.on && hours.from.is_none());
+    hours.from = Some("09:00".into());
+    hours.to = Some("17:00".into());
+    hours.days = vec![1, 2, 3, 4, 5];
+    hours.weekly_cap_usd = Some(10.0);
+    assert_eq!(fella.set_wake_settings(&hours).await.unwrap(), hours);
+    hours.from = None;
+    hours.to = None;
+    hours.days = (1..=7).collect();
+    hours.weekly_cap_usd = None;
+    fella.set_wake_settings(&hours).await.unwrap();
     assert_eq!(fella.budgets().await.unwrap().len(), 1);
     fella.remove_budget(&budget.id).await.unwrap();
     let paused = fella

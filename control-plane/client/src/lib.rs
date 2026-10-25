@@ -135,6 +135,8 @@ pub const OPERATIONS: &[&str] = &[
     "getRunOutput",
     "importRun",
     "importMemory",
+    "getWakeSettings",
+    "setWakeSettings",
     "getEventEndpoint",
     "setEventEndpoint",
     "removeEventEndpoint",
@@ -793,6 +795,15 @@ impl Client {
     pub async fn stop_run(&self, id: &str) -> Result<Run, Error> {
         self.send(self.request(Method::POST, &format!("/v1/runs/{id}/stop")))
             .await
+    }
+
+    /// When woken work may start, and what it may spend.
+    pub async fn wake_settings(&self) -> Result<WakeSettings, Error> {
+        self.get("/v1/wake-settings").await
+    }
+
+    pub async fn set_wake_settings(&self, s: &WakeSettings) -> Result<WakeSettings, Error> {
+        self.with_body(Method::PUT, "/v1/wake-settings", s).await
     }
 
     /// Wakes an agent because something happened. Its wakes that arrive
