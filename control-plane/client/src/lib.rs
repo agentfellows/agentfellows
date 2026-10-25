@@ -134,6 +134,7 @@ pub const OPERATIONS: &[&str] = &[
     "getRunEvents",
     "getRunOutput",
     "importRun",
+    "importMemory",
     "getEventEndpoint",
     "setEventEndpoint",
     "removeEventEndpoint",
@@ -1161,6 +1162,13 @@ impl Client {
             record,
         )
         .await
+    }
+
+    /// Brings a record an agent kept elsewhere into its memory, written
+    /// when it was; one saying what a record already says is that record.
+    pub async fn import_memory(&self, record: &PastMemoryRecord) -> Result<MemoryRecord, Error> {
+        self.with_body(Method::POST, "/v1/imports/memory", record)
+            .await
     }
 
     /// One of an agent's records, with its versions and the similar
