@@ -10,10 +10,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use agentfellows_client::{
     Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput, GroupInput,
-    MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewBudget, NewHold, NewMember,
-    NewMemoryRecord, NewRun, NewWake, OPERATIONS, Outcome, Period, Place, Profile, ProposalStatus,
-    RoleInput, RunStatus, RunsQuery, Scope, Settings, ShareTo, StepOutcome, Stuck, Target, Tier,
-    Tool, Trust, webhook,
+    MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewBudget, NewEventEndpoint, NewHold,
+    NewMember, NewMemoryRecord, NewRun, NewWake, OPERATIONS, Outcome, Period, Place, Profile,
+    ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope, Settings, ShareTo, StepOutcome, Stuck,
+    Target, Tier, Tool, Trust, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -536,6 +536,26 @@ async fn every_method_reads_its_answer() {
         .await
         .unwrap();
     assert_eq!(ended.ended_why, "story 10 landed");
+
+    // The event webhook: set, read, removed.
+    assert_eq!(code(fella.event_endpoint().await), "not_found");
+    let endpoint = fella
+        .set_event_endpoint(
+            &NewEventEndpoint::new("http://127.0.0.1:9/events")
+                .action("run.")
+                .from_beginning(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (endpoint.actions, endpoint.delivered_seq),
+        (vec!["run.".to_string()], 0)
+    );
+    assert_eq!(
+        fella.event_endpoint().await.unwrap().url,
+        "http://127.0.0.1:9/events"
+    );
+    fella.remove_event_endpoint().await.unwrap();
 
     // Memory: a lesson written, read, shared, relabelled and forgotten.
     assert_eq!(fella.memory_tokens().await.unwrap(), 600);

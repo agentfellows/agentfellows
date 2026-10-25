@@ -1414,6 +1414,34 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/event-endpoint": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Where the project's events go
+     * @description Needs the scope `events:read`, or a person's session. With how delivery stands. Not found when none is set.
+     */
+    get: operations["getEventEndpoint"];
+    /**
+     * Set where the project's events go
+     * @description Needs the scope `events:write`, or a person's session, and a webhook secret (`POST /v1/webhook-secret`). Replaces the endpoint before. The project's audit chain is delivered from the next event, or from its first with `start: beginning`, only the actions starting with one of `actions` when given. Each batch is `POST`ed to `url` as `{"events": [...]}`, each event as `GET /v1/audit` shows it, oldest first, signed with the project's webhook secret in `Fella-Signature` as webhook tools' calls are. A 2xx takes the batch; anything else is sent again after 2, 4, 8 seconds and so on, at most an hour apart, so an event may arrive twice but never out of order: keep the highest `seq` taken. Recorded as `events.endpoint_set`.
+     */
+    put: operations["setEventEndpoint"];
+    post?: never;
+    /**
+     * Stop delivering the project's events
+     * @description Needs the scope `events:write`, or a person's session. Recorded as `events.endpoint_removed`.
+     */
+    delete: operations["removeEventEndpoint"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1450,7 +1478,9 @@ export interface components {
       | "escalations:write"
       | "connectors:write"
       | "memory:read"
-      | "memory:write";
+      | "memory:write"
+      | "events:read"
+      | "events:write";
     Project: {
       /** Format: uuid */
       id: string;
@@ -2113,6 +2143,40 @@ export interface components {
         trust: "trusted" | "untrusted";
         text: string | null;
       }[];
+    };
+    NewEventEndpoint: {
+      /**
+       * Format: uri
+       * @description An http or https address.
+       */
+      url: string;
+      /** @description Prefixes of the actions delivered, such as `run.` or `proposal.decided`; none delivers every one. */
+      actions?: string[];
+      /**
+       * @description From the next event, or from the project's first.
+       * @default now
+       * @enum {string}
+       */
+      start: "now" | "beginning";
+    };
+    EventEndpoint: {
+      url: string;
+      actions: string[];
+      /**
+       * Format: int64
+       * @description The last event delivered, or passed over by the prefixes.
+       */
+      delivered_seq: number;
+      /** @description Batches refused in a row. */
+      failures: number;
+      /** Format: date-time */
+      next_attempt_at: string;
+      /** @description Why the last batch was refused; empty once one is taken. */
+      last_error: string;
+      /** Format: date-time */
+      last_delivered_at: string | null;
+      /** Format: date-time */
+      updated_at: string;
     };
   };
   responses: {
@@ -4675,6 +4739,77 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["MemoryPack"];
         };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getEventEndpoint: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The endpoint. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EventEndpoint"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  setEventEndpoint: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewEventEndpoint"];
+      };
+    };
+    responses: {
+      /** @description Set. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EventEndpoint"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  removeEventEndpoint: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];

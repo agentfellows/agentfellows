@@ -1098,3 +1098,70 @@ impl NewMemoryRecord {
         self
     }
 }
+
+words! {
+    /// Where delivery starts when an event endpoint is set.
+    EventStart {
+        /// With the next event.
+        Now,
+        /// With the project's first event: the whole chain.
+        Beginning,
+    }
+}
+
+/// Where the project's events are delivered, and how delivery stands.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct EventEndpoint {
+    pub url: String,
+    /// Prefixes of the actions delivered; none is every one.
+    pub actions: Vec<String>,
+    /// The last event delivered, or passed over by the prefixes.
+    pub delivered_seq: i64,
+    /// Batches refused in a row.
+    pub failures: i32,
+    pub next_attempt_at: DateTime<Utc>,
+    /// Why the last batch was refused; empty once one is taken.
+    pub last_error: String,
+    pub last_delivered_at: Option<DateTime<Utc>>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// An event endpoint to set.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct NewEventEndpoint {
+    pub url: String,
+    pub actions: Vec<String>,
+    pub start: EventStart,
+}
+
+impl NewEventEndpoint {
+    /// Every event from the next one on, to `url`.
+    pub fn new(url: &str) -> NewEventEndpoint {
+        NewEventEndpoint {
+            url: url.to_string(),
+            actions: Vec::new(),
+            start: EventStart::Now,
+        }
+    }
+
+    /// Only the actions starting with `prefix`, such as `run.`; may be
+    /// given more than once.
+    pub fn action(mut self, prefix: &str) -> NewEventEndpoint {
+        self.actions.push(prefix.to_string());
+        self
+    }
+
+    /// From the project's first event instead of the next.
+    pub fn from_beginning(mut self) -> NewEventEndpoint {
+        self.start = EventStart::Beginning;
+        self
+    }
+}
+
+/// What an event endpoint is sent: events of the audit chain, oldest
+/// first. Check its signature with [`crate::webhook::verify`] before
+/// reading it, and keep the highest `seq` taken: a batch may come twice.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct EventBatch {
+    pub events: Vec<Event>,
+}
