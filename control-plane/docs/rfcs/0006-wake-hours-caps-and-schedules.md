@@ -1,6 +1,6 @@
 # RFC 0006: Wake hours, wake caps, schedules and the shift hook
 
-**Status:** Proposed, 2026-10-25.
+**Status:** Accepted, 2026-10-25, by the maintainer, each question as recommended.
 
 ## Summary
 
@@ -39,6 +39,9 @@ sequenceDiagram
 Wakes from outside events (a page changed, a mail arrived): an application wakes an agent with `POST /v1/wakes` when it sees one. Per-group hours: one set of hours a project.
 
 ## Questions
+
+Answered on 2026-10-25, each as recommended.
+
 
 1. **The hook at shift time, or the application deciding at wake time?** Recommended: at shift time. A shift may start hours after its wakes (outside the hours, a cap reset), and only then is it known whether the work is still there.
 2. **Caps counted from the label `woken`,** not a budget the application sets? Recommended: a setting, with the label so lists and budgets can see the runs too.
