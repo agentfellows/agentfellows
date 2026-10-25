@@ -1683,8 +1683,11 @@ export interface components {
       approval_hours?: number;
     };
     Profile: {
-      /** Format: uuid */
-      readonly id?: string;
+      /**
+       * Format: uuid
+       * @description Given by the server, or chosen by the application when it creates one, so a copy it keeps can use the same; an id in use is refused as conflict.
+       */
+      id?: string;
       /**
        * Format: uuid
        * @description The project.

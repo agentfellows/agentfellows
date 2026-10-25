@@ -511,7 +511,9 @@ impl Tool {
 /// A provider profile: an agent-workspace service agents run through.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Profile {
-    #[serde(default, skip_serializing)]
+    /// Given by the server; set it to a UUID when creating one to choose
+    /// it, so a copy the application keeps can use the same.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
     pub name: String,
     pub kind: String,
