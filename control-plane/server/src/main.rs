@@ -1,7 +1,9 @@
 //! `fella-server migrate | init NAME | serve`.
 //!
-//! - `migrate` installs or updates the server's schema and agent-coffer's,
-//!   whose grants let runs use connectors' keys, in one transaction, as
+//! - `migrate` installs or updates the server's schema and those of the
+//!   libraries it uses: agent-coffer's, whose grants let runs use
+//!   connectors' keys, agent-herald's, agent-shift's and agent-lore's,
+//!   where agents' memory is kept, in one transaction, as
 //!   the role that owns the database (`FELLA_OWNER_DATABASE_URL`, or
 //!   `FELLA_DATABASE_URL`), and with `FELLA_APP_ROLE` grants that role
 //!   what the server and the broker need.
@@ -73,7 +75,7 @@ async fn migrate() -> Result<(), String> {
         .await
         .map_err(|e| format!("database: {e}"))?;
     tokio::spawn(conn);
-    // Both schemas, or neither.
+    // Every schema, or none.
     let tx = client
         .transaction()
         .await
@@ -88,6 +90,9 @@ async fn migrate() -> Result<(), String> {
     agent_shift::migrate_in(&tx)
         .await
         .map_err(|e| e.to_string())?;
+    agent_lore::migrate_in(&tx)
+        .await
+        .map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| format!("database: {e}"))?;
     if let Some(role) = var("FELLA_APP_ROLE") {
         let grants = [
@@ -95,6 +100,7 @@ async fn migrate() -> Result<(), String> {
             agent_coffer::schema::grant_sql(&role),
             agent_herald::grant_sql(&role),
             agent_shift::grant_sql(&role),
+            agent_lore::grant_sql(&role),
         ]
         .join("\n");
         client

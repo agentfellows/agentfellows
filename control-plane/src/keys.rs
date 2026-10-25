@@ -42,6 +42,8 @@ pub const SCOPES: &[&str] = &[
     "connectors:write",
     "escalations:read",
     "escalations:write",
+    "memory:read",
+    "memory:write",
 ];
 
 /// What every key starts with, so one found in a log or a repository is

@@ -3,14 +3,14 @@
 //! up the runs that were running, so a restarted server carries on where it
 //! stopped; copying events is safe to repeat. It also ends proposals past
 //! their time, does approved ones a stopped server left undone, revokes
-//! the key grants of runs that have ended, however they ended, and runs
-//! escalations' timed checks.
+//! the key grants of runs that have ended, however they ended, runs
+//! escalations' timed checks, and tidies agents' memory once a day.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use runtime::{connectors, escalations, proposals, sessions};
+use runtime::{connectors, escalations, memory, proposals, sessions};
 
 use crate::Api;
 
@@ -19,6 +19,9 @@ const BATCH: i64 = 8;
 
 /// How many cycles between escalations' timed checks.
 const ESCALATION_CYCLES: u64 = 30;
+
+/// How often agents' memory is tidied.
+const TIDY_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Runs the worker until the program ends.
 pub async fn run_worker(api: Api, every: Duration) {
@@ -47,8 +50,16 @@ pub async fn run_worker(api: Api, every: Duration) {
         Err(e) => eprintln!("fella-server: worker: reading proposals: {e}"),
     }
     let mut cycle: u64 = 0;
+    let mut tidied: Option<Instant> = None;
     loop {
         cycle += 1;
+        // Memory at start, then daily.
+        if tidied.is_none_or(|t| t.elapsed() >= TIDY_EVERY) {
+            tidied = Some(Instant::now());
+            if let Err(e) = memory::tidy_all(&api.pool).await {
+                eprintln!("fella-server: worker: tidying memory: {e}");
+            }
+        }
         match sessions::claim(&api.pool, BATCH).await {
             Ok(claimed) => {
                 for run in claimed {

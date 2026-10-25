@@ -27,6 +27,8 @@ agent-herald = { path = "../../herald" }
 # Wakes that become runs: its schema is installed by migrate, its worker
 # runs in serve.
 agent-shift = { path = "../../shift/agent-shift" }
+# Agents' memory: its schema is installed by migrate.
+agent-lore = { path = "../../lore", default-features = false, features = ["postgres"] }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 tokio-postgres = "0.7"

@@ -72,6 +72,10 @@
     {
       "name": "escalations",
       "description": "Stuck work, one escalation per stuck thing, stepped through the project's policy to the agents and people who can move it."
+    },
+    {
+      "name": "memory",
+      "description": "Agents' memory between runs, kept by agent-lore: a pack in each run's prompt, an episode when it ends, notes the agent keeps with the memory tools, and what people read, relabel, forget and share."
     }
   ],
   "paths": {
@@ -3814,6 +3818,637 @@
           }
         }
       }
+    },
+    "/v1/memory/settings": {
+      "get": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "getMemorySettings",
+        "summary": "How much memory runs are given",
+        "description": "Needs the scope `memory:read`, or a person's session.",
+        "responses": {
+          "200": {
+            "description": "The settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemorySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "setMemorySettings",
+        "summary": "Set how much memory runs are given",
+        "description": "Needs the scope `memory:write`, or a person's session. 0 gives runs no memory pack. Recorded as `memory.tokens_set`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemorySettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemorySettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/memory/shared": {
+      "get": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "listSharedMemory",
+        "summary": "The project's shared memory",
+        "description": "Needs the scope `memory:read`, or a person's session. The records shared with the whole project or with one of its groups, 50 at a time. Reading counts no use.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Words to search for; the records matching most come first. Otherwise the newest first."
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fact",
+                "lesson",
+                "preference",
+                "episode"
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Only records older than this id: the next page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The shared records.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "records"
+                  ],
+                  "properties": {
+                    "records": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MemoryRecord"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/memory/shared/{record}": {
+      "delete": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "forgetSharedMemory",
+        "summary": "Forget a shared record",
+        "description": "A person's session only. Its text and every version's are removed; that it existed stays. Recorded as `memory.forgotten`, without the text.",
+        "parameters": [
+          {
+            "name": "record",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Forgotten."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/memory": {
+      "get": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "listAgentMemory",
+        "summary": "An agent's memory",
+        "description": "Needs the scope `memory:read`, or a person's session. The agent's own records, 50 at a time, replaced and forgotten ones left out. Reading counts no use, so looking changes nothing the agent is given.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Words to search for; the records matching most come first. Otherwise the newest first."
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fact",
+                "lesson",
+                "preference",
+                "episode"
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Only records older than this id: the next page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The records.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "records"
+                  ],
+                  "properties": {
+                    "records": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MemoryRecord"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "writeAgentMemory",
+        "summary": "Write into an agent's memory",
+        "description": "Needs the scope `memory:write`, or a person's session. The application writes a record, such as a lesson from a review, labelled as it says. A record saying what one already says, ignoring case and spacing, is that one, answered with 200. Recorded as `memory.written` with its kind and label, never its text.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMemoryRecord"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Already there.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/memory/{record}": {
+      "get": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "getAgentMemory",
+        "summary": "One of an agent's records",
+        "description": "Needs the scope `memory:read`, or a person's session. With its versions, oldest first, and up to 5 similar records of the project's other agents, to suggest sharing it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          },
+          {
+            "name": "record",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecordDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "forgetAgentMemory",
+        "summary": "Forget one of an agent's records",
+        "description": "A person's session only. Its text and every version's are removed; that it existed stays. Recorded as `memory.forgotten`, without the text.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          },
+          {
+            "name": "record",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Forgotten."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/memory/{record}/trust": {
+      "post": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "relabelAgentMemory",
+        "summary": "Mark a record trusted or untrusted",
+        "description": "A person's session only, having read it. A new version with the same text names who did. Recorded as `memory.relabelled`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          },
+          {
+            "name": "record",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "trust"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "trust": {
+                    "type": "string",
+                    "enum": [
+                      "trusted",
+                      "untrusted"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Relabelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/memory/{record}/promote": {
+      "post": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "promoteAgentMemory",
+        "summary": "Share a record",
+        "description": "A person's session only. Copies one of the agent's trusted records into its group's memory or the project's, as a trusted record linking back to it, read by every agent there. An untrusted record and an episode are refused. A record the target already holds is answered with 200. Recorded as `memory.promoted`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          },
+          {
+            "name": "record",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "group",
+                      "project"
+                    ],
+                    "description": "The agent's own group, or the whole project."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Shared.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Already shared.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}/memory": {
+      "get": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "getRunMemory",
+        "summary": "What a run was given from memory",
+        "description": "Needs the scope `memory:read`, or a person's session. The pack put in the run's prompt, built again from its log: each record at the version shown, or none once forgotten. Not found when the run was given no pack.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pack.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPack"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3932,7 +4567,9 @@
           "connectors:read",
           "escalations:read",
           "escalations:write",
-          "connectors:write"
+          "connectors:write",
+          "memory:read",
+          "memory:write"
         ]
       },
       "Project": {
@@ -4526,7 +5163,7 @@
               "webhook",
               "library"
             ],
-            "description": "A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer`, named by it; its description and schema are the server's."
+            "description": "A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer` or `memory_remember`, named by it; its description and schema are the server's."
           },
           "description": {
             "type": "string"
@@ -5806,6 +6443,306 @@
                 "at": {
                   "type": "string",
                   "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "MemorySettings": {
+        "type": "object",
+        "required": [
+          "tokens"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4000,
+            "description": "The most tokens of memory each run is given, between the agent's instructions and its task; 600 unless set, 0 for none."
+          }
+        }
+      },
+      "MemoryRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "scope",
+          "kind",
+          "text",
+          "thread",
+          "trust",
+          "source",
+          "version",
+          "replaced_by",
+          "created_at",
+          "updated_at",
+          "last_used_at",
+          "uses",
+          "promoted_from",
+          "promoted_by"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scope": {
+            "type": "string",
+            "description": "Whose memory: `agent:<member id>`, `group:<group id>` or `project:<project id>`."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fact",
+              "lesson",
+              "preference",
+              "episode"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "thread": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The thread an episode belongs to, from its run's `thread:` label."
+          },
+          "trust": {
+            "type": "string",
+            "enum": [
+              "trusted",
+              "untrusted"
+            ],
+            "description": "Set by the server or the application, never the agent: what a run writes after it read from outside, or after a pack that held an untrusted record, is untrusted."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it came from, such as `run:<id>`."
+          },
+          "version": {
+            "type": "integer"
+          },
+          "replaced_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The record that corrected this one."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "uses": {
+            "type": "integer",
+            "description": "How many times it was recalled or packed for a run."
+          },
+          "promoted_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The record this shared one was copied from."
+          },
+          "promoted_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "NewMemoryRecord": {
+        "type": "object",
+        "required": [
+          "kind",
+          "text",
+          "trust"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fact",
+              "lesson",
+              "preference",
+              "episode"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "trust": {
+            "type": "string",
+            "enum": [
+              "trusted",
+              "untrusted"
+            ]
+          },
+          "thread": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "MemoryVersion": {
+        "type": "object",
+        "required": [
+          "version",
+          "text",
+          "trust",
+          "written_at",
+          "written_by"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "None once the record was forgotten."
+          },
+          "trust": {
+            "type": "string",
+            "enum": [
+              "trusted",
+              "untrusted"
+            ]
+          },
+          "written_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "written_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MemoryRecordDetail": {
+        "type": "object",
+        "required": [
+          "record",
+          "versions",
+          "similar"
+        ],
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/MemoryRecord"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryVersion"
+            }
+          },
+          "similar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryRecord"
+            }
+          }
+        }
+      },
+      "MemoryPack": {
+        "type": "object",
+        "required": [
+          "tokens",
+          "untrusted",
+          "text",
+          "records"
+        ],
+        "properties": {
+          "tokens": {
+            "type": "integer"
+          },
+          "untrusted": {
+            "type": "boolean",
+            "description": "It held an untrusted record, so what the run wrote to memory is untrusted."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text the run was given; a forgotten record's line says so instead."
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "part",
+                "record_id",
+                "version",
+                "kind",
+                "trust",
+                "text"
+              ],
+              "properties": {
+                "part": {
+                  "type": "string",
+                  "enum": [
+                    "thread",
+                    "relevant"
+                  ]
+                },
+                "record_id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "fact",
+                    "lesson",
+                    "preference",
+                    "episode"
+                  ]
+                },
+                "trust": {
+                  "type": "string",
+                  "enum": [
+                    "trusted",
+                    "untrusted"
+                  ]
+                },
+                "text": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               }
             }
