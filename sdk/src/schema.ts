@@ -1242,6 +1242,178 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/memory/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * How much memory runs are given
+     * @description Needs the scope `memory:read`, or a person's session.
+     */
+    get: operations["getMemorySettings"];
+    /**
+     * Set how much memory runs are given
+     * @description Needs the scope `memory:write`, or a person's session. 0 gives runs no memory pack. Recorded as `memory.tokens_set`.
+     */
+    put: operations["setMemorySettings"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/memory/shared": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's shared memory
+     * @description Needs the scope `memory:read`, or a person's session. The records shared with the whole project or with one of its groups, 50 at a time. Reading counts no use.
+     */
+    get: operations["listSharedMemory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/memory/shared/{record}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Forget a shared record
+     * @description A person's session only. Its text and every version's are removed; that it existed stays. Recorded as `memory.forgotten`, without the text.
+     */
+    delete: operations["forgetSharedMemory"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/agents/{id}/memory": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * An agent's memory
+     * @description Needs the scope `memory:read`, or a person's session. The agent's own records, 50 at a time, replaced and forgotten ones left out. Reading counts no use, so looking changes nothing the agent is given.
+     */
+    get: operations["listAgentMemory"];
+    put?: never;
+    /**
+     * Write into an agent's memory
+     * @description Needs the scope `memory:write`, or a person's session. The application writes a record, such as a lesson from a review, labelled as it says. A record saying what one already says, ignoring case and spacing, is that one, answered with 200. Recorded as `memory.written` with its kind and label, never its text.
+     */
+    post: operations["writeAgentMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/agents/{id}/memory/{record}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One of an agent's records
+     * @description Needs the scope `memory:read`, or a person's session. With its versions, oldest first, and up to 5 similar records of the project's other agents, to suggest sharing it.
+     */
+    get: operations["getAgentMemory"];
+    put?: never;
+    post?: never;
+    /**
+     * Forget one of an agent's records
+     * @description A person's session only. Its text and every version's are removed; that it existed stays. Recorded as `memory.forgotten`, without the text.
+     */
+    delete: operations["forgetAgentMemory"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/agents/{id}/memory/{record}/trust": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Mark a record trusted or untrusted
+     * @description A person's session only, having read it. A new version with the same text names who did. Recorded as `memory.relabelled`.
+     */
+    post: operations["relabelAgentMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/agents/{id}/memory/{record}/promote": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Share a record
+     * @description A person's session only. Copies one of the agent's trusted records into its group's memory or the project's, as a trusted record linking back to it, read by every agent there. An untrusted record and an episode are refused. A record the target already holds is answered with 200. Recorded as `memory.promoted`.
+     */
+    post: operations["promoteAgentMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/runs/{id}/memory": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What a run was given from memory
+     * @description Needs the scope `memory:read`, or a person's session. The pack put in the run's prompt, built again from its log: each record at the version shown, or none once forgotten. Not found when the run was given no pack.
+     */
+    get: operations["getRunMemory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1276,7 +1448,9 @@ export interface components {
       | "connectors:read"
       | "escalations:read"
       | "escalations:write"
-      | "connectors:write";
+      | "connectors:write"
+      | "memory:read"
+      | "memory:write";
     Project: {
       /** Format: uuid */
       id: string;
@@ -1455,7 +1629,7 @@ export interface components {
     Tool: {
       name: string;
       /**
-       * @description A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer`, named by it; its description and schema are the server's.
+       * @description A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer` or `memory_remember`, named by it; its description and schema are the server's.
        * @enum {string}
        */
       kind: "connector" | "webhook" | "library";
@@ -1853,6 +2027,91 @@ export interface components {
         detail: string;
         /** Format: date-time */
         at: string;
+      }[];
+    };
+    MemorySettings: {
+      /** @description The most tokens of memory each run is given, between the agent's instructions and its task; 600 unless set, 0 for none. */
+      tokens: number;
+    };
+    MemoryRecord: {
+      /** Format: int64 */
+      id: number;
+      /** @description Whose memory: `agent:<member id>`, `group:<group id>` or `project:<project id>`. */
+      scope: string;
+      /** @enum {string} */
+      kind: "fact" | "lesson" | "preference" | "episode";
+      text: string;
+      /** @description The thread an episode belongs to, from its run's `thread:` label. */
+      thread: string | null;
+      /**
+       * @description Set by the server or the application, never the agent: what a run writes after it read from outside, or after a pack that held an untrusted record, is untrusted.
+       * @enum {string}
+       */
+      trust: "trusted" | "untrusted";
+      /** @description Where it came from, such as `run:<id>`. */
+      source: string | null;
+      version: number;
+      /**
+       * Format: int64
+       * @description The record that corrected this one.
+       */
+      replaced_by: number | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: date-time */
+      last_used_at: string | null;
+      /** @description How many times it was recalled or packed for a run. */
+      uses: number;
+      /**
+       * Format: int64
+       * @description The record this shared one was copied from.
+       */
+      promoted_from: number | null;
+      promoted_by: string | null;
+    };
+    NewMemoryRecord: {
+      /** @enum {string} */
+      kind: "fact" | "lesson" | "preference" | "episode";
+      text: string;
+      /** @enum {string} */
+      trust: "trusted" | "untrusted";
+      thread?: string;
+      source?: string;
+    };
+    MemoryVersion: {
+      version: number;
+      /** @description None once the record was forgotten. */
+      text: string | null;
+      /** @enum {string} */
+      trust: "trusted" | "untrusted";
+      /** Format: date-time */
+      written_at: string;
+      written_by: string | null;
+    };
+    MemoryRecordDetail: {
+      record: components["schemas"]["MemoryRecord"];
+      versions: components["schemas"]["MemoryVersion"][];
+      similar: components["schemas"]["MemoryRecord"][];
+    };
+    MemoryPack: {
+      tokens: number;
+      /** @description It held an untrusted record, so what the run wrote to memory is untrusted. */
+      untrusted: boolean;
+      /** @description The text the run was given; a forgotten record's line says so instead. */
+      text: string;
+      records: {
+        /** @enum {string} */
+        part: "thread" | "relevant";
+        /** Format: int64 */
+        record_id: number;
+        version: number;
+        /** @enum {string} */
+        kind: "fact" | "lesson" | "preference" | "episode";
+        /** @enum {string} */
+        trust: "trusted" | "untrusted";
+        text: string | null;
       }[];
     };
   };
@@ -4080,6 +4339,343 @@ export interface operations {
         };
       };
       400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getMemorySettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The settings. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemorySettings"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  setMemorySettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemorySettings"];
+      };
+    };
+    responses: {
+      /** @description Set. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemorySettings"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  listSharedMemory: {
+    parameters: {
+      query?: {
+        /** @description Words to search for; the records matching most come first. Otherwise the newest first. */
+        q?: string;
+        kind?: "fact" | "lesson" | "preference" | "episode";
+        /** @description Only records older than this id: the next page. */
+        before?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The shared records. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            records: components["schemas"]["MemoryRecord"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  forgetSharedMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        record: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Forgotten. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listAgentMemory: {
+    parameters: {
+      query?: {
+        /** @description Words to search for; the records matching most come first. Otherwise the newest first. */
+        q?: string;
+        kind?: "fact" | "lesson" | "preference" | "episode";
+        /** @description Only records older than this id: the next page. */
+        before?: number;
+      };
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The records. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            records: components["schemas"]["MemoryRecord"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  writeAgentMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewMemoryRecord"];
+      };
+    };
+    responses: {
+      /** @description Already there. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryRecord"];
+        };
+      };
+      /** @description Written. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryRecord"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getAgentMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+        record: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The record. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryRecordDetail"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  forgetAgentMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+        record: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Forgotten. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  relabelAgentMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+        record: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          trust: "trusted" | "untrusted";
+        };
+      };
+    };
+    responses: {
+      /** @description Relabelled. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryRecord"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  promoteAgentMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+        record: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /**
+           * @description The agent's own group, or the whole project.
+           * @enum {string}
+           */
+          to: "group" | "project";
+        };
+      };
+    };
+    responses: {
+      /** @description Already shared. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryRecord"];
+        };
+      };
+      /** @description Shared. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryRecord"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getRunMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The pack. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryPack"];
+        };
+      };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];

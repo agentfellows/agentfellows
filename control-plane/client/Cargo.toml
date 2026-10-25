@@ -27,6 +27,7 @@ agentfellows-server = { path = "../server" }
 runtime = { package = "agentfellows-control-plane", path = ".." }
 agent-herald = { path = "../../herald" }
 agent-shift = { path = "../../shift/agent-shift" }
+agent-lore = { path = "../../lore", default-features = false, features = ["postgres"] }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 tokio-postgres = "0.7"

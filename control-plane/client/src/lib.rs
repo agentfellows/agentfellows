@@ -114,6 +114,17 @@ pub const OPERATIONS: &[&str] = &[
     "setEscalationPolicies",
     "getEscalationLimits",
     "setEscalationLimits",
+    "getMemorySettings",
+    "setMemorySettings",
+    "listSharedMemory",
+    "forgetSharedMemory",
+    "listAgentMemory",
+    "writeAgentMemory",
+    "getAgentMemory",
+    "forgetAgentMemory",
+    "relabelAgentMemory",
+    "promoteAgentMemory",
+    "getRunMemory",
     "noticeFeed",
     "markNoticeSeen",
 ];
@@ -252,6 +263,32 @@ pub struct RunsQuery {
     pub label: Option<String>,
     /// 1 to 200; 50 when not given.
     pub limit: Option<i64>,
+}
+
+/// Which memory records to list.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MemoryQuery {
+    /// Words to search for, best match first; otherwise the newest first.
+    pub q: Option<String>,
+    pub kind: Option<MemoryKind>,
+    /// Only records older than this id: the next page of 50.
+    pub before: Option<i64>,
+}
+
+impl MemoryQuery {
+    fn pairs(&self) -> Vec<(&'static str, String)> {
+        let mut query = Vec::new();
+        if let Some(q) = &self.q {
+            query.push(("q", q.clone()));
+        }
+        if let Some(k) = &self.kind {
+            query.push(("kind", word(k)));
+        }
+        if let Some(b) = self.before {
+            query.push(("before", b.to_string()));
+        }
+        query
+    }
 }
 
 impl Client {
@@ -915,6 +952,124 @@ impl Client {
     ) -> Result<EscalationLimits, Error> {
         self.with_body(Method::PUT, "/v1/escalation-limits", limits)
             .await
+    }
+
+    // Agents' memory.
+
+    /// The most tokens of memory each run is given; 0 is none.
+    pub async fn memory_tokens(&self) -> Result<i32, Error> {
+        field(self.get("/v1/memory/settings").await?, "tokens")
+    }
+
+    pub async fn set_memory_tokens(&self, tokens: i32) -> Result<i32, Error> {
+        let body = json!({ "tokens": tokens });
+        let answer: Value = self
+            .with_body(Method::PUT, "/v1/memory/settings", &body)
+            .await?;
+        field(answer, "tokens")
+    }
+
+    /// An agent's own records, 50 at a time. Reading counts no use.
+    pub async fn agent_memory(
+        &self,
+        agent_id: &str,
+        q: &MemoryQuery,
+    ) -> Result<Vec<MemoryRecord>, Error> {
+        let req = self
+            .request(Method::GET, &format!("/v1/agents/{agent_id}/memory"))
+            .query(&q.pairs());
+        field(self.send(req).await?, "records")
+    }
+
+    /// Writes a record into an agent's memory, such as a lesson from a
+    /// review; one saying what a record already says is that record:
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client, ada: &str) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::{MemoryKind, NewMemoryRecord, Trust};
+    /// let lesson = NewMemoryRecord::new(
+    ///     MemoryKind::Lesson,
+    ///     "Returned on review of story 42: cite the company's own page.",
+    ///     Trust::Trusted,
+    /// )
+    /// .source("story:42");
+    /// fella.write_agent_memory(ada, &lesson).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn write_agent_memory(
+        &self,
+        agent_id: &str,
+        record: &NewMemoryRecord,
+    ) -> Result<MemoryRecord, Error> {
+        self.with_body(
+            Method::POST,
+            &format!("/v1/agents/{agent_id}/memory"),
+            record,
+        )
+        .await
+    }
+
+    /// One of an agent's records, with its versions and the similar
+    /// records of the project's other agents.
+    pub async fn agent_memory_record(
+        &self,
+        agent_id: &str,
+        record: i64,
+    ) -> Result<MemoryRecordDetail, Error> {
+        self.get(&format!("/v1/agents/{agent_id}/memory/{record}"))
+            .await
+    }
+
+    /// Forgets one of an agent's records: a person's session only.
+    pub async fn forget_agent_memory(&self, agent_id: &str, record: i64) -> Result<(), Error> {
+        let path = format!("/v1/agents/{agent_id}/memory/{record}");
+        self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Marks one of an agent's records trusted or untrusted: a person's
+    /// session only.
+    pub async fn relabel_agent_memory(
+        &self,
+        agent_id: &str,
+        record: i64,
+        trust: Trust,
+    ) -> Result<MemoryRecord, Error> {
+        let body = json!({ "trust": trust });
+        let path = format!("/v1/agents/{agent_id}/memory/{record}/trust");
+        self.with_body(Method::POST, &path, &body).await
+    }
+
+    /// Shares one of an agent's trusted records with its group or the
+    /// project: a person's session only. Answers the shared copy.
+    pub async fn promote_agent_memory(
+        &self,
+        agent_id: &str,
+        record: i64,
+        to: ShareTo,
+    ) -> Result<MemoryRecord, Error> {
+        let body = json!({ "to": to });
+        let path = format!("/v1/agents/{agent_id}/memory/{record}/promote");
+        self.with_body(Method::POST, &path, &body).await
+    }
+
+    /// The records shared with the project or one of its groups.
+    pub async fn shared_memory(&self, q: &MemoryQuery) -> Result<Vec<MemoryRecord>, Error> {
+        let req = self
+            .request(Method::GET, "/v1/memory/shared")
+            .query(&q.pairs());
+        field(self.send(req).await?, "records")
+    }
+
+    /// Forgets a shared record: a person's session only.
+    pub async fn forget_shared_memory(&self, record: i64) -> Result<(), Error> {
+        let path = format!("/v1/memory/shared/{record}");
+        self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// What a run was given from memory; not found when it was given none.
+    pub async fn run_memory(&self, run_id: &str) -> Result<MemoryPack, Error> {
+        self.get(&format!("/v1/runs/{run_id}/memory")).await
     }
 
     // Notices: a person's own feed, with their session only.

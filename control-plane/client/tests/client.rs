@@ -10,9 +10,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use agentfellows_client::{
     Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput, GroupInput,
-    MemberStatus, NOT_HERE, NewBudget, NewHold, NewMember, NewRun, NewWake, OPERATIONS, Outcome,
-    Period, Place, Profile, ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope, Settings,
-    StepOutcome, Stuck, Target, Tier, Tool, webhook,
+    MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewBudget, NewHold, NewMember,
+    NewMemoryRecord, NewRun, NewWake, OPERATIONS, Outcome, Period, Place, Profile, ProposalStatus,
+    RoleInput, RunStatus, RunsQuery, Scope, Settings, ShareTo, StepOutcome, Stuck, Target, Tier,
+    Tool, Trust, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -88,6 +89,7 @@ async fn start() -> (String, String) {
     agent_shift::migrate(&mut connect(&url).await)
         .await
         .unwrap();
+    agent_lore::migrate(&mut connect(&url).await).await.unwrap();
     let keys_of = Arc::new(|_: &str| Some("unused".to_string()));
     let api = Api::new(pool(&url).unwrap(), ORIGIN, keys_of)
         .await
@@ -534,6 +536,76 @@ async fn every_method_reads_its_answer() {
         .await
         .unwrap();
     assert_eq!(ended.ended_why, "story 10 landed");
+
+    // Memory: a lesson written, read, shared, relabelled and forgotten.
+    assert_eq!(fella.memory_tokens().await.unwrap(), 600);
+    assert_eq!(fella.set_memory_tokens(800).await.unwrap(), 800);
+    let lesson = NewMemoryRecord::new(
+        MemoryKind::Lesson,
+        "Cite the company's own page.",
+        Trust::Trusted,
+    )
+    .source("story:42");
+    let written = fella.write_agent_memory(&ada.id, &lesson).await.unwrap();
+    assert_eq!(
+        (written.kind, written.trust, written.source.as_deref()),
+        (MemoryKind::Lesson, Trust::Trusted, Some("story:42"))
+    );
+    let found = fella
+        .agent_memory(
+            &ada.id,
+            &MemoryQuery {
+                q: Some("page".into()),
+                kind: Some(MemoryKind::Lesson),
+                ..MemoryQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(found, vec![written.clone()]);
+    let detail = fella
+        .agent_memory_record(&ada.id, written.id)
+        .await
+        .unwrap();
+    assert_eq!(detail.versions.len(), 1);
+    assert_eq!(
+        code(
+            fella
+                .promote_agent_memory(&ada.id, written.id, ShareTo::Group)
+                .await
+        ),
+        "forbidden"
+    );
+    let shared = as_rosa
+        .promote_agent_memory(&ada.id, written.id, ShareTo::Project)
+        .await
+        .unwrap();
+    assert_eq!(shared.promoted_from, Some(written.id));
+    assert_eq!(
+        fella.shared_memory(&MemoryQuery::default()).await.unwrap(),
+        vec![shared.clone()]
+    );
+    as_rosa.forget_shared_memory(shared.id).await.unwrap();
+    let relabelled = as_rosa
+        .relabel_agent_memory(&ada.id, written.id, Trust::Untrusted)
+        .await
+        .unwrap();
+    assert_eq!(
+        (relabelled.trust, relabelled.version),
+        (Trust::Untrusted, 2)
+    );
+    as_rosa
+        .forget_agent_memory(&ada.id, written.id)
+        .await
+        .unwrap();
+    assert!(
+        fella
+            .agent_memory(&ada.id, &MemoryQuery::default())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(code(fella.run_memory(&run.id).await), "not_found");
 
     let feed = as_rosa
         .notice_feed(None, std::time::Duration::ZERO)

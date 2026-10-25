@@ -958,3 +958,143 @@ pub struct Raised {
     pub raised: bool,
     pub escalation: Escalation,
 }
+
+words! {
+    /// What a memory record is.
+    MemoryKind {
+        Fact,
+        /// Something learned, such as from a review.
+        Lesson,
+        /// What the people an agent works for prefer.
+        Preference,
+        /// What happened in one run, written by the server when it ends.
+        Episode,
+    }
+}
+
+words! {
+    /// Whether a memory record may be believed. The server or the
+    /// application sets it, never the agent.
+    Trust { Trusted, Untrusted }
+}
+
+words! {
+    /// Where a record is shared to.
+    ShareTo {
+        /// The agent's own group.
+        Group,
+        /// The whole project.
+        Project,
+    }
+}
+
+words! {
+    /// Which part of a memory pack a record was in.
+    PackPart {
+        /// The run's thread's recent episodes.
+        Thread,
+        /// What best fitted the task.
+        Relevant,
+    }
+}
+
+/// One record of an agent's memory, or of the shared memory.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct MemoryRecord {
+    pub id: i64,
+    /// Whose memory: `agent:<member id>`, `group:<group id>` or
+    /// `project:<project id>`.
+    pub scope: String,
+    pub kind: MemoryKind,
+    pub text: String,
+    /// The thread an episode belongs to.
+    pub thread: Option<String>,
+    pub trust: Trust,
+    /// Where it came from, such as `run:<id>`.
+    pub source: Option<String>,
+    pub version: i32,
+    /// The record that corrected this one.
+    pub replaced_by: Option<i64>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+    /// How many times it was recalled or packed for a run.
+    pub uses: i32,
+    /// The record a shared one was copied from.
+    pub promoted_from: Option<i64>,
+    pub promoted_by: Option<String>,
+}
+
+/// One version of a record; its text is gone once it is forgotten.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct MemoryVersion {
+    pub version: i32,
+    pub text: Option<String>,
+    pub trust: Trust,
+    pub written_at: DateTime<Utc>,
+    pub written_by: Option<String>,
+}
+
+/// A record with its versions, oldest first, and the similar records of
+/// the project's other agents.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct MemoryRecordDetail {
+    pub record: MemoryRecord,
+    pub versions: Vec<MemoryVersion>,
+    pub similar: Vec<MemoryRecord>,
+}
+
+/// What a run was given from memory.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct MemoryPack {
+    pub tokens: i32,
+    /// It held an untrusted record, so what the run wrote is untrusted.
+    pub untrusted: bool,
+    /// The text put in the run's prompt.
+    pub text: String,
+    pub records: Vec<MemoryPackRecord>,
+}
+
+/// One record of a pack, at the version the run was shown.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct MemoryPackRecord {
+    pub part: PackPart,
+    pub record_id: i64,
+    pub version: i32,
+    pub kind: MemoryKind,
+    pub trust: Trust,
+    /// Gone once the record was forgotten.
+    pub text: Option<String>,
+}
+
+/// A record the application writes into an agent's memory, labelled as
+/// it decides.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct NewMemoryRecord {
+    pub kind: MemoryKind,
+    pub text: String,
+    pub trust: Trust,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+impl NewMemoryRecord {
+    /// A record with no thread and no source.
+    pub fn new(kind: MemoryKind, text: &str, trust: Trust) -> NewMemoryRecord {
+        NewMemoryRecord {
+            kind,
+            text: text.to_string(),
+            trust,
+            thread: None,
+            source: None,
+        }
+    }
+
+    /// Where it came from, such as the review that taught it.
+    pub fn source(mut self, source: &str) -> NewMemoryRecord {
+        self.source = Some(source.to_string());
+        self
+    }
+}

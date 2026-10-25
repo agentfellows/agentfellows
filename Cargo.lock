@@ -104,6 +104,7 @@ name = "agentfellows-client"
 version = "0.0.0"
 dependencies = [
  "agent-herald",
+ "agent-lore",
  "agent-shift",
  "agentfellows-control-plane",
  "agentfellows-server",
