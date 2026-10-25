@@ -394,6 +394,60 @@ pub async fn preflight<C: GenericClient>(
     Ok(None)
 }
 
+/// What a caller may narrow for one run: a compute tier in place of the
+/// agent's own model, within its grade's highest, and the most the run may
+/// spend, below what its agent's day and its budgets leave.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    #[serde(default)]
+    pub tier: Option<i16>,
+    #[serde(default)]
+    pub budget_usd: Option<f64>,
+}
+
+/// Checks `limits` against the agent's grade and the project's tiers.
+async fn check_limits<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    agent: &Agent,
+    limits: &Limits,
+) -> Result<(), Error> {
+    if let Some(b) = limits.budget_usd
+        && !(b.is_finite() && b > 0.0)
+    {
+        return Err(Error::Invalid("a run's budget is more than $0".into()));
+    }
+    let Some(t) = limits.tier else {
+        return Ok(());
+    };
+    if !(0..=5).contains(&t) {
+        return Err(Error::Invalid("a tier is T0 to T5".into()));
+    }
+    if let Some(grade) = &agent.member.place.grade_id {
+        let grade = org::grade(c, project_id, grade).await?;
+        if let Some(max) = grade.input.max_tier
+            && t > max
+        {
+            return Err(Error::Invalid(format!(
+                "{} is a {}, who may use compute up to T{max}",
+                agent.member.place.name, grade.input.name
+            )));
+        }
+    }
+    let known = c
+        .query_opt(
+            "SELECT 1 FROM agent_runtime.compute_tiers WHERE company_id = $1::text::uuid AND tier = $2",
+            &[&project_id, &t],
+        )
+        .await?
+        .is_some();
+    if !known {
+        return Err(Error::Invalid(format!("the project has no model for T{t}")));
+    }
+    Ok(())
+}
+
 /// Asks for a run: records it, checks every hold, and leaves it `queued`
 /// for its session, or ends it as `refused` with the reason. Recorded as
 /// `run.requested`, and `run.refused` when held.
@@ -404,6 +458,7 @@ pub async fn request(
     agent_id: &str,
     task: &str,
     labels: &[String],
+    limits: &Limits,
 ) -> Result<Run, Error> {
     let task = task.trim();
     if task.is_empty() || task.chars().count() > 20_000 {
@@ -417,12 +472,16 @@ pub async fn request(
     }
     lock(tx, project_id).await?;
     let agent = agents::get(tx, project_id, agent_id).await?;
+    check_limits(tx, project_id, &agent, limits).await?;
     let now = Utc::now();
     // Checked before the run is written, so it does not count against
     // its own day.
     let held = preflight(tx, project_id, &agent, labels, now).await?;
-    let budget = run_budget(tx, project_id, &agent, labels, now).await?;
-    let (model, profile_id, harness) = model_of(tx, project_id, &agent).await?;
+    let mut budget = run_budget(tx, project_id, &agent, labels, now).await?;
+    if let Some(cap) = limits.budget_usd {
+        budget = budget.min(cap);
+    }
+    let (model, profile_id, harness) = model_of(tx, project_id, &agent, limits.tier).await?;
     let row = tx
         .query_one(
             &format!(
@@ -454,7 +513,10 @@ pub async fn request(
         "run.requested",
         "run",
         &run.id,
-        serde_json::json!({ "agent_id": agent_id, "revision": agent.revision, "labels": labels }),
+        serde_json::json!({
+            "agent_id": agent_id, "revision": agent.revision, "labels": labels,
+            "tier": limits.tier, "budget_usd": limits.budget_usd,
+        }),
     )
     .await?;
     match held {
@@ -481,14 +543,16 @@ async fn run_budget<C: GenericClient>(
     Ok(left.max(0.0))
 }
 
-/// The model, profile and harness a run uses: its tier's, or its own.
+/// The model, profile and harness a run uses: the tier asked for, its
+/// own tier's, or its own.
 async fn model_of<C: GenericClient>(
     c: &C,
     project_id: &str,
     agent: &Agent,
+    tier: Option<i16>,
 ) -> Result<(Option<String>, Option<String>, String), Error> {
     let s = &agent.settings;
-    match s.tier {
+    match tier.or(s.tier) {
         Some(t) => {
             let row = c
                 .query_opt(

@@ -151,6 +151,48 @@ async fn client_of(pool: &Pool, keys: &KeyLookup, run: &Run) -> Result<Client, E
     profiles::client(&profile, keys)
 }
 
+/// A run's session events after `after`, oldest first, as agent-workspace
+/// keeps them, and the `after` for the next page: what a run's page follows
+/// while it runs. A run with no session yet has none.
+pub async fn events(pool: &Pool, keys: &KeyLookup, run: &Run, after: i64) -> Result<Value, Error> {
+    let Some(session_id) = run.session_id.as_deref() else {
+        return Ok(json!({ "events": [], "next": after }));
+    };
+    let page = client_of(pool, keys, run)
+        .await?
+        .events(session_id, after)
+        .await
+        .map_err(|e| Error::Invalid(format!("reading the session: {e}")))?;
+    let events: Vec<Value> = page
+        .events
+        .iter()
+        .map(|e| {
+            json!({
+                "seq": e.seq,
+                "time": e.time,
+                "source": e.source,
+                "type": e.kind,
+                "data": e.data,
+            })
+        })
+        .collect();
+    Ok(json!({ "events": events, "next": page.next }))
+}
+
+/// What a run's harness printed: the agent's own account, not evidence.
+/// Empty before its session starts.
+pub async fn output(pool: &Pool, keys: &KeyLookup, run: &Run) -> Result<String, Error> {
+    let Some(session_id) = run.session_id.as_deref() else {
+        return Ok(String::new());
+    };
+    let bytes = client_of(pool, keys, run)
+        .await?
+        .output(session_id)
+        .await
+        .map_err(|e| Error::Invalid(format!("reading the session: {e}")))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// Ends a run through its own transaction.
 async fn end(pool: &Pool, run: &Run, outcome: &str, reason: &str) -> Result<Run, Error> {
     let mut conn = pool.get().await?;

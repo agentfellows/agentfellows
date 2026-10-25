@@ -193,6 +193,8 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}", get(get_run))
         .route("/v1/runs/{id}/stop", post(stop_run))
         .route("/v1/runs/{id}/memory", get(run_memory))
+        .route("/v1/runs/{id}/events", get(run_events))
+        .route("/v1/runs/{id}/output", get(run_output))
         .route("/v1/holds", get(list_holds).post(set_hold))
         .route("/v1/holds/{id}", delete(clear_hold))
         .route("/v1/budgets", get(list_budgets).put(set_budget))
@@ -1303,6 +1305,12 @@ struct RunRequest {
     /// Labels for budgets and lists, such as `story:42`.
     #[serde(default)]
     labels: Vec<String>,
+    /// A compute tier in place of the agent's own model.
+    #[serde(default)]
+    tier: Option<i16>,
+    /// The most this run may spend.
+    #[serde(default)]
+    budget_usd: Option<f64>,
 }
 
 /// Asks for a run: queued for its session, or ended as refused with the
@@ -1328,6 +1336,10 @@ async fn request_run(
         &req.agent_id,
         &req.task,
         &req.labels,
+        &runs::Limits {
+            tier: req.tier,
+            budget_usd: req.budget_usd,
+        },
     )
     .await?;
     let answer = once
@@ -2204,4 +2216,44 @@ async fn remove_event_endpoint(State(api): State<Api>, caller: Caller) -> Answer
     events::remove(&tx, &caller.actor(), caller.project_id()).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize)]
+struct After {
+    #[serde(default)]
+    after: i64,
+}
+
+/// A run's session events after `after`: what its page follows live.
+async fn run_events(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Query(q): Query<After>,
+) -> Answer {
+    caller.needs("runs:read")?;
+    let run = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runs::get(&**conn, caller.project_id(), &id).await?
+    };
+    let page = runtime::sessions::events(&api.pool, &api.keys, &run, q.after.max(0)).await?;
+    Ok(Json(page).into_response())
+}
+
+/// What a run's harness printed, as plain text.
+async fn run_output(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("runs:read")?;
+    let run = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runs::get(&**conn, caller.project_id(), &id).await?
+    };
+    let text = runtime::sessions::output(&api.pool, &api.keys, &run).await?;
+    Ok((
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; charset=utf-8",
+        )],
+        text,
+    )
+        .into_response())
 }

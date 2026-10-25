@@ -1179,3 +1179,23 @@ impl NewEventEndpoint {
 pub struct EventBatch {
     pub events: Vec<Event>,
 }
+
+/// A page of a run's session events, oldest first.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct RunEvents {
+    pub events: Vec<RunEvent>,
+    /// The `after` for the next page.
+    pub next: i64,
+}
+
+/// One event of a run's session, as agent-workspace wrote it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct RunEvent {
+    pub seq: i64,
+    pub time: String,
+    pub source: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub data: Option<Value>,
+}

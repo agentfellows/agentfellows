@@ -125,6 +125,8 @@ pub const OPERATIONS: &[&str] = &[
     "relabelAgentMemory",
     "promoteAgentMemory",
     "getRunMemory",
+    "getRunEvents",
+    "getRunOutput",
     "getEventEndpoint",
     "setEventEndpoint",
     "removeEventEndpoint",
@@ -210,6 +212,12 @@ pub struct NewRun {
     pub task: String,
     /// Up to 10, such as `story:42` or `origin:chat`, for budgets and lists.
     pub labels: Vec<String>,
+    /// A compute tier in place of the agent's own model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tier: Option<i64>,
+    /// The most this run may spend.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub budget_usd: Option<f64>,
 }
 
 impl NewRun {
@@ -218,11 +226,25 @@ impl NewRun {
             agent_id: agent_id.to_string(),
             task: task.to_string(),
             labels: Vec::new(),
+            tier: None,
+            budget_usd: None,
         }
     }
 
     pub fn label(mut self, label: &str) -> NewRun {
         self.labels.push(label.to_string());
+        self
+    }
+
+    /// On compute tier `tier`, within the agent's grade.
+    pub fn tier(mut self, tier: i64) -> NewRun {
+        self.tier = Some(tier);
+        self
+    }
+
+    /// Spending at most `usd`.
+    pub fn budget(mut self, usd: f64) -> NewRun {
+        self.budget_usd = Some(usd);
         self
     }
 }
@@ -678,6 +700,27 @@ impl Client {
 
     pub async fn run(&self, id: &str) -> Result<Run, Error> {
         self.get(&format!("/v1/runs/{id}")).await
+    }
+
+    /// A run's session events after `after`: what a page following the run
+    /// reads, a page at a time.
+    pub async fn run_events(&self, id: &str, after: i64) -> Result<RunEvents, Error> {
+        self.get(&format!("/v1/runs/{id}/events?after={after}"))
+            .await
+    }
+
+    /// What a run's harness printed: the agent's own account.
+    pub async fn run_output(&self, id: &str) -> Result<String, Error> {
+        let response = refused(
+            self.request(Method::GET, &format!("/v1/runs/{id}/output"))
+                .send()
+                .await?,
+        )
+        .await?;
+        response
+            .text()
+            .await
+            .map_err(|e| Error::Transport(format!("an answer not as described: {e}")))
     }
 
     /// Stops one run, leaving its agent as it is.
