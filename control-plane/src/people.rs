@@ -349,3 +349,182 @@ pub async fn sign_out(tx: &Transaction<'_>, token: &str) -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// How many recovery codes a person is given at a time.
+pub const RECOVERY_CODES: usize = 10;
+
+/// The letters a recovery code is made of: no 0, O, 1 or I, which are read
+/// one for another.
+const CODE_LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// A recovery code: 16 letters in four groups, such as `QX7M-...`, 80 bits.
+fn recovery_code() -> Result<String, Error> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| Error::Invalid(format!("no randomness: {e}")))?;
+    let letters: Vec<char> = bytes
+        .iter()
+        .map(|b| CODE_LETTERS[(*b as usize) % CODE_LETTERS.len()] as char)
+        .collect();
+    Ok(letters
+        .chunks(4)
+        .map(|c| c.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("-"))
+}
+
+/// A code as it is kept: its letters alone, in capitals, so a code typed in
+/// lower case or without its dashes is the same code.
+fn normalised(code: &str) -> String {
+    code.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// Gives a person a new set of recovery codes, answered once and kept only
+/// as hashes; the codes they had and did not use stop working. Recorded as
+/// `recovery_codes.made`.
+pub async fn make_recovery_codes(
+    tx: &Transaction<'_>,
+    person: &Person,
+) -> Result<Vec<String>, Error> {
+    tx.execute(
+        "UPDATE agent_runtime.recovery_codes SET used_at = now()
+         WHERE person_id::text = $1 AND used_at IS NULL",
+        &[&person.id],
+    )
+    .await?;
+    let mut codes = Vec::with_capacity(RECOVERY_CODES);
+    for _ in 0..RECOVERY_CODES {
+        let code = recovery_code()?;
+        tx.execute(
+            "INSERT INTO agent_runtime.recovery_codes (hash, person_id) VALUES ($1, $2::text::uuid)",
+            &[&hash(&normalised(&code)), &person.id],
+        )
+        .await?;
+        codes.push(code);
+    }
+    audit::append(
+        tx,
+        &person.project_id,
+        Entry {
+            actor: person.actor(),
+            action: "recovery_codes.made".into(),
+            target_kind: "person".into(),
+            target_id: person.id.clone(),
+            data: audit::data(&serde_json::json!({ "count": RECOVERY_CODES })),
+        },
+    )
+    .await?;
+    Ok(codes)
+}
+
+/// What signing in with a recovery code gives: who, their session, and how
+/// many codes they have left.
+pub struct Recovered {
+    pub person: Person,
+    pub session: String,
+    pub left: i64,
+}
+
+/// Signs a person in with one of their recovery codes, which then cannot be
+/// used again. Recorded as `person.recovered`, with how many are left.
+pub async fn recover(tx: &Transaction<'_>, code: &str) -> Result<Recovered, Error> {
+    let row = tx
+        .query_opt(
+            "UPDATE agent_runtime.recovery_codes SET used_at = now()
+             WHERE hash = $1 AND used_at IS NULL RETURNING person_id::text",
+            &[&hash(&normalised(code))],
+        )
+        .await?
+        .ok_or_else(|| {
+            Error::Invalid("that recovery code is not right, or was used already".into())
+        })?;
+    let person = get(tx, &row.get::<_, String>(0)).await?;
+    let left: i64 = tx
+        .query_one(
+            "SELECT count(*) FROM agent_runtime.recovery_codes
+             WHERE person_id::text = $1 AND used_at IS NULL",
+            &[&person.id],
+        )
+        .await?
+        .get(0);
+    let session = token(SESSION_START)?;
+    tx.execute(
+        "INSERT INTO agent_runtime.sessions (hash, person_id, expires_at)
+         VALUES ($1, $2::text::uuid, $3)",
+        &[
+            &hash(&session),
+            &person.id,
+            &(Utc::now() + Duration::hours(SESSION_HOURS)),
+        ],
+    )
+    .await?;
+    audit::append(
+        tx,
+        &person.project_id,
+        Entry {
+            actor: person.actor(),
+            action: "person.recovered".into(),
+            target_kind: "person".into(),
+            target_id: person.id.clone(),
+            data: audit::data(&serde_json::json!({ "left": left })),
+        },
+    )
+    .await?;
+    Ok(Recovered {
+        person,
+        session,
+        left,
+    })
+}
+
+/// Keeps another passkey of a signed-in person, and records it as
+/// `passkey.registered`. Answers its id.
+pub async fn add_another_passkey(
+    tx: &Transaction<'_>,
+    person: &Person,
+    name: &str,
+    credential: &Value,
+) -> Result<String, Error> {
+    let name = if name.trim().is_empty() {
+        "passkey"
+    } else {
+        name.trim()
+    };
+    let row = tx
+        .query_one(
+            "INSERT INTO agent_runtime.passkeys (person_id, name, credential)
+             VALUES ($1::text::uuid, $2, $3) RETURNING id::text",
+            &[&person.id, &name, credential],
+        )
+        .await?;
+    let passkey_id: String = row.get(0);
+    audit::append(
+        tx,
+        &person.project_id,
+        Entry {
+            actor: person.actor(),
+            action: "passkey.registered".into(),
+            target_kind: "passkey".into(),
+            target_id: passkey_id.clone(),
+            data: audit::data(&serde_json::json!({ "name": name })),
+        },
+    )
+    .await?;
+    Ok(passkey_id)
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn a_code_reads_the_same_however_it_is_typed() {
+        let code = recovery_code().unwrap();
+        assert_eq!(code.len(), 19);
+        assert_eq!(code.matches('-').count(), 3);
+        assert_eq!(normalised(&code.to_lowercase()), normalised(&code));
+        assert_eq!(normalised("ab cd-EF"), "ABCDEF");
+    }
+}

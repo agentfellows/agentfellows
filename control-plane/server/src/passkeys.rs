@@ -36,7 +36,7 @@ pub enum Purpose {
 enum Pending {
     Register {
         state: PasskeyRegistration,
-        invite: String,
+        by: Registering,
         started: Instant,
     },
     SignIn {
@@ -57,10 +57,19 @@ impl Pending {
     }
 }
 
-/// What a finished registration gives: the passkey to keep, and the invite
-/// it was registered with.
+/// Who a passkey is being registered for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Registering {
+    /// The person an invite is for: their first passkey.
+    Invite(String),
+    /// A signed-in person adding another, by their id.
+    Person(String),
+}
+
+/// What a finished registration gives: the passkey to keep, and whom it was
+/// registered for.
 pub struct Registered {
-    pub invite: String,
+    pub by: Registering,
     pub passkey: Passkey,
 }
 
@@ -130,7 +139,30 @@ impl Passkeys {
             .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
         let id = self.keep(Pending::Register {
             state,
-            invite: invite.to_string(),
+            by: Registering::Invite(invite.to_string()),
+            started: Instant::now(),
+        })?;
+        Ok((id, options))
+    }
+
+    /// Starts registering another passkey for a signed-in person; the
+    /// browser is told the ones they have, so the same one is not added
+    /// twice.
+    pub fn start_adding(
+        &self,
+        person: &Person,
+        existing: &[Passkey],
+    ) -> Result<(String, CreationChallengeResponse), Error> {
+        let user =
+            Uuid::parse_str(&person.id).map_err(|e| Error::Invalid(format!("person id: {e}")))?;
+        let exclude = existing.iter().map(|p| p.cred_id().clone()).collect();
+        let (options, state) = self
+            .webauthn
+            .start_passkey_registration(user, &person.name, &person.name, Some(exclude))
+            .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
+        let id = self.keep(Pending::Register {
+            state,
+            by: Registering::Person(person.id.clone()),
             started: Instant::now(),
         })?;
         Ok((id, options))
@@ -143,12 +175,12 @@ impl Passkeys {
         answer: &RegisterPublicKeyCredential,
     ) -> Result<Registered, Error> {
         match self.take(ceremony)? {
-            Pending::Register { state, invite, .. } => {
+            Pending::Register { state, by, .. } => {
                 let passkey = self
                     .webauthn
                     .finish_passkey_registration(answer, &state)
                     .map_err(|e| Error::Invalid(format!("the passkey was refused: {e}")))?;
-                Ok(Registered { invite, passkey })
+                Ok(Registered { by, passkey })
             }
             Pending::SignIn { .. } => Err(Error::Invalid("not a registration".into())),
         }

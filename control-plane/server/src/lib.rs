@@ -44,7 +44,7 @@ use serde_json::{Value, json};
 pub mod broker;
 mod mcp;
 mod passkeys;
-pub use passkeys::{Passkeys, Purpose};
+pub use passkeys::{Passkeys, Purpose, Registering};
 mod worker;
 pub use worker::run_worker;
 
@@ -172,6 +172,10 @@ pub fn router(api: Api) -> Router {
         .route("/v1/passkeys/sign-in/start", post(start_sign_in))
         .route("/v1/passkeys/sign-in/finish", post(finish_sign_in))
         .route("/v1/sign-out", post(sign_out))
+        .route("/v1/passkeys/add/start", post(start_adding_passkey))
+        .route("/v1/passkeys/add/finish", post(finish_adding_passkey))
+        .route("/v1/recovery-codes", post(new_recovery_codes))
+        .route("/v1/recovery-codes/sign-in", post(recover))
         .route("/v1/grades", get(list_grades).post(create_grade))
         .route("/v1/grades/{id}", put(replace_grade))
         .route("/v1/roles", get(list_roles).post(create_role))
@@ -805,16 +809,95 @@ async fn finish_registration(
     let registered = api
         .passkeys
         .finish_registration(&req.ceremony, &req.credential)?;
+    let Registering::Invite(invite) = &registered.by else {
+        return Err(Error::Invalid("this ceremony adds a passkey: finish it there".into()).into());
+    };
     let stored = serde_json::to_value(&registered.passkey)
         .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
-    let (person, passkey_id) =
-        people::add_passkey(&tx, &registered.invite, &req.name, &stored).await?;
+    let (person, passkey_id) = people::add_passkey(&tx, invite, &req.name, &stored).await?;
     let session = people::sign_in(&tx, &person, &passkey_id, &stored).await?;
+    // With the first passkey, the codes to sign in without one, shown once.
+    let first = people::passkeys(&*tx, &person.id).await?.len() == 1;
+    let recovery_codes = if first {
+        people::make_recovery_codes(&tx, &person).await?
+    } else {
+        Vec::new()
+    };
     tx.commit().await.map_err(Error::from)?;
-    let body = json!({ "person": person, "session": session });
+    let body = json!({ "person": person, "session": session, "recovery_codes": recovery_codes });
     Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+/// A signed-in person starts adding another passkey.
+async fn start_adding_passkey(State(api): State<Api>, caller: Caller) -> Answer {
+    let person = caller.person("add a passkey")?.clone();
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let existing: Vec<webauthn_rs::prelude::Passkey> = people::passkeys(&**conn, &person.id)
+        .await?
+        .into_iter()
+        .filter_map(|p| serde_json::from_value(p.credential).ok())
+        .collect();
+    let (ceremony, options) = api.passkeys.start_adding(&person, &existing)?;
+    Ok(Json(json!({ "ceremony": ceremony, "options": options })).into_response())
+}
+
+/// Keeps the passkey a signed-in person added.
+async fn finish_adding_passkey(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<FinishRegistration>,
+) -> Answer {
+    let person = caller.person("add a passkey")?.clone();
+    let registered = api
+        .passkeys
+        .finish_registration(&req.ceremony, &req.credential)?;
+    if registered.by != Registering::Person(person.id.clone()) {
+        return Err(Error::Invalid("this ceremony was started for someone else".into()).into());
+    }
+    let stored = serde_json::to_value(&registered.passkey)
+        .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let passkey_id = people::add_another_passkey(&tx, &person, &req.name, &stored).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "passkey_id": passkey_id })),
+    )
+        .into_response())
+}
+
+/// A signed-in person's new recovery codes, shown once; the unused ones
+/// they had stop working.
+async fn new_recovery_codes(State(api): State<Api>, caller: Caller) -> Answer {
+    let person = caller.person("make recovery codes")?.clone();
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let codes = people::make_recovery_codes(&tx, &person).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "recovery_codes": codes })),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Recover {
+    code: String,
+}
+
+/// Signs a person in with a recovery code, which is then used up.
+async fn recover(State(api): State<Api>, Json(req): Json<Recover>) -> Answer {
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let r = people::recover(&tx, &req.code).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let body = json!({ "person": r.person, "session": r.session, "left": r.left });
+    Ok(Json(body).into_response())
 }
 
 #[derive(Deserialize)]

@@ -58,6 +58,10 @@ pub const OPERATIONS: &[&str] = &[
     "startSignIn",
     "finishSignIn",
     "signOut",
+    "startAddingPasskey",
+    "finishAddingPasskey",
+    "newRecoveryCodes",
+    "recoverWithCode",
     "listGrades",
     "createGrade",
     "replaceGrade",
@@ -523,6 +527,46 @@ impl Client {
     ) -> Result<SignedIn, Error> {
         let body = json!({ "ceremony": ceremony, "credential": credential });
         self.with_body(Method::POST, "/v1/passkeys/sign-in/finish", &body)
+            .await
+    }
+
+    /// Starts adding another passkey for the signed-in person this client
+    /// acts for (`with_key(session)`).
+    pub async fn start_adding_passkey(&self) -> Result<Ceremony, Error> {
+        self.with_body(Method::POST, "/v1/passkeys/add/start", &json!({}))
+            .await
+    }
+
+    /// Keeps the passkey added, from the browser's answer. Answers its id.
+    pub async fn finish_adding_passkey(
+        &self,
+        ceremony: &str,
+        credential: &Value,
+        name: Option<&str>,
+    ) -> Result<String, Error> {
+        let mut body = json!({ "ceremony": ceremony, "credential": credential });
+        if let Some(n) = name {
+            body["name"] = json!(n);
+        }
+        let answer: Value = self
+            .with_body(Method::POST, "/v1/passkeys/add/finish", &body)
+            .await?;
+        field(answer, "passkey_id")
+    }
+
+    /// Ten new recovery codes for the signed-in person, shown only now;
+    /// the unused ones they had stop working.
+    pub async fn new_recovery_codes(&self) -> Result<Vec<String>, Error> {
+        let answer: Value = self
+            .with_body(Method::POST, "/v1/recovery-codes", &json!({}))
+            .await?;
+        field(answer, "recovery_codes")
+    }
+
+    /// Signs in with a recovery code, which is then used up.
+    pub async fn recover_with_code(&self, code: &str) -> Result<Recovered, Error> {
+        let body = json!({ "code": code });
+        self.with_body(Method::POST, "/v1/recovery-codes/sign-in", &body)
             .await
     }
 

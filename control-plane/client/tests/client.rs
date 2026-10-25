@@ -456,7 +456,29 @@ async fn every_method_reads_its_answer() {
         .await
         .unwrap();
     assert!(joined.session.starts_with("fs_"));
+    assert_eq!(joined.recovery_codes.len(), 10);
     assert_eq!(fella.people().await.unwrap()[0].passkeys, 1);
+    // A recovery code, and new ones; another passkey.
+    let recovered = fella
+        .recover_with_code(&joined.recovery_codes[0])
+        .await
+        .unwrap();
+    assert_eq!(recovered.left, 9);
+    let as_recovered = fella.with_key(&recovered.session);
+    assert_eq!(as_recovered.new_recovery_codes().await.unwrap().len(), 10);
+    let mut phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let adding = as_recovered.start_adding_passkey().await.unwrap();
+    let made = phone
+        .do_registration(
+            origin.clone(),
+            serde_json::from_value(adding.options).unwrap(),
+        )
+        .unwrap();
+    as_recovered
+        .finish_adding_passkey(&adding.ceremony, &json!(made), Some("phone"))
+        .await
+        .unwrap();
+    assert_eq!(fella.people().await.unwrap()[0].passkeys, 2);
     let started = fella.start_sign_in(&joined.person.id).await.unwrap();
     let signed = device
         .do_authentication(origin, serde_json::from_value(started.options).unwrap())

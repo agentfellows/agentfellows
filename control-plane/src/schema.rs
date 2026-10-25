@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 14;
+pub const SCHEMA_VERSION: i32 = 15;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,9 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14];
+pub const MIGRATIONS: &[&str] = &[
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15,
+];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -546,6 +548,18 @@ CREATE TABLE agent_runtime.event_endpoints (
 );
 "#;
 
+/// Version 15: people's recovery codes, one-time, for signing in without a
+/// passkey; only their hashes are kept.
+const V15: &str = r#"
+CREATE TABLE agent_runtime.recovery_codes (
+    hash       bytea PRIMARY KEY CHECK (length(hash) = 32),
+    person_id  uuid NOT NULL REFERENCES agent_runtime.people (id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    used_at    timestamptz
+);
+CREATE INDEX recovery_codes_by_person ON agent_runtime.recovery_codes (person_id) WHERE used_at IS NULL;
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -722,6 +736,8 @@ pub fn grant_sql(role: &str) -> String {
          GRANT UPDATE (memory_tokens, memory_untrusted) ON agent_runtime.runs TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};
          GRANT UPDATE (description, outside, input_schema, url, needs_approval, approval_hours)
-             ON agent_runtime.tools TO {role};"
+             ON agent_runtime.tools TO {role};
+         GRANT INSERT ON agent_runtime.recovery_codes TO {role};
+         GRANT UPDATE (used_at) ON agent_runtime.recovery_codes TO {role};"
     )
 }

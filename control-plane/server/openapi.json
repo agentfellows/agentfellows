@@ -4748,6 +4748,207 @@
           }
         }
       }
+    },
+    "/v1/passkeys/add/start": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "startAddingPasskey",
+        "summary": "Start adding another passkey",
+        "description": "A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded.",
+        "responses": {
+          "200": {
+            "description": "The ceremony and the browser's options.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ceremony"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/passkeys/add/finish": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "finishAddingPasskey",
+        "summary": "Keep the passkey added",
+        "description": "A person's session only. The browser's answer to the ceremony this person started. Recorded as `passkey.registered`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ceremony",
+                  "credential"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ceremony": {
+                    "type": "string"
+                  },
+                  "credential": {
+                    "type": "object",
+                    "description": "The browser's answer to `navigator.credentials.create`.",
+                    "additionalProperties": true
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "What the person calls this passkey."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "passkey_id"
+                  ],
+                  "properties": {
+                    "passkey_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/recovery-codes": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "newRecoveryCodes",
+        "summary": "New recovery codes",
+        "description": "A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes.",
+        "responses": {
+          "201": {
+            "description": "The codes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "recovery_codes"
+                  ],
+                  "properties": {
+                    "recovery_codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$"
+                      },
+                      "description": "Shown only now; each signs in once, with POST /v1/recovery-codes/sign-in."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/recovery-codes/sign-in": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "recoverWithCode",
+        "summary": "Sign in with a recovery code",
+        "description": "Needs no key: the code is the proof. It is used up; dashes and case do not matter. Recorded as `person.recovered`, with how many are left.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "person",
+                    "session",
+                    "left"
+                  ],
+                  "properties": {
+                    "person": {
+                      "$ref": "#/components/schemas/Person"
+                    },
+                    "session": {
+                      "type": "string",
+                      "description": "`fs_...`, as a passkey sign-in gives."
+                    },
+                    "left": {
+                      "type": "integer",
+                      "description": "Codes the person has left."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5066,6 +5267,14 @@
           "session": {
             "type": "string",
             "description": "`fs_` and 64 hex digits; lasts 12 hours. Shown only here."
+          },
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$"
+            },
+            "description": "With a person's first passkey: ten codes to sign in without one, shown only now; empty otherwise."
           }
         }
       },
