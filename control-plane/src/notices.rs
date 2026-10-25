@@ -10,17 +10,28 @@
 //! through the feed. Rules are the server's: urgent at once, at night too;
 //! action when the person's quiet hours end; information in the day's
 //! digest.
+//!
+//! An application tells its people of its own things the same way
+//! (RFC 0007): [`send`] writes one notice a person, [`acknowledge_key`]
+//! clears them, and [`list`] and the settings are what a person reads and
+//! sets. The application's keys live under `app:<project>:` in
+//! agent-herald, so projects never clear each other's.
 
 use std::time::Duration;
 
-use agent_herald::{FEED, Mode, Notice, Recipient, Rule, Severity};
+use agent_herald::{FEED, Mode, Notice, NoticeStatus, Quiet, Recipient, Rule, Severity};
 use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
-use serde::Serialize;
+use jiff::civil::Time;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tokio::sync::watch;
-use tokio_postgres::GenericClient;
+use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
+use crate::audit::{self, Actor, Entry};
+use crate::escalations;
+use crate::people::Person;
 
 /// The longest a feed request is held waiting for a notice.
 pub const FEED_MAX_WAIT: Duration = Duration::from_secs(30);
@@ -111,20 +122,402 @@ pub async fn acknowledge<C: GenericClient>(c: &C, key: &str) -> Result<u64, Erro
         .map_err(herald_error)
 }
 
-/// A person marks one of their notices seen. Answers whether it was new
-/// to them; a notice that is someone else's is not found.
+/// A person marks one of their notices seen, and with it every other
+/// notice of theirs with the same key. Answers whether it was new to them;
+/// a notice that is someone else's is not found.
 pub async fn seen<C: GenericClient>(c: &C, person_id: &str, notice_id: i64) -> Result<bool, Error> {
     let notice = agent_herald::notice(c, notice_id)
         .await
         .map_err(herald_error)?;
+    let name = recipient(person_id);
     match notice {
-        Some(n) if n.recipient.as_deref() == Some(recipient(person_id).as_str()) => {
-            agent_herald::acknowledge_notice(c, notice_id)
+        Some(n) if n.recipient.as_deref() == Some(name.as_str()) => {
+            let new = agent_herald::acknowledge_notice(c, notice_id)
                 .await
-                .map_err(herald_error)
+                .map_err(herald_error)?;
+            if let Some(key) = &n.key {
+                c.execute(
+                    "UPDATE agent_herald.notices SET acknowledged_at = now()
+                     WHERE recipient = $1 AND key = $2 AND acknowledged_at IS NULL",
+                    &[&name, key],
+                )
+                .await?;
+            }
+            Ok(new)
         }
         _ => Err(Error::NotFound(format!("notice {notice_id}"))),
     }
+}
+
+/// As [`seen`], and when the notice is an escalation's, marks that
+/// escalation seen as the person: it ends, as the escalations API does.
+pub async fn mark_seen(
+    tx: &Transaction<'_>,
+    person: &Person,
+    notice_id: i64,
+) -> Result<bool, Error> {
+    let new = seen(tx, &person.id, notice_id).await?;
+    let notice = agent_herald::notice(tx, notice_id)
+        .await
+        .map_err(herald_error)?;
+    let escalation = notice
+        .and_then(|n| n.key)
+        .and_then(|k| escalations::id_of_key(&k).map(str::to_string));
+    if let Some(id) = escalation {
+        let why = format!("marked seen by {}", person.name);
+        match escalations::end(tx, &person.actor(), &person.project_id, &id, &why).await {
+            // The escalation is another project's or gone: nothing to end.
+            Ok(_) | Err(Error::NotFound(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(new)
+}
+
+/// What an application asks to tell its people (RFC 0007).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewNotice {
+    /// Lowercase words with dots and underscores, such as `budget.near`.
+    pub kind: String,
+    /// `info`, `action` or `urgent`.
+    pub severity: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub link: Option<String>,
+    /// Ends all notices with it when acknowledged; the same key said again
+    /// soon is not sent again.
+    #[serde(default)]
+    pub key: Option<String>,
+    /// Whom to tell: some of the project's people, or all when left out.
+    #[serde(default)]
+    pub people: Option<Vec<String>>,
+}
+
+/// The kinds the server keeps for its own notices.
+const SERVER_KIND: &str = "escalation";
+
+fn application_key(project_id: &str, key: &str) -> String {
+    format!("app:{project_id}:{key}")
+}
+
+/// Tells the project's people, or the listed ones, of something, in the
+/// caller's transaction, recorded as `notice.sent` with its kind, severity
+/// and how many people, never its words. Answers the notices' ids.
+pub async fn send(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    n: &NewNotice,
+) -> Result<Vec<i64>, Error> {
+    let kind_ok = !n.kind.is_empty()
+        && n.kind.len() <= 64
+        && n.kind.starts_with(|c: char| c.is_ascii_lowercase())
+        && n.kind
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_');
+    if !kind_ok {
+        return Err(Error::Invalid(
+            "a notice's kind is lowercase words with dots or underscores, up to 64 characters"
+                .into(),
+        ));
+    }
+    if n.kind.starts_with(SERVER_KIND) {
+        return Err(Error::Invalid(format!(
+            "kinds starting with {SERVER_KIND} are the server's own"
+        )));
+    }
+    if n.title.trim().is_empty() || n.title.len() > 300 {
+        return Err(Error::Invalid(
+            "a notice's title is 1 to 300 characters".into(),
+        ));
+    }
+    if n.body.len() > 10_000 {
+        return Err(Error::Invalid(
+            "a notice's body is 10,000 characters at most".into(),
+        ));
+    }
+    if n.link.as_deref().is_some_and(|l| l.len() > 2_000) {
+        return Err(Error::Invalid(
+            "a notice's link is 2,000 characters at most".into(),
+        ));
+    }
+    if let Some(key) = &n.key
+        && (key.is_empty() || key.len() > 200)
+    {
+        return Err(Error::Invalid(
+            "a notice's key is 1 to 200 characters".into(),
+        ));
+    }
+    let everyone = people_of(tx, project_id).await?;
+    let people = match &n.people {
+        None => everyone,
+        Some(listed) if listed.is_empty() => {
+            return Err(Error::Invalid(
+                "people lists no one; leave it out to tell everyone".into(),
+            ));
+        }
+        Some(listed) => {
+            let mut chosen: Vec<String> = Vec::new();
+            for id in listed {
+                if !everyone.contains(id) {
+                    return Err(Error::Invalid(format!(
+                        "{id} is not a person of this project"
+                    )));
+                }
+                if !chosen.contains(id) {
+                    chosen.push(id.clone());
+                }
+            }
+            chosen
+        }
+    };
+    let severity: Severity = n
+        .severity
+        .parse()
+        .map_err(|e: agent_herald::Error| Error::Invalid(e.to_string()))?;
+    let mut notice = Notice::new(&n.kind, severity, n.title.trim()).body(&n.body);
+    if let Some(link) = &n.link {
+        notice = notice.link(link);
+    }
+    if let Some(key) = &n.key {
+        notice = notice.key(&application_key(project_id, key));
+    }
+    let ids = tell(tx, &people, &notice).await?;
+    record(
+        tx,
+        actor,
+        project_id,
+        "notice.sent",
+        "notice",
+        &n.kind,
+        json!({ "kind": n.kind, "severity": severity.as_str(), "people": people.len() }),
+    )
+    .await?;
+    Ok(ids)
+}
+
+/// Marks every notice of the project with the application's `key` seen,
+/// recorded as `notice.acknowledged`. Answers how many.
+pub async fn acknowledge_key(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    key: &str,
+) -> Result<u64, Error> {
+    let count = acknowledge(tx, &application_key(project_id, key)).await?;
+    record(
+        tx,
+        actor,
+        project_id,
+        "notice.acknowledged",
+        "notice",
+        key,
+        json!({ "key": key, "count": count }),
+    )
+    .await?;
+    Ok(count)
+}
+
+async fn record(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    action: &str,
+    target_kind: &str,
+    target_id: &str,
+    data: serde_json::Value,
+) -> Result<(), Error> {
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: action.into(),
+            target_kind: target_kind.into(),
+            target_id: target_id.into(),
+            data: audit::data(&data),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// One of a person's notices, as their list shows it.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct NoticeItem {
+    pub id: i64,
+    pub kind: String,
+    pub severity: &'static str,
+    pub title: String,
+    pub body: String,
+    pub link: Option<String>,
+    /// `new` (not yet routed), `routed` or `suppressed` (said again too soon).
+    pub status: &'static str,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub acknowledged_at: Option<DateTime<Utc>>,
+}
+
+/// A page of a person's notices, and what is still unseen.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct NoticeList {
+    pub notices: Vec<NoticeItem>,
+    /// Not yet seen, and not suppressed.
+    pub unacknowledged: i64,
+    /// Of those, the urgent ones.
+    pub urgent: i64,
+}
+
+/// The most notices a list carries, and how many it does unasked.
+pub const LIST_MAX: i64 = 200;
+pub const LIST_DEFAULT: i64 = 50;
+
+/// A person's notices, newest first, before the notice `before`.
+pub async fn list<C: GenericClient>(
+    c: &C,
+    person_id: &str,
+    before: Option<i64>,
+    limit: Option<i64>,
+) -> Result<NoticeList, Error> {
+    let name = recipient(person_id);
+    let limit = limit.unwrap_or(LIST_DEFAULT).clamp(1, LIST_MAX);
+    let records = agent_herald::notices(c, Some(&name), before, limit)
+        .await
+        .map_err(herald_error)?;
+    let notices = records
+        .into_iter()
+        .map(|r| NoticeItem {
+            id: r.id,
+            kind: r.kind,
+            severity: r.severity.as_str(),
+            title: r.title,
+            body: r.body,
+            link: r.link,
+            status: match r.status {
+                NoticeStatus::New => "new",
+                NoticeStatus::Routed => "routed",
+                NoticeStatus::Suppressed => "suppressed",
+            },
+            created_at: r.created_at.into(),
+            acknowledged_at: r.acknowledged_at.map(Into::into),
+        })
+        .collect();
+    let row = c
+        .query_one(
+            "SELECT count(*), count(*) FILTER (WHERE severity = 'urgent')
+             FROM agent_herald.notices
+             WHERE recipient = $1 AND acknowledged_at IS NULL AND status <> 'suppressed'",
+            &[&name],
+        )
+        .await?;
+    Ok(NoticeList {
+        notices,
+        unacknowledged: row.get(0),
+        urgent: row.get(1),
+    })
+}
+
+/// A person's own times for being told, as the API shows and takes them.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    /// An IANA time zone, such as Europe/London.
+    #[serde(default = "utc")]
+    pub time_zone: String,
+    /// Quiet hours as local `HH:MM` times: both or neither. Action notices
+    /// wait for them to end; urgent ones do not.
+    #[serde(default)]
+    pub quiet_from: Option<String>,
+    #[serde(default)]
+    pub quiet_to: Option<String>,
+    /// When the day's digest is sent, `HH:MM`.
+    #[serde(default = "eight")]
+    pub digest_at: String,
+}
+
+fn utc() -> String {
+    "UTC".into()
+}
+
+fn eight() -> String {
+    "08:00".into()
+}
+
+fn hhmm(t: Time) -> String {
+    t.strftime("%H:%M").to_string()
+}
+
+/// A time written exactly `HH:MM`.
+fn parse_hhmm(what: &str, s: &str) -> Result<Time, Error> {
+    let t: Time = s
+        .parse()
+        .map_err(|_| Error::Invalid(format!("{what} {s:?} is not a time such as 22:00")))?;
+    if hhmm(t) != s {
+        return Err(Error::Invalid(format!(
+            "{what} {s:?} is not a time such as 22:00"
+        )));
+    }
+    Ok(t)
+}
+
+/// A person's settings; a person never set any has UTC, no quiet hours
+/// and the digest at 08:00.
+pub async fn settings<C: GenericClient>(c: &C, person_id: &str) -> Result<Settings, Error> {
+    let name = recipient(person_id);
+    let r = agent_herald::recipient(c, &name)
+        .await
+        .map_err(herald_error)?
+        .unwrap_or_else(|| Recipient::new(&name));
+    Ok(Settings {
+        time_zone: r.time_zone,
+        quiet_from: r.quiet.map(|q| hhmm(q.from)),
+        quiet_to: r.quiet.map(|q| hhmm(q.to)),
+        digest_at: hhmm(r.digest_at),
+    })
+}
+
+/// Sets a person's settings, recorded as `notices.settings_set` by them.
+pub async fn set_settings(
+    tx: &Transaction<'_>,
+    person: &Person,
+    s: &Settings,
+) -> Result<Settings, Error> {
+    let quiet = match (&s.quiet_from, &s.quiet_to) {
+        (Some(from), Some(to)) => Some(Quiet {
+            from: parse_hhmm("quiet_from", from)?,
+            to: parse_hhmm("quiet_to", to)?,
+        }),
+        (None, None) => None,
+        _ => {
+            return Err(Error::Invalid(
+                "quiet_from and quiet_to are both given or both left out".into(),
+            ));
+        }
+    };
+    let name = ensure_recipient(tx, &person.id).await?;
+    let mut r = Recipient::new(&name);
+    r.time_zone = s.time_zone.clone();
+    r.quiet = quiet;
+    r.digest_at = parse_hhmm("digest_at", &s.digest_at)?;
+    agent_herald::put_recipient(tx, &r)
+        .await
+        .map_err(herald_error)?;
+    let saved = settings(tx, &person.id).await?;
+    record(
+        tx,
+        &person.actor(),
+        &person.project_id,
+        "notices.settings_set",
+        "person",
+        &person.id,
+        json!(saved),
+    )
+    .await?;
+    Ok(saved)
 }
 
 /// One message on a person's feed: a notice, or a digest of several.

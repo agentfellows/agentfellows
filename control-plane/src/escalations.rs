@@ -764,6 +764,11 @@ fn notice_key(id: &str) -> String {
     format!("escalation:{id}")
 }
 
+/// The escalation a notice's key names, when it is an escalation's.
+pub(crate) fn id_of_key(key: &str) -> Option<&str> {
+    key.strip_prefix("escalation:")
+}
+
 /// Records one step taken, as a row and as `escalation.stepped`.
 #[allow(clippy::too_many_arguments)]
 async fn took(
