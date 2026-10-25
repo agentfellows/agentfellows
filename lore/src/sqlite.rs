@@ -284,7 +284,7 @@ fn remember(conn: &mut Connection, scope: &Scope, write: Write) -> Result<Rememb
     let (record, created) = match existing {
         Some(record) => (record, false),
         None => {
-            let now = millis(SystemTime::now());
+            let now = millis(write.written_at.unwrap_or_else(SystemTime::now));
             let record = tx.query_row(
                 &format!(
                     "INSERT INTO records (scope, kind, thread, trust, source, text, norm, created_at, updated_at)

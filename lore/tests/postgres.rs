@@ -13,6 +13,11 @@ async fn lore() -> Lore<PgStore> {
 }
 
 #[tokio::test]
+async fn keeps_when_a_record_was_written() {
+    behaviour::keeps_when_a_record_was_written(&lore().await).await;
+}
+
+#[tokio::test]
 async fn remembers_and_gets() {
     behaviour::remembers_and_gets(&lore().await).await;
 }

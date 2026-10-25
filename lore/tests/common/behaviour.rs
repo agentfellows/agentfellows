@@ -19,6 +19,31 @@ fn trusted(kind: Kind, text: &str) -> Write {
     }
 }
 
+/// A record brought from another store keeps when it was written, and its
+/// first version says so; one dated after now is refused.
+pub async fn keeps_when_a_record_was_written<S: Store>(lore: &Lore<S>) {
+    let me = scope("agent:researcher");
+    let then = std::time::UNIX_EPOCH + Duration::from_secs(1_791_000_000);
+    let write = Write {
+        written_at: Some(then),
+        ..Write::new(Kind::Lesson, "Cite the source of every number.")
+    };
+    let r = lore.remember(&me, write.clone()).await.unwrap().record;
+    assert_eq!((r.created_at, r.updated_at), (then, then));
+    let versions = lore.versions(&me, r.id).await.unwrap();
+    assert_eq!(versions[0].written_at, then);
+    let again = lore.remember(&me, write).await.unwrap();
+    assert!(!again.created, "the same record twice is kept once");
+    let later = Write {
+        written_at: Some(std::time::SystemTime::now() + Duration::from_secs(3600)),
+        ..Write::new(Kind::Lesson, "From the future.")
+    };
+    assert!(matches!(
+        lore.remember(&me, later).await,
+        Err(Error::Invalid(_))
+    ));
+}
+
 /// A record comes back as it was written; a record not labelled is untrusted.
 pub async fn remembers_and_gets<S: Store>(lore: &Lore<S>) {
     let me = scope("agent:researcher");
