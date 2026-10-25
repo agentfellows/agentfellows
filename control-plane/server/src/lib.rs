@@ -265,6 +265,12 @@ pub fn router(api: Api) -> Router {
             "/v1/agents/{id}/memory/{record}/promote",
             post(promote_agent_memory),
         )
+        .route("/v1/notices", get(list_notices).post(send_notice))
+        .route("/v1/notices/acknowledge", post(acknowledge_notices))
+        .route(
+            "/v1/notices/settings",
+            get(get_notice_settings).put(set_notice_settings),
+        )
         .route("/v1/notices/feed", get(notice_feed))
         .route("/v1/notices/{id}/seen", post(notice_seen))
         .route("/v1/policy", get(get_policy).put(set_policy))
@@ -1983,9 +1989,84 @@ async fn notice_feed(State(api): State<Api>, caller: Caller, Query(q): Query<Fee
 
 async fn notice_seen(State(api): State<Api>, caller: Caller, Path(id): Path<i64>) -> Answer {
     let person = caller.person("mark a person's notices seen")?;
-    let conn = api.pool.get().await.map_err(Error::from)?;
-    let new = runtime::notices::seen(&**conn, &person.id, id).await?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let new = runtime::notices::mark_seen(&tx, person, id).await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(json!({ "seen": true, "was_new": new })).into_response())
+}
+
+/// The application tells its people of something of its own (RFC 0007).
+async fn send_notice(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<runtime::notices::NewNotice>,
+) -> Answer {
+    caller.needs("notices:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let ids = runtime::notices::send(&tx, &caller.actor(), caller.project_id(), &req).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(json!({ "notices": ids }))).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AcknowledgeNotices {
+    key: String,
+}
+
+async fn acknowledge_notices(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<AcknowledgeNotices>,
+) -> Answer {
+    caller.needs("notices:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let count =
+        runtime::notices::acknowledge_key(&tx, &caller.actor(), caller.project_id(), &req.key)
+            .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(json!({ "acknowledged": count })).into_response())
+}
+
+#[derive(Deserialize)]
+struct NoticesQuery {
+    before: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// A person's own notices, with how many are unseen.
+async fn list_notices(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<NoticesQuery>,
+) -> Answer {
+    let person = caller.person("read a person's notices")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = runtime::notices::list(&**conn, &person.id, q.before, q.limit).await?;
+    Ok(Json(list).into_response())
+}
+
+async fn get_notice_settings(State(api): State<Api>, caller: Caller) -> Answer {
+    let person = caller.person("read a person's notice settings")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let settings = runtime::notices::settings(&**conn, &person.id).await?;
+    Ok(Json(settings).into_response())
+}
+
+async fn set_notice_settings(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<runtime::notices::Settings>,
+) -> Answer {
+    let person = caller.person("set a person's notice settings")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let settings = runtime::notices::set_settings(&tx, person, &req).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(settings).into_response())
 }
 
 // Wakes: an application asks for an agent to run because something
