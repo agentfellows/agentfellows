@@ -642,10 +642,12 @@ async fn a_person_registers_a_passkey_and_signs_in_with_it() {
         })
         .collect();
     assert_eq!(
-        &actions[..5],
+        &actions[..6],
         &[
             ("person.signed_out", "person"),
             ("person.signed_in", "person"),
+            // The first passkey comes with recovery codes.
+            ("recovery_codes.made", "person"),
             ("person.signed_in", "person"),
             ("passkey.registered", "person"),
             ("person.invited", "key"),
