@@ -5308,7 +5308,7 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "readOnly": true
+            "description": "Given by the server, or chosen by the application when it creates one, so a copy it keeps can use the same; an id in use is refused as conflict."
           },
           "company_id": {
             "type": "string",

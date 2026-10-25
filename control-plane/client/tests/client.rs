@@ -572,6 +572,19 @@ async fn every_method_reads_its_answer() {
         "invalid"
     );
 
+    let chosen_profile = fella
+        .create_profile(&Profile {
+            id: "0196f6a2-0000-7000-8000-0000000000cc".into(),
+            name: "Chosen".into(),
+            kind: "compatible".into(),
+            service_url: "http://127.0.0.1:7171".into(),
+            key_env: "AW_LOCAL_KEY".into(),
+            ..Profile::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(chosen_profile.id, "0196f6a2-0000-7000-8000-0000000000cc");
+
     // The event webhook: set, read, removed.
     assert_eq!(code(fella.event_endpoint().await), "not_found");
     let endpoint = fella

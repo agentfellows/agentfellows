@@ -23,6 +23,8 @@ pub const KIND_COMPATIBLE: &str = "compatible";
 /// One provider profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Profile {
+    /// Given by the server, or chosen by the caller when it creates one (a
+    /// UUID).
     #[serde(default)]
     pub id: String,
     #[serde(default)]
@@ -116,18 +118,29 @@ impl Store {
                 "the service URL must be http(s)://host:port".into(),
             ));
         }
+        // The caller's id when it chose one, as for groups and members:
+        // an application keeping a copy uses the same.
+        let id = if p.id.trim().is_empty() {
+            None
+        } else {
+            Some(crate::org::client_id(&p.id)?)
+        };
         let mut conn = self.pool.get().await?;
         let tx = conn.transaction().await?;
         let row = tx
             .query_one(
-                "INSERT INTO provider_profiles (company_id, name, kind, service_url, key_env, created_by_kind, created_by_id)
-                 VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7) RETURNING id::text, company_id::text, created_at",
-                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id],
+                "INSERT INTO provider_profiles (id, company_id, name, kind, service_url, key_env, created_by_kind, created_by_id)
+                 VALUES (coalesce($8::text::uuid, gen_random_uuid()), $1::text::uuid, $2, $3, $4, $5, $6, $7)
+                 RETURNING id::text, company_id::text, created_at",
+                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id, &id],
             )
             .await;
         let row = match row {
             Err(e) if e.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
-                return Err(Error::Exists(format!("a profile named {:?}", p.name)));
+                return Err(Error::Exists(format!(
+                    "a profile named {:?}, or with that id",
+                    p.name
+                )));
             }
             other => other?,
         };
