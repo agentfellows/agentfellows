@@ -545,6 +545,15 @@ impl Client {
         self.with_body(Method::POST, "/v1/groups", group).await
     }
 
+    /// Creates a group with the id the application chose, a UUID, so a
+    /// copy it keeps of the organisation can use the same one.
+    pub async fn create_group_with_id(&self, id: &str, group: &GroupInput) -> Result<Group, Error> {
+        let mut body =
+            serde_json::to_value(group).map_err(|e| Error::Transport(format!("a group: {e}")))?;
+        body["id"] = json!(id);
+        self.with_body(Method::POST, "/v1/groups", &body).await
+    }
+
     pub async fn replace_group(&self, id: &str, group: &GroupInput) -> Result<Group, Error> {
         self.with_body(Method::PUT, &format!("/v1/groups/{id}"), group)
             .await

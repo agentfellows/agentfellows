@@ -1077,7 +1077,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GroupInput"
+                "$ref": "#/components/schemas/NewGroup"
               }
             }
           }
@@ -5143,6 +5143,11 @@
         ],
         "additionalProperties": false,
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The id the application chose, so a copy it keeps of the organisation can use the same one; none for a new one. An id in use is refused as conflict."
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -6929,6 +6934,40 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "NewGroup": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The id the application chose, so a copy it keeps of the organisation can use the same one; none for a new one. An id in use is refused as conflict."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "lead_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A member of this group who leads it."
           }
         }
       }

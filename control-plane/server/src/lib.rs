@@ -975,21 +975,47 @@ async fn list_groups(State(api): State<Api>, caller: Caller) -> Answer {
     Ok(Json(json!({ "groups": groups })).into_response())
 }
 
+/// A group to create: its place, and the id the application chose, a
+/// UUID, or none for a new one.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct NewGroup {
+    #[serde(default)]
+    id: Option<String>,
+    name: String,
+    #[serde(default)]
+    parent_id: Option<String>,
+    #[serde(default)]
+    lead_id: Option<String>,
+}
+
 async fn create_group(
     State(api): State<Api>,
     caller: Caller,
     headers: HeaderMap,
     uri: Uri,
-    Json(input): Json<GroupInput>,
+    Json(req): Json<NewGroup>,
 ) -> Answer {
     caller.needs("org:write")?;
-    let once = Once::new(&headers, "POST", &uri, &input);
+    let once = Once::new(&headers, "POST", &uri, &req);
+    let input = GroupInput {
+        name: req.name,
+        parent_id: req.parent_id,
+        lead_id: req.lead_id,
+    };
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
         return Ok(first);
     }
-    let group = org::put_group(&tx, &caller.actor(), caller.project_id(), None, input).await?;
+    let group = org::create_group(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        req.id.as_deref(),
+        input,
+    )
+    .await?;
     let answer = once
         .keep(&tx, caller.project_id(), StatusCode::CREATED, &group)
         .await?;
@@ -1022,6 +1048,9 @@ async fn list_members(State(api): State<Api>, caller: Caller) -> Answer {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct NewMember {
+    /// The id the application chose, a UUID, or none for a new one.
+    #[serde(default)]
+    id: Option<String>,
     kind: String,
     #[serde(default)]
     person_id: Option<String>,
@@ -1058,10 +1087,11 @@ async fn add_member(
     if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
         return Ok(first);
     }
-    let member = org::add_member(
+    let member = org::add_member_with_id(
         &tx,
         &caller.actor(),
         caller.project_id(),
+        req.id.as_deref(),
         &req.kind,
         req.person_id.as_deref(),
         place,

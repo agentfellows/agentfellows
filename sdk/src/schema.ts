@@ -1623,6 +1623,11 @@ export interface components {
       manager_id?: string | null;
     };
     NewMember: {
+      /**
+       * Format: uuid
+       * @description The id the application chose, so a copy it keeps of the organisation can use the same one; none for a new one. An id in use is refused as conflict.
+       */
+      id?: string;
       /** @enum {string} */
       kind: "person" | "agent";
       /**
@@ -2177,6 +2182,21 @@ export interface components {
       last_delivered_at: string | null;
       /** Format: date-time */
       updated_at: string;
+    };
+    NewGroup: {
+      /**
+       * Format: uuid
+       * @description The id the application chose, so a copy it keeps of the organisation can use the same one; none for a new one. An id in use is refused as conflict.
+       */
+      id?: string;
+      name: string;
+      /** Format: uuid */
+      parent_id?: string | null;
+      /**
+       * Format: uuid
+       * @description A member of this group who leads it.
+       */
+      lead_id?: string | null;
     };
   };
   responses: {
@@ -2843,7 +2863,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["GroupInput"];
+        "application/json": components["schemas"]["NewGroup"];
       };
     };
     responses: {
