@@ -350,6 +350,40 @@ pub async fn sign_out(tx: &Transaction<'_>, token: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// One of a person's passkeys, as a list shows it: never its key.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct PasskeyInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+/// A person's passkeys, oldest first, without their keys.
+pub async fn passkey_list<C: GenericClient>(
+    c: &C,
+    person_id: &str,
+) -> Result<Vec<PasskeyInfo>, Error> {
+    let rows = c
+        .query(
+            "SELECT id::text, name, created_at, last_used_at FROM agent_runtime.passkeys
+             WHERE person_id::text = $1 ORDER BY created_at, id",
+            &[&person_id],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| PasskeyInfo {
+            id: r.get(0),
+            name: r.get(1),
+            created_at: r.get(2),
+            last_used_at: r.get(3),
+        })
+        .collect())
+}
+
 /// How many recovery codes a person is given at a time.
 pub const RECOVERY_CODES: usize = 10;
 

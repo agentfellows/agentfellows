@@ -58,6 +58,7 @@ pub const OPERATIONS: &[&str] = &[
     "startSignIn",
     "finishSignIn",
     "signOut",
+    "listPasskeys",
     "startAddingPasskey",
     "finishAddingPasskey",
     "newRecoveryCodes",
@@ -528,6 +529,11 @@ impl Client {
         let body = json!({ "ceremony": ceremony, "credential": credential });
         self.with_body(Method::POST, "/v1/passkeys/sign-in/finish", &body)
             .await
+    }
+
+    /// The signed-in person's passkeys, oldest first.
+    pub async fn passkeys(&self) -> Result<Vec<PasskeyInfo>, Error> {
+        field(self.get("/v1/passkeys").await?, "passkeys")
     }
 
     /// Starts adding another passkey for the signed-in person this client

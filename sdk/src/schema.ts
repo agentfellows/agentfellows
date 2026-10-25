@@ -1582,6 +1582,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/passkeys": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The signed-in person's passkeys
+     * @description A person's session only. Oldest first, never their keys.
+     */
+    get: operations["listPasskeys"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2346,6 +2366,15 @@ export interface components {
        * @description A member of this group who leads it.
        */
       lead_id?: string | null;
+    };
+    PasskeyInfo: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      last_used_at: string | null;
     };
   };
   responses: {
@@ -5200,6 +5229,30 @@ export interface operations {
         };
       };
       400: components["responses"]["Invalid"];
+    };
+  };
+  listPasskeys: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The passkeys. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            passkeys: components["schemas"]["PasskeyInfo"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
 }
