@@ -4752,6 +4752,60 @@
         }
       }
     },
+    "/v1/imports/memory": {
+      "post": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "importMemory",
+        "summary": "Import a record an agent kept elsewhere",
+        "description": "Needs the scope `memory:import`. For an application whose agents kept memory before it used this server: the record goes into its agent's own memory with its kind, label, thread and source, written when it was. A record saying what one already says is that one, answered with 200. Recorded as `memory.imported` with its kind and label, never its text.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PastMemoryRecord"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The record already there.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The record, imported.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/v1/tools/{name}": {
       "put": {
         "tags": [
@@ -5169,6 +5223,7 @@
           "events:read",
           "events:write",
           "runs:import",
+          "memory:import",
           "*"
         ],
         "description": "`*` is every scope, those to come included: the project's first key carries it."
@@ -7714,6 +7769,57 @@
             "format": "date-time"
           }
         }
+      },
+      "PastMemoryRecord": {
+        "type": "object",
+        "required": [
+          "agent_id",
+          "kind",
+          "text",
+          "trust",
+          "written_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The agent whose memory it is."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fact",
+              "lesson",
+              "preference",
+              "episode"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "trust": {
+            "type": "string",
+            "enum": [
+              "trusted",
+              "untrusted"
+            ]
+          },
+          "thread": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "written_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was first written, before now."
+          }
+        },
+        "description": "A record an agent kept elsewhere, written when it was."
       }
     },
     "parameters": {
