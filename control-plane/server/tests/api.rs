@@ -186,7 +186,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 99);
+    assert_eq!(operations, 101);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2720,6 +2720,85 @@ async fn a_person_reads_their_notices_on_their_feed() {
     assert_eq!(again["was_new"], false);
 }
 
+/// RFC 0006's wake settings: read with their defaults, set and checked,
+/// recorded; with woken work off, a wake asks for no run, and outside the
+/// hours a shift waits.
+#[tokio::test]
+async fn woken_work_keeps_to_its_settings() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let settings = |body: Option<Value>| {
+        let req = match &body {
+            Some(b) => http().put(format!("{addr}/v1/wake-settings")).json(b),
+            None => http().get(format!("{addr}/v1/wake-settings")),
+        };
+        let r = req.bearer_auth(&key).send();
+        async move { r.await.unwrap() }
+    };
+    let defaults: Value = settings(None).await.json().await.unwrap();
+    assert_eq!(
+        defaults,
+        json!({ "on": true, "time_zone": "UTC", "from": null, "to": null,
+                "days": [1, 2, 3, 4, 5, 6, 7], "daily_cap_usd": null, "weekly_cap_usd": null })
+    );
+    let bad = settings(Some(json!({ "time_zone": "Mars/Olympus" }))).await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let half = settings(Some(json!({ "from": "09:00" }))).await;
+    assert_eq!(half.status(), StatusCode::BAD_REQUEST);
+
+    let off = settings(Some(json!({ "on": false, "daily_cap_usd": 2.5 }))).await;
+    assert_eq!(off.status(), StatusCode::OK);
+    let kept: Value = off.json().await.unwrap();
+    assert_eq!(
+        (kept["on"].clone(), kept["daily_cap_usd"].clone()),
+        (json!(false), json!(2.5))
+    );
+    let woken: Value = http()
+        .post(format!("{addr}/v1/wakes"))
+        .bearer_auth(&key)
+        .json(&json!({ "agent_id": agent, "task": "Draft a post." }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        woken["woken"], true,
+        "the wake is kept; its shift is refused"
+    );
+    tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+    let runs: Value = http()
+        .get(format!("{addr}/v1/runs?agent_id={agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(runs["runs"].as_array().unwrap().is_empty(), "{runs}");
+
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        audit["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["action"] == "wake_settings.set"),
+        "{audit}"
+    );
+}
+
 /// RFC 0004's delivery to agents: a wake becomes a run through the agent's
 /// pre-flight; the same key wakes once; wakes that arrive together are one
 /// run with every task; a paused agent's wake starts nothing.
@@ -2769,8 +2848,9 @@ async fn a_wake_becomes_one_run_through_pre_flight() {
     assert_eq!(run["task"], "Draft a post.");
     let labels = run["labels"].as_array().unwrap();
     assert_eq!(labels[0], "story:7");
+    assert_eq!(labels[1], "woken", "what the caps count");
     assert!(
-        labels[1].as_str().unwrap().starts_with("shift:"),
+        labels[2].as_str().unwrap().starts_with("shift:"),
         "{labels:?}"
     );
 
