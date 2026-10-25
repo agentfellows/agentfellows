@@ -3656,6 +3656,12 @@ async fn agents_remember_between_runs() {
     assert_eq!(sixth["isError"], true, "{sixth}");
     let (status, _) = send(Method::POST, &format!("/v1/runs/{leading}/stop"), key, None).await;
     assert_eq!(status, StatusCode::OK);
+    // Her episode is trusted: she was given an untrusted record but read
+    // nothing from outside, and that record keeps its own label.
+    let hers = d
+        .get(&format!("/v1/agents/{}/memory?kind=episode", d.cleo))
+        .await;
+    assert_eq!(hers["records"][0]["trust"], "trusted", "{hers}");
 
     // A person relabels and forgets; a key may not.
     let record = format!("/v1/agents/{}/memory/{lesson_id}", d.ben);

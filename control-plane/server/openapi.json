@@ -6518,7 +6518,7 @@
               "trusted",
               "untrusted"
             ],
-            "description": "Set by the server or the application, never the agent: what a run writes after it read from outside, or after a pack that held an untrusted record, is untrusted."
+            "description": "Set by the server or the application, never the agent: a note a run writes after it read from outside, or after a pack that held an untrusted record, is untrusted; its episode only when it read from outside."
           },
           "source": {
             "type": [

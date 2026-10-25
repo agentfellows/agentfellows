@@ -20,8 +20,9 @@
 //! An agent writes only its own scope, `agent:<member id>`, and reads its
 //! own, its group's and every group's above it (`group:<group id>`), then
 //! the project's (`project:<project id>`). The server labels every record,
-//! never the agent: what a run writes after it read from outside, or after
-//! a pack that held an untrusted record, is untrusted.
+//! never the agent: a note a run writes after it read from outside, or
+//! after a pack that held an untrusted record, is untrusted; its episode
+//! is untrusted only when it read from outside.
 
 use agent_lore::{
     Filter, Kind, Lore, PackLog, PackRequest, PgStore, PgTx, Policy, Record, Remembered, Scope,
@@ -382,7 +383,7 @@ pub async fn given<C: GenericClient>(
     Ok(logs.pop().map(Given::from))
 }
 
-/// Whether what a run writes to memory now is untrusted: its pack held an
+/// Whether a note a run writes now is untrusted: its pack held an
 /// untrusted record, or it has read from outside.
 pub async fn tainted<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Error> {
     let untrusted: bool = c
@@ -392,9 +393,12 @@ pub async fn tainted<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Error> 
         )
         .await?
         .get(0);
-    if untrusted {
-        return Ok(true);
-    }
+    Ok(untrusted || read_outside(c, run).await?)
+}
+
+/// Whether a run has read from outside: a call of a tool marked `outside`
+/// that ran and answered.
+pub async fn read_outside<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Error> {
     let given = gateway::tools_of(c, run).await?;
     let history = gateway::history(c, &run.id).await?;
     Ok(gateway::read_outside(&history, &given))
@@ -413,6 +417,11 @@ fn trust_of(tainted: bool) -> Trust {
 /// never started a session did nothing and leaves none. Memory never stops
 /// a run from ending: a write agent-lore refuses is rolled back alone and
 /// reported.
+///
+/// An episode is untrusted only when the run read from outside, not when
+/// its pack held an untrusted record: the server writes it from the run's
+/// task and outcome, and that record keeps its own label, so one untrusted
+/// record does not make every later episode untrusted.
 pub async fn episode(tx: &Transaction<'_>, run: &Run) -> Result<(), Error> {
     if run.session_id.is_none() {
         return Ok(());
@@ -424,7 +433,7 @@ pub async fn episode(tx: &Transaction<'_>, run: &Run) -> Result<(), Error> {
         .unwrap_or_default();
     let write = Write {
         thread: thread_of(run),
-        trust: trust_of(tainted(tx, run).await?),
+        trust: trust_of(read_outside(tx, run).await?),
         source: Some(format!("run:{}", run.id)),
         ..Write::new(
             Kind::Episode,
