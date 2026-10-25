@@ -479,6 +479,14 @@ async fn every_method_reads_its_answer() {
         .await
         .unwrap();
     assert_eq!(fella.people().await.unwrap()[0].passkeys, 2);
+    let names: Vec<String> = as_recovered
+        .passkeys()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, ["laptop", "phone"]);
     let started = fella.start_sign_in(&joined.person.id).await.unwrap();
     let signed = device
         .do_authentication(origin, serde_json::from_value(started.options).unwrap())

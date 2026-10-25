@@ -1236,3 +1236,12 @@ pub struct CallSource {
     pub value: String,
     pub record: Value,
 }
+
+/// One of a person's passkeys, as a list shows it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct PasskeyInfo {
+    pub id: String,
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+}

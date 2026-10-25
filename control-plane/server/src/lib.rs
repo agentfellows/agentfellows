@@ -172,6 +172,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/passkeys/sign-in/start", post(start_sign_in))
         .route("/v1/passkeys/sign-in/finish", post(finish_sign_in))
         .route("/v1/sign-out", post(sign_out))
+        .route("/v1/passkeys", get(list_passkeys))
         .route("/v1/passkeys/add/start", post(start_adding_passkey))
         .route("/v1/passkeys/add/finish", post(finish_adding_passkey))
         .route("/v1/recovery-codes", post(new_recovery_codes))
@@ -828,6 +829,14 @@ async fn finish_registration(
     tx.commit().await.map_err(Error::from)?;
     let body = json!({ "person": person, "session": session, "recovery_codes": recovery_codes });
     Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+/// The signed-in person's passkeys, without their keys.
+async fn list_passkeys(State(api): State<Api>, caller: Caller) -> Answer {
+    let person = caller.person("list their passkeys")?.clone();
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = people::passkey_list(&**conn, &person.id).await?;
+    Ok(Json(json!({ "passkeys": list })).into_response())
 }
 
 /// A signed-in person starts adding another passkey.

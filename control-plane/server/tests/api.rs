@@ -186,7 +186,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 96);
+    assert_eq!(operations, 97);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -4096,6 +4096,23 @@ async fn a_person_recovers_with_a_code_and_adds_a_passkey() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{added}");
+    let listed: Value = http()
+        .get(format!("{addr}/v1/passkeys"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let names: Vec<&str> = listed["passkeys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["passkey", "phone"]);
+    assert!(!listed.to_string().contains("credential"));
     let person = invited["person"]["id"].as_str().unwrap();
     let (_, started) = post(
         "/v1/passkeys/sign-in/start",
