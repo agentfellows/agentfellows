@@ -209,6 +209,10 @@ pub fn router(api: Api) -> Router {
         .route("/v1/budgets/{id}", delete(remove_budget))
         .route("/v1/wakes", post(wake_agent))
         .route(
+            "/v1/wake-settings",
+            get(get_wake_settings).put(set_wake_settings),
+        )
+        .route(
             "/v1/escalations",
             get(list_escalations).post(raise_escalation),
         )
@@ -2151,6 +2155,28 @@ async fn run_memory(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
 #[serde(deny_unknown_fields)]
 struct MemorySettings {
     tokens: i32,
+}
+
+/// When woken work may start, and what it may spend (RFC 0006).
+async fn get_wake_settings(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("wakes:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let settings = runtime::wake_settings::get(&**conn, caller.project_id()).await?;
+    Ok(Json(settings).into_response())
+}
+
+async fn set_wake_settings(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<runtime::wake_settings::WakeSettings>,
+) -> Answer {
+    caller.needs("wakes:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let settings =
+        runtime::wake_settings::set(&tx, &caller.actor(), caller.project_id(), &req).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(settings).into_response())
 }
 
 async fn get_memory_settings(State(api): State<Api>, caller: Caller) -> Answer {

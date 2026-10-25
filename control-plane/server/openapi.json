@@ -3276,6 +3276,76 @@
         }
       }
     },
+    "/v1/wake-settings": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "getWakeSettings",
+        "summary": "When woken work may start, and what it may spend",
+        "description": "Needs the scope `wakes:read`. A shift (RFC 0006) starts only while woken work is on, within the hours, and below the daily and weekly caps, which count the runs a shift asked for: each carries the label `woken`. Off, a shift is refused; outside the hours or past a cap, it waits for the next opening, its wakes kept.",
+        "responses": {
+          "200": {
+            "description": "The settings, with their defaults.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "setWakeSettings",
+        "summary": "Set when woken work may start, and what it may spend",
+        "description": "Needs the scope `wakes:write`. Fields left out take their defaults. Recorded as `wake_settings.set`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WakeSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The settings as kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/escalations": {
       "get": {
         "tags": [
@@ -5224,6 +5294,8 @@
           "events:write",
           "runs:import",
           "memory:import",
+          "wakes:read",
+          "wakes:write",
           "*"
         ],
         "description": "`*` is every scope, those to come included: the project's first key carries it."
@@ -7820,6 +7892,61 @@
           }
         },
         "description": "A record an agent kept elsewhere, written when it was."
+      },
+      "WakeSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Off, every shift is refused. On unless set."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "An IANA time zone, such as Europe/London; UTC unless set."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+            "description": "When woken work may start each day, local time; with `to`, or neither for every hour."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+            "description": "When it stops; before `from`, the hours cross midnight."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "description": "1 Monday to 7 Sunday; every day unless set."
+          },
+          "daily_cap_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The most runs labelled `woken` may spend in a UTC day; none is no cap."
+          },
+          "weekly_cap_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The same for a UTC week, from Monday."
+          }
+        }
       }
     },
     "parameters": {
