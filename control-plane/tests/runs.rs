@@ -168,6 +168,7 @@ async fn ask(c: &mut Client, d: &Desk) -> runs::Run {
         &d.agent,
         "Draft a post about the release.",
         &[],
+        &runs::Limits::default(),
     )
     .await
     .unwrap();

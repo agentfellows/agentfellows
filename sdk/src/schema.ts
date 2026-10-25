@@ -1442,6 +1442,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/runs/{id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A run's session events
+     * @description Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none.
+     */
+    get: operations["getRunEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/runs/{id}/output": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What a run's harness printed
+     * @description Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts.
+     */
+    get: operations["getRunOutput"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3356,6 +3396,10 @@ export interface operations {
           task: string;
           /** @description Labels for budgets and lists, such as `story:42` or `origin:chat`. */
           labels?: string[];
+          /** @description A compute tier in place of the agent's own model, for this run: within its grade's highest, and one the project has set. */
+          tier?: number;
+          /** @description The most this run may spend, below what its agent's day and its budgets leave. */
+          budget_usd?: number;
         };
       };
     };
@@ -4834,6 +4878,71 @@ export interface operations {
         };
         content?: never;
       };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getRunEvents: {
+    parameters: {
+      query?: {
+        after?: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of events. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            events: {
+              /** Format: int64 */
+              seq: number;
+              time: string;
+              source: string;
+              type: string;
+              data?: unknown;
+            }[];
+            /** Format: int64 */
+            next: number;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getRunOutput: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The output. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/plain": string;
+        };
+      };
+      400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];

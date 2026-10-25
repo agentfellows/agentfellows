@@ -305,6 +305,15 @@ async fn every_method_reads_its_answer() {
         (budget.scope.clone(), budget.spent_usd),
         (Scope::Label("story:1".into()), 0.0)
     );
+    let capped = fella
+        .request_run(&NewRun::new(&ada.id, "Write a short post.").budget(0.25))
+        .await
+        .unwrap();
+    assert_eq!(capped.budget_usd, 0.25);
+    let page = fella.run_events(&capped.id, 0).await.unwrap();
+    assert_eq!((page.events.len(), page.next), (0, 0), "no session yet");
+    assert_eq!(fella.run_output(&capped.id).await.unwrap(), "");
+    fella.stop_run(&capped.id).await.unwrap();
     let ask = NewRun::new(&ada.id, "Write a post.").label("story:1");
     let once = fella.with_idempotency_key("ask-1");
     let run = once.request_run(&ask).await.unwrap();

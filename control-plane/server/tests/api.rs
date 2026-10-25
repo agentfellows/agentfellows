@@ -185,7 +185,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 89);
+    assert_eq!(operations, 91);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -3925,4 +3925,65 @@ async fn the_audit_chain_is_delivered_to_the_application() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = send(Method::GET, "/v1/event-endpoint", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// A run may be narrowed to a budget and a tier, and its session's events
+/// and output are read through `/v1`, for a page that follows it.
+#[tokio::test]
+async fn a_run_takes_a_budget_and_a_tier_and_shows_its_events() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let ask = |body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/runs"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send();
+        async move {
+            let r = r.await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap())
+        }
+    };
+    let (status, capped) =
+        ask(json!({ "agent_id": agent, "task": "Draft a post.", "budget_usd": 0.5 })).await;
+    assert_eq!(status, StatusCode::CREATED, "{capped}");
+    assert_eq!(capped["budget_usd"], 0.5, "the cap is below the day's $5");
+    let (status, why) =
+        ask(json!({ "agent_id": agent, "task": "Draft a post.", "budget_usd": 0 })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    let (status, why) = ask(json!({ "agent_id": agent, "task": "Draft a post.", "tier": 3 })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        why["error"]["message"],
+        "invalid: the project has no model for T3"
+    );
+
+    let id = capped["id"].as_str().unwrap();
+    wait_run(&addr, &key, id, |r| r["status"] == "ended").await;
+    let get = |path: String| {
+        let r = http().get(format!("{addr}{path}")).bearer_auth(&key).send();
+        async move { r.await.unwrap().text().await.unwrap() }
+    };
+    let page: Value =
+        serde_json::from_str(&get(format!("/v1/runs/{id}/events?after=0")).await).unwrap();
+    let kinds: Vec<&str> = page["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["session.started", "budget.consumed", "session.ended"]
+    );
+    assert_eq!(page["next"], 3);
+    let after: Value =
+        serde_json::from_str(&get(format!("/v1/runs/{id}/events?after=3")).await).unwrap();
+    assert_eq!(after["events"], json!([]));
+    assert!(
+        get(format!("/v1/runs/{id}/output"))
+            .await
+            .contains("Here is the draft.")
+    );
 }

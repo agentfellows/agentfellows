@@ -1956,6 +1956,17 @@
                       "pattern": "^[a-z0-9:_.-]{1,100}$"
                     },
                     "description": "Labels for budgets and lists, such as `story:42` or `origin:chat`."
+                  },
+                  "tier": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                    "description": "A compute tier in place of the agent's own model, for this run: within its grade's highest, and one the project has set."
+                  },
+                  "budget_usd": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "The most this run may spend, below what its agent's day and its budgets leave."
                   }
                 }
               }
@@ -4533,6 +4544,144 @@
         "responses": {
           "204": {
             "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}/events": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "getRunEvents",
+        "summary": "A run's session events",
+        "description": "Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of events.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "events",
+                    "next"
+                  ],
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "seq",
+                          "time",
+                          "source",
+                          "type"
+                        ],
+                        "properties": {
+                          "seq": {
+                            "type": "integer",
+                            "format": "int64"
+                          },
+                          "time": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "data": {}
+                        }
+                      }
+                    },
+                    "next": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}/output": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "getRunOutput",
+        "summary": "What a run's harness printed",
+        "description": "Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The output.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
