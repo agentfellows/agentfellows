@@ -4694,6 +4694,60 @@
           }
         }
       }
+    },
+    "/v1/tools/{name}": {
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "replaceTool",
+        "summary": "Replace a tool of the catalog",
+        "description": "Needs the scope `agents:write`, or a person's session. Its description, schema, address and approval change; its name and kind stay, and agents given it keep it. A connector action's and a library tool's description and schema stay the server's. Recorded as `tool.changed`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Tool"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replaced.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tool"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {

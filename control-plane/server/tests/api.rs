@@ -167,6 +167,7 @@ async fn every_operation_in_the_description_answers() {
                 path.replace("/v1/notices/{id}", "/v1/notices/1")
                     .replace("{id}", "0196f6a2-0000-7000-8000-000000000001")
                     .replace("{tier}", "1")
+                    .replace("/v1/tools/{name}", "/v1/tools/posts.draft")
                     .replace("{name}", "web")
                     .replace("{secret}", "brave_search_api_key")
                     .replace("{record}", "1")
@@ -185,7 +186,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 91);
+    assert_eq!(operations, 92);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()

@@ -417,8 +417,55 @@ pub async fn add_tool(
     tx: &Transaction<'_>,
     actor: &Actor,
     project_id: &str,
-    mut t: Tool,
+    t: Tool,
 ) -> Result<Tool, Error> {
+    let t = checked(t)?;
+    crate::keys::project(tx, project_id).await?;
+    let taken = tx
+        .query_opt(
+            "SELECT 1 FROM agent_runtime.tools WHERE project_id = $1::text::uuid AND name = $2",
+            &[&project_id, &t.name],
+        )
+        .await?;
+    if taken.is_some() {
+        return Err(Error::Exists(format!("a tool {}", t.name)));
+    }
+    tx.execute(
+        "INSERT INTO agent_runtime.tools (project_id, name, kind, description, outside, input_schema, url,
+             needs_approval, approval_hours)
+         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9)",
+        &[
+            &project_id,
+            &t.name,
+            &t.kind,
+            &t.description,
+            &t.outside,
+            &t.input_schema,
+            &t.url,
+            &t.needs_approval,
+            &t.approval_hours,
+        ],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "tool.added".into(),
+            target_kind: "tool".into(),
+            target_id: t.name.clone(),
+            data: audit::data(&t),
+        },
+    )
+    .await?;
+    Ok(t)
+}
+
+/// A tool as the catalog keeps it, checked: its name and kind, a connector
+/// action's and a library tool's description and schema taken from the
+/// server, a webhook's address, and how long a proposal waits.
+fn checked(mut t: Tool) -> Result<Tool, Error> {
     let name_ok = t.name.len() <= 64
         && t.name.starts_with(|c: char| c.is_ascii_lowercase())
         && t.name
@@ -485,24 +532,48 @@ pub async fn add_tool(
             "a proposal waits between 1 and 720 hours".into(),
         ));
     }
-    crate::keys::project(tx, project_id).await?;
-    let taken = tx
+    Ok(t)
+}
+
+/// Replaces a tool of the catalog, as [`add_tool`] checks it: its
+/// description, schema, address and approval change, its name and kind
+/// never. Recorded as `tool.changed`. Agents given it keep it.
+pub async fn replace_tool(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+    t: Tool,
+) -> Result<Tool, Error> {
+    if t.name != name {
+        return Err(Error::Invalid(format!(
+            "a tool keeps its name: this is {name}"
+        )));
+    }
+    let t = checked(t)?;
+    let kind: Option<String> = tx
         .query_opt(
-            "SELECT 1 FROM agent_runtime.tools WHERE project_id = $1::text::uuid AND name = $2",
-            &[&project_id, &t.name],
+            "SELECT kind FROM agent_runtime.tools WHERE project_id = $1::text::uuid AND name = $2 FOR UPDATE",
+            &[&project_id, &name],
         )
-        .await?;
-    if taken.is_some() {
-        return Err(Error::Exists(format!("a tool {}", t.name)));
+        .await?
+        .map(|r| r.get(0));
+    match kind {
+        None => return Err(Error::NotFound(format!("a tool {name}"))),
+        Some(k) if k != t.kind => {
+            return Err(Error::Invalid(format!(
+                "{name} is a {k} tool and stays one"
+            )));
+        }
+        Some(_) => {}
     }
     tx.execute(
-        "INSERT INTO agent_runtime.tools (project_id, name, kind, description, outside, input_schema, url,
-             needs_approval, approval_hours)
-         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "UPDATE agent_runtime.tools SET description = $3, outside = $4, input_schema = $5, url = $6,
+             needs_approval = $7, approval_hours = $8
+         WHERE project_id = $1::text::uuid AND name = $2",
         &[
             &project_id,
             &t.name,
-            &t.kind,
             &t.description,
             &t.outside,
             &t.input_schema,
@@ -517,7 +588,7 @@ pub async fn add_tool(
         project_id,
         Entry {
             actor: actor.clone(),
-            action: "tool.added".into(),
+            action: "tool.changed".into(),
             target_kind: "tool".into(),
             target_id: t.name.clone(),
             data: audit::data(&t),
