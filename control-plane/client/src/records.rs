@@ -124,6 +124,17 @@ words! {
     }
 }
 
+words! {
+    /// Where a notice is on its way to its person.
+    NoticeStatus {
+        /// Not yet routed by the server's rules.
+        New,
+        Routed,
+        /// Not sent: its key was said again too soon.
+        Suppressed,
+    }
+}
+
 /// What a budget limits: the project, a group (with its subgroups), a
 /// member or a label. On the wire it is two fields, `scope` and
 /// `scope_id`.
@@ -996,6 +1007,100 @@ pub struct EscalationLimits {
     pub errors: i64,
     /// Hours a proposal may wait.
     pub proposal_hours: i64,
+}
+
+/// Something to tell the project's people, from the application.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct NewNotice {
+    /// Lowercase words with dots and underscores, such as `budget.near`.
+    pub kind: String,
+    pub severity: Severity,
+    pub title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// Acknowledging the key clears every notice that carries it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Whom to tell: people of the project. Everyone when `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub people: Option<Vec<String>>,
+}
+
+impl NewNotice {
+    pub fn new(kind: &str, severity: Severity, title: &str) -> NewNotice {
+        NewNotice {
+            kind: kind.to_string(),
+            severity,
+            title: title.to_string(),
+            body: String::new(),
+            link: None,
+            key: None,
+            people: None,
+        }
+    }
+
+    pub fn body(mut self, body: &str) -> NewNotice {
+        self.body = body.to_string();
+        self
+    }
+
+    pub fn link(mut self, link: &str) -> NewNotice {
+        self.link = Some(link.to_string());
+        self
+    }
+
+    pub fn key(mut self, key: &str) -> NewNotice {
+        self.key = Some(key.to_string());
+        self
+    }
+
+    /// Tells only this person, a person of the project; call again to add
+    /// more.
+    pub fn to(mut self, person_id: &str) -> NewNotice {
+        self.people
+            .get_or_insert_with(Vec::new)
+            .push(person_id.to_string());
+        self
+    }
+}
+
+/// One of a person's notices.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Notice {
+    pub id: i64,
+    pub kind: String,
+    pub severity: Severity,
+    pub title: String,
+    pub body: String,
+    pub link: Option<String>,
+    pub status: NoticeStatus,
+    pub created_at: DateTime<Utc>,
+    /// When it was seen, if it was.
+    pub acknowledged_at: Option<DateTime<Utc>>,
+}
+
+/// A page of a person's notices, newest first, and what is still unseen.
+#[derive(Clone, Debug, Deserialize)]
+pub struct NoticeList {
+    pub notices: Vec<Notice>,
+    /// Not yet seen, suppressed ones left out.
+    pub unacknowledged: i64,
+    /// Of those, the urgent ones.
+    pub urgent: i64,
+}
+
+/// When a person is told: their time zone, quiet hours and digest time.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct NoticeSettings {
+    /// An IANA time zone, such as Europe/London.
+    pub time_zone: String,
+    /// Local `HH:MM` times, both or neither.
+    pub quiet_from: Option<String>,
+    pub quiet_to: Option<String>,
+    /// Local `HH:MM`.
+    pub digest_at: String,
 }
 
 /// Something of the application's that is stuck, to raise.
