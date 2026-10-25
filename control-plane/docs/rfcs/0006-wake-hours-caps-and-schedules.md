@@ -1,6 +1,6 @@
 # RFC 0006: Wake hours, wake caps, schedules and the shift hook
 
-**Status:** Accepted, 2026-10-25, by the maintainer, each question as recommended.
+**Status:** Accepted, 2026-10-25, by the maintainer, each question as recommended; built on 2026-10-25.
 
 ## Summary
 
