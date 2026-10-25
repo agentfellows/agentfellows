@@ -24,9 +24,9 @@ jobs:
   check:
     strategy:
       matrix:
-        # Linux on the runner CI_RUNNER names (Ubicloud), else GitHub's; macOS
-        # only GitHub has.
-        os: ["${{ vars.CI_RUNNER || 'ubuntu-latest' }}", macos-latest]
+        # With CI_RUNNER set (Ubicloud, which has no macOS), Linux there
+        # alone; without it, GitHub's Linux and macOS.
+        os: ${{ fromJSON(vars.CI_RUNNER && format('["{0}"]', vars.CI_RUNNER) || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
