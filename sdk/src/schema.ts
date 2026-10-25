@@ -1482,6 +1482,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/imports/runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Import a run that ended elsewhere
+     * @description Needs the scope `runs:import`. For an application that ran its agents before it used this server: the run is kept under its own id and times, already ended, with its ledger entries and tool calls. It starts no session and writes nothing into memory; a run that ended today counts against today's budgets. Sent again with the same id, it is answered as kept and changes nothing. Recorded as `run.imported`, with its outcome, cost and counts but not its text.
+     */
+    post: operations["importRun"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/tools/{name}": {
     parameters: {
       query?: never;
@@ -1644,6 +1664,7 @@ export interface components {
       | "memory:write"
       | "events:read"
       | "events:write"
+      | "runs:import"
       | "*";
     Project: {
       /** Format: uuid */
@@ -2375,6 +2396,62 @@ export interface components {
       created_at: string;
       /** Format: date-time */
       last_used_at: string | null;
+    };
+    PastRun: {
+      /**
+       * Format: uuid
+       * @description Its id where it ran, kept here.
+       */
+      id: string;
+      /** Format: uuid */
+      agent_id: string;
+      revision?: number | null;
+      task: string;
+      /** @enum {string} */
+      outcome: "done" | "error" | "stopped" | "refused" | "breaker" | "budget" | "lost";
+      reason?: string;
+      answer?: string;
+      budget_usd?: number;
+      model?: string | null;
+      harness?: string | null;
+      session_id?: string | null;
+      labels?: string[];
+      /** @description Who asked for it, as the application named them. */
+      created_by: {
+        kind: string;
+        id: string;
+      };
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      started_at?: string | null;
+      /** Format: date-time */
+      ended_at: string;
+      ledger?: components["schemas"]["PastLedgerEntry"][];
+      tool_calls?: components["schemas"]["PastToolCall"][];
+    };
+    PastLedgerEntry: {
+      /** @description Its place in the run's session, unique in the run. */
+      seq: number;
+      model: string;
+      input_tokens?: number;
+      output_tokens?: number;
+      cache_read_tokens?: number;
+      cache_write_tokens?: number;
+      cost_usd: number;
+      notional?: boolean;
+      price_unknown?: boolean;
+      /** Format: date-time */
+      occurred_at: string;
+    };
+    PastToolCall: {
+      tool: string;
+      arguments: unknown;
+      result?: unknown;
+      /** @description The rule or check that refused it, for a call refused. */
+      refused_by?: string | null;
+      /** Format: date-time */
+      created_at: string;
     };
   };
   responses: {
@@ -5081,6 +5158,44 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  importRun: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PastRun"];
+      };
+    };
+    responses: {
+      /** @description Imported before: the run as kept. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Run"];
+        };
+      };
+      /** @description The run, imported. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Run"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   replaceTool: {
