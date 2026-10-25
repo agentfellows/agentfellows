@@ -1094,6 +1094,82 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/shift-hook": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The shift hook
+     * @description Needs the scope `wakes:read`. Not found when none is set.
+     */
+    get: operations["getShiftHook"];
+    /**
+     * Set where the application is asked what a shift runs
+     * @description Needs the scope `wakes:write`. When a shift with a wake that prepares is allowed to start, the server posts `{shift, attempt, agent_id, project_id, wakes}` here, signed with the project's webhook secret, and the application answers `{runs: [{task, labels, budget_usd, tier}]}`, at most 10, asked for and followed one at a time, or `{skip: why}`. No answer within 30 seconds, or not a 2xx, and the shift is tried again. Recorded as `shift_hook.set`.
+     */
+    put: operations["setShiftHook"];
+    post?: never;
+    /**
+     * Remove the shift hook
+     * @description Needs the scope `wakes:write`. Recorded as `shift_hook.removed`.
+     */
+    delete: operations["removeShiftHook"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/schedules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A project's schedules
+     * @description Needs the scope `wakes:read`. Each wakes its agent at the times its cron line gives, in its time zone; each tick is a wake like any other, merged into the agent's next shift and held to the wake settings. A tick missed while the server was down is sent on its return.
+     */
+    get: operations["listSchedules"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/schedules/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One schedule
+     * @description Needs the scope `wakes:read`.
+     */
+    get: operations["getSchedule"];
+    /**
+     * Set a schedule
+     * @description Needs the scope `wakes:write`. Replaces the one under the key. It wakes with a task, or prepares its shift: one of the two. Recorded as `schedule.set`.
+     */
+    put: operations["putSchedule"];
+    post?: never;
+    /**
+     * Remove a schedule
+     * @description Needs the scope `wakes:write`. Recorded as `schedule.removed`.
+     */
+    delete: operations["removeSchedule"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/escalations": {
     parameters: {
       query?: never;
@@ -2191,12 +2267,16 @@ export interface components {
     NewWake: {
       /** Format: uuid */
       agent_id: string;
-      /** @description What the agent is to do, as its run's task. */
-      task: string;
+      /** @description What the agent is to do, as its run's task; left out when the wake prepares. */
+      task?: string;
       /** @description The run's labels, such as `story:42`. */
       labels?: string[];
       /** @description What the wake answers, such as `story:42:assigned`: a second wake with the same key, before the first is answered, wakes nothing more. */
       key?: string;
+      /** @description In place of a task: the project's shift hook is asked at shift time what to run (RFC 0006). */
+      prepare?: boolean;
+      /** @description The application's own, given back to its shift hook. */
+      data?: unknown;
     };
     EscalationPolicies: {
       policies: {
@@ -2535,6 +2615,30 @@ export interface components {
       daily_cap_usd?: number | null;
       /** @description The same for a UTC week, from Monday. */
       weekly_cap_usd?: number | null;
+    };
+    NewSchedule: {
+      /** Format: uuid */
+      agent_id: string;
+      /** @description Five fields: minute, hour, day of month, month, day of week. */
+      cron: string;
+      /** @description An IANA time zone; UTC unless given. */
+      time_zone?: string;
+      /** @description The task each tick asks for; left out when it prepares. */
+      task?: string;
+      labels?: string[];
+      /** @description Ask the shift hook at shift time what to run. */
+      prepare?: boolean;
+      /** @description The application's own, given to its shift hook. */
+      data?: unknown;
+    };
+    Schedule: components["schemas"]["NewSchedule"] & {
+      key: string;
+      /** Format: date-time */
+      set_at: string;
+    };
+    ShiftHook: {
+      /** @description An http or https address, posted each shift that prepares, signed with `Fella-Signature`. */
+      url: string;
     };
   };
   responses: {
@@ -4500,6 +4604,184 @@ export interface operations {
       400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+    };
+  };
+  getShiftHook: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The hook. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ShiftHook"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  setShiftHook: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ShiftHook"];
+      };
+    };
+    responses: {
+      /** @description The hook as kept. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ShiftHook"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  removeShiftHook: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listSchedules: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The schedules, by key. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            schedules: components["schemas"]["Schedule"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getSchedule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The schedule. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Schedule"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  putSchedule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewSchedule"];
+      };
+    };
+    responses: {
+      /** @description The schedule as kept. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Schedule"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  removeSchedule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
   listEscalations: {
