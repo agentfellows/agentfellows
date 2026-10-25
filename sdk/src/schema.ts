@@ -2044,7 +2044,7 @@ export interface components {
       /** @description The thread an episode belongs to, from its run's `thread:` label. */
       thread: string | null;
       /**
-       * @description Set by the server or the application, never the agent: what a run writes after it read from outside, or after a pack that held an untrusted record, is untrusted.
+       * @description Set by the server or the application, never the agent: a note a run writes after it read from outside, or after a pack that held an untrusted record, is untrusted; its episode only when it read from outside.
        * @enum {string}
        */
       trust: "trusted" | "untrusted";
