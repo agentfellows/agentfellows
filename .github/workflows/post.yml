@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       # The runner's own Postgres, already installed: pulling an image from
@@ -54,7 +54,7 @@ jobs:
   # The console (RFC 0007): lint, type check, tests and build. The Rust job
   # does not need it built: without a build the server says how to make one.
   console:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: post/console
