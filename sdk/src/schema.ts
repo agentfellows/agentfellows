@@ -1010,6 +1010,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/notices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A person's notices
+     * @description A person's session only: their own notices, newest first, with how many are still unseen. Unseen counts leave out notices suppressed because their key was said again too soon.
+     */
+    get: operations["listNotices"];
+    put?: never;
+    /**
+     * Tell the project's people of something
+     * @description Needs the scope `notices:write`. One notice a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notice that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notice.sent` with the kind, severity and how many people, never the words.
+     */
+    post: operations["sendNotice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/notices/acknowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Clear the notices of a key
+     * @description Needs the scope `notices:write`. Marks every notice of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notice.acknowledged` with the key and how many.
+     */
+    post: operations["acknowledgeNotices"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/notices/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A person's notice settings
+     * @description A person's session only. A person who never set any has UTC, no quiet hours and the digest at 08:00.
+     */
+    get: operations["getNoticeSettings"];
+    /**
+     * Set a person's notice settings
+     * @description A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notices.settings_set`.
+     */
+    put: operations["setNoticeSettings"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/notices/feed": {
     parameters: {
       query?: never;
@@ -1041,7 +1109,7 @@ export interface paths {
     put?: never;
     /**
      * Mark a notice seen
-     * @description A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent.
+     * @description A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent; every other notice of theirs with the same key is marked with it, and when the notice is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.
      */
     post: operations["markNoticeSeen"];
     delete?: never;
@@ -1788,6 +1856,7 @@ export interface components {
       | "memory:import"
       | "wakes:read"
       | "wakes:write"
+      | "notices:write"
       | "*";
     Project: {
       /** Format: uuid */
@@ -2639,6 +2708,54 @@ export interface components {
     ShiftHook: {
       /** @description An http or https address, posted each shift that prepares, signed with `Fella-Signature`. */
       url: string;
+    };
+    NewNotice: {
+      /** @description Lowercase words with dots and underscores, such as `budget.near`. Not starting with `escalation`. */
+      kind: string;
+      /** @enum {string} */
+      severity: "info" | "action" | "urgent";
+      title: string;
+      body?: string;
+      link?: string;
+      /** @description The application's key: acknowledging it clears every notice that carries it. */
+      key?: string;
+      /** @description Whom to tell, people of the project; all of them when left out. */
+      people?: string[];
+    };
+    NoticeItem: {
+      id: number;
+      kind: string;
+      /** @enum {string} */
+      severity: "info" | "action" | "urgent";
+      title: string;
+      body: string;
+      link: string | null;
+      /**
+       * @description `new` is not yet routed; `suppressed` was not sent because its key was said again too soon.
+       * @enum {string}
+       */
+      status: "new" | "routed" | "suppressed";
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      acknowledged_at: string | null;
+    };
+    NoticeList: {
+      notices: components["schemas"]["NoticeItem"][];
+      /** @description All the person's notices not yet seen, suppressed ones left out. */
+      unacknowledged: number;
+      /** @description Of those, the urgent ones. */
+      urgent: number;
+    };
+    NoticeSettings: {
+      /** @description An IANA time zone, such as Europe/London. */
+      time_zone: string;
+      /** @description Local `HH:MM`; with `quiet_to`, or neither. */
+      quiet_from: string | null;
+      /** @description Local `HH:MM`. */
+      quiet_to: string | null;
+      /** @description Local `HH:MM`, when the day's digest is sent. */
+      digest_at: string;
     };
   };
   responses: {
@@ -4464,6 +4581,144 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  listNotices: {
+    parameters: {
+      query?: {
+        /** @description Only notices before this id, to read on. */
+        before?: number;
+        /** @description The most notices to answer. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The notices and the counts. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NoticeList"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  sendNotice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewNotice"];
+      };
+    };
+    responses: {
+      /** @description Told. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The notices' ids, one a person. */
+            notices: number[];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  acknowledgeNotices: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          key: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Cleared. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description How many notices were marked. */
+            acknowledged: number;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getNoticeSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The settings. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NoticeSettings"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  setNoticeSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NoticeSettings"];
+      };
+    };
+    responses: {
+      /** @description Saved. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NoticeSettings"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
   noticeFeed: {
