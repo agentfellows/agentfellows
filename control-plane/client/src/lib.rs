@@ -125,6 +125,9 @@ pub const OPERATIONS: &[&str] = &[
     "relabelAgentMemory",
     "promoteAgentMemory",
     "getRunMemory",
+    "getEventEndpoint",
+    "setEventEndpoint",
+    "removeEventEndpoint",
     "noticeFeed",
     "markNoticeSeen",
 ];
@@ -750,6 +753,39 @@ impl Client {
             .send(self.request(Method::POST, "/v1/webhook-secret"))
             .await?;
         field(answer, "secret")
+    }
+
+    // The event webhook: the audit chain delivered as it grows.
+
+    /// Where the project's events go; not found when nowhere.
+    pub async fn event_endpoint(&self) -> Result<EventEndpoint, Error> {
+        self.get("/v1/event-endpoint").await
+    }
+
+    /// Sets where the project's events go, replacing the endpoint before;
+    /// the project needs a webhook secret first, which signs each batch:
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::NewEventEndpoint;
+    /// let endpoint = NewEventEndpoint::new("http://127.0.0.1:7071/fella/events")
+    ///     .action("run.")
+    ///     .action("proposal.");
+    /// fella.set_event_endpoint(&endpoint).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn set_event_endpoint(
+        &self,
+        endpoint: &NewEventEndpoint,
+    ) -> Result<EventEndpoint, Error> {
+        self.with_body(Method::PUT, "/v1/event-endpoint", endpoint)
+            .await
+    }
+
+    pub async fn remove_event_endpoint(&self) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, "/v1/event-endpoint"))
+            .await
     }
 
     // Proposals: what waits for a person.
