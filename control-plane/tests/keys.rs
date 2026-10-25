@@ -288,3 +288,47 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
     .unwrap();
     tx.commit().await.unwrap();
 }
+
+/// A key with every scope, `*`, carries those to come too; renewing a key
+/// gives it every scope, keeps its name and revokes the old one.
+#[tokio::test]
+async fn every_scope_and_a_renewed_key() {
+    let url = fresh_runtime_db().await;
+    let mut c = connect(&url).await;
+    let owner = Actor::owner();
+    let tx = c.transaction().await.unwrap();
+    let project = keys::create_project(&tx, &owner, "Desk").await.unwrap();
+    let root = keys::create_key(
+        &tx,
+        &owner,
+        &project.id,
+        "root",
+        &scopes(&[keys::EVERY_SCOPE]),
+    )
+    .await
+    .unwrap();
+    assert!(root.key.allows("events:read"));
+    assert!(root.key.allows("a:scope-the-server-gains-later"));
+    let first = keys::create_key(
+        &tx,
+        &owner,
+        &project.id,
+        "first key",
+        &scopes(&["runs:read"]),
+    )
+    .await
+    .unwrap();
+    assert!(!first.key.allows("events:read"));
+
+    let renewed = keys::renew(&tx, &owner, &first.secret).await.unwrap();
+    assert_eq!(renewed.key.name, "first key");
+    assert!(renewed.key.allows("events:read"));
+    assert!(
+        keys::verify(&tx, &first.secret).await.unwrap().is_none(),
+        "the old one is revoked"
+    );
+    assert!(keys::verify(&tx, &renewed.secret).await.unwrap().is_some());
+    let again = keys::renew(&tx, &owner, &first.secret).await.unwrap_err();
+    assert!(matches!(again, Error::NotFound(_)), "{again}");
+    tx.commit().await.unwrap();
+}

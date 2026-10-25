@@ -4870,8 +4870,10 @@
           "memory:read",
           "memory:write",
           "events:read",
-          "events:write"
-        ]
+          "events:write",
+          "*"
+        ],
+        "description": "`*` is every scope, those to come included: the project's first key carries it."
       },
       "Project": {
         "type": "object",

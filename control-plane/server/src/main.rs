@@ -1,4 +1,4 @@
-//! `fella-server migrate | init NAME | serve`.
+//! `fella-server migrate | init NAME | key renew --key-file PATH | serve`.
 //!
 //! - `migrate` installs or updates the server's schema and those of the
 //!   libraries it uses: agent-coffer's, whose grants let runs use
@@ -7,11 +7,15 @@
 //!   the role that owns the database (`FELLA_OWNER_DATABASE_URL`, or
 //!   `FELLA_DATABASE_URL`), and with `FELLA_APP_ROLE` grants that role
 //!   what the server and the broker need.
-//! - `init NAME` makes the project and its first key, with every scope,
+//! - `init NAME` makes the project and its first key, with every scope
+//!   (`*`, those to come included),
 //!   and prints the key once. It refuses when a project exists. With
 //!   `--key-file PATH` it writes the key to that file, readable by its
 //!   owner alone, instead of printing it, and a second run with the file
 //!   in place does nothing: a step a process manager can run every start.
+//! - `key renew --key-file PATH` replaces the key in that file with a new
+//!   one carrying every scope and revokes the old: for a first key made
+//!   before the server gained a scope.
 //! - `serve` answers `/v1` on `FELLA_LISTEN` (default `127.0.0.1:7080`)
 //!   with `FELLA_DATABASE_URL`; people's passkeys belong to `FELLA_ORIGIN`
 //!   (default `http://localhost:7080`), the address their pages are at.
@@ -27,7 +31,7 @@ use std::process::ExitCode;
 
 use agentfellows_server::{Api, pool, router};
 use runtime::audit::Actor;
-use runtime::keys::{self, SCOPES};
+use runtime::keys;
 use runtime::schema;
 
 #[tokio::main]
@@ -41,7 +45,17 @@ async fn main() -> ExitCode {
             _ => Err("usage: fella-server init NAME [--key-file PATH]".into()),
         },
         Some("serve") => serve().await,
-        _ => Err("usage: fella-server migrate | init NAME | serve".into()),
+        Some("key") => match (
+            args.get(1).map(String::as_str),
+            args.get(2).map(String::as_str),
+            args.get(3),
+        ) {
+            (Some("renew"), Some("--key-file"), Some(path)) => renew(Path::new(path)).await,
+            _ => Err("usage: fella-server key renew --key-file PATH".into()),
+        },
+        _ => Err(
+            "usage: fella-server migrate | init NAME | key renew --key-file PATH | serve".into(),
+        ),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -148,7 +162,8 @@ async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
     let project = keys::create_project(&tx, &actor, name)
         .await
         .map_err(|e| e.to_string())?;
-    let scopes: Vec<String> = SCOPES.iter().map(|s| s.to_string()).collect();
+    // Every scope, those to come included.
+    let scopes = vec![keys::EVERY_SCOPE.to_string()];
     let made = keys::create_key(&tx, &actor, &project.id, "first key", &scopes)
         .await
         .map_err(|e| e.to_string())?;
@@ -169,6 +184,39 @@ async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
             println!("{}", made.secret);
         }
     }
+    Ok(())
+}
+
+/// `key renew --key-file PATH`: the key in the file replaced by a new one
+/// carrying every scope, the old revoked, in one transaction; the file is
+/// written before the change is kept, so a file that could not be written
+/// leaves the old key working.
+async fn renew(path: &Path) -> Result<(), String> {
+    let old = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let api = Api::new(
+        pool(&database_url()?)?,
+        &origin(),
+        runtime::profiles::env_keys(),
+    )
+    .await?;
+    let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
+    let tx = conn
+        .transaction()
+        .await
+        .map_err(|e| format!("database: {e}"))?;
+    let actor = Actor {
+        kind: "system".into(),
+        id: "fella-server key renew".into(),
+    };
+    let made = keys::renew(&tx, &actor, old.trim())
+        .await
+        .map_err(|e| e.to_string())?;
+    write_key(path, &made.secret)?;
+    tx.commit().await.map_err(|e| format!("database: {e}"))?;
+    println!(
+        "the key in {} is renewed with every scope; the old one is revoked",
+        path.display()
+    );
     Ok(())
 }
 

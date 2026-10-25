@@ -1513,7 +1513,10 @@ export interface components {
         message: string;
       };
     };
-    /** @enum {string} */
+    /**
+     * @description `*` is every scope, those to come included: the project's first key carries it.
+     * @enum {string}
+     */
     Scope:
       | "project:read"
       | "keys:read"
@@ -1540,7 +1543,8 @@ export interface components {
       | "memory:read"
       | "memory:write"
       | "events:read"
-      | "events:write";
+      | "events:write"
+      | "*";
     Project: {
       /** Format: uuid */
       id: string;
