@@ -626,6 +626,63 @@ pub struct Run {
     pub labels: Vec<String>,
 }
 
+/// A run that ended elsewhere, for [`crate::Client::import_run`]: kept
+/// under its own id and times, with its ledger entries and tool calls.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct PastRun {
+    pub id: String,
+    pub agent_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i64>,
+    pub task: String,
+    pub outcome: Outcome,
+    pub reason: String,
+    pub answer: String,
+    pub budget_usd: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    pub labels: Vec<String>,
+    /// Who asked for it, as the application named them.
+    pub created_by: Actor,
+    pub created_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<DateTime<Utc>>,
+    pub ended_at: DateTime<Utc>,
+    pub ledger: Vec<PastLedgerEntry>,
+    pub tool_calls: Vec<PastToolCall>,
+}
+
+/// One metered model reply of a past run.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct PastLedgerEntry {
+    /// Its place in the run's session, unique in the run.
+    pub seq: i64,
+    pub model: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
+    pub cost_usd: f64,
+    pub notional: bool,
+    pub price_unknown: bool,
+    pub occurred_at: DateTime<Utc>,
+}
+
+/// One tool call of a past run, made or refused.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct PastToolCall {
+    pub tool: String,
+    pub arguments: Value,
+    pub result: Option<Value>,
+    /// The rule or check that refused it, for a call refused.
+    pub refused_by: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
 /// A hold in force: a reason no run starts.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Hold {
