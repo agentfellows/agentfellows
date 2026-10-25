@@ -69,6 +69,8 @@ pub struct WakeRecord {
     pub reason: Value,
     pub key: Option<String>,
     pub created_at: SystemTime,
+    /// The key of the shift that answered it, `None` while it waits.
+    pub shift: Option<String>,
 }
 
 /// One agent, as agent-shift sees it.
@@ -177,6 +179,30 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         self.with_wakes(&rows).await
     }
 
+    /// An agent's latest wakes, newest first, answered or not, each with
+    /// the shift that answered it.
+    pub async fn wakes(&self, agent: &str, limit: i64) -> Result<Vec<WakeRecord>, Error> {
+        let conn = self.inner.pool.get().await?;
+        let rows = conn
+            .query(
+                "SELECT id, source, reason, dedup_key, created_at, shift_id FROM agent_shift.wakes
+                 WHERE agent = $1 ORDER BY id DESC LIMIT $2",
+                &[&agent, &limit],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|w| WakeRecord {
+                id: w.get(0),
+                source: w.get(1),
+                reason: w.get(2),
+                key: w.get(3),
+                created_at: w.get(4),
+                shift: w.get(5),
+            })
+            .collect())
+    }
+
     /// An agent's state: paused or not, wakes waiting, a shift running.
     /// `None` if agent-shift has never heard of it.
     pub async fn agent(&self, agent: &str) -> Result<Option<AgentRecord>, Error> {
@@ -223,6 +249,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                     reason: w.get(3),
                     key: w.get(4),
                     created_at: w.get(5),
+                    shift: Some(shift_id),
                 });
             }
         }
