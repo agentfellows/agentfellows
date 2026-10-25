@@ -3,8 +3,10 @@
 //! webhook and no key. A project adds one by name, as a connector's action,
 //! and its description and schema come from here.
 //!
-//! The first is `escalation_answer`: an agent woken for an escalation
-//! answers it, saying what it did or why the work can stay as it is.
+//! - `escalation_answer`: an agent woken for an escalation answers it,
+//!   saying what it did or why the work can stay as it is.
+//! - `memory_remember`, `memory_recall` and `memory_forget`: an agent
+//!   writes, searches and forgets its own notes (`memory`).
 
 use deadpool_postgres::Pool;
 use serde::Deserialize;
@@ -13,6 +15,7 @@ use serde_json::{Value, json};
 use crate::Error;
 use crate::audit::Actor;
 use crate::escalations;
+use crate::memory;
 use crate::runs::Run;
 
 /// One of the server's own tools.
@@ -24,20 +27,64 @@ pub struct LibraryTool {
 
 /// Every one of the server's own tools.
 pub fn all() -> Vec<LibraryTool> {
-    vec![LibraryTool {
-        name: "escalation_answer",
-        description: "Answers an escalation you were woken for, which ends it: say what you did \
+    vec![
+        LibraryTool {
+            name: "escalation_answer",
+            description: "Answers an escalation you were woken for, which ends it: say what you did \
                       about the stuck work, or why it can stay as it is.",
-        input_schema: json!({
-            "type": "object",
-            "properties": {
-                "escalation_id": { "type": "string", "description": "The escalation's id, from your task." },
-                "answer": { "type": "string", "description": "What you did, or why it can stay, in up to 1,000 characters." },
-            },
-            "required": ["escalation_id", "answer"],
-            "additionalProperties": false,
-        }),
-    }]
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "escalation_id": { "type": "string", "description": "The escalation's id, from your task." },
+                    "answer": { "type": "string", "description": "What you did, or why it can stay, in up to 1,000 characters." },
+                },
+                "required": ["escalation_id", "answer"],
+                "additionalProperties": false,
+            }),
+        },
+        LibraryTool {
+            name: "memory_remember",
+            description: "Keeps a short note in your memory for later runs: a fact, a lesson you \
+                      learned, or a preference of the people you work for. Write what will \
+                      help next time, not what happened in this run; that is kept for you.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string", "enum": ["fact", "lesson", "preference"] },
+                    "text": { "type": "string", "description": "The note, in up to 500 characters." },
+                    "replaces": { "type": "integer", "description": "The id of a note of yours this one corrects." },
+                },
+                "required": ["kind", "text"],
+                "additionalProperties": false,
+            }),
+        },
+        LibraryTool {
+            name: "memory_recall",
+            description: "Searches your memory, and what your group and project share, for notes \
+                      that match some words.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "The words to look for." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 20, "description": "How many notes, 5 unless asked." },
+                },
+                "required": ["query"],
+                "additionalProperties": false,
+            }),
+        },
+        LibraryTool {
+            name: "memory_forget",
+            description: "Forgets one of your own notes that is wrong or no longer useful.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "integer", "description": "The note's id." },
+                },
+                "required": ["id"],
+                "additionalProperties": false,
+            }),
+        },
+    ]
 }
 
 /// The server's tool called `name`, if it has one.
@@ -86,6 +133,9 @@ pub async fn call(
                 Err(e) => Err(e),
             }
         }
+        "memory_remember" => memory::remember(pool, run, arguments).await,
+        "memory_recall" => memory::recall(pool, run, arguments).await,
+        "memory_forget" => memory::forget(pool, run, arguments).await,
         other => Ok(Err(format!(
             "{other} is not one of the server's own tools; a library tool must be one of: {}",
             all().iter().map(|t| t.name).collect::<Vec<_>>().join(", ")

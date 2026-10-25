@@ -507,7 +507,8 @@ async fn model_of<C: GenericClient>(
 }
 
 /// Ends a run not yet ended with an outcome and its reason, recorded as
-/// `run.<outcome>`. A run already ended is left as it is.
+/// `run.<outcome>`, and writes its episode into its agent's memory. A run
+/// already ended is left as it is.
 pub async fn end(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -542,6 +543,9 @@ pub async fn end(
             // Errors in a row and breakers are stuck work; a run done ends
             // its agent's errors.
             crate::escalations::after_run_ended(tx, project_id, &run).await?;
+            // What happened, kept in its agent's memory if and only if the
+            // end is.
+            crate::memory::episode(tx, &run).await?;
             Ok(run)
         }
         None => get(tx, project_id, id).await,

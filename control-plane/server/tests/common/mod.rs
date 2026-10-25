@@ -34,6 +34,8 @@ struct Inner {
     sessions: HashMap<String, Session>,
     /// Each session's manifest, as it was sent.
     manifests: HashMap<String, Value>,
+    /// Each session's prompt, as it was sent.
+    prompts: HashMap<String, String>,
     /// Session ids by idempotency key.
     keys: HashMap<String, String>,
     created: usize,
@@ -70,6 +72,11 @@ impl Fake {
     /// The manifest a session was started with.
     pub fn manifest(&self, id: &str) -> Value {
         self.inner.lock().unwrap().manifests[id].clone()
+    }
+
+    /// The prompt a session was started with.
+    pub fn prompt(&self, id: &str) -> String {
+        self.inner.lock().unwrap().prompts[id].clone()
     }
 
     pub fn revokes(&self) -> usize {
@@ -176,12 +183,19 @@ async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Va
         serde_json::from_str(req["manifest"].as_str().unwrap_or("")).unwrap_or(Value::Null);
     let budget = manifest["budget"]["cost_usd"].as_f64().unwrap_or(1.0);
     let prompt = req["prompt"].as_str().unwrap_or("").to_string();
+    // What it does is read from the instructions and the task, not the
+    // memory pack between them, which may quote earlier tasks.
+    let task = match (prompt.find("## Memory"), prompt.find("Your task:")) {
+        (Some(m), Some(t)) if m < t => format!("{}{}", &prompt[..m], &prompt[t..]),
+        _ => prompt.clone(),
+    };
     let id = {
         let mut inner = fake.inner.lock().unwrap();
         inner.created += 1;
         let id = format!("S{:04}", inner.created);
         inner.sessions.insert(id.clone(), Session::default());
         inner.manifests.insert(id.clone(), manifest.clone());
+        inner.prompts.insert(id.clone(), prompt.clone());
         if let Some(k) = key {
             inner.keys.insert(k, id.clone());
         }
@@ -190,7 +204,7 @@ async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Va
     fake.add(&id, "session.started", Value::Null);
     let (f, sid) = (fake.clone(), id.clone());
     tokio::spawn(async move {
-        if prompt.contains("spend") {
+        if task.contains("spend") {
             let mut spent = 0.0;
             while spent < budget {
                 f.reply(&sid);
@@ -198,10 +212,10 @@ async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Va
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
             f.end(&sid, "budget_exhausted");
-        } else if prompt.contains("please-crash") {
+        } else if task.contains("please-crash") {
             f.reply(&sid);
             f.end(&sid, "aborted");
-        } else if prompt.contains("hang") {
+        } else if task.contains("hang") {
             f.reply(&sid);
             loop {
                 tokio::time::sleep(Duration::from_millis(5)).await;

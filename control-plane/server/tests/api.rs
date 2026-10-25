@@ -95,6 +95,7 @@ async fn start_with_engines(brave: &str, deepseek: &str) -> Started {
     agent_shift::migrate(&mut connect(&url).await)
         .await
         .unwrap();
+    agent_lore::migrate(&mut connect(&url).await).await.unwrap();
 
     let dir = std::env::temp_dir().join(format!("fb-{}-{n}", std::process::id()));
     let (socket, secrets) = (dir.join("broker.sock"), dir.join("secrets"));
@@ -168,6 +169,7 @@ async fn every_operation_in_the_description_answers() {
                     .replace("{tier}", "1")
                     .replace("{name}", "web")
                     .replace("{secret}", "brave_search_api_key")
+                    .replace("{record}", "1")
             );
             let req = match method.as_str() {
                 "get" => http().get(&url),
@@ -183,7 +185,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 75);
+    assert_eq!(operations, 86);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -3437,5 +3439,308 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
     assert_eq!(
         used, 3,
         "the search, Bluesky's search and its post; reading a page used no key"
+    );
+}
+
+/// Asks for a run with labels, as an application does.
+async fn ask_labelled(addr: &str, key: &str, agent: &str, task: &str, labels: &[&str]) -> String {
+    let r: Value = http()
+        .post(format!("{addr}/v1/runs"))
+        .bearer_auth(key)
+        .json(&json!({ "agent_id": agent, "task": task, "labels": labels }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    r["id"].as_str().unwrap().to_string()
+}
+
+/// Agents' memory: a run's episode is kept when it ends and given to the
+/// next run of its thread with the application's lesson; an agent keeps,
+/// recalls and forgets notes with the server's tools, labelled by the
+/// server; a person shares, relabels and forgets records, which a key
+/// cannot; every change is audited without its text.
+#[tokio::test]
+async fn agents_remember_between_runs() {
+    let fake = common::Fake::start().await;
+    let d = desk(&fake).await;
+    let (addr, key) = (d.s.addr.as_str(), d.s.key.as_str());
+    let send = |m: reqwest::Method, path: &str, token: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(m, format!("{addr}{path}"))
+            .bearer_auth(token);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    let settings = d.get("/v1/memory/settings").await;
+    assert_eq!(settings["tokens"], 600);
+
+    // Ben's first run in a thread leaves its episode.
+    let first = ask_labelled(
+        addr,
+        key,
+        &d.ben,
+        "Draft a post about the launch.",
+        &["thread:launch"],
+    )
+    .await;
+    wait_run(addr, key, &first, |r| r["status"] == "ended").await;
+    let mine = d.get(&format!("/v1/agents/{}/memory", d.ben)).await;
+    let records = mine["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1, "{mine}");
+    let episode = &records[0];
+    assert_eq!(episode["kind"], "episode");
+    assert_eq!(episode["thread"], "launch");
+    assert_eq!(episode["trust"], "trusted");
+    assert_eq!(episode["source"], format!("run:{first}"));
+    assert_eq!(
+        episode["text"],
+        "Task: Draft a post about the launch. Outcome: done. Here is the draft."
+    );
+
+    // The application writes a lesson; writing it again is the same one.
+    let lesson = json!({ "kind": "lesson", "text": "Cite the company's own page, not an aggregator.", "trust": "trusted" });
+    let path = format!("/v1/agents/{}/memory", d.ben);
+    let (status, written) = send(Method::POST, &path, key, Some(lesson.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{written}");
+    let (status, again) = send(Method::POST, &path, key, Some(lesson)).await;
+    assert_eq!((status, &again["id"]), (StatusCode::OK, &written["id"]));
+    let lesson_id = written["id"].as_i64().unwrap();
+
+    // The next run of the thread is given both, before its task.
+    let second = ask_labelled(addr, key, &d.ben, "Draft another post.", &["thread:launch"]).await;
+    let run = wait_run(addr, key, &second, |r| r["status"] == "ended").await;
+    let prompt = fake.prompt(run["session_id"].as_str().unwrap());
+    let (memory_at, task_at) = (
+        prompt.find("## Memory").unwrap(),
+        prompt.find("Your task:").unwrap(),
+    );
+    assert!(
+        prompt.starts_with("Draft posts.") && memory_at < task_at,
+        "{prompt}"
+    );
+    assert!(prompt.contains("### Recent in this thread"), "{prompt}");
+    assert!(prompt.contains("Cite the company's own page"), "{prompt}");
+    let given = d.get(&format!("/v1/runs/{second}/memory")).await;
+    assert_eq!(given["records"].as_array().unwrap().len(), 2, "{given}");
+    assert_eq!(given["untrusted"], false);
+    assert!(
+        given["text"]
+            .as_str()
+            .unwrap()
+            .contains("Cite the company's own page")
+    );
+
+    // Cleo's memory holds an untrusted preference; her run is given it,
+    // so what she writes in that run is untrusted too.
+    let tools = ["memory_remember", "memory_recall", "memory_forget"];
+    for t in tools {
+        let (status, _) = send(
+            Method::POST,
+            "/v1/tools",
+            key,
+            Some(json!({ "name": t, "kind": "library" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let profile = d.get(&format!("/v1/agents/{}", d.ben)).await["settings"]["profile_id"].clone();
+    let (status, _) = send(
+        Method::PUT,
+        &format!("/v1/agents/{}/settings", d.cleo),
+        key,
+        Some(json!({ "instructions": "Lead the desk; hang on in each run.", "profile_id": profile,
+                     "model": "qwen2.5:7b", "daily_budget_usd": 5.0,
+                     "tools": ["escalation_answer", "memory_remember", "memory_recall", "memory_forget"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = send(
+        Method::POST,
+        &format!("/v1/agents/{}/memory", d.cleo),
+        key,
+        Some(json!({ "kind": "preference", "text": "Rosa reads answers on her phone.", "trust": "untrusted" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let leading = ask_run(addr, key, &d.cleo, "Check the desk.").await;
+    let run = wait_run(addr, key, &leading, |r| r["session_id"].is_string()).await;
+    let session = run["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let call = |name: &str, arguments: Value| {
+        let params = json!({ "name": name, "arguments": arguments });
+        async move { mcp(url, token, session, "tools/call", params).await.1["result"].clone() }
+    };
+    let kept = call(
+        "memory_remember",
+        json!({ "kind": "fact", "text": "Story 8 lands on Friday." }),
+    )
+    .await;
+    assert_eq!(kept["structuredContent"]["trust"], "untrusted", "{kept}");
+    let note = kept["structuredContent"]["id"].as_i64().unwrap();
+    let episode_refused = call(
+        "memory_remember",
+        json!({ "kind": "episode", "text": "I did things." }),
+    )
+    .await;
+    assert_eq!(episode_refused["isError"], true, "{episode_refused}");
+
+    // Ben's lesson is his own until a person shares it with the group.
+    let found = call("memory_recall", json!({ "query": "aggregator page" })).await;
+    assert_eq!(found["structuredContent"]["notes"], json!([]), "{found}");
+    let promote = format!("/v1/agents/{}/memory/{lesson_id}/promote", d.ben);
+    let (status, _) = send(Method::POST, &promote, key, Some(json!({ "to": "group" }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a key never shares");
+    let (status, shared) = send(
+        Method::POST,
+        &promote,
+        &d.rosa,
+        Some(json!({ "to": "group" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{shared}");
+    assert_eq!(shared["scope"], format!("group:{}", d.group));
+    assert_eq!(shared["promoted_from"], lesson_id);
+    let found = call("memory_recall", json!({ "query": "aggregator page" })).await;
+    let notes = found["structuredContent"]["notes"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(notes.len(), 1, "{found}");
+    assert_eq!(notes[0]["shared"], true);
+    let episode_id = episode["id"].as_i64().unwrap();
+    let (status, why) = send(
+        Method::POST,
+        &format!("/v1/agents/{}/memory/{episode_id}/promote", d.ben),
+        &d.rosa,
+        Some(json!({ "to": "project" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "an episode is not shared: {why}"
+    );
+
+    // She forgets her note; five notes a run at most.
+    let forgot = call("memory_forget", json!({ "id": note })).await;
+    assert_eq!(forgot["structuredContent"]["forgotten"], true, "{forgot}");
+    for i in 0..4 {
+        let kept = call(
+            "memory_remember",
+            json!({ "kind": "fact", "text": format!("Fact number {i}.") }),
+        )
+        .await;
+        assert!(kept["structuredContent"]["id"].is_i64(), "{kept}");
+    }
+    let sixth = call(
+        "memory_remember",
+        json!({ "kind": "fact", "text": "One too many." }),
+    )
+    .await;
+    assert_eq!(sixth["isError"], true, "{sixth}");
+    let (status, _) = send(Method::POST, &format!("/v1/runs/{leading}/stop"), key, None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // A person relabels and forgets; a key may not.
+    let record = format!("/v1/agents/{}/memory/{lesson_id}", d.ben);
+    let detail = d.get(&record).await;
+    assert_eq!(detail["versions"].as_array().unwrap().len(), 1, "{detail}");
+    let (status, relabelled) = send(
+        Method::POST,
+        &format!("{record}/trust"),
+        &d.rosa,
+        Some(json!({ "trust": "untrusted" })),
+    )
+    .await;
+    assert_eq!(
+        (status, &relabelled["trust"]),
+        (StatusCode::OK, &json!("untrusted")),
+        "{relabelled}"
+    );
+    assert_eq!(relabelled["version"], 2);
+    let (status, _) = send(Method::DELETE, &record, key, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(Method::DELETE, &record, &d.rosa, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = send(Method::GET, &record, key, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The shared copy stays until forgotten on its own.
+    let shared_list = d.get("/v1/memory/shared").await;
+    assert_eq!(
+        shared_list["records"].as_array().unwrap().len(),
+        1,
+        "{shared_list}"
+    );
+    let shared_id = shared["id"].as_i64().unwrap();
+    let (status, _) = send(
+        Method::DELETE,
+        &format!("/v1/memory/shared/{shared_id}"),
+        &d.rosa,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(d.get("/v1/memory/shared").await["records"], json!([]));
+
+    // With no tokens, a run is given no pack.
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/memory/settings",
+        key,
+        Some(json!({ "tokens": 5000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/memory/settings",
+        key,
+        Some(json!({ "tokens": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let bare = ask_labelled(addr, key, &d.ben, "Draft a third post.", &["thread:launch"]).await;
+    let run = wait_run(addr, key, &bare, |r| r["status"] == "ended").await;
+    assert!(
+        !fake
+            .prompt(run["session_id"].as_str().unwrap())
+            .contains("## Memory")
+    );
+    let (status, _) = send(Method::GET, &format!("/v1/runs/{bare}/memory"), key, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Every change is in the chain, never with the text.
+    let audit = d.get("/v1/audit?limit=200").await;
+    let events = audit["events"].as_array().unwrap();
+    let actions: Vec<&str> = events.iter().filter_map(|e| e["action"].as_str()).collect();
+    for a in [
+        "memory.written",
+        "memory.promoted",
+        "memory.relabelled",
+        "memory.forgotten",
+        "memory.tokens_set",
+    ] {
+        assert!(actions.contains(&a), "{a} in {actions:?}");
+    }
+    assert!(
+        !audit.to_string().contains("aggregator"),
+        "no memory text in the chain"
     );
 }

@@ -63,7 +63,8 @@ pub async fn fresh_db() -> String {
     url
 }
 
-/// A fresh database with only the server's own schema installed, and a URL
+/// A fresh database with the server's own schema and agents' memory
+/// installed, and a URL
 /// whose connections find it through `search_path`.
 // Each test file compiles this module on its own, and not all use it.
 #[allow(dead_code)]
@@ -87,6 +88,8 @@ pub async fn fresh_runtime_db() -> String {
     agentfellows_control_plane::schema::migrate(&mut connect(&url).await)
         .await
         .unwrap();
+    // Agents' memory, which a run's end writes to.
+    agent_lore::migrate(&mut connect(&url).await).await.unwrap();
     format!(
         "{url}?options=-csearch_path%3D{}",
         agentfellows_control_plane::schema::SEARCH_PATH

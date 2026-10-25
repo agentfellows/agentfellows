@@ -5,6 +5,9 @@
 //! run followed again after a restart picks up where it stopped and counts
 //! nothing twice.
 //!
+//! When the session starts, the run is given its agent's memory pack
+//! (`memory`), between the agent's instructions and its task.
+//!
 //! Starting a session is safe to repeat: the run's id is the session's
 //! idempotency key, so agent-workspace answers a second start with the
 //! session the first one made.
@@ -21,6 +24,7 @@ use crate::audit::Actor;
 use crate::connectors;
 use crate::gateway;
 use crate::ledger;
+use crate::memory;
 use crate::org;
 use crate::profiles::{self, KeyLookup};
 use crate::runs::{self, Run};
@@ -73,11 +77,15 @@ pub fn manifest(run: &Run, settings: &agents::Settings, tools: Option<&ToolServi
     m.to_string()
 }
 
-/// The prompt: the agent's instructions, its task, and how to call its
-/// tools when it has any. pi has no MCP client of its own, so it calls
-/// them with agent-workspace's `aw-tool`.
-pub fn prompt(settings: &agents::Settings, task: &str, tools: bool) -> String {
-    let mut p = format!("{}\n\nYour task:\n{task}", settings.instructions);
+/// The prompt: the agent's instructions, its memory pack when it has one,
+/// its task, and how to call its tools when it has any. pi has no MCP
+/// client of its own, so it calls them with agent-workspace's `aw-tool`.
+pub fn prompt(settings: &agents::Settings, memory: &str, task: &str, tools: bool) -> String {
+    let mut p = settings.instructions.clone();
+    if !memory.is_empty() {
+        p.push_str(&format!("\n\n{}", memory.trim_end()));
+    }
+    p.push_str(&format!("\n\nYour task:\n{task}"));
     if tools && settings.harness == "pi" {
         p.push_str(&format!(
             "\n\nTools: they are reached through one shell command, `aw-tool`, which you run \
@@ -205,9 +213,17 @@ pub async fn start(
     } else {
         None
     };
+    // Memory never stops a run: a pack that cannot be built is left out.
+    let memory = match memory::pack(pool, run).await {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("fella-server: memory: the pack of run {}: {e}", run.id);
+            String::new()
+        }
+    };
     let request = CreateSessionRequest {
         manifest: manifest(run, &agent.settings, tools.as_ref()),
-        prompt: prompt(&agent.settings, &run.task, tools.is_some()),
+        prompt: prompt(&agent.settings, &memory, &run.task, tools.is_some()),
         output_format: "stream-json".into(),
         idempotency_key: Some(format!("run-{}", run.id)),
     };

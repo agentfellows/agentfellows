@@ -16,7 +16,8 @@
 //! goes through (`gateway`), with the calls that wait for a person
 //! (`proposals`); and the connectors whose actions are tools
 //! (`connectors`), done by the broker, the program that reads keys
-//! (`broker`). More parts follow.
+//! (`broker`); and agents' memory between runs, through agent-lore
+//! (`memory`). More parts follow.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -37,6 +38,7 @@ pub mod idempotency;
 pub mod keys;
 pub mod ledger;
 pub mod library;
+pub mod memory;
 pub mod notices;
 pub mod org;
 pub mod people;

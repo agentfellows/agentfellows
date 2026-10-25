@@ -369,9 +369,10 @@ pub async fn call(
 
 /// Whether a run's earlier calls read anything from outside: a call of a
 /// tool marked `outside` that ran and answered. What it read may have
-/// been written by anyone, so a proposal it makes afterwards says so. A
-/// call that failed read nothing: its result is not kept.
-fn read_outside(history: &[Call], given: &[Tool]) -> bool {
+/// been written by anyone, so a proposal it makes afterwards says so, and
+/// what it writes to memory is untrusted. A call that failed read nothing:
+/// its result is not kept.
+pub fn read_outside(history: &[Call], given: &[Tool]) -> bool {
     history.iter().any(|c| {
         c.refused_by.is_none()
             && c.result.is_some()

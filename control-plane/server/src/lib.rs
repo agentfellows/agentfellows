@@ -37,7 +37,7 @@ use runtime::people::{self, Person};
 use runtime::profiles::{self, KeyLookup, Profile};
 use runtime::runs::{self, NewHold};
 use runtime::tiers::{self, Tier};
-use runtime::{Error, budgets, gateway, proposals, schema};
+use runtime::{Error, budgets, gateway, memory, proposals, schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -192,6 +192,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs", get(list_runs).post(request_run))
         .route("/v1/runs/{id}", get(get_run))
         .route("/v1/runs/{id}/stop", post(stop_run))
+        .route("/v1/runs/{id}/memory", get(run_memory))
         .route("/v1/holds", get(list_holds).post(set_hold))
         .route("/v1/holds/{id}", delete(clear_hold))
         .route("/v1/budgets", get(list_budgets).put(set_budget))
@@ -212,6 +213,28 @@ pub fn router(api: Api) -> Router {
         .route(
             "/v1/escalation-limits",
             get(get_escalation_limits).put(set_escalation_limits),
+        )
+        .route(
+            "/v1/memory/settings",
+            get(get_memory_settings).put(set_memory_settings),
+        )
+        .route("/v1/memory/shared", get(list_shared_memory))
+        .route("/v1/memory/shared/{record}", delete(forget_shared_memory))
+        .route(
+            "/v1/agents/{id}/memory",
+            get(list_agent_memory).post(write_agent_memory),
+        )
+        .route(
+            "/v1/agents/{id}/memory/{record}",
+            get(get_agent_memory).delete(forget_agent_memory),
+        )
+        .route(
+            "/v1/agents/{id}/memory/{record}/trust",
+            post(relabel_agent_memory),
+        )
+        .route(
+            "/v1/agents/{id}/memory/{record}/promote",
+            post(promote_agent_memory),
         )
         .route("/v1/notices/feed", get(notice_feed))
         .route("/v1/notices/{id}/seen", post(notice_seen))
@@ -1940,4 +1963,191 @@ async fn set_escalation_limits(
     let l = escalations::set_limits(&tx, &caller.actor(), caller.project_id(), l).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(l).into_response())
+}
+
+/// What a run was given from its agent's memory; not found when it was
+/// given no pack.
+async fn run_memory(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("memory:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let run = runs::get(&**conn, caller.project_id(), &id).await?;
+    match memory::given(&**conn, &api.pool, &run).await? {
+        Some(given) => Ok(Json(given).into_response()),
+        None => Err(Error::NotFound("a memory pack for this run".into()).into()),
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MemorySettings {
+    tokens: i32,
+}
+
+async fn get_memory_settings(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("memory:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let tokens = memory::tokens(&**conn, caller.project_id()).await?;
+    Ok(Json(MemorySettings { tokens }).into_response())
+}
+
+async fn set_memory_settings(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<MemorySettings>,
+) -> Answer {
+    caller.needs("memory:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let tokens = memory::set_tokens(&tx, &caller.actor(), caller.project_id(), req.tokens).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(MemorySettings { tokens }).into_response())
+}
+
+async fn list_agent_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Query(listing): Query<memory::Listing>,
+) -> Answer {
+    caller.needs("memory:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let records = memory::records(&**conn, &api.pool, caller.project_id(), &id, &listing).await?;
+    Ok(Json(json!({ "records": records })).into_response())
+}
+
+/// The application writes a record into an agent's memory, labelled as it
+/// says: created, or the record that already says the same.
+async fn write_agent_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<memory::NewRecord>,
+) -> Answer {
+    caller.needs("memory:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let (record, created) =
+        memory::write(&tx, &caller.actor(), caller.project_id(), &id, req).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(record)).into_response())
+}
+
+async fn get_agent_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((id, record)): Path<(String, i64)>,
+) -> Answer {
+    caller.needs("memory:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let detail =
+        memory::record_detail(&**conn, &api.pool, caller.project_id(), &id, record).await?;
+    Ok(Json(detail).into_response())
+}
+
+/// A person forgets one of an agent's records.
+async fn forget_agent_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((id, record)): Path<(String, i64)>,
+) -> Answer {
+    let person = caller.person("forget an agent's memory")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    memory::forget_record(&tx, &person.actor(), &person.project_id, &id, record).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Relabel {
+    trust: String,
+}
+
+/// A person marks one of an agent's records trusted or untrusted.
+async fn relabel_agent_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((id, record)): Path<(String, i64)>,
+    Json(req): Json<Relabel>,
+) -> Answer {
+    let person = caller.person("relabel an agent's memory")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let r = memory::relabel(
+        &tx,
+        &person.actor(),
+        &person.project_id,
+        &id,
+        record,
+        &req.trust,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(r).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Promote {
+    to: memory::ShareTo,
+}
+
+/// A person shares one of an agent's records with its group or the
+/// project.
+async fn promote_agent_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((id, record)): Path<(String, i64)>,
+    Json(req): Json<Promote>,
+) -> Answer {
+    let person = caller.person("share an agent's memory")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let (shared, created) = memory::promote(
+        &tx,
+        &person.actor(),
+        &person.project_id,
+        &id,
+        record,
+        req.to,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(shared)).into_response())
+}
+
+async fn list_shared_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(listing): Query<memory::Listing>,
+) -> Answer {
+    caller.needs("memory:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let records = memory::shared(&**conn, &api.pool, caller.project_id(), &listing).await?;
+    Ok(Json(json!({ "records": records })).into_response())
+}
+
+/// A person forgets a shared record.
+async fn forget_shared_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(record): Path<i64>,
+) -> Answer {
+    let person = caller.person("forget shared memory")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    memory::forget_shared(&tx, &person.actor(), &person.project_id, record).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

@@ -127,6 +127,7 @@ dependencies = [
  "agent-coffer",
  "agent-guard",
  "agent-herald",
+ "agent-lore",
  "agent-shift",
  "agent-workspace",
  "chrono",
@@ -147,6 +148,7 @@ version = "0.0.0"
 dependencies = [
  "agent-coffer",
  "agent-herald",
+ "agent-lore",
  "agent-shift",
  "agentfellows-control-plane",
  "axum",
