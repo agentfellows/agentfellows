@@ -340,7 +340,7 @@ pub async fn call(
             )
             .await;
         }
-        Verdict::Allow { .. } => {
+        Verdict::Allow { sources } => {
             let over = if tool.kind == "connector" {
                 let conn = pool.get().await?;
                 connectors::over_limits(&**conn, &run.project_id, name).await?
@@ -358,7 +358,7 @@ pub async fn call(
                 None => Answer {
                     decision: "allowed",
                     rule: None,
-                    result: done(pool, http, broker, run, &tool, &arguments).await?,
+                    result: done(pool, http, broker, run, &tool, &arguments, &sources).await?,
                     stopped: false,
                 },
             }
@@ -409,6 +409,7 @@ async fn done(
     run: &Run,
     tool: &Tool,
     arguments: &Value,
+    sources: &[agent_guard::Source],
 ) -> Result<Result<Value, String>, Error> {
     match tool.kind.as_str() {
         "webhook" => {}
@@ -439,12 +440,16 @@ async fn done(
             )));
         }
     }
+    // What the guardrails matched the call to, such as the page a post
+    // links to as an earlier call returned it, so the application can use
+    // what the run read rather than read it again.
     let body = json!({
         "tool": tool.name,
         "arguments": arguments,
         "run_id": run.id,
         "agent_id": run.agent_id,
         "project_id": run.project_id,
+        "sources": sources,
     });
     post_webhook(pool, http, &run.project_id, tool, body).await
 }

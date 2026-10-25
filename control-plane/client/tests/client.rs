@@ -42,6 +42,18 @@ fn every_operation_is_the_clients_or_named() {
 }
 
 #[test]
+fn a_webhook_call_reads_with_its_sources() {
+    let call: agentfellows_client::WebhookCall = serde_json::from_value(json!({
+        "tool": "signals.file", "arguments": { "url": "https://example.com/a" },
+        "run_id": "r1", "agent_id": "a1", "project_id": "p1",
+        "sources": [{ "rule": "from-a-read-page", "value": "https://example.com/a",
+                      "record": { "url": "https://example.com/a", "title": "A" } }],
+    }))
+    .unwrap();
+    assert_eq!(call.sources[0].record["title"], "A");
+}
+
+#[test]
 fn the_webhook_check_takes_what_the_server_signs() {
     let body = br#"{"tool":"posts.draft"}"#;
     let header = runtime::gateway::sign("whs_secret", 1_000, body);

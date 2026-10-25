@@ -1199,3 +1199,27 @@ pub struct RunEvent {
     #[serde(default)]
     pub data: Option<Value>,
 }
+
+/// What a webhook tool is posted: one call of an agent's, to check with
+/// [`crate::webhook::verify`] before reading it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct WebhookCall {
+    pub tool: String,
+    #[serde(default)]
+    pub arguments: Value,
+    pub run_id: String,
+    pub agent_id: String,
+    pub project_id: String,
+    /// What a `require_source` guardrail matched the call to.
+    #[serde(default)]
+    pub sources: Vec<CallSource>,
+}
+
+/// An earlier result a call relies on: the guardrail that matched it, the
+/// value matched, and the object in the result that holds it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct CallSource {
+    pub rule: String,
+    pub value: String,
+    pub record: Value,
+}
