@@ -186,7 +186,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 97);
+    assert_eq!(operations, 98);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -1192,6 +1192,117 @@ async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
         "{metrics}"
     );
     assert!(metrics.contains("fella_runs_refused_total 1"), "{metrics}");
+}
+
+#[tokio::test]
+async fn a_past_run_is_imported_once_with_its_ledger_and_tool_calls() {
+    let (addr, key) = start().await;
+    let agent: Value = http()
+        .post(format!("{addr}/v1/members"))
+        .bearer_auth(&key)
+        .json(&json!({ "kind": "agent", "name": "Ada" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let past = json!({
+        "id": "0196f6a2-0000-7000-8000-0000000000aa",
+        "agent_id": agent["id"],
+        "task": "Find three posts about agent memory",
+        "outcome": "done",
+        "answer": "Found three.",
+        "labels": ["story:7", "origin:story"],
+        "created_by": { "kind": "human", "id": "owner" },
+        "created_at": "2026-10-05T09:00:00Z",
+        "started_at": "2026-10-05T09:00:02Z",
+        "ended_at": "2026-10-05T09:01:40Z",
+        "session_id": "s-1",
+        "ledger": [
+            { "seq": 3, "model": "deepseek-chat", "input_tokens": 900, "output_tokens": 100,
+              "cost_usd": 0.0125, "occurred_at": "2026-10-05T09:00:30Z" },
+            { "seq": 9, "model": "deepseek-chat", "input_tokens": 1200, "output_tokens": 300,
+              "cost_usd": 0.0250, "occurred_at": "2026-10-05T09:01:20Z" }
+        ],
+        "tool_calls": [
+            { "tool": "web.search", "arguments": { "query": "agent memory" },
+              "result": { "results": [] }, "created_at": "2026-10-05T09:00:40Z" }
+        ]
+    });
+    let import = |body: Value| {
+        http()
+            .post(format!("{addr}/v1/imports/runs"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send()
+    };
+    let first = import(past.clone()).await.unwrap();
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let run: Value = first.json().await.unwrap();
+    assert_eq!(run["id"], past["id"]);
+    assert_eq!(run["status"], "ended");
+    assert_eq!(run["outcome"], "done");
+    assert_eq!(run["created_at"], "2026-10-05T09:00:00Z");
+    assert!(
+        (run["cost_usd"].as_f64().unwrap() - 0.0375).abs() < 1e-9,
+        "{run}"
+    );
+
+    let again = import(past.clone()).await.unwrap();
+    assert_eq!(
+        again.status(),
+        StatusCode::OK,
+        "the same run twice is kept once"
+    );
+    assert_eq!(again.json::<Value>().await.unwrap(), run);
+
+    let listed: Value = http()
+        .get(format!("{addr}/v1/runs?label=story:7"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["runs"].as_array().unwrap().len(), 1, "{listed}");
+
+    let mut wrong = past.clone();
+    wrong["id"] = json!("0196f6a2-0000-7000-8000-0000000000ab");
+    wrong["outcome"] = json!("completed");
+    assert_eq!(
+        import(wrong).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    let mut later = past.clone();
+    later["id"] = json!("0196f6a2-0000-7000-8000-0000000000ac");
+    later["ended_at"] = json!("2026-10-04T09:00:00Z");
+    assert_eq!(
+        import(later).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let imported: Vec<&Value> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "run.imported")
+        .collect();
+    assert_eq!(imported.len(), 1, "{audit}");
+    assert!(
+        !imported[0]["data"].to_string().contains("agent memory"),
+        "no text"
+    );
 }
 
 /// An agent on a profile served by the fake agent-workspace, and a way to

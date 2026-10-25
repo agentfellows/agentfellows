@@ -251,7 +251,7 @@ pub async fn check_settings<C: GenericClient>(
 }
 
 /// The agent member `id` of the project, refusing a person.
-async fn agent_member<C: GenericClient>(
+pub async fn agent_member<C: GenericClient>(
     c: &C,
     project_id: &str,
     id: &str,

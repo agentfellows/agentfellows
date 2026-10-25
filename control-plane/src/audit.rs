@@ -10,7 +10,7 @@
 //! `gojson`).
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_postgres::{GenericClient, Transaction};
 
@@ -18,7 +18,7 @@ use crate::{Error, gojson};
 
 /// Who did something. `kind` is "human", "agent" or "system", or another
 /// kind the application uses, such as "operator".
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Actor {
     pub kind: String,
     pub id: String,
