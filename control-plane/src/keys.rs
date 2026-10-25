@@ -50,6 +50,7 @@ pub const SCOPES: &[&str] = &[
     "memory:import",
     "wakes:read",
     "wakes:write",
+    "notices:write",
 ];
 
 /// The scope that is every scope, those to come included: the project's
