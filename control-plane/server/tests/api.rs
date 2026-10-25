@@ -1396,8 +1396,12 @@ async fn drafting_app(secret: String) -> (String, Arc<AtomicU64>) {
                 counted.fetch_add(1, Ordering::Relaxed);
                 let call: Value = serde_json::from_slice(&body).unwrap();
                 let text = call["arguments"]["text"].as_str().unwrap_or("");
-                axum::Json(json!({ "draft": format!("Draft: {text}"), "run_id": call["run_id"] }))
-                    .into_response()
+                axum::Json(json!({
+                    "draft": format!("Draft: {text}"),
+                    "run_id": call["run_id"],
+                    "sources": call["sources"],
+                }))
+                .into_response()
             }
         }),
     );
@@ -1550,6 +1554,11 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
     assert_eq!(
         first["result"]["structuredContent"]["draft"], "Draft: Release notes",
         "{first}"
+    );
+    assert_eq!(
+        first["result"]["structuredContent"]["sources"],
+        json!([]),
+        "the webhook is given the sources the guardrails matched: none here"
     );
     assert_eq!(first["result"]["structuredContent"]["run_id"], run.as_str());
 
