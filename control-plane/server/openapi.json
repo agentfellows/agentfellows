@@ -3105,6 +3105,232 @@
         }
       }
     },
+    "/v1/notices": {
+      "get": {
+        "tags": [
+          "notices"
+        ],
+        "operationId": "listNotices",
+        "summary": "A person's notices",
+        "description": "A person's session only: their own notices, newest first, with how many are still unseen. Unseen counts leave out notices suppressed because their key was said again too soon.",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Only notices before this id, to read on."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "description": "The most notices to answer."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The notices and the counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "notices"
+        ],
+        "operationId": "sendNotice",
+        "summary": "Tell the project's people of something",
+        "description": "Needs the scope `notices:write`. One notice a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notice that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notice.sent` with the kind, severity and how many people, never the words.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewNotice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Told.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "notices"
+                  ],
+                  "properties": {
+                    "notices": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "The notices' ids, one a person."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        }
+      }
+    },
+    "/v1/notices/acknowledge": {
+      "post": {
+        "tags": [
+          "notices"
+        ],
+        "operationId": "acknowledgeNotices",
+        "summary": "Clear the notices of a key",
+        "description": "Needs the scope `notices:write`. Marks every notice of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notice.acknowledged` with the key and how many.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cleared.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "acknowledged"
+                  ],
+                  "properties": {
+                    "acknowledged": {
+                      "type": "integer",
+                      "description": "How many notices were marked."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        }
+      }
+    },
+    "/v1/notices/settings": {
+      "get": {
+        "tags": [
+          "notices"
+        ],
+        "operationId": "getNoticeSettings",
+        "summary": "A person's notice settings",
+        "description": "A person's session only. A person who never set any has UTC, no quiet hours and the digest at 08:00.",
+        "responses": {
+          "200": {
+            "description": "The settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "notices"
+        ],
+        "operationId": "setNoticeSettings",
+        "summary": "Set a person's notice settings",
+        "description": "A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notices.settings_set`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        }
+      }
+    },
     "/v1/notices/feed": {
       "get": {
         "tags": [
@@ -3176,7 +3402,7 @@
         ],
         "operationId": "markNoticeSeen",
         "summary": "Mark a notice seen",
-        "description": "A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent.",
+        "description": "A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent; every other notice of theirs with the same key is marked with it, and when the notice is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.",
         "parameters": [
           {
             "name": "id",
@@ -5570,6 +5796,7 @@
           "memory:import",
           "wakes:read",
           "wakes:write",
+          "notices:write",
           "*"
         ],
         "description": "`*` is every scope, those to come included: the project's first key carries it."
@@ -8301,6 +8528,177 @@
           "url": {
             "type": "string",
             "description": "An http or https address, posted each shift that prepares, signed with `Fella-Signature`."
+          }
+        }
+      },
+      "NewNotice": {
+        "type": "object",
+        "required": [
+          "kind",
+          "severity",
+          "title"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9._]*$",
+            "description": "Lowercase words with dots and underscores, such as `budget.near`. Not starting with `escalation`."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "action",
+              "urgent"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "link": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The application's key: acknowledging it clears every notice that carries it."
+          },
+          "people": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Whom to tell, people of the project; all of them when left out."
+          }
+        }
+      },
+      "NoticeItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "severity",
+          "title",
+          "body",
+          "link",
+          "status",
+          "created_at",
+          "acknowledged_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "action",
+              "urgent"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "routed",
+              "suppressed"
+            ],
+            "description": "`new` is not yet routed; `suppressed` was not sent because its key was said again too soon."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acknowledged_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "NoticeList": {
+        "type": "object",
+        "required": [
+          "notices",
+          "unacknowledged",
+          "urgent"
+        ],
+        "properties": {
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoticeItem"
+            }
+          },
+          "unacknowledged": {
+            "type": "integer",
+            "description": "All the person's notices not yet seen, suppressed ones left out."
+          },
+          "urgent": {
+            "type": "integer",
+            "description": "Of those, the urgent ones."
+          }
+        }
+      },
+      "NoticeSettings": {
+        "type": "object",
+        "required": [
+          "time_zone",
+          "quiet_from",
+          "quiet_to",
+          "digest_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "time_zone": {
+            "type": "string",
+            "description": "An IANA time zone, such as Europe/London."
+          },
+          "quiet_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local `HH:MM`; with `quiet_to`, or neither."
+          },
+          "quiet_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local `HH:MM`."
+          },
+          "digest_at": {
+            "type": "string",
+            "description": "Local `HH:MM`, when the day's digest is sent."
           }
         }
       }

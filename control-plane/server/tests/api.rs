@@ -188,7 +188,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 108);
+    assert_eq!(operations, 113);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2720,6 +2720,331 @@ async fn a_person_reads_their_notices_on_their_feed() {
     assert_eq!(marked["was_new"], true);
     let again: Value = seen(&rosa).await.json().await.unwrap();
     assert_eq!(again["was_new"], false);
+}
+
+/// RFC 0007: an application tells its people of its own things, clears them
+/// by key, and each person lists their notices, sets when they are told,
+/// and marks one seen, which clears its key and ends an escalation.
+#[tokio::test]
+async fn an_application_tells_its_people() {
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let rosa = signed_in_person(addr, key, "Rosa").await;
+    let ben = signed_in_person(addr, key, "Ben").await;
+    let call = |method: reqwest::Method, path: &str, who: &str, body: Option<Value>| {
+        let mut req = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(who);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let r = req.send();
+        async move {
+            let resp = r.await.unwrap();
+            let status = resp.status();
+            (status, resp.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let people = call(reqwest::Method::GET, "/v1/people", key, None).await.1;
+    let id_of = |name: &str| {
+        people["people"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let ben_id = id_of("Ben");
+    let send = |body: Value| call(reqwest::Method::POST, "/v1/notices", key, Some(body));
+
+    // To everyone, then to one.
+    let (status, all) = send(json!({
+        "kind": "budget.near", "severity": "action", "title": "90% of the month", "body": "Runs stop at the cap.",
+        "link": "/budget", "key": "budget:oct",
+    }))
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{all}");
+    assert_eq!(all["notices"].as_array().unwrap().len(), 2);
+    let (status, one) = send(json!({
+        "kind": "backup.failed", "severity": "urgent", "title": "The backup failed", "people": [ben_id],
+    }))
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(one["notices"].as_array().unwrap().len(), 1);
+
+    // Refused: a stranger, no one, the server's kinds, a bad kind or severity.
+    for body in [
+        json!({ "kind": "x.y", "severity": "info", "title": "t", "people": ["0196f6a2-0000-7000-8000-000000000001"] }),
+        json!({ "kind": "x.y", "severity": "info", "title": "t", "people": [] }),
+        json!({ "kind": "escalation.raised", "severity": "info", "title": "t" }),
+        json!({ "kind": "Bad Kind", "severity": "info", "title": "t" }),
+        json!({ "kind": "x.y", "severity": "loud", "title": "t" }),
+        json!({ "kind": "x.y", "severity": "info", "title": " " }),
+    ] {
+        let (status, answer) = send(body.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {answer}");
+        assert_eq!(answer["error"]["code"], "invalid");
+    }
+
+    // A key without the scope is refused.
+    let (_, made) = call(
+        reqwest::Method::POST,
+        "/v1/keys",
+        key,
+        Some(json!({ "name": "reader", "scopes": ["audit:read"] })),
+    )
+    .await;
+    let reader = made["secret"].as_str().unwrap().to_string();
+    let body = json!({ "kind": "x.y", "severity": "info", "title": "t" });
+    assert_eq!(
+        call(reqwest::Method::POST, "/v1/notices", &reader, Some(body))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(
+            reqwest::Method::POST,
+            "/v1/notices/acknowledge",
+            &reader,
+            Some(json!({ "key": "budget:oct" }))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+
+    // Lists are a person's own; an API key has none.
+    assert_eq!(
+        call(reqwest::Method::GET, "/v1/notices", key, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (_, rosas) = call(reqwest::Method::GET, "/v1/notices", &rosa, None).await;
+    assert_eq!(rosas["notices"].as_array().unwrap().len(), 1, "{rosas}");
+    assert_eq!(
+        (rosas["unacknowledged"].as_i64(), rosas["urgent"].as_i64()),
+        (Some(1), Some(0))
+    );
+    let first = &rosas["notices"][0];
+    assert_eq!(
+        (
+            first["title"].as_str(),
+            first["severity"].as_str(),
+            first["link"].as_str()
+        ),
+        (Some("90% of the month"), Some("action"), Some("/budget"))
+    );
+    assert!(first["acknowledged_at"].is_null());
+    let (_, bens) = call(reqwest::Method::GET, "/v1/notices?limit=1", &ben, None).await;
+    assert_eq!(bens["notices"].as_array().unwrap().len(), 1);
+    assert_eq!(bens["notices"][0]["kind"], "backup.failed", "newest first");
+    assert_eq!(
+        (bens["unacknowledged"].as_i64(), bens["urgent"].as_i64()),
+        (Some(2), Some(1))
+    );
+    let before = bens["notices"][0]["id"].as_i64().unwrap();
+    let (_, older) = call(
+        reqwest::Method::GET,
+        &format!("/v1/notices?before={before}"),
+        &ben,
+        None,
+    )
+    .await;
+    assert_eq!(older["notices"][0]["kind"], "budget.near");
+
+    // Acknowledging the key clears it for everyone, and only it.
+    let (status, acked) = call(
+        reqwest::Method::POST,
+        "/v1/notices/acknowledge",
+        key,
+        Some(json!({ "key": "budget:oct" })),
+    )
+    .await;
+    assert_eq!(
+        (status, acked["acknowledged"].as_i64()),
+        (StatusCode::OK, Some(2))
+    );
+    let (_, rosas) = call(reqwest::Method::GET, "/v1/notices", &rosa, None).await;
+    assert_eq!(rosas["unacknowledged"], 0);
+    assert!(rosas["notices"][0]["acknowledged_at"].is_string());
+    let (_, bens) = call(reqwest::Method::GET, "/v1/notices", &ben, None).await;
+    assert_eq!(
+        (bens["unacknowledged"].as_i64(), bens["urgent"].as_i64()),
+        (Some(1), Some(1))
+    );
+
+    // Settings: a default, a round trip, and refusals.
+    let (_, def) = call(reqwest::Method::GET, "/v1/notices/settings", &rosa, None).await;
+    assert_eq!(
+        def,
+        json!({ "time_zone": "UTC", "quiet_from": null, "quiet_to": null, "digest_at": "08:00" })
+    );
+    let mine = json!({ "time_zone": "Europe/London", "quiet_from": "22:00", "quiet_to": "07:30", "digest_at": "09:15" });
+    let (status, saved) = call(
+        reqwest::Method::PUT,
+        "/v1/notices/settings",
+        &rosa,
+        Some(mine.clone()),
+    )
+    .await;
+    assert_eq!((status, &saved), (StatusCode::OK, &mine));
+    assert_eq!(
+        call(reqwest::Method::GET, "/v1/notices/settings", &rosa, None)
+            .await
+            .1,
+        mine
+    );
+    assert_eq!(
+        call(reqwest::Method::GET, "/v1/notices/settings", &ben, None)
+            .await
+            .1["time_zone"],
+        "UTC",
+        "Ben's own"
+    );
+    for bad in [
+        json!({ "time_zone": "UTC", "quiet_from": "22:00", "digest_at": "08:00" }),
+        json!({ "time_zone": "UTC", "quiet_from": "25:00", "quiet_to": "07:00", "digest_at": "08:00" }),
+        json!({ "time_zone": "UTC", "quiet_from": "22:00", "quiet_to": "7am", "digest_at": "08:00" }),
+        json!({ "time_zone": "Mars/Olympus", "digest_at": "08:00" }),
+        json!({ "time_zone": "UTC", "digest_at": "8" }),
+    ] {
+        let (status, answer) = call(
+            reqwest::Method::PUT,
+            "/v1/notices/settings",
+            &rosa,
+            Some(bad.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {answer}");
+    }
+    assert_eq!(
+        call(
+            reqwest::Method::PUT,
+            "/v1/notices/settings",
+            key,
+            Some(mine)
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    // Cleared quiet hours.
+    let none =
+        json!({ "time_zone": "UTC", "quiet_from": null, "quiet_to": null, "digest_at": "08:00" });
+    assert_eq!(
+        call(
+            reqwest::Method::PUT,
+            "/v1/notices/settings",
+            &rosa,
+            Some(none.clone())
+        )
+        .await
+        .1,
+        none
+    );
+
+    // Marking one seen clears Ben's others with its key, and ends an
+    // escalation when it is that escalation's.
+    let (_, _) =
+        send(json!({ "kind": "sync.late", "severity": "info", "title": "Late", "key": "sync" }))
+            .await;
+    let (_, _) = send(
+        json!({ "kind": "sync.late", "severity": "info", "title": "Late again", "key": "sync" }),
+    )
+    .await;
+    let (_, bens) = call(reqwest::Method::GET, "/v1/notices", &ben, None).await;
+    let sync: Vec<i64> = bens["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["kind"] == "sync.late")
+        .map(|n| n["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(sync.len(), 2);
+    let (status, seen) = call(
+        reqwest::Method::POST,
+        &format!("/v1/notices/{}/seen", sync[0]),
+        &ben,
+        None,
+    )
+    .await;
+    assert_eq!((status, &seen["was_new"]), (StatusCode::OK, &json!(true)));
+    let (_, bens) = call(reqwest::Method::GET, "/v1/notices", &ben, None).await;
+    assert_eq!(
+        bens["unacknowledged"], 1,
+        "the other with the key was cleared: {bens}"
+    );
+
+    let policy = json!({ "policies": [{ "name": "Tell", "steps": [{ "target": { "kind": "person" }, "act_within_hours": 24 }] }],
+                         "rules": [], "default": "Tell" });
+    assert_eq!(
+        call(
+            reqwest::Method::PUT,
+            "/v1/escalation-policies",
+            key,
+            Some(policy)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let (status, raised) = call(
+        reqwest::Method::POST,
+        "/v1/escalations",
+        key,
+        Some(
+            json!({ "kind": "blocked", "subject_kind": "story", "subject_id": "story:1",
+                     "title": "Story 1 is blocked", "reason": "Waiting", "link": "/work/1" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{raised}");
+    let escalation = raised["escalation"]["id"].as_str().unwrap().to_string();
+    let (_, rosas) = call(reqwest::Method::GET, "/v1/notices", &rosa, None).await;
+    let told = rosas["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "escalation.raised")
+        .unwrap_or_else(|| panic!("told of the escalation: {rosas}"))["id"]
+        .as_i64()
+        .unwrap();
+    let (status, _) = call(
+        reqwest::Method::POST,
+        &format!("/v1/notices/{told}/seen"),
+        &rosa,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, ended) = call(
+        reqwest::Method::GET,
+        &format!("/v1/escalations/{escalation}"),
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(ended["status"], "ended", "{ended}");
+    assert_eq!(ended["ended_why"], "marked seen by Rosa");
+
+    // The audit chain says what was done, never the words.
+    let (_, audit) = call(reqwest::Method::GET, "/v1/audit?limit=500", key, None).await;
+    let events = audit["events"].as_array().unwrap();
+    let sent = events
+        .iter()
+        .find(|e| e["action"] == "notice.sent")
+        .unwrap();
+    let text = sent.to_string();
+    assert!(
+        text.contains("people") && !text.contains("Runs stop"),
+        "{text}"
+    );
+    for action in ["notice.acknowledged", "notices.settings_set"] {
+        assert!(events.iter().any(|e| e["action"] == action), "{action}");
+    }
 }
 
 /// RFC 0006's wake settings: read with their defaults, set and checked,
