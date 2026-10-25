@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 17;
+pub const SCHEMA_VERSION: i32 = 18;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -30,7 +30,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
-    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17,
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -260,14 +260,6 @@ CREATE TABLE agent_runtime.idempotency_keys (
     response     jsonb NOT NULL,
     created_at   timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (project_id, key)
-);
-
--- Where a project's application is asked, at shift time, what a shift
--- that prepares is to run.
-CREATE TABLE agent_runtime.shift_hooks (
-    project_id uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
-    url        text NOT NULL,
-    set_at     timestamptz NOT NULL DEFAULT now()
 );
 "#;
 
@@ -591,8 +583,7 @@ CREATE TABLE agent_runtime.wake_settings (
 "#;
 
 /// Version 17: a project's schedules (RFC 0006), each one of agent-shift's
-/// for its agent, kept here too so a project lists its own; and its shift
-/// hook.
+/// for its agent, kept here too so a project lists its own.
 const V17: &str = r#"
 CREATE TABLE agent_runtime.schedules (
     project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
@@ -604,6 +595,20 @@ CREATE TABLE agent_runtime.schedules (
     wake       jsonb NOT NULL,
     set_at     timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (project_id, key)
+);
+"#;
+
+/// Version 18: a project's shift hook (RFC 0006). Its table was first
+/// written into version 5, which a database already past 5 never runs
+/// again, so it is made here, and only where it is missing: a database
+/// created at 17 has it already.
+const V18: &str = r#"
+-- Where a project's application is asked, at shift time, what a shift
+-- that prepares is to run.
+CREATE TABLE IF NOT EXISTS agent_runtime.shift_hooks (
+    project_id uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    url        text NOT NULL,
+    set_at     timestamptz NOT NULL DEFAULT now()
 );
 "#;
 

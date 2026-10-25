@@ -332,3 +332,78 @@ async fn every_scope_and_a_renewed_key() {
     assert!(matches!(again, Error::NotFound(_)), "{again}");
     tx.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_database_past_a_version_gets_what_was_added_after() {
+    // A database migrated before the shift hook's table existed: at
+    // version 17, without it. Migrating makes it.
+    let url = fresh_runtime_db().await;
+    let base = url.split('?').next().unwrap().to_string();
+    let mut owner = connect(&base).await;
+    owner
+        .batch_execute(
+            "DROP TABLE agent_runtime.shift_hooks;
+             DELETE FROM agent_runtime.schema_version WHERE version > 17;",
+        )
+        .await
+        .unwrap();
+    schema::migrate(&mut owner).await.unwrap();
+    let found: Option<String> = owner
+        .query_one("SELECT to_regclass('agent_runtime.shift_hooks')::text", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(found.as_deref(), Some("agent_runtime.shift_hooks"));
+}
+
+/// SHA-256 of each released migration, version 1 first. A database past a
+/// version never runs it again, so a change to one reaches only new
+/// databases; a change belongs in a new version, with its hash added here.
+const RELEASED: &[&str] = &[
+    "9886429910fcd043490a50e4aa6a01906be32c1ada9cb6e17fd59046f4858f22",
+    "9619def07af6587f73f1fa2b8bdd2608a4bf4a45180e370abde2c5c76fd37be5",
+    "6b80c429db381839f87ce4fef6ee5cd31785c11a9c9e2d41199e6edf1a9c67fb",
+    "0df97ac107a4f7ae82159eaf1467caaa9e43e090f53f66d04011eb0767b9a1e3",
+    "502decaffc3bbf7914386f712dcc015e3a15245cb5d73c8d522c9807e119d50e",
+    "f357b53a2fa087a1fefebbeb66ec6f47cc6a0890f818748ff31f31fd6f9b01a9",
+    "2d3de97aa418bf8cba1f95653fa48d7d549c53f32c07fb531b1ef9812c417b16",
+    "9058342c4862bc7d5054f7961184462986b6b46d3beef7f6c815cb34880cce63",
+    "2d11e6b839ac6948a2c9155bf2bd3d1e4de0e0af280abfaa6ce1e734e5f4bc64",
+    "82d66f2bf7a3354f0e56be8619eed54c4fc4bea085a5a39855e00745ab23c439",
+    "382345216df3923c3fd2e08e9d9933471c2a3681ee19ddf68413e95414cc785f",
+    "171688ffae9a8f86769fe96edf8248930a716263958d2d530f13463f4e0185cb",
+    "badf2968092f64db4b5b2b10e740fc24cfa1cb1cc459a1a847d01c891b8aed20",
+    "92867a21d0edef8466f3bc794c3d65bb404a901190baa84ffc406470e4bb0687",
+    "dbb90732e3c27a71e52c5fe04c570fe5a53759cb69e76970cf29bfb76219a718",
+    "dfd113c044f3e36d6955facf227f242cd112ff2c388413db125d1832f8512814",
+    "f85971aea3139a308c602726b7e0cc5797b8f352a7b7b1f62769b2ab04edd608",
+    "10f87b25f276751ca414d0c42abf13c6eedfac6e0ba6797d7af0699252d15fa9",
+];
+
+#[test]
+fn a_released_migration_never_changes() {
+    use sha2::{Digest, Sha256};
+    let hashes: Vec<String> = schema::MIGRATIONS
+        .iter()
+        .map(|m| {
+            Sha256::digest(m.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        })
+        .collect();
+    for (i, released) in RELEASED.iter().enumerate() {
+        assert_eq!(
+            &hashes[i],
+            released,
+            "version {} changed after its release; add a new version instead",
+            i + 1
+        );
+    }
+    assert_eq!(
+        hashes.len(),
+        RELEASED.len(),
+        "a new version: add its hash to RELEASED: {:?}",
+        &hashes[RELEASED.len()..]
+    );
+}
