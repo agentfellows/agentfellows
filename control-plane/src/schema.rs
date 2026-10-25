@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 15;
+pub const SCHEMA_VERSION: i32 = 16;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -30,7 +30,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
-    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15,
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -560,6 +560,28 @@ CREATE TABLE agent_runtime.recovery_codes (
 CREATE INDEX recovery_codes_by_person ON agent_runtime.recovery_codes (person_id) WHERE used_at IS NULL;
 "#;
 
+/// Version 16: a project's wake settings (RFC 0006): woken work on or off,
+/// the hours it may start in, and what it may spend in a day and a week.
+/// A project with no row has its wakes on at every hour, with no cap.
+const V16: &str = r#"
+CREATE TABLE agent_runtime.wake_settings (
+    project_id     uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    wakes_on       boolean NOT NULL DEFAULT true,
+    time_zone      text NOT NULL DEFAULT 'UTC',
+    -- Local times such as 09:00, both or neither: neither is every hour.
+    hours_from     text,
+    hours_to       text,
+    -- 1 Monday to 7 Sunday.
+    days           smallint[] NOT NULL DEFAULT '{1,2,3,4,5,6,7}',
+    daily_cap_usd  double precision,
+    weekly_cap_usd double precision,
+    updated_at     timestamptz NOT NULL DEFAULT now(),
+    CHECK ((hours_from IS NULL) = (hours_to IS NULL)),
+    CHECK (daily_cap_usd IS NULL OR daily_cap_usd >= 0),
+    CHECK (weekly_cap_usd IS NULL OR weekly_cap_usd >= 0)
+);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -733,6 +755,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT ON agent_runtime.escalation_steps TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.connector_settings TO {role};
          GRANT UPDATE (memory_tokens) ON agent_runtime.projects TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.wake_settings TO {role};
          GRANT UPDATE (memory_tokens, memory_untrusted) ON agent_runtime.runs TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};
          GRANT UPDATE (description, outside, input_schema, url, needs_approval, approval_hours)

@@ -23,6 +23,7 @@ use crate::agents;
 use crate::audit::{self, Actor, Entry};
 use crate::budgets::label_ok;
 use crate::runs;
+use crate::wake_settings::{self, Held, WOKEN};
 
 /// agent-shift's runtime with the server's gate and executor.
 pub type Runtime = agent_shift::Runtime<Gatekeeper, Starter>;
@@ -152,14 +153,16 @@ fn reasons(shift: &Shift) -> Vec<Reason> {
         .collect()
 }
 
-/// The labels of a shift's wakes, each once, at most 10, and its own.
+/// The labels of a shift's wakes, each once, then [`WOKEN`], which the
+/// project's caps count, and its own: at most 10.
 fn labels_of(shift: &Shift, reasons: &[Reason]) -> Vec<String> {
     let mut labels: Vec<String> = Vec::new();
     for l in reasons.iter().flat_map(|r| &r.labels) {
-        if !labels.contains(l) && labels.len() < 9 {
+        if !labels.contains(l) && l != WOKEN && labels.len() < 8 {
             labels.push(l.clone());
         }
     }
+    labels.push(WOKEN.to_string());
     labels.push(shift_label(&shift.key));
     labels
 }
@@ -200,6 +203,32 @@ impl Gatekeeper {
     async fn check(&self, shift: &Shift) -> Result<Decision, Error> {
         let conn = self.pool.get().await?;
         let project_id = project_of(&**conn, &shift.agent).await?;
+        let now = SystemTime::now();
+        // The project's settings for woken work first (RFC 0006): off is
+        // no, outside its hours or past a cap is not yet.
+        match wake_settings::hold(&**conn, &project_id, now).await? {
+            Some(Held::Off) => {
+                return Ok(Decision::Refuse {
+                    reason: "woken work is off".into(),
+                });
+            }
+            Some(Held::Until { until, reason }) => {
+                return Ok(Decision::RetryAt { at: until, reason });
+            }
+            Some(Held::Never(reason)) => return Ok(Decision::Refuse { reason }),
+            None => {}
+        }
+        // An update is minutes long: asked again soon, the wakes kept.
+        if runs::holds(&**conn, &project_id)
+            .await?
+            .iter()
+            .any(|h| h.kind == "draining")
+        {
+            return Ok(Decision::RetryAt {
+                at: now + Duration::from_secs(120),
+                reason: "an update is on its way".into(),
+            });
+        }
         let agent = agents::get(&**conn, &project_id, &shift.agent).await?;
         let labels = labels_of(shift, &reasons(shift));
         let held = runs::preflight(&**conn, &project_id, &agent, &labels, Utc::now()).await?;
@@ -394,7 +423,7 @@ mod tests {
         let one = shift(&[("Draft the post.", &["story:1"])]);
         let r = reasons(&one);
         assert_eq!(task_of(&r), "Draft the post.");
-        assert_eq!(labels_of(&one, &r), ["story:1", "shift:4b1c"]);
+        assert_eq!(labels_of(&one, &r), ["story:1", "woken", "shift:4b1c"]);
 
         let two = shift(&[
             ("Draft the post.", &["story:1"]),
@@ -405,6 +434,9 @@ mod tests {
             task_of(&r),
             "You were woken for 2 things:\n\n1. Draft the post.\n\n2. Answer Ben."
         );
-        assert_eq!(labels_of(&two, &r), ["story:1", "chat", "shift:4b1c"]);
+        assert_eq!(
+            labels_of(&two, &r),
+            ["story:1", "chat", "woken", "shift:4b1c"]
+        );
     }
 }
