@@ -66,6 +66,12 @@ impl<S: Store> Lore<S> {
         let text = check_text(&write.text)?;
         check_optional("a thread", &write.thread)?;
         check_optional("a source", &write.source)?;
+        if write
+            .written_at
+            .is_some_and(|at| at > std::time::SystemTime::now())
+        {
+            return Err(Error::Invalid("a record is written before now".into()));
+        }
         self.store.remember(scope, Write { text, ..write }).await
     }
 

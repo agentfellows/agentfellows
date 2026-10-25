@@ -270,8 +270,9 @@ async fn remember(tx: &Transaction<'_>, scope: &Scope, write: Write) -> Result<R
     let inserted = tx
         .query_opt(
             &format!(
-                "INSERT INTO agent_lore.records (scope, kind, thread, trust, source, text, norm)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                "INSERT INTO agent_lore.records (scope, kind, thread, trust, source, text, norm,
+                     created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, coalesce($8, now()), coalesce($8, now()))
                  ON CONFLICT (scope, norm) WHERE status = 'active' DO NOTHING
                  RETURNING {COLUMNS}"
             ),
@@ -283,6 +284,7 @@ async fn remember(tx: &Transaction<'_>, scope: &Scope, write: Write) -> Result<R
                 &write.source,
                 &write.text,
                 &norm,
+                &write.written_at,
             ],
         )
         .await?;
@@ -290,14 +292,16 @@ async fn remember(tx: &Transaction<'_>, scope: &Scope, write: Write) -> Result<R
         Some(row) => {
             let record = record(&row)?;
             tx.execute(
-                "INSERT INTO agent_lore.versions (record_id, version, scope, text, trust, written_by)
-                 VALUES ($1, 1, $2, $3, $4, $5)",
+                "INSERT INTO agent_lore.versions (record_id, version, scope, text, trust, written_by,
+                     written_at)
+                 VALUES ($1, 1, $2, $3, $4, $5, coalesce($6, now()))",
                 &[
                     &record.id,
                     &scope.as_str(),
                     &record.text,
                     &write.trust.as_str(),
                     &write.source,
+                    &write.written_at,
                 ],
             )
             .await?;

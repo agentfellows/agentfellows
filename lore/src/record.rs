@@ -116,6 +116,9 @@ pub struct Write {
     /// A record in the same scope that this one replaces. The old one is
     /// kept, marked replaced, and no longer recalled.
     pub replaces: Option<i64>,
+    /// When it was first written, for a record brought from another store;
+    /// unset is now. A record already there is left as it is.
+    pub written_at: Option<SystemTime>,
 }
 
 impl Write {
@@ -130,6 +133,7 @@ impl Write {
             trust: Trust::Untrusted,
             source: None,
             replaces: None,
+            written_at: None,
         }
     }
 }
