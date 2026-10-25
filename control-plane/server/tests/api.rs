@@ -185,7 +185,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 86);
+    assert_eq!(operations, 89);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -3749,4 +3749,180 @@ async fn agents_remember_between_runs() {
         !audit.to_string().contains("aggregator"),
         "no memory text in the chain"
     );
+}
+
+/// An application's event receiver: it keeps each batch whose signature
+/// checks, and refuses batches while `refusing` is set.
+#[derive(Clone, Default)]
+struct Receiver {
+    secret: Arc<std::sync::Mutex<String>>,
+    batches: Arc<std::sync::Mutex<Vec<Value>>>,
+    refusing: Arc<std::sync::atomic::AtomicBool>,
+}
+
+async fn receiver() -> (String, Receiver) {
+    let r = Receiver::default();
+    let app = axum::Router::new()
+        .route(
+            "/events",
+            axum::routing::post(
+                |axum::extract::State(r): axum::extract::State<Receiver>,
+                 headers: axum::http::HeaderMap,
+                 body: axum::body::Bytes| async move {
+                    if r.refusing.load(Ordering::Relaxed) {
+                        return axum::http::StatusCode::SERVICE_UNAVAILABLE;
+                    }
+                    let header = headers
+                        .get(runtime::gateway::SIGNATURE_HEADER)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs() as i64;
+                    let secret = r.secret.lock().unwrap().clone();
+                    if !runtime::gateway::verify(&secret, header, &body, now) {
+                        return axum::http::StatusCode::UNAUTHORIZED;
+                    }
+                    r.batches
+                        .lock()
+                        .unwrap()
+                        .push(serde_json::from_slice(&body).unwrap());
+                    axum::http::StatusCode::NO_CONTENT
+                },
+            ),
+        )
+        .with_state(r.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/events", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, r)
+}
+
+impl Receiver {
+    /// The actions received so far, in order.
+    fn actions(&self) -> Vec<(i64, String)> {
+        self.batches
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|b| b["events"].as_array().unwrap().clone())
+            .map(|e| {
+                (
+                    e["seq"].as_i64().unwrap(),
+                    e["action"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// Waits up to ten seconds for `n` events.
+    async fn wait_for(&self, n: usize) -> Vec<(i64, String)> {
+        for _ in 0..500 {
+            let got = self.actions();
+            if got.len() >= n {
+                return got;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("waited for {n} events, got {:?}", self.actions());
+    }
+}
+
+/// The application's event webhook (RFC 0005): the audit chain delivered
+/// as it grows, signed, in order, only the actions asked for; a refused
+/// batch is sent again, and delivery goes on where it stopped.
+#[tokio::test]
+async fn the_audit_chain_is_delivered_to_the_application() {
+    let (addr, key) = start().await;
+    let (url, r) = receiver().await;
+    let send = |m: reqwest::Method, path: &str, body: Option<Value>| {
+        let mut req = http().request(m, format!("{addr}{path}")).bearer_auth(&key);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        async move {
+            let res = req.send().await.unwrap();
+            let status = res.status();
+            (status, res.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    // Not before the project can sign.
+    let endpoint = json!({ "url": url, "actions": ["hold."] });
+    let (status, why) = send(Method::PUT, "/v1/event-endpoint", Some(endpoint.clone())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    let (status, made) = send(Method::POST, "/v1/webhook-secret", None).await;
+    assert!(status.is_success(), "{made}");
+    *r.secret.lock().unwrap() = made["secret"].as_str().unwrap().to_string();
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/event-endpoint",
+        Some(json!({ "url": "ftp://example.com" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, set) = send(Method::PUT, "/v1/event-endpoint", Some(endpoint)).await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    assert_eq!(set["actions"], json!(["hold."]));
+
+    // A hold set and cleared: only hold actions, in order.
+    let (_, hold) = send(
+        Method::POST,
+        "/v1/holds",
+        Some(json!({ "kind": "stop_all", "reason": "testing" })),
+    )
+    .await;
+    let id = hold["id"].as_str().unwrap();
+    send(Method::DELETE, &format!("/v1/holds/{id}"), None).await;
+    let got = r.wait_for(2).await;
+    assert_eq!(
+        got.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>(),
+        ["hold.set", "hold.cleared"]
+    );
+    assert!(got[0].0 < got[1].0);
+
+    // Refused: kept on the endpoint, then sent again once taken.
+    r.refusing.store(true, Ordering::Relaxed);
+    let (_, hold) = send(
+        Method::POST,
+        "/v1/holds",
+        Some(json!({ "kind": "draining", "reason": "an update" })),
+    )
+    .await;
+    let mut refused = Value::Null;
+    for _ in 0..250 {
+        refused = send(Method::GET, "/v1/event-endpoint", None).await.1;
+        if refused["failures"].as_i64() >= Some(1) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        refused["last_error"], "the endpoint answered 503 Service Unavailable",
+        "{refused}"
+    );
+    r.refusing.store(false, Ordering::Relaxed);
+    let got = r.wait_for(3).await;
+    assert_eq!(got[2].1, "hold.set");
+    let id = hold["id"].as_str().unwrap();
+    send(Method::DELETE, &format!("/v1/holds/{id}"), None).await;
+    let got = r.wait_for(4).await;
+    let seqs: Vec<i64> = got.iter().map(|(s, _)| *s).collect();
+    assert!(
+        seqs.windows(2).all(|w| w[0] < w[1]),
+        "in order, once: {seqs:?}"
+    );
+    let now = send(Method::GET, "/v1/event-endpoint", None).await.1;
+    assert_eq!(
+        (now["failures"].as_i64(), now["last_error"].as_str()),
+        (Some(0), Some(""))
+    );
+
+    // Removed: nothing more is sent.
+    let (status, _) = send(Method::DELETE, "/v1/event-endpoint", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = send(Method::GET, "/v1/event-endpoint", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

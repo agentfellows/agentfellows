@@ -4,13 +4,14 @@
 //! stopped; copying events is safe to repeat. It also ends proposals past
 //! their time, does approved ones a stopped server left undone, revokes
 //! the key grants of runs that have ended, however they ended, runs
-//! escalations' timed checks, and tidies agents' memory once a day.
+//! escalations' timed checks, delivers the application's events, and
+//! tidies agents' memory once a day.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use runtime::{connectors, escalations, memory, proposals, sessions};
+use runtime::{connectors, escalations, events, memory, proposals, sessions};
 
 use crate::Api;
 
@@ -77,6 +78,10 @@ pub async fn run_worker(api: Api, every: Duration) {
         }
         if let Err(e) = proposals::expire(&api.pool).await {
             eprintln!("fella-server: worker: expiring proposals: {e}");
+        }
+        // The application's event webhook: one batch per due endpoint.
+        if let Err(e) = events::deliver_due(&api.pool, &api.http).await {
+            eprintln!("fella-server: worker: delivering events: {e}");
         }
         if let Err(e) = connectors::revoke_ended(&api.pool).await {
             eprintln!("fella-server: worker: revoking ended runs' grants: {e}");

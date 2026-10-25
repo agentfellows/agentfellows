@@ -76,6 +76,10 @@
     {
       "name": "memory",
       "description": "Agents' memory between runs, kept by agent-lore: a pack in each run's prompt, an episode when it ends, notes the agent keeps with the memory tools, and what people read, relabel, forget and share."
+    },
+    {
+      "name": "events",
+      "description": "The project's audit chain delivered to the application as it grows, so it learns what changed on the server's side."
     }
   ],
   "paths": {
@@ -4449,6 +4453,98 @@
           }
         }
       }
+    },
+    "/v1/event-endpoint": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "operationId": "getEventEndpoint",
+        "summary": "Where the project's events go",
+        "description": "Needs the scope `events:read`, or a person's session. With how delivery stands. Not found when none is set.",
+        "responses": {
+          "200": {
+            "description": "The endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventEndpoint"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "events"
+        ],
+        "operationId": "setEventEndpoint",
+        "summary": "Set where the project's events go",
+        "description": "Needs the scope `events:write`, or a person's session, and a webhook secret (`POST /v1/webhook-secret`). Replaces the endpoint before. The project's audit chain is delivered from the next event, or from its first with `start: beginning`, only the actions starting with one of `actions` when given. Each batch is `POST`ed to `url` as `{\"events\": [...]}`, each event as `GET /v1/audit` shows it, oldest first, signed with the project's webhook secret in `Fella-Signature` as webhook tools' calls are. A 2xx takes the batch; anything else is sent again after 2, 4, 8 seconds and so on, at most an hour apart, so an event may arrive twice but never out of order: keep the highest `seq` taken. Recorded as `events.endpoint_set`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewEventEndpoint"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventEndpoint"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "events"
+        ],
+        "operationId": "removeEventEndpoint",
+        "summary": "Stop delivering the project's events",
+        "description": "Needs the scope `events:write`, or a person's session. Recorded as `events.endpoint_removed`.",
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4569,7 +4665,9 @@
           "escalations:write",
           "connectors:write",
           "memory:read",
-          "memory:write"
+          "memory:write",
+          "events:read",
+          "events:write"
         ]
       },
       "Project": {
@@ -6746,6 +6844,91 @@
                 }
               }
             }
+          }
+        }
+      },
+      "NewEventEndpoint": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "description": "An http or https address."
+          },
+          "actions": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_.]{0,59}$"
+            },
+            "description": "Prefixes of the actions delivered, such as `run.` or `proposal.decided`; none delivers every one."
+          },
+          "start": {
+            "type": "string",
+            "enum": [
+              "now",
+              "beginning"
+            ],
+            "default": "now",
+            "description": "From the next event, or from the project's first."
+          }
+        }
+      },
+      "EventEndpoint": {
+        "type": "object",
+        "required": [
+          "url",
+          "actions",
+          "delivered_seq",
+          "failures",
+          "next_attempt_at",
+          "last_error",
+          "last_delivered_at",
+          "updated_at"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "delivered_seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The last event delivered, or passed over by the prefixes."
+          },
+          "failures": {
+            "type": "integer",
+            "description": "Batches refused in a row."
+          },
+          "next_attempt_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": "string",
+            "description": "Why the last batch was refused; empty once one is taken."
+          },
+          "last_delivered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

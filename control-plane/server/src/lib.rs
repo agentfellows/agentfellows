@@ -37,7 +37,7 @@ use runtime::people::{self, Person};
 use runtime::profiles::{self, KeyLookup, Profile};
 use runtime::runs::{self, NewHold};
 use runtime::tiers::{self, Tier};
-use runtime::{Error, budgets, gateway, memory, proposals, schema};
+use runtime::{Error, budgets, events, gateway, memory, proposals, schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -240,6 +240,12 @@ pub fn router(api: Api) -> Router {
         .route("/v1/notices/{id}/seen", post(notice_seen))
         .route("/v1/policy", get(get_policy).put(set_policy))
         .route("/v1/webhook-secret", post(new_webhook_secret))
+        .route(
+            "/v1/event-endpoint",
+            get(get_event_endpoint)
+                .put(set_event_endpoint)
+                .delete(remove_event_endpoint),
+        )
         .route("/v1/proposals", get(list_proposals))
         .route("/v1/proposals/{id}", get(get_proposal))
         .route("/v1/proposals/{id}/decide/start", post(start_decision))
@@ -711,21 +717,7 @@ async fn list_audit(State(api): State<Api>, caller: Caller, Query(page): Query<P
         limit,
     )
     .await?;
-    let events: Vec<Value> = events
-        .iter()
-        .map(|e| {
-            json!({
-                "seq": e.seq,
-                "occurred_at": runtime::gojson::time(&e.occurred_at),
-                "actor": e.actor,
-                "action": e.action,
-                "target_kind": e.target_kind,
-                "target_id": e.target_id,
-                "data": serde_json::from_str::<Value>(&e.data).unwrap_or(Value::Null),
-                "hash": e.hash_hex(),
-            })
-        })
-        .collect();
+    let events: Vec<Value> = events.iter().map(events::to_json).collect();
     // A full page may have more before it; a short one is the last.
     let next = if events.len() as i64 == limit {
         events.last().and_then(|e| e["seq"].as_i64())
@@ -2148,6 +2140,38 @@ async fn forget_shared_memory(
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     memory::forget_shared(&tx, &person.actor(), &person.project_id, record).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Where the project's events are delivered; not found when nowhere.
+async fn get_event_endpoint(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("events:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    match events::get(&**conn, caller.project_id()).await? {
+        Some(e) => Ok(Json(e).into_response()),
+        None => Err(Error::NotFound("event endpoint".into()).into()),
+    }
+}
+
+async fn set_event_endpoint(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<events::NewEndpoint>,
+) -> Answer {
+    caller.needs("events:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let e = events::set(&tx, &caller.actor(), caller.project_id(), req).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(e).into_response())
+}
+
+async fn remove_event_endpoint(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("events:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    events::remove(&tx, &caller.actor(), caller.project_id()).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
