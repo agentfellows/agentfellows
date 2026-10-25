@@ -202,6 +202,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}/events", get(run_events))
         .route("/v1/runs/{id}/output", get(run_output))
         .route("/v1/imports/runs", post(import_run))
+        .route("/v1/imports/memory", post(import_memory))
         .route("/v1/holds", get(list_holds).post(set_hold))
         .route("/v1/holds/{id}", delete(clear_hold))
         .route("/v1/budgets", get(list_budgets).put(set_budget))
@@ -1503,6 +1504,26 @@ async fn import_run(
         StatusCode::OK
     };
     Ok((status, Json(done.run)).into_response())
+}
+
+/// Imports a record an agent kept elsewhere, written when it was: 201
+/// when new, 200 with the record already there.
+async fn import_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(past): Json<memory::PastRecord>,
+) -> Answer {
+    caller.needs("memory:import")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let (record, created) = memory::import(&tx, &caller.actor(), caller.project_id(), past).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(record)).into_response())
 }
 
 async fn list_holds(State(api): State<Api>, caller: Caller) -> Answer {

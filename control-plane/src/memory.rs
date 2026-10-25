@@ -763,11 +763,79 @@ pub async fn write(
     member_id: &str,
     new: NewRecord,
 ) -> Result<(RecordView, bool), Error> {
+    write_record(
+        tx,
+        actor,
+        project_id,
+        member_id,
+        new,
+        None,
+        "memory.written",
+    )
+    .await
+}
+
+/// A record kept elsewhere before, for [`import`]: the agent it is the
+/// memory of, and when it was written.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PastRecord {
+    pub agent_id: String,
+    pub kind: String,
+    pub text: String,
+    pub trust: String,
+    #[serde(default)]
+    pub thread: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(deserialize_with = "crate::time::deserialize")]
+    pub written_at: DateTime<Utc>,
+}
+
+/// Brings a record kept elsewhere into its agent's memory, written when
+/// it was, recorded as `memory.imported` without its text. Sent again, it
+/// is the record already there, with `created: false`.
+pub async fn import(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    past: PastRecord,
+) -> Result<(RecordView, bool), Error> {
+    let at = std::time::SystemTime::from(past.written_at);
+    write_record(
+        tx,
+        actor,
+        project_id,
+        &past.agent_id,
+        NewRecord {
+            kind: past.kind,
+            text: past.text,
+            trust: past.trust,
+            thread: past.thread,
+            source: past.source,
+        },
+        Some(at),
+        "memory.imported",
+    )
+    .await
+}
+
+/// The two above: a record written now, or when it was.
+async fn write_record(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    member_id: &str,
+    new: NewRecord,
+    written_at: Option<std::time::SystemTime>,
+    action: &str,
+) -> Result<(RecordView, bool), Error> {
     let scope = agent_of(tx, project_id, member_id).await?;
     let write = Write {
         thread: new.thread,
         trust: trust_named(&new.trust)?,
         source: new.source,
+        written_at,
         ..Write::new(kind_named(&new.kind)?, new.text)
     };
     let Remembered { record: r, created } = Lore::new(PgTx::new(tx))
@@ -779,7 +847,7 @@ pub async fn write(
             tx,
             project_id,
             actor,
-            "memory.written",
+            action,
             "agent",
             member_id,
             json!({ "record_id": r.id, "kind": r.kind.as_str(), "trust": r.trust.as_str() }),
