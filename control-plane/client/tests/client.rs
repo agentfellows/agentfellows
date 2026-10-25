@@ -537,6 +537,41 @@ async fn every_method_reads_its_answer() {
         .unwrap();
     assert_eq!(ended.ended_why, "story 10 landed");
 
+    // An id the application chose, for a copy it keeps; used twice, refused.
+    let chosen = "0196f6a2-0000-7000-8000-0000000000aa";
+    let desk = fella
+        .create_group_with_id(
+            chosen,
+            &GroupInput {
+                name: "Desk".into(),
+                ..GroupInput::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(desk.id, chosen);
+    let cleo = fella
+        .add_member(&NewMember::agent("Cleo").with_id("0196f6a2-0000-7000-8000-0000000000bb"))
+        .await
+        .unwrap();
+    assert_eq!(cleo.id, "0196f6a2-0000-7000-8000-0000000000bb");
+    assert_eq!(
+        code(
+            fella
+                .add_member(&NewMember::agent("Dot").with_id(&cleo.id))
+                .await
+        ),
+        "conflict"
+    );
+    assert_eq!(
+        code(
+            fella
+                .add_member(&NewMember::agent("Eve").with_id("42"))
+                .await
+        ),
+        "invalid"
+    );
+
     // The event webhook: set, read, removed.
     assert_eq!(code(fella.event_endpoint().await), "not_found");
     let endpoint = fella

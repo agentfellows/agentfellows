@@ -371,6 +371,9 @@ pub struct Place {
 /// A member to add: an agent, or a person by their id.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct NewMember {
+    /// The id the application chose, a UUID; none for a new one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub kind: MemberKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub person_id: Option<String>,
@@ -379,9 +382,17 @@ pub struct NewMember {
 }
 
 impl NewMember {
+    /// With the id the application chose, so a copy it keeps can use the
+    /// same one.
+    pub fn with_id(mut self, id: &str) -> NewMember {
+        self.id = Some(id.to_string());
+        self
+    }
+
     /// An agent called `name`, placed nowhere yet.
     pub fn agent(name: &str) -> NewMember {
         NewMember {
+            id: None,
             kind: MemberKind::Agent,
             person_id: None,
             place: Place {
@@ -394,6 +405,7 @@ impl NewMember {
     /// A person who has joined the project, by their id.
     pub fn person(person_id: &str, name: &str) -> NewMember {
         NewMember {
+            id: None,
             kind: MemberKind::Person,
             person_id: Some(person_id.to_string()),
             place: Place {

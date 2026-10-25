@@ -476,8 +476,75 @@ pub async fn put_group(
     actor: &Actor,
     project_id: &str,
     id: Option<&str>,
+    g: GroupInput,
+) -> Result<Group, Error> {
+    match id {
+        Some(id) => write_group(tx, actor, project_id, Target::Existing(id), g).await,
+        None => write_group(tx, actor, project_id, Target::New(None), g).await,
+    }
+}
+
+/// Creates a group, with the id the caller chose when it gives one: an
+/// application keeping its own copy of the organisation makes the group
+/// in its own transaction with the same id first, so the two cannot fall
+/// out of step (`client_id`).
+pub async fn create_group(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: Option<&str>,
+    g: GroupInput,
+) -> Result<Group, Error> {
+    let id = id.map(client_id).transpose()?;
+    write_group(tx, actor, project_id, Target::New(id.as_deref()), g).await
+}
+
+/// Which group a write is for.
+enum Target<'a> {
+    /// A new one, with the caller's id or a new one.
+    New(Option<&'a str>),
+    Existing(&'a str),
+}
+
+/// An id a caller chose for something it creates: a UUID, written in
+/// lower case.
+pub fn client_id(id: &str) -> Result<String, Error> {
+    let id = id.trim().to_ascii_lowercase();
+    let shape_ok = id.len() == 36
+        && id.char_indices().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        });
+    if shape_ok {
+        Ok(id)
+    } else {
+        Err(Error::Invalid(format!("{id:?} is not a UUID")))
+    }
+}
+
+/// A row with that id exists already.
+fn taken_id(e: Error) -> Error {
+    match &e {
+        Error::Database(db)
+            if db.code() == Some(&tokio_postgres::error::SqlState::UNIQUE_VIOLATION) =>
+        {
+            Error::Exists("something with that id".into())
+        }
+        _ => e,
+    }
+}
+
+async fn write_group(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    target: Target<'_>,
     mut g: GroupInput,
 ) -> Result<Group, Error> {
+    let id = match target {
+        Target::Existing(id) => Some(id),
+        Target::New(_) => None,
+    };
     g.name = name_ok(&g.name, "a group's name", 60)?;
     project(tx, project_id).await?;
     lock(tx, project_id).await?;
@@ -491,18 +558,20 @@ pub async fn put_group(
     if taken.is_some() && taken.as_deref() != id {
         return Err(Error::Exists(format!("a group named {:?}", g.name)));
     }
-    let row = match id {
-        None => tx
+    let row = match target {
+        Target::New(new_id) => tx
             .query_one(
                 &format!(
-                    "INSERT INTO agent_runtime.groups (project_id, name, parent_id, lead_id)
-                     VALUES ($1::text::uuid, $2, $3::text::uuid, $4::text::uuid) RETURNING {GROUP_COLUMNS}"
+                    "INSERT INTO agent_runtime.groups (id, project_id, name, parent_id, lead_id)
+                     VALUES (coalesce($5::text::uuid, gen_random_uuid()), $1::text::uuid, $2,
+                             $3::text::uuid, $4::text::uuid) RETURNING {GROUP_COLUMNS}"
                 ),
-                &[&project_id, &g.name, &g.parent_id, &g.lead_id],
+                &[&project_id, &g.name, &g.parent_id, &g.lead_id, &new_id],
             )
             .await
-            .map_err(refused_reference)?,
-        Some(id) => tx
+            .map_err(refused_reference)
+            .map_err(taken_id)?,
+        Target::Existing(id) => tx
             .query_opt(
                 &format!(
                     "UPDATE agent_runtime.groups SET name = $2, parent_id = $3::text::uuid, lead_id = $4::text::uuid
@@ -569,8 +638,23 @@ pub async fn add_member(
     project_id: &str,
     kind: &str,
     person_id: Option<&str>,
+    place: Place,
+) -> Result<Member, Error> {
+    add_member_with_id(tx, actor, project_id, None, kind, person_id, place).await
+}
+
+/// [`add_member`], with the id the caller chose when it gives one, as for
+/// [`create_group`].
+pub async fn add_member_with_id(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: Option<&str>,
+    kind: &str,
+    person_id: Option<&str>,
     mut place: Place,
 ) -> Result<Member, Error> {
+    let id = id.map(client_id).transpose()?;
     match (kind, person_id) {
         ("person", Some(pid)) => {
             let person = crate::people::get(tx, pid).await?;
@@ -594,9 +678,10 @@ pub async fn add_member(
         .query_one(
             &format!(
                 "INSERT INTO agent_runtime.members
-                     (project_id, kind, person_id, name, group_id, role_id, grade_id, manager_id)
-                 VALUES ($1::text::uuid, $2, $3::text::uuid, $4, $5::text::uuid, $6::text::uuid,
-                         $7::text::uuid, $8::text::uuid)
+                     (id, project_id, kind, person_id, name, group_id, role_id, grade_id, manager_id)
+                 VALUES (coalesce($9::text::uuid, gen_random_uuid()), $1::text::uuid, $2,
+                         $3::text::uuid, $4, $5::text::uuid, $6::text::uuid, $7::text::uuid,
+                         $8::text::uuid)
                  RETURNING {MEMBER_COLUMNS}"
             ),
             &[
@@ -608,10 +693,12 @@ pub async fn add_member(
                 &place.role_id,
                 &place.grade_id,
                 &place.manager_id,
+                &id,
             ],
         )
         .await
-        .map_err(refused_reference)?;
+        .map_err(refused_reference)
+        .map_err(taken_id)?;
     let member = scan_member(&row);
     check_tree(tx, project_id).await?;
     let data = serde_json::to_value(&member).unwrap_or(Value::Null);
@@ -968,5 +1055,20 @@ fn refused_reference(e: tokio_postgres::Error) -> Error {
             Error::Invalid("an id here is not a valid id".into())
         }
         _ => Error::Database(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_client_id_is_a_uuid() {
+        assert_eq!(
+            client_id("0196F6A2-0000-7000-8000-000000000001").unwrap(),
+            "0196f6a2-0000-7000-8000-000000000001"
+        );
+        assert!(client_id("42").is_err());
+        assert!(client_id("0196f6a2-0000-7000-8000-00000000000g").is_err());
     }
 }
