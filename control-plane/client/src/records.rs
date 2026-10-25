@@ -280,6 +280,19 @@ pub struct Ceremony {
 pub struct SignedIn {
     pub person: Person,
     pub session: String,
+    /// With a person's first passkey, ten codes to sign in without one,
+    /// shown only now; empty otherwise.
+    #[serde(default)]
+    pub recovery_codes: Vec<String>,
+}
+
+/// What signing in with a recovery code gives.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Recovered {
+    pub person: Person,
+    pub session: String,
+    /// The codes the person has left.
+    pub left: i64,
 }
 
 /// A grade as the application defines it: its limits and what it may

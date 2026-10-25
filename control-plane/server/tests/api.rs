@@ -186,7 +186,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 92);
+    assert_eq!(operations, 96);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -3996,4 +3996,123 @@ async fn a_run_takes_a_budget_and_a_tier_and_shows_its_events() {
             .await
             .contains("Here is the draft.")
     );
+}
+
+/// A person's recovery codes and second passkey: ten codes come with the
+/// first passkey, each signs in once; new codes replace the old; a
+/// signed-in person adds another passkey and signs in with it.
+#[tokio::test]
+async fn a_person_recovers_with_a_code_and_adds_a_passkey() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let (addr, key) = start().await;
+    let post = |path: &str, token: Option<&str>, body: Value| {
+        let mut r = http().post(format!("{addr}{path}")).json(&body);
+        if let Some(t) = token {
+            r = r.bearer_auth(t);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let invited: Value = http()
+        .post(format!("{addr}/v1/people"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "Rosa" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut laptop = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let (_, started) = post(
+        "/v1/passkeys/register/start",
+        None,
+        json!({ "invite": invited["invite"] }),
+    )
+    .await;
+    let credential = laptop
+        .do_registration(
+            url::Url::parse(ORIGIN).unwrap(),
+            serde_json::from_value(started["options"].clone()).unwrap(),
+        )
+        .unwrap();
+    let (status, registered) = post(
+        "/v1/passkeys/register/finish",
+        None,
+        json!({ "ceremony": started["ceremony"], "credential": credential }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{registered}");
+    let codes: Vec<String> = serde_json::from_value(registered["recovery_codes"].clone()).unwrap();
+    assert_eq!(codes.len(), 10);
+
+    // A code signs in once, however it is typed.
+    let typed = codes[0].replace('-', "").to_lowercase();
+    let (status, recovered) =
+        post("/v1/recovery-codes/sign-in", None, json!({ "code": typed })).await;
+    assert_eq!(status, StatusCode::OK, "{recovered}");
+    assert_eq!(recovered["left"], 9);
+    let session = recovered["session"].as_str().unwrap().to_string();
+    let (status, _) = post(
+        "/v1/recovery-codes/sign-in",
+        None,
+        json!({ "code": codes[0] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "used already");
+
+    // New codes: the old ones stop working.
+    let (status, renewed) = post("/v1/recovery-codes", Some(&session), json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{renewed}");
+    let (status, _) = post(
+        "/v1/recovery-codes/sign-in",
+        None,
+        json!({ "code": codes[1] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "replaced");
+    let (status, _) = post("/v1/recovery-codes", Some(&key), json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's alone");
+
+    // Another passkey, on a second device, then a sign-in with it.
+    let mut phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let (status, adding) = post("/v1/passkeys/add/start", Some(&session), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{adding}");
+    let credential = phone
+        .do_registration(
+            url::Url::parse(ORIGIN).unwrap(),
+            serde_json::from_value(adding["options"].clone()).unwrap(),
+        )
+        .unwrap();
+    let (status, added) = post(
+        "/v1/passkeys/add/finish",
+        Some(&session),
+        json!({ "ceremony": adding["ceremony"], "credential": credential, "name": "phone" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    let person = invited["person"]["id"].as_str().unwrap();
+    let (_, started) = post(
+        "/v1/passkeys/sign-in/start",
+        None,
+        json!({ "person_id": person }),
+    )
+    .await;
+    let assertion = phone
+        .do_authentication(
+            url::Url::parse(ORIGIN).unwrap(),
+            serde_json::from_value(started["options"].clone()).unwrap(),
+        )
+        .unwrap();
+    let (status, signed) = post(
+        "/v1/passkeys/sign-in/finish",
+        None,
+        json!({ "ceremony": started["ceremony"], "credential": assertion }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{signed}");
+    assert!(signed["session"].as_str().unwrap().starts_with("fs_"));
 }

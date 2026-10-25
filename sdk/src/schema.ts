@@ -1502,6 +1502,86 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/passkeys/add/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start adding another passkey
+     * @description A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded.
+     */
+    post: operations["startAddingPasskey"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/passkeys/add/finish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Keep the passkey added
+     * @description A person's session only. The browser's answer to the ceremony this person started. Recorded as `passkey.registered`.
+     */
+    post: operations["finishAddingPasskey"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/recovery-codes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * New recovery codes
+     * @description A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes.
+     */
+    post: operations["newRecoveryCodes"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/recovery-codes/sign-in": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sign in with a recovery code
+     * @description Needs no key: the code is the proof. It is used up; dashes and case do not matter. Recorded as `person.recovered`, with how many are left.
+     */
+    post: operations["recoverWithCode"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1607,6 +1687,8 @@ export interface components {
       person: components["schemas"]["Person"];
       /** @description `fs_` and 64 hex digits; lasts 12 hours. Shown only here. */
       session: string;
+      /** @description With a person's first passkey: ten codes to sign in without one, shown only now; empty otherwise. */
+      recovery_codes?: string[];
     };
     Ceremony: {
       /** @description Send it back with the browser's answer, within five minutes. */
@@ -5000,6 +5082,124 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  startAddingPasskey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The ceremony and the browser's options. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ceremony"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  finishAddingPasskey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          ceremony: string;
+          /** @description The browser's answer to `navigator.credentials.create`. */
+          credential: {
+            [key: string]: unknown;
+          };
+          /** @description What the person calls this passkey. */
+          name?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Kept. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            passkey_id: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  newRecoveryCodes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The codes. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Shown only now; each signs in once, with POST /v1/recovery-codes/sign-in. */
+            recovery_codes: string[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  recoverWithCode: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          code: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Signed in. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            person: components["schemas"]["Person"];
+            /** @description `fs_...`, as a passkey sign-in gives. */
+            session: string;
+            /** @description Codes the person has left. */
+            left: number;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
     };
   };
 }
