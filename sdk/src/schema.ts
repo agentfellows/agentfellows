@@ -1502,6 +1502,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/imports/memory": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Import a record an agent kept elsewhere
+     * @description Needs the scope `memory:import`. For an application whose agents kept memory before it used this server: the record goes into its agent's own memory with its kind, label, thread and source, written when it was. A record saying what one already says is that one, answered with 200. Recorded as `memory.imported` with its kind and label, never its text.
+     */
+    post: operations["importMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/tools/{name}": {
     parameters: {
       query?: never;
@@ -1665,6 +1685,7 @@ export interface components {
       | "events:read"
       | "events:write"
       | "runs:import"
+      | "memory:import"
       | "*";
     Project: {
       /** Format: uuid */
@@ -2452,6 +2473,26 @@ export interface components {
       refused_by?: string | null;
       /** Format: date-time */
       created_at: string;
+    };
+    /** @description A record an agent kept elsewhere, written when it was. */
+    PastMemoryRecord: {
+      /**
+       * Format: uuid
+       * @description The agent whose memory it is.
+       */
+      agent_id: string;
+      /** @enum {string} */
+      kind: "fact" | "lesson" | "preference" | "episode";
+      text: string;
+      /** @enum {string} */
+      trust: "trusted" | "untrusted";
+      thread?: string;
+      source?: string;
+      /**
+       * Format: date-time
+       * @description When it was first written, before now.
+       */
+      written_at: string;
     };
   };
   responses: {
@@ -5196,6 +5237,43 @@ export interface operations {
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+    };
+  };
+  importMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PastMemoryRecord"];
+      };
+    };
+    responses: {
+      /** @description The record already there. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryRecord"];
+        };
+      };
+      /** @description The record, imported. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryRecord"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
   replaceTool: {

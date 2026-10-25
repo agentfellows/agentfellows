@@ -11,9 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use agentfellows_client::{
     Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput, GroupInput,
     MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewBudget, NewEventEndpoint, NewHold,
-    NewMember, NewMemoryRecord, NewRun, NewWake, OPERATIONS, Outcome, PastLedgerEntry, PastRun,
-    PastToolCall, Period, Place, Profile, ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope,
-    Settings, ShareTo, StepOutcome, Stuck, Target, Tier, Tool, Trust, webhook,
+    NewMember, NewMemoryRecord, NewRun, NewWake, OPERATIONS, Outcome, PastLedgerEntry,
+    PastMemoryRecord, PastRun, PastToolCall, Period, Place, Profile, ProposalStatus, RoleInput,
+    RunStatus, RunsQuery, Scope, Settings, ShareTo, StepOutcome, Stuck, Target, Tier, Tool, Trust,
+    webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -799,6 +800,26 @@ async fn every_method_reads_its_answer() {
             .await
             .unwrap()
             .is_empty()
+    );
+    let lesson = PastMemoryRecord {
+        agent_id: ada.id.clone(),
+        record: NewMemoryRecord::new(
+            MemoryKind::Lesson,
+            "An old lesson: cite the source.",
+            Trust::Trusted,
+        )
+        .source("run:0196f6a2-0000-7000-8000-0000000000aa"),
+        written_at: at("2026-10-05T09:03:00Z"),
+    };
+    let kept = fella.import_memory(&lesson).await.unwrap();
+    assert_eq!(
+        (kept.kind, kept.created_at),
+        (MemoryKind::Lesson, lesson.written_at)
+    );
+    assert_eq!(
+        fella.import_memory(&lesson).await.unwrap().id,
+        kept.id,
+        "kept once"
     );
     assert_eq!(code(fella.run_memory(&run.id).await), "not_found");
 

@@ -1164,6 +1164,16 @@ pub struct NewMemoryRecord {
     pub source: Option<String>,
 }
 
+/// A record an agent kept elsewhere, for
+/// [`crate::Client::import_memory`]: written when it was.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct PastMemoryRecord {
+    pub agent_id: String,
+    #[serde(flatten)]
+    pub record: NewMemoryRecord,
+    pub written_at: DateTime<Utc>,
+}
+
 impl NewMemoryRecord {
     /// A record with no thread and no source.
     pub fn new(kind: MemoryKind, text: &str, trust: Trust) -> NewMemoryRecord {
