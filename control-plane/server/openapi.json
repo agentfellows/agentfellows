@@ -4695,6 +4695,63 @@
         }
       }
     },
+    "/v1/imports/runs": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "importRun",
+        "summary": "Import a run that ended elsewhere",
+        "description": "Needs the scope `runs:import`. For an application that ran its agents before it used this server: the run is kept under its own id and times, already ended, with its ledger entries and tool calls. It starts no session and writes nothing into memory; a run that ended today counts against today's budgets. Sent again with the same id, it is answered as kept and changes nothing. Recorded as `run.imported`, with its outcome, cost and counts but not its text.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PastRun"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Imported before: the run as kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The run, imported.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
     "/v1/tools/{name}": {
       "put": {
         "tags": [
@@ -5111,6 +5168,7 @@
           "memory:write",
           "events:read",
           "events:write",
+          "runs:import",
           "*"
         ],
         "description": "`*` is every scope, those to come included: the project's first key carries it."
@@ -7449,6 +7507,210 @@
               "string",
               "null"
             ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PastRun": {
+        "type": "object",
+        "required": [
+          "id",
+          "agent_id",
+          "task",
+          "outcome",
+          "created_by",
+          "created_at",
+          "ended_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its id where it ran, kept here."
+          },
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "done",
+              "error",
+              "stopped",
+              "refused",
+              "breaker",
+              "budget",
+              "lost"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "budget_usd": {
+            "type": "number"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "harness": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "labels": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          },
+          "created_by": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "description": "Who asked for it, as the application named them."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ledger": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "$ref": "#/components/schemas/PastLedgerEntry"
+            }
+          },
+          "tool_calls": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "$ref": "#/components/schemas/PastToolCall"
+            }
+          }
+        }
+      },
+      "PastLedgerEntry": {
+        "type": "object",
+        "required": [
+          "seq",
+          "model",
+          "cost_usd",
+          "occurred_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "description": "Its place in the run's session, unique in the run."
+          },
+          "model": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "output_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cache_read_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cache_write_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cost_usd": {
+            "type": "number",
+            "minimum": 0
+          },
+          "notional": {
+            "type": "boolean"
+          },
+          "price_unknown": {
+            "type": "boolean"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PastToolCall": {
+        "type": "object",
+        "required": [
+          "tool",
+          "arguments",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "arguments": {},
+          "result": {},
+          "refused_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rule or check that refused it, for a call refused."
+          },
+          "created_at": {
+            "type": "string",
             "format": "date-time"
           }
         }

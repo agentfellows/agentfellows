@@ -201,6 +201,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}/memory", get(run_memory))
         .route("/v1/runs/{id}/events", get(run_events))
         .route("/v1/runs/{id}/output", get(run_output))
+        .route("/v1/imports/runs", post(import_run))
         .route("/v1/holds", get(list_holds).post(set_hold))
         .route("/v1/holds/{id}", delete(clear_hold))
         .route("/v1/budgets", get(list_budgets).put(set_budget))
@@ -1481,6 +1482,27 @@ async fn stop_run(State(api): State<Api>, caller: Caller, Path(id): Path<String>
     let run = runs::stop(&tx, &caller.actor(), caller.project_id(), &id).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(run).into_response())
+}
+
+/// Imports a run that ended elsewhere, with its ledger entries and tool
+/// calls: 201 when new, 200 with the run kept when its id was imported
+/// before.
+async fn import_run(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(past): Json<runtime::imports::PastRun>,
+) -> Answer {
+    caller.needs("runs:import")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let done = runtime::imports::run(&tx, &caller.actor(), caller.project_id(), &past).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let status = if done.new {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(done.run)).into_response())
 }
 
 async fn list_holds(State(api): State<Api>, caller: Caller) -> Answer {
