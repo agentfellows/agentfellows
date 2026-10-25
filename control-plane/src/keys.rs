@@ -48,6 +48,11 @@ pub const SCOPES: &[&str] = &[
     "events:write",
 ];
 
+/// The scope that is every scope, those to come included: the project's
+/// first key carries it, so a key made before the server gained a scope
+/// is not left without it.
+pub const EVERY_SCOPE: &str = "*";
+
 /// What every key starts with, so one found in a log or a repository is
 /// recognised as ours.
 const KEY_START: &str = "af_";
@@ -79,7 +84,7 @@ pub struct Key {
 impl Key {
     /// Whether the key carries `scope`.
     pub fn allows(&self, scope: &str) -> bool {
-        self.scopes.iter().any(|s| s == scope)
+        self.scopes.iter().any(|s| s == scope || s == EVERY_SCOPE)
     }
 }
 
@@ -205,9 +210,9 @@ pub async fn create_key(
         return Err(Error::Invalid("a key needs at least one scope".into()));
     }
     for s in scopes {
-        if !SCOPES.contains(&s.as_str()) {
+        if s != EVERY_SCOPE && !SCOPES.contains(&s.as_str()) {
             return Err(Error::Invalid(format!(
-                "unknown scope {s:?} (known: {})",
+                "unknown scope {s:?} (known: {}, and {EVERY_SCOPE} for every one)",
                 SCOPES.join(", ")
             )));
         }
@@ -344,4 +349,23 @@ pub(crate) fn token(start: &str) -> Result<String, Error> {
 /// What is kept of a token: its SHA-256.
 pub(crate) fn hash(secret: &str) -> Vec<u8> {
     Sha256::digest(secret.as_bytes()).to_vec()
+}
+
+/// Replaces a key with a new one of the same name carrying every scope
+/// ([`EVERY_SCOPE`]), and revokes the old: for a project's first key, made
+/// before the server gained a scope. Recorded as the old key's revocation
+/// and the new key's making.
+pub async fn renew(tx: &Transaction<'_>, actor: &Actor, secret: &str) -> Result<NewKey, Error> {
+    let old = verify(tx, secret)
+        .await?
+        .ok_or_else(|| Error::NotFound("a key that is not revoked".into()))?;
+    revoke(tx, actor, &old.project_id, &old.id).await?;
+    create_key(
+        tx,
+        actor,
+        &old.project_id,
+        &old.name,
+        &[EVERY_SCOPE.to_string()],
+    )
+    .await
 }
