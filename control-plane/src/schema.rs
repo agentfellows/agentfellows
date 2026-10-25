@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 16;
+pub const SCHEMA_VERSION: i32 = 17;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -30,7 +30,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
-    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16,
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -260,6 +260,14 @@ CREATE TABLE agent_runtime.idempotency_keys (
     response     jsonb NOT NULL,
     created_at   timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (project_id, key)
+);
+
+-- Where a project's application is asked, at shift time, what a shift
+-- that prepares is to run.
+CREATE TABLE agent_runtime.shift_hooks (
+    project_id uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    url        text NOT NULL,
+    set_at     timestamptz NOT NULL DEFAULT now()
 );
 "#;
 
@@ -582,6 +590,23 @@ CREATE TABLE agent_runtime.wake_settings (
 );
 "#;
 
+/// Version 17: a project's schedules (RFC 0006), each one of agent-shift's
+/// for its agent, kept here too so a project lists its own; and its shift
+/// hook.
+const V17: &str = r#"
+CREATE TABLE agent_runtime.schedules (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    key        text NOT NULL,
+    member_id  uuid NOT NULL REFERENCES agent_runtime.members (id),
+    cron       text NOT NULL,
+    time_zone  text NOT NULL,
+    -- What each tick wakes the agent with: a task, or prepare and data.
+    wake       jsonb NOT NULL,
+    set_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, key)
+);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -756,6 +781,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, UPDATE ON agent_runtime.connector_settings TO {role};
          GRANT UPDATE (memory_tokens) ON agent_runtime.projects TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.wake_settings TO {role};
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.schedules, agent_runtime.shift_hooks TO {role};
          GRANT UPDATE (memory_tokens, memory_untrusted) ON agent_runtime.runs TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};
          GRANT UPDATE (description, outside, input_schema, url, needs_approval, approval_hours)

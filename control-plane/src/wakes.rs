@@ -23,6 +23,7 @@ use crate::agents;
 use crate::audit::{self, Actor, Entry};
 use crate::budgets::label_ok;
 use crate::runs;
+use crate::shift_hook::{self, PreparedRun};
 use crate::wake_settings::{self, Held, WOKEN};
 
 /// agent-shift's runtime with the server's gate and executor.
@@ -55,7 +56,8 @@ pub fn actor() -> Actor {
 #[serde(deny_unknown_fields)]
 pub struct NewWake {
     pub agent_id: String,
-    /// What the agent is to do, as a run's task.
+    /// What the agent is to do, as a run's task; none when it prepares.
+    #[serde(default)]
     pub task: String,
     /// The run's labels, such as `story:42`.
     #[serde(default)]
@@ -64,6 +66,12 @@ pub struct NewWake {
     /// with the same key, before the first is answered, wakes nothing more.
     #[serde(default)]
     pub key: Option<String>,
+    /// In place of a task: the application is asked at shift time what to
+    /// run (RFC 0006), and given `data`.
+    #[serde(default)]
+    pub prepare: bool,
+    #[serde(default)]
+    pub data: Value,
 }
 
 /// What a wake carries to its shift, in agent-shift's `reason`.
@@ -75,6 +83,12 @@ pub struct Reason {
     /// The escalation the agent is woken for, if it is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation_id: Option<String>,
+    /// The application decides at shift time what to run (RFC 0006).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prepare: bool,
+    /// The application's own, given back to it at shift time.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub data: Value,
 }
 
 /// Wakes an agent, in the caller's transaction, recorded as `agent.woken`
@@ -90,7 +104,13 @@ pub async fn wake(
     escalation_id: Option<&str>,
 ) -> Result<bool, Error> {
     let task = w.task.trim();
-    if task.is_empty() || task.chars().count() > 20_000 {
+    if w.prepare {
+        if !task.is_empty() {
+            return Err(Error::Invalid(
+                "a wake has a task, or prepares its shift: one of the two".into(),
+            ));
+        }
+    } else if task.is_empty() || task.chars().count() > 20_000 {
         return Err(Error::Invalid("a task is 1 to 20,000 characters".into()));
     }
     if w.labels.len() > 10 || !w.labels.iter().all(|l| label_ok(l)) {
@@ -104,6 +124,8 @@ pub async fn wake(
         task: task.to_string(),
         labels: w.labels.clone(),
         escalation_id: escalation_id.map(String::from),
+        prepare: w.prepare,
+        data: w.data.clone(),
     };
     let mut shift_wake = Wake::new(&agent.member.id, source)
         .reason(serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?);
@@ -170,6 +192,15 @@ fn labels_of(shift: &Shift, reasons: &[Reason]) -> Vec<String> {
 /// The label a shift's run carries, so a repeated attempt finds its run.
 fn shift_label(key: &str) -> String {
     format!("shift:{key}")
+}
+
+/// The label of a shift's `i`th run: the shift's own for the first, then
+/// numbered.
+fn run_label(key: &str, i: usize) -> String {
+    match i {
+        0 => shift_label(key),
+        n => format!("{}.{n}", shift_label(key)),
+    }
 }
 
 /// One task for a shift: the wake's, or every wake's, numbered.
@@ -253,6 +284,8 @@ impl Gatekeeper {
 #[derive(Clone)]
 pub struct Starter {
     pool: Pool,
+    /// What the shift hook is called with.
+    http: reqwest::Client,
 }
 
 impl Executor for Starter {
@@ -268,44 +301,118 @@ impl Executor for Starter {
 }
 
 impl Starter {
+    /// The runs a shift asks for, each followed to its end before the next:
+    /// one with its wakes' tasks, or, when a wake prepares, those the
+    /// application's shift hook answers.
     async fn run_shift(&self, shift: &Shift) -> Result<Outcome, Error> {
         let reasons = reasons(shift);
-        let labels = labels_of(shift, &reasons);
-        let (project_id, run) = {
+        let project_id = {
+            let conn = self.pool.get().await?;
+            project_of(&**conn, &shift.agent).await?
+        };
+        let planned: Vec<PreparedRun> = if reasons.iter().any(|r| r.prepare) {
+            let wakes: Vec<Value> = shift
+                .wakes
+                .iter()
+                .zip(&reasons)
+                .map(|(w, r)| {
+                    json!({
+                        "source": w.source, "key": w.key, "task": r.task, "labels": r.labels,
+                        "prepare": r.prepare, "data": r.data, "escalation_id": r.escalation_id,
+                    })
+                })
+                .collect();
+            let body = json!({
+                "shift": shift.key, "attempt": shift.attempt, "agent_id": shift.agent,
+                "project_id": project_id, "wakes": wakes,
+            });
+            let answer = shift_hook::prepare(&self.pool, &self.http, &project_id, body).await?;
+            if let Some(why) = answer.skip {
+                return Ok(Outcome::Done(json!({ "skipped": why })));
+            }
+            answer.runs
+        } else {
+            vec![PreparedRun {
+                task: task_of(&reasons),
+                labels: Vec::new(),
+                budget_usd: None,
+                tier: None,
+            }]
+        };
+        let mut ran: Vec<Value> = Vec::new();
+        let mut all_done = true;
+        for (i, p) in planned.iter().enumerate() {
+            // A plain shift's run carries its wakes' labels; a prepared
+            // one, those the application gave it.
+            let mut labels = if p.labels.is_empty() && i == 0 && !reasons.iter().any(|r| r.prepare)
+            {
+                labels_of(shift, &reasons)
+            } else {
+                let mut l: Vec<String> = p
+                    .labels
+                    .iter()
+                    .filter(|l| *l != WOKEN)
+                    .take(8)
+                    .cloned()
+                    .collect();
+                l.push(WOKEN.to_string());
+                l
+            };
+            let own = run_label(&shift.key, i);
+            labels.retain(|l| *l != shift_label(&shift.key));
+            labels.push(own.clone());
+            let run = self.run_one(&project_id, shift, p, &labels, &own).await?;
+            let outcome = run.outcome.clone().unwrap_or_default();
+            all_done &= outcome == "done";
+            ran.push(json!({ "run_id": run.id, "outcome": outcome, "reason": run.reason }));
+        }
+        let record = json!({ "runs": ran });
+        Ok(if all_done {
+            Outcome::Done(record)
+        } else {
+            Outcome::Failed(format!("a run did not end done: {record}"))
+        })
+    }
+
+    /// One of a shift's runs, asked for unless an earlier attempt did, and
+    /// followed to its end.
+    async fn run_one(
+        &self,
+        project_id: &str,
+        shift: &Shift,
+        p: &PreparedRun,
+        labels: &[String],
+        own: &str,
+    ) -> Result<runs::Run, Error> {
+        let run = {
             let mut conn = self.pool.get().await?;
-            let project_id = project_of(&**conn, &shift.agent).await?;
             // A repeated attempt follows the run the first one asked for.
-            let earlier = runs::list(
-                &**conn,
-                &project_id,
-                Some(&shift.agent),
-                Some(&shift_label(&shift.key)),
-                1,
-            )
-            .await?;
-            let run = match earlier.into_iter().next() {
+            let earlier = runs::list(&**conn, project_id, Some(&shift.agent), Some(own), 1).await?;
+            match earlier.into_iter().next() {
                 Some(r) => r,
                 None => {
                     let tx = conn.transaction().await?;
                     let r = runs::request(
                         &tx,
                         &actor(),
-                        &project_id,
+                        project_id,
                         &shift.agent,
-                        &task_of(&reasons),
-                        &labels,
-                        &runs::Limits::default(),
+                        &p.task,
+                        labels,
+                        &runs::Limits {
+                            tier: p.tier,
+                            budget_usd: p.budget_usd,
+                        },
                     )
                     .await?;
                     tx.commit().await?;
                     r
                 }
-            };
-            (project_id, run)
+            }
         };
         let limit = {
             let conn = self.pool.get().await?;
-            let minutes = agents::get(&**conn, &project_id, &shift.agent)
+            let minutes = agents::get(&**conn, project_id, &shift.agent)
                 .await?
                 .settings
                 .run_minutes;
@@ -315,18 +422,13 @@ impl Starter {
         loop {
             let now = {
                 let conn = self.pool.get().await?;
-                runs::get(&**conn, &project_id, &run.id).await?
+                runs::get(&**conn, project_id, &run.id).await?
             };
             if now.status == "ended" {
-                let outcome = now.outcome.clone().unwrap_or_default();
-                let record = json!({ "run_id": now.id, "outcome": outcome, "reason": now.reason });
-                return Ok(match outcome.as_str() {
-                    "done" => Outcome::Done(record),
-                    _ => Outcome::Failed(format!("the run ended {outcome}: {}", now.reason)),
-                });
+                return Ok(now);
             }
             if SystemTime::now() >= deadline {
-                return Ok(Outcome::Failed(format!(
+                return Err(Error::Invalid(format!(
                     "run {} did not end within its time limit",
                     now.id
                 )));
@@ -341,7 +443,8 @@ impl Starter {
         let row = conn
             .query_opt(
                 "SELECT id::text, project_id::text FROM agent_runtime.runs
-                 WHERE $1 = ANY(labels) AND status <> 'ended'",
+                 WHERE status <> 'ended' AND EXISTS (
+                     SELECT 1 FROM unnest(labels) l WHERE l = $1 OR l LIKE $1 || '.%')",
                 &[&shift_label(key)],
             )
             .await?;
@@ -376,10 +479,16 @@ pub async fn start(
     config.merge_limit = MERGE.limit;
     config.max_shifts = MAX_SHIFTS;
     config.pool_size = 4;
-    let runtime =
-        agent_shift::Runtime::new(config, Gatekeeper { pool: pool.clone() }, Starter { pool })
-            .await
-            .map_err(shift_error)?;
+    let runtime = agent_shift::Runtime::new(
+        config,
+        Gatekeeper { pool: pool.clone() },
+        Starter {
+            pool,
+            http: reqwest::Client::new(),
+        },
+    )
+    .await
+    .map_err(shift_error)?;
     let worker = runtime.clone();
     tokio::spawn(async move { worker.run(shutdown).await });
     Ok(runtime)

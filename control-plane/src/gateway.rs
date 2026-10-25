@@ -464,6 +464,30 @@ pub(crate) async fn post_webhook(
     tool: &Tool,
     body: Value,
 ) -> Result<Result<Value, String>, Error> {
+    post_signed(
+        pool,
+        http,
+        project_id,
+        &tool.url,
+        &tool.name,
+        body,
+        WEBHOOK_TIMEOUT,
+    )
+    .await
+}
+
+/// Posts `body` to the application at `url`, signed with the project's
+/// webhook secret, and gives its JSON answer, or why there is none, in
+/// words that name it as `name`.
+pub(crate) async fn post_signed(
+    pool: &Pool,
+    http: &reqwest::Client,
+    project_id: &str,
+    url: &str,
+    name: &str,
+    body: Value,
+    timeout: std::time::Duration,
+) -> Result<Result<Value, String>, Error> {
     let secret: Option<String> = {
         let conn = pool.get().await?;
         conn.query_opt(
@@ -475,15 +499,14 @@ pub(crate) async fn post_webhook(
     };
     let Some(secret) = secret else {
         return Ok(Err(format!(
-            "{} cannot be called: the project has no webhook secret yet",
-            tool.name
+            "{name} cannot be called: the project has no webhook secret yet"
         )));
     };
     let body = body.to_string();
     let now = chrono::Utc::now().timestamp();
     let sent = http
-        .post(&tool.url)
-        .timeout(WEBHOOK_TIMEOUT)
+        .post(url)
+        .timeout(timeout)
         .header("content-type", "application/json")
         .header(SIGNATURE_HEADER, sign(&secret, now, body.as_bytes()))
         .body(body)
@@ -491,16 +514,16 @@ pub(crate) async fn post_webhook(
         .await;
     let response = match sent {
         Ok(r) => r,
-        Err(e) => return Ok(Err(format!("{} could not be reached: {e}", tool.name))),
+        Err(e) => return Ok(Err(format!("{name} could not be reached: {e}"))),
     };
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
     if !status.is_success() {
         let shown: String = text.chars().take(FAILURE_CHARS).collect();
-        return Ok(Err(format!("{} failed: {status} {shown}", tool.name)));
+        return Ok(Err(format!("{name} failed: {status} {shown}")));
     }
     Ok(serde_json::from_str(&text)
-        .map_err(|_| format!("{} answered with something that is not JSON", tool.name)))
+        .map_err(|_| format!("{name} answered with something that is not JSON")))
 }
 
 /// Keeps a call in the audit chain and, when the guardrails checked it, in

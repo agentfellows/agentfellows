@@ -550,6 +550,7 @@ async fn deliver(
                     task,
                     labels: vec![format!("escalation:{}", e.id)],
                     key: Some(format!("escalation:{}:{round}:{step}", e.id)),
+                    ..NewWake::default()
                 };
                 wakes::wake(tx, &actor(), project_id, "escalation", &wake, Some(&e.id)).await?;
                 // Kept on the step, so the agent's answer can be checked.
