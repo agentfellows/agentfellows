@@ -720,6 +720,8 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, UPDATE ON agent_runtime.connector_settings TO {role};
          GRANT UPDATE (memory_tokens) ON agent_runtime.projects TO {role};
          GRANT UPDATE (memory_tokens, memory_untrusted) ON agent_runtime.runs TO {role};
-         GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};"
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};
+         GRANT UPDATE (description, outside, input_schema, url, needs_approval, approval_hours)
+             ON agent_runtime.tools TO {role};"
     )
 }

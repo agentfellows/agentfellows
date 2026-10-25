@@ -257,6 +257,31 @@ async fn every_method_reads_its_answer() {
         .unwrap();
     assert!(search.outside, "from the connector's manifest");
     assert_eq!(fella.tools().await.unwrap().len(), 3);
+    // Replaced: a new address and approval, the same name and kind.
+    let moved = fella
+        .replace_tool(
+            &Tool::webhook("posts.publish", "http://127.0.0.1:9/v2/publish").needs_approval(12),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (moved.url.as_str(), moved.approval_hours),
+        ("http://127.0.0.1:9/v2/publish", 12)
+    );
+    assert_eq!(fella.tools().await.unwrap().len(), 3);
+    assert_eq!(
+        code(fella.replace_tool(&Tool::connector("posts.publish")).await),
+        "invalid",
+        "a webhook tool stays one"
+    );
+    assert_eq!(
+        code(
+            fella
+                .replace_tool(&Tool::webhook("posts.unknown", "http://127.0.0.1:9/x"))
+                .await
+        ),
+        "not_found"
+    );
     let profile = fella
         .create_profile(&Profile {
             name: "Local".into(),

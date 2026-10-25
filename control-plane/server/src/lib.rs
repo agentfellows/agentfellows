@@ -182,6 +182,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/members/{id}", put(move_member))
         .route("/v1/members/{id}/status", put(set_member_status))
         .route("/v1/tools", get(list_tools).post(add_tool))
+        .route("/v1/tools/{name}", put(replace_tool))
         .route("/v1/profiles", get(list_profiles).post(create_profile))
         .route("/v1/tiers", get(list_tiers))
         .route("/v1/tiers/{tier}", put(set_tier))
@@ -2256,4 +2257,20 @@ async fn run_output(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
         text,
     )
         .into_response())
+}
+
+/// Replaces a tool of the catalog: its description, schema, address and
+/// approval; its name and kind stay.
+async fn replace_tool(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(tool): Json<Tool>,
+) -> Answer {
+    caller.needs("agents:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let tool = agents::replace_tool(&tx, &caller.actor(), caller.project_id(), &name, tool).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(tool).into_response())
 }

@@ -73,6 +73,7 @@ pub const OPERATIONS: &[&str] = &[
     "setMemberStatus",
     "listTools",
     "addTool",
+    "replaceTool",
     "listProfiles",
     "createProfile",
     "listTiers",
@@ -624,6 +625,13 @@ impl Client {
 
     pub async fn add_tool(&self, tool: &Tool) -> Result<Tool, Error> {
         self.with_body(Method::POST, "/v1/tools", tool).await
+    }
+
+    /// Replaces a tool of the catalog: its description, schema, address
+    /// and approval; its name and kind stay.
+    pub async fn replace_tool(&self, tool: &Tool) -> Result<Tool, Error> {
+        self.with_body(Method::PUT, &format!("/v1/tools/{}", tool.name), tool)
+            .await
     }
 
     pub async fn profiles(&self) -> Result<Vec<Profile>, Error> {
