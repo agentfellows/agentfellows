@@ -137,6 +137,13 @@ pub const OPERATIONS: &[&str] = &[
     "importMemory",
     "getWakeSettings",
     "setWakeSettings",
+    "listSchedules",
+    "getSchedule",
+    "putSchedule",
+    "removeSchedule",
+    "getShiftHook",
+    "setShiftHook",
+    "removeShiftHook",
     "getEventEndpoint",
     "setEventEndpoint",
     "removeEventEndpoint",
@@ -263,11 +270,18 @@ impl NewRun {
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct NewWake {
     pub agent_id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub task: String,
     pub labels: Vec<String>,
     /// What it answers; the same key while one waits wakes nothing more.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// In place of a task: the shift hook is asked at shift time what to
+    /// run, and given `data`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub prepare: bool,
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub data: Value,
 }
 
 impl NewWake {
@@ -275,8 +289,18 @@ impl NewWake {
         NewWake {
             agent_id: agent_id.to_string(),
             task: task.to_string(),
-            labels: Vec::new(),
-            key: None,
+            ..NewWake::default()
+        }
+    }
+
+    /// A wake whose shift asks the application's shift hook what to run,
+    /// giving it `data`.
+    pub fn prepare(agent_id: &str, data: Value) -> NewWake {
+        NewWake {
+            agent_id: agent_id.to_string(),
+            prepare: true,
+            data,
+            ..NewWake::default()
         }
     }
 
@@ -794,6 +818,44 @@ impl Client {
     /// Stops one run, leaving its agent as it is.
     pub async fn stop_run(&self, id: &str) -> Result<Run, Error> {
         self.send(self.request(Method::POST, &format!("/v1/runs/{id}/stop")))
+            .await
+    }
+
+    /// A project's schedules, by key.
+    pub async fn schedules(&self) -> Result<Vec<Schedule>, Error> {
+        field(self.get("/v1/schedules").await?, "schedules")
+    }
+
+    pub async fn schedule(&self, key: &str) -> Result<Schedule, Error> {
+        self.get(&format!("/v1/schedules/{key}")).await
+    }
+
+    /// Sets the schedule under `key`, replacing the one there.
+    pub async fn put_schedule(&self, key: &str, s: &NewSchedule) -> Result<Schedule, Error> {
+        self.with_body(Method::PUT, &format!("/v1/schedules/{key}"), s)
+            .await
+    }
+
+    pub async fn remove_schedule(&self, key: &str) -> Result<(), Error> {
+        let path = format!("/v1/schedules/{key}");
+        self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Where the application is asked what a shift that prepares runs.
+    pub async fn shift_hook(&self) -> Result<String, Error> {
+        field(self.get("/v1/shift-hook").await?, "url")
+    }
+
+    /// Sets where the application is asked what a shift that prepares runs.
+    pub async fn set_shift_hook(&self, url: &str) -> Result<(), Error> {
+        let _: Value = self
+            .with_body(Method::PUT, "/v1/shift-hook", &json!({ "url": url }))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn remove_shift_hook(&self) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, "/v1/shift-hook"))
             .await
     }
 

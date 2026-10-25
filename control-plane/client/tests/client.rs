@@ -11,7 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use agentfellows_client::{
     Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput, GroupInput,
     MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewBudget, NewEventEndpoint, NewHold,
-    NewMember, NewMemoryRecord, NewRun, NewWake, OPERATIONS, Outcome, PastLedgerEntry,
+    NewMember, NewMemoryRecord, NewRun, NewSchedule, NewWake, OPERATIONS, Outcome, PastLedgerEntry,
     PastMemoryRecord, PastRun, PastToolCall, Period, Place, Profile, ProposalStatus, RoleInput,
     RunStatus, RunsQuery, Scope, Settings, ShareTo, StepOutcome, Stuck, Target, Tier, Tool, Trust,
     webhook,
@@ -104,9 +104,16 @@ async fn start() -> (String, String) {
         .unwrap();
     agent_lore::migrate(&mut connect(&url).await).await.unwrap();
     let keys_of = Arc::new(|_: &str| Some("unused".to_string()));
-    let api = Api::new(pool(&url).unwrap(), ORIGIN, keys_of)
+    let mut api = Api::new(pool(&url).unwrap(), ORIGIN, keys_of)
         .await
         .unwrap();
+    // agent-shift's runtime, for schedules, with its worker stopped at
+    // once: this test runs no shift.
+    api.wakes = Some(
+        runtime::wakes::start(&url, api.pool.clone(), std::future::ready(()))
+            .await
+            .unwrap(),
+    );
     let mut conn = api.pool.get().await.unwrap();
     let tx = conn.transaction().await.unwrap();
     let project = keys::create_project(&tx, &Actor::owner(), "Desk")
@@ -422,6 +429,28 @@ async fn every_method_reads_its_answer() {
         imported,
         "kept once"
     );
+    let weekly = NewSchedule {
+        agent_id: ada.id.clone(),
+        cron: "0 9 * * 1".into(),
+        time_zone: "Europe/London".into(),
+        task: "Plan the week.".into(),
+        ..Default::default()
+    };
+    let kept = fella.put_schedule("weekly", &weekly).await.unwrap();
+    assert_eq!((kept.key.as_str(), &kept.schedule), ("weekly", &weekly));
+    assert_eq!(fella.schedule("weekly").await.unwrap(), kept);
+    assert_eq!(fella.schedules().await.unwrap().len(), 1);
+    fella.remove_schedule("weekly").await.unwrap();
+    assert!(fella.schedules().await.unwrap().is_empty());
+    fella
+        .set_shift_hook("https://app.example.com/shift")
+        .await
+        .unwrap();
+    assert_eq!(
+        fella.shift_hook().await.unwrap(),
+        "https://app.example.com/shift"
+    );
+    fella.remove_shift_hook().await.unwrap();
     let mut hours = fella.wake_settings().await.unwrap();
     assert!(hours.on && hours.from.is_none());
     hours.from = Some("09:00".into());

@@ -683,6 +683,33 @@ pub struct PastToolCall {
     pub created_at: DateTime<Utc>,
 }
 
+/// A schedule to set: an agent woken at the times a cron line gives.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct NewSchedule {
+    pub agent_id: String,
+    /// Five fields: minute, hour, day of month, month, day of week.
+    pub cron: String,
+    pub time_zone: String,
+    /// The task each tick asks for; empty when it prepares.
+    #[serde(default)]
+    pub task: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub prepare: bool,
+    #[serde(default)]
+    pub data: Value,
+}
+
+/// A schedule, as kept.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Schedule {
+    pub key: String,
+    #[serde(flatten)]
+    pub schedule: NewSchedule,
+    pub set_at: DateTime<Utc>,
+}
+
 /// When woken work may start, and what it may spend (RFC 0006).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WakeSettings {
