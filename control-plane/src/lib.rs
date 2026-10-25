@@ -17,7 +17,8 @@
 //! (`proposals`); and the connectors whose actions are tools
 //! (`connectors`), done by the broker, the program that reads keys
 //! (`broker`); and agents' memory between runs, through agent-lore
-//! (`memory`). More parts follow.
+//! (`memory`); and the event webhook that delivers the audit chain to
+//! the application (`events`). More parts follow.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
@@ -30,6 +31,7 @@ pub mod budgets;
 pub mod connectors;
 mod error;
 pub mod escalations;
+pub mod events;
 pub mod gateway;
 pub mod github;
 pub mod gojson;

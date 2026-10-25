@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 13;
+pub const SCHEMA_VERSION: i32 = 14;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -29,7 +29,7 @@ pub const OLDEST_READER: i32 = 1;
 pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
 const V1: &str = r#"
@@ -528,6 +528,24 @@ ALTER TABLE agent_runtime.runs ADD COLUMN memory_tokens integer;
 ALTER TABLE agent_runtime.runs ADD COLUMN memory_untrusted boolean NOT NULL DEFAULT false;
 "#;
 
+/// Version 14: an application's event webhook: where the project's audit
+/// chain is delivered, and how far it has been.
+const V14: &str = r#"
+CREATE TABLE agent_runtime.event_endpoints (
+    project_id        uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    url               text NOT NULL,
+    -- Prefixes of the actions delivered, such as 'run.'; none is every one.
+    actions           text[] NOT NULL DEFAULT '{}',
+    -- The last event delivered, or passed over by the prefixes.
+    delivered_seq     bigint NOT NULL DEFAULT 0,
+    failures          integer NOT NULL DEFAULT 0,
+    next_attempt_at   timestamptz NOT NULL DEFAULT now(),
+    last_error        text NOT NULL DEFAULT '',
+    last_delivered_at timestamptz,
+    updated_at        timestamptz NOT NULL DEFAULT now()
+);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -701,6 +719,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT ON agent_runtime.escalation_steps TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.connector_settings TO {role};
          GRANT UPDATE (memory_tokens) ON agent_runtime.projects TO {role};
-         GRANT UPDATE (memory_tokens, memory_untrusted) ON agent_runtime.runs TO {role};"
+         GRANT UPDATE (memory_tokens, memory_untrusted) ON agent_runtime.runs TO {role};
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};"
     )
 }

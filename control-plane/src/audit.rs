@@ -219,6 +219,27 @@ pub async fn list<C: GenericClient>(
     Ok(rows.iter().map(scan).collect())
 }
 
+/// A company's events oldest first: up to `limit` events with seq above
+/// `after`, for a reader that follows the log, such as an application's
+/// event webhook.
+pub async fn after<C: GenericClient>(
+    c: &C,
+    company_id: &str,
+    after: i64,
+    limit: i64,
+) -> Result<Vec<Event>, Error> {
+    let rows = c
+        .query(
+            &format!(
+                "SELECT {COLUMNS} FROM audit_events WHERE company_id = $1::text::uuid AND seq > $2
+                 ORDER BY seq LIMIT $3"
+            ),
+            &[&company_id, &after, &limit],
+        )
+        .await?;
+    Ok(rows.iter().map(scan).collect())
+}
+
 /// What a search narrows the log to. Every part is optional; all given
 /// must hold.
 #[derive(Clone, Debug, Default)]
