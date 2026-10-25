@@ -27,6 +27,8 @@ agent-guard = { path = "../guard" }
 agent-herald = { path = "../herald" }
 # Agents woken by what happens, a shift at a time, through agent-shift.
 agent-shift = { path = "../shift/agent-shift" }
+# Wake hours in a project's time zone, as agent-shift's schedules read them.
+jiff.workspace = true
 # Agents' memory between runs, on the project's Postgres.
 agent-lore = { path = "../lore", default-features = false, features = ["postgres"] }
 # Each provider profile is an agent-workspace service, reached with its SDK.
