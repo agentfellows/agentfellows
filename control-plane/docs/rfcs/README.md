@@ -9,3 +9,4 @@ Designs still being decided. Once decided, the decisions move into ADRs.
 | [0003](0003-the-typescript-sdk-and-the-demo-app.md) | The TypeScript SDK, `@agentfellows/sdk`, and the demo app built with it: an agent, web search, webhook tools, a proposal decided with a passkey | Accepted, built |
 | [0004](0004-escalation-policies.md) | Escalation policies: stuck work raised once, stepped through targets and repeats, agents woken through agent-shift and people told through agent-herald inside the server | Accepted, built |
 | [0005](0005-the-event-webhook.md) | The event webhook: the project's audit chain delivered to the application as it grows, signed, in order, sent again until taken | Accepted, built |
+| [0006](0006-wake-hours-caps-and-schedules.md) | Wake hours, wake caps, schedules and the shift hook: woken work within a project's hours and caps, schedules that wake agents, and the application asked at shift time what its runs are | Proposed |
