@@ -10,7 +10,7 @@ Nothing is released yet. What exists, by milestone:
 
 - `Runtime::pause` and `Runtime::resume`: a paused agent keeps its wakes and runs no shift; resuming runs one shift answering them all.
 - `Runtime::cancel`: a running shift is recorded cancelled at once, and the worker running it stops its executor within a second.
-- `Runtime::shift`, `Runtime::shifts` and `Runtime::agent`: the records, read back.
+- `Runtime::shift`, `Runtime::shifts`, `Runtime::wakes` and `Runtime::agent`: the records, read back.
 
 ### Waits and schedules (M2)
 

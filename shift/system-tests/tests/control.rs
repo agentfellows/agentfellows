@@ -262,6 +262,14 @@ async fn the_records_say_what_each_shift_answered_and_how_it_ended() {
     assert_eq!(refused.wakes.len(), 1);
     assert_eq!(refused.wakes[0].key.as_deref(), Some("t-1"));
 
+    let wakes = rt.wakes("support-1", 10).await.unwrap();
+    assert_eq!(wakes.len(), 3, "every wake, newest first");
+    assert_eq!(wakes[0].source, "mail");
+    assert_eq!(wakes[0].shift.as_deref(), Some(done.key.as_str()));
+    assert_eq!(wakes[2].key.as_deref(), Some("t-1"));
+    assert_eq!(wakes[2].shift.as_deref(), Some(refused.key.as_str()));
+    assert_eq!(rt.wakes("support-1", 1).await.unwrap().len(), 1);
+
     let one = rt.shift(&done.key).await.unwrap().unwrap();
     assert_eq!(one.wakes.len(), 2);
     assert!(rt.shift("no-such-shift").await.unwrap().is_none());
