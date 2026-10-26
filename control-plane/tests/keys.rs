@@ -252,6 +252,10 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
 
     let app_url = url.replacen("postgres:postgres@", &format!("{role}:app@"), 1);
     let mut app = connect(&app_url).await;
+    // What the server writes as a run starts, it may.
+    app.batch_execute("UPDATE agent_runtime.runs SET prompt = prompt WHERE false")
+        .await
+        .expect("the server role writes a run's prompt");
     for sql in [
         "DELETE FROM agent_runtime.api_keys",
         "UPDATE agent_runtime.audit_events SET action = 'x'",
