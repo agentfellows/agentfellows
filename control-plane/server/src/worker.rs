@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use runtime::{connectors, escalations, events, memory, proposals, sessions};
 
-use crate::Api;
+use crate::{Api, Counters};
 
 /// Runs taken at once.
 const BATCH: i64 = 8;
@@ -82,6 +82,8 @@ pub async fn run_worker(api: Api, every: Duration) {
         // The application's event webhook: one batch per due endpoint.
         if let Err(e) = events::deliver_due(&api.pool, &api.http).await {
             eprintln!("fella-server: worker: delivering events: {e}");
+        } else {
+            Counters::beat(&api.counters.events_beat);
         }
         if let Err(e) = connectors::revoke_ended(&api.pool).await {
             eprintln!("fella-server: worker: revoking ended runs' grants: {e}");
@@ -92,7 +94,10 @@ pub async fn run_worker(api: Api, every: Duration) {
             && let Err(e) = escalations::check(&api.pool, chrono::Utc::now()).await
         {
             eprintln!("fella-server: worker: escalations: {e}");
+        } else if cycle.is_multiple_of(ESCALATION_CYCLES) {
+            Counters::beat(&api.counters.escalations_beat);
         }
+        Counters::beat(&api.counters.run_worker_beat);
         tokio::time::sleep(every).await;
     }
 }

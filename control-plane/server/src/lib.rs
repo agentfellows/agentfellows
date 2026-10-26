@@ -17,7 +17,7 @@
 //! with that id, so one request can be followed through the log.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Instant;
 
 use axum::extract::{FromRequestParts, Path, Query, Request, State};
@@ -96,7 +96,8 @@ pub struct Api {
     /// worker runs, when the feed asks every second.
     pub notices_sent: Option<tokio::sync::watch::Receiver<i64>>,
     /// agent-shift's runtime, which keeps the schedules; `None` before its
-    /// worker runs, when schedules cannot be set.
+    /// worker runs, when schedules cannot be set and shifts and
+    /// wakes cannot be listed.
     pub wakes: Option<runtime::wakes::Runtime>,
 }
 
@@ -113,6 +114,19 @@ pub struct Counters {
     /// Runs asked for, and of them those a hold refused.
     pub runs_requested: AtomicU64,
     pub runs_refused: AtomicU64,
+    /// When each worker last finished a turn, in seconds since the Unix
+    /// epoch; 0 until it has, which is how `/v1/health/parts` tells a
+    /// worker that was never started from one that stopped.
+    pub run_worker_beat: AtomicI64,
+    pub events_beat: AtomicI64,
+    pub escalations_beat: AtomicI64,
+}
+
+impl Counters {
+    /// Notes that a worker has just finished a turn.
+    pub fn beat(which: &AtomicI64) {
+        which.store(chrono::Utc::now().timestamp(), Ordering::Relaxed);
+    }
 }
 
 impl Api {
@@ -163,6 +177,7 @@ pub fn pool(url: &str) -> Result<Pool, String> {
 pub fn router(api: Api) -> Router {
     Router::new()
         .route("/v1/health", get(health))
+        .route("/v1/health/parts", get(health_parts))
         .route("/v1/openapi.json", get(openapi))
         .route("/v1/metrics", get(metrics))
         .route("/v1/project", get(project))
@@ -170,6 +185,8 @@ pub fn router(api: Api) -> Router {
         .route("/v1/keys/{id}", delete(revoke_key))
         .route("/v1/audit", get(list_audit))
         .route("/v1/audit/verify", get(verify_audit))
+        .route("/v1/audit/areas", get(audit_areas))
+        .route("/v1/audit/events", post(record_events))
         .route("/v1/people", get(list_people).post(invite_person))
         .route("/v1/passkeys/register/start", post(start_registration))
         .route("/v1/passkeys/register/finish", post(finish_registration))
@@ -203,6 +220,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}", get(get_run))
         .route("/v1/runs/{id}/stop", post(stop_run))
         .route("/v1/runs/{id}/memory", get(run_memory))
+        .route("/v1/runs/{id}/prompt", get(run_prompt))
         .route("/v1/runs/{id}/events", get(run_events))
         .route("/v1/runs/{id}/output", get(run_output))
         .route("/v1/imports/runs", post(import_run))
@@ -211,7 +229,8 @@ pub fn router(api: Api) -> Router {
         .route("/v1/holds/{id}", delete(clear_hold))
         .route("/v1/budgets", get(list_budgets).put(set_budget))
         .route("/v1/budgets/{id}", delete(remove_budget))
-        .route("/v1/wakes", post(wake_agent))
+        .route("/v1/wakes", get(list_wakes).post(wake_agent))
+        .route("/v1/shifts", get(list_shifts))
         .route(
             "/v1/wake-settings",
             get(get_wake_settings).put(set_wake_settings),
@@ -672,6 +691,87 @@ async fn health() -> Json<Value> {
     Json(json!({ "ok": true }))
 }
 
+/// One part of the server, as `/v1/health/parts` shows it.
+fn part(name: &str, status: &str, detail: impl Into<String>) -> Value {
+    json!({ "name": name, "status": status, "detail": detail.into() })
+}
+
+/// A worker that notes when it finishes a turn: running if it did within
+/// `fresh` seconds, down if it did before but not lately, not set up if
+/// it never has.
+fn worker_part(name: &str, beat: &AtomicI64, fresh: i64, what: &str) -> Value {
+    let at = beat.load(Ordering::Relaxed);
+    if at == 0 {
+        return part(name, "not set up", format!("{what}: it has not run"));
+    }
+    let ago = (chrono::Utc::now().timestamp() - at).max(0);
+    if ago <= fresh {
+        part(name, "ok", format!("{what}: last ran {ago}s ago"))
+    } else {
+        part(name, "down", format!("{what}: last ran {ago}s ago"))
+    }
+}
+
+/// The server's parts, each well or not: the database, the broker, and
+/// the workers that run inside the server (RFC 0008). `/v1/health` stays
+/// the cheap answer for a probe.
+async fn health_parts(State(api): State<Api>, _caller: Caller) -> Answer {
+    let database = match api.pool.get().await {
+        Ok(conn) => match conn.query_one("SELECT 1", &[]).await {
+            Ok(_) => part("database", "ok", "answering"),
+            Err(e) => part("database", "down", e.to_string()),
+        },
+        Err(e) => part("database", "down", e.to_string()),
+    };
+    let broker = match api.broker.status().await {
+        Ok(s) if s.status == "ok" => part("broker", "ok", s.describe),
+        Ok(s) => part("broker", "down", s.detail),
+        Err(why) => part("broker", "down", why),
+    };
+    let shifts = match api.wakes {
+        Some(_) => part(
+            "agent-shift",
+            "ok",
+            "the worker that turns wakes into shifts",
+        ),
+        None => part("agent-shift", "not set up", "wakes are not running"),
+    };
+    let herald = match &api.notices_sent {
+        Some(sent) if sent.has_changed().is_ok() => {
+            part("agent-herald", "ok", "the worker that routes notices")
+        }
+        Some(_) => part("agent-herald", "down", "the notices worker has stopped"),
+        None => part("agent-herald", "not set up", "notices are not running"),
+    };
+    let c = &api.counters;
+    let parts = vec![
+        database,
+        broker,
+        shifts,
+        herald,
+        worker_part(
+            "run-worker",
+            &c.run_worker_beat,
+            30,
+            "starts and follows runs",
+        ),
+        worker_part(
+            "event-webhook",
+            &c.events_beat,
+            30,
+            "sends the audit chain to the application",
+        ),
+        // Every 30 cycles of the worker, so about every 30 seconds.
+        worker_part(
+            "escalation-check",
+            &c.escalations_beat,
+            300,
+            "steps stuck work through its policy",
+        ),
+    ];
+    Ok(Json(json!({ "parts": parts })).into_response())
+}
+
 async fn openapi() -> Response {
     (
         [(axum::http::header::CONTENT_TYPE, "application/json")],
@@ -736,20 +836,45 @@ async fn revoke_key(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
 }
 
 #[derive(Deserialize)]
-struct Page {
+struct AuditQuery {
     before: Option<i64>,
     limit: Option<i64>,
+    /// Words, separated by spaces: each must be in the event's action,
+    /// actor, target or data, in any case.
+    q: Option<String>,
+    /// The part of the action before its dot.
+    area: Option<String>,
+    /// The kind of the actor in the chain, such as `key` or `person`.
+    actor: Option<String>,
+    /// Only events from the last this many days.
+    days: Option<i64>,
 }
 
-async fn list_audit(State(api): State<Api>, caller: Caller, Query(page): Query<Page>) -> Answer {
+async fn list_audit(State(api): State<Api>, caller: Caller, Query(q): Query<AuditQuery>) -> Answer {
     caller.needs("audit:read")?;
-    let limit = page.limit.unwrap_or(50).clamp(1, 200);
+    let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    let words: Vec<&str> = q.q.as_deref().unwrap_or("").split_whitespace().collect();
+    if words.len() > 10 {
+        return Err(Error::Invalid("a search has at most 10 words".into()).into());
+    }
+    let since = match q.days {
+        None => None,
+        Some(d) if (1..=3650).contains(&d) => Some(chrono::Utc::now() - chrono::Duration::days(d)),
+        Some(_) => return Err(Error::Invalid("days is 1 to 3650".into()).into()),
+    };
+    let filter = audit::Filter {
+        words: words.iter().map(|w| vec![w.to_string()]).collect(),
+        area: q.area.filter(|a| !a.is_empty()),
+        actor_kind: q.actor.filter(|a| !a.is_empty()),
+        since,
+    };
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let events = audit::list(
+    let events = audit::search(
         &**conn,
         caller.project_id(),
-        page.before.unwrap_or(0),
+        q.before.unwrap_or(0),
         limit,
+        &filter,
     )
     .await?;
     let events: Vec<Value> = events.iter().map(events::to_json).collect();
@@ -760,6 +885,57 @@ async fn list_audit(State(api): State<Api>, caller: Caller, Query(page): Query<P
         None
     };
     Ok(Json(json!({ "events": events, "before": next })).into_response())
+}
+
+/// The areas of the project's actions with how many events each has.
+async fn audit_areas(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("audit:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let areas: Vec<Value> = audit::areas(&**conn, caller.project_id())
+        .await?
+        .into_iter()
+        .map(|(area, events)| json!({ "area": area, "events": events }))
+        .collect();
+    Ok(Json(json!({ "areas": areas })).into_response())
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecordEvents {
+    events: Vec<runtime::app_events::NewEvent>,
+}
+
+/// Records an application's own events in the project's chain, in order
+/// and in one transaction. The chain shows the calling key as the actor;
+/// the actor the application names is in each event's data as `by`
+/// (RFC 0008).
+async fn record_events(
+    State(api): State<Api>,
+    caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
+    Json(req): Json<RecordEvents>,
+) -> Answer {
+    caller.needs("audit:write")?;
+    let once = Once::new(&headers, "POST", &uri, &req);
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
+    let recorded =
+        runtime::app_events::record(&tx, &caller.actor(), caller.project_id(), &req.events).await?;
+    let events: Vec<Value> = recorded.iter().map(events::to_json).collect();
+    let answer = once
+        .keep(
+            &tx,
+            caller.project_id(),
+            StatusCode::CREATED,
+            &json!({ "events": events }),
+        )
+        .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(answer)
 }
 
 async fn verify_audit(State(api): State<Api>, caller: Caller) -> Answer {
@@ -2089,6 +2265,48 @@ async fn wake_agent(
     Ok((StatusCode::ACCEPTED, Json(json!({ "woken": new }))).into_response())
 }
 
+#[derive(Deserialize)]
+struct WakesQuery {
+    agent_id: Option<String>,
+    limit: Option<i64>,
+}
+
+/// The project's latest shifts, newest first (RFC 0008).
+async fn list_shifts(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<WakesQuery>,
+) -> Answer {
+    caller.needs("runs:read")?;
+    let rt = shift_runtime(&api)?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = runtime::wakes::shifts(
+        &**conn,
+        rt,
+        caller.project_id(),
+        q.agent_id.as_deref(),
+        q.limit.unwrap_or(20),
+    )
+    .await?;
+    Ok(Json(json!({ "shifts": list })).into_response())
+}
+
+/// The project's latest wakes, newest first (RFC 0008).
+async fn list_wakes(State(api): State<Api>, caller: Caller, Query(q): Query<WakesQuery>) -> Answer {
+    caller.needs("runs:read")?;
+    let rt = shift_runtime(&api)?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = runtime::wakes::wakes(
+        &**conn,
+        rt,
+        caller.project_id(),
+        q.agent_id.as_deref(),
+        q.limit.unwrap_or(20),
+    )
+    .await?;
+    Ok(Json(json!({ "wakes": list })).into_response())
+}
+
 // Escalations: stuck work, stepped through the project's policy to the
 // agents and people who can move it (RFC 0004).
 
@@ -2247,6 +2465,18 @@ async fn run_memory(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
     }
 }
 
+/// The prompt a run's session was started with, exactly as it was given.
+async fn run_prompt(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("runs:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    match runs::prompt(&**conn, caller.project_id(), &id).await? {
+        Some(prompt) => Ok(Json(json!({ "prompt": prompt })).into_response()),
+        None => Err(
+            Error::NotFound("a prompt for this run: it has not started a session".into()).into(),
+        ),
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct MemorySettings {
@@ -2318,7 +2548,7 @@ fn shift_runtime(api: &Api) -> Result<&runtime::wakes::Runtime, ApiError> {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "internal",
-            "the server's wakes are not running, so schedules cannot be set",
+            "the server's wakes are not running",
         )
     })
 }
