@@ -886,6 +886,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/proposals/{id}/decide": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Decide a proposal with a person's session
+     * @description Needs a person's session, a passkey's or a device's (RFC 0010); an API key is refused. Only for a tool whose `decide_with` is `session` (RFC 0011): a tool that decides with a passkey is refused with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
+     */
+    post: operations["decideProposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/proposals/{id}/decide/start": {
     parameters: {
       query?: never;
@@ -1906,6 +1926,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/tools/{name}/decide-with": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Have a tool's proposals decided with a passkey
+     * @description Needs the scope `agents:write`, or a person's session. Only `passkey` is taken: it asks more, so it needs no ceremony. Lowering a tool to `session` is refused with 403 `passkey`; it takes `/decide-with/start` and `/finish`. Recorded as `tool.decide_with_set` with `from` and `to` when it changes.
+     */
+    put: operations["requirePasskey"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/tools/{name}/decide-with/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start setting how a tool is decided, with a passkey
+     * @description Needs a person's passkey session: never a device's session or an API key. The person's grade, if they have one, must be able to decide the tool. Starts a passkey assertion for this tool and this value; send the browser's answer to `/finish` within five minutes.
+     */
+    post: operations["startDecideWith"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/tools/{name}/decide-with/finish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Set how a tool is decided with the person's passkey
+     * @description Needs the same person's passkey session and their passkey's assertion from `/start` for the same tool and value. Recorded as `tool.decide_with_set` by the person, with `from` and `to`. A tool added to the catalog decides with a passkey, and replacing it keeps what it was.
+     */
+    post: operations["finishDecideWith"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/passkeys/add/start": {
     parameters: {
       query?: never;
@@ -2000,6 +2080,46 @@ export interface paths {
     get: operations["listPasskeys"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/confirm/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start confirming the application's own words with a passkey
+     * @description Needs the scope `proposals:read`, or a person's session (RFC 0011). Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's answer to `/finish` within five minutes.
+     */
+    post: operations["startConfirm"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/confirm/finish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm the application's own words with the person's passkey
+     * @description Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the answer.
+     */
+    post: operations["finishConfirm"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2237,6 +2357,13 @@ export interface components {
         [key: string]: unknown;
       };
     };
+    Confirmed: {
+      /** Format: uuid */
+      person_id: string;
+      what: string;
+      /** Format: date-time */
+      confirmed_at: string;
+    };
     GradeInput: {
       slug: string;
       name: string;
@@ -2362,10 +2489,15 @@ export interface components {
       };
       /** @description A webhook tool's address, which the gateway calls signed; only a webhook tool has one. */
       url?: string;
-      /** @description A call waits as a proposal until a person approves it with their passkey. */
+      /** @description A call waits as a proposal until a person approves it, with their passkey unless `decide_with` is `session`. */
       needs_approval?: boolean;
       /** @description How long a proposal waits before it expires; 48 when not given. */
       approval_hours?: number;
+      /**
+       * @description How its proposals are decided (RFC 0011): `passkey`, the default, or `session`, by any of the person's sessions, a device's included. Answered, and ignored when sent: only a person changes it, at `/v1/tools/{name}/decide-with`.
+       * @enum {string}
+       */
+      readonly decide_with?: "passkey" | "session";
     };
     Profile: {
       /**
@@ -4751,6 +4883,39 @@ export interface operations {
       404: components["responses"]["NotFound"];
     };
   };
+  decideProposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          decision: "approve" | "decline";
+        };
+      };
+    };
+    responses: {
+      /** @description The proposal as it then is. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Proposal"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
   startDecision: {
     parameters: {
       query?: never;
@@ -6816,6 +6981,110 @@ export interface operations {
       404: components["responses"]["NotFound"];
     };
   };
+  requirePasskey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          decide_with: "passkey" | "session";
+        };
+      };
+    };
+    responses: {
+      /** @description The tool. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Tool"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  startDecideWith: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          decide_with: "passkey" | "session";
+        };
+      };
+    };
+    responses: {
+      /** @description The ceremony and the browser's options. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ceremony"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  finishDecideWith: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          ceremony: string;
+          /** @description The browser's PublicKeyCredential, as JSON. */
+          credential: {
+            [key: string]: unknown;
+          };
+          /** @enum {string} */
+          decide_with: "passkey" | "session";
+        };
+      };
+    };
+    responses: {
+      /** @description The tool. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Tool"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
   startAddingPasskey: {
     parameters: {
       query?: never;
@@ -6956,6 +7225,73 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+    };
+  };
+  startConfirm: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: uuid */
+          person_id?: string;
+          what: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The ceremony and the browser's options. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ceremony"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  finishConfirm: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          ceremony: string;
+          /** @description The browser's PublicKeyCredential, as JSON. */
+          credential: {
+            [key: string]: unknown;
+          };
+          what: string;
+        };
+      };
+    };
+    responses: {
+      /** @description What was confirmed. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Confirmed"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
   listAuditAreas: {
