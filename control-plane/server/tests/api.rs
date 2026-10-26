@@ -188,7 +188,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 131);
+    assert_eq!(operations, 137);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2102,6 +2102,343 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
     }
 }
 
+/// Has the passkey on `device` answer a ceremony started at `start` with
+/// `body`, sent with `token`: the finishing request's body, with `extra`
+/// added.
+async fn passkey_answer(
+    addr: &str,
+    token: &str,
+    start: &str,
+    body: Value,
+    device: &mut webauthn_authenticator_rs::WebauthnAuthenticator<
+        webauthn_authenticator_rs::softpasskey::SoftPasskey,
+    >,
+) -> Value {
+    let started = http()
+        .post(format!("{addr}{start}"))
+        .bearer_auth(token)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(started.status(), StatusCode::OK, "{start}");
+    let started: Value = started.json().await.unwrap();
+    let options = serde_json::from_value(started["options"].clone()).unwrap();
+    let assertion = device
+        .do_authentication(url::Url::parse(ORIGIN).unwrap(), options)
+        .unwrap();
+    let mut answer = body;
+    answer["ceremony"] = started["ceremony"].clone();
+    answer["credential"] = serde_json::to_value(assertion).unwrap();
+    answer.as_object_mut().unwrap().remove("person_id");
+    answer
+}
+
+/// RFC 0011's exit: a tool lowered to `session` by its person's passkey
+/// has its next proposal approved by that person's device session and
+/// done; a `passkey` tool's proposal is refused at `decide`; the key is
+/// refused lowering a tool, and its catalog update leaves a lowered tool
+/// lowered; a confirm ceremony answers the words it signed and is in the
+/// chain.
+#[tokio::test]
+async fn a_tool_decided_with_a_session_is_approved_from_a_device() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, done) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    let publish =
+        json!({ "name": "posts.publish", "kind": "webhook", "url": app, "needs_approval": true });
+    let added: Value = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(&key)
+        .json(&publish)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        added["decide_with"], "passkey",
+        "a tool starts with a passkey"
+    );
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "instructions": "Publish posts.", "profile_id": profile, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0, "tools": ["posts.publish"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    let mut passkey = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let ada = person_with_passkey(&addr, &key, "Ada", &mut passkey).await;
+    let session = sign_in(&addr, &ada, &mut passkey).await;
+    let issued: Value = http()
+        .post(format!("{addr}/v1/sessions"))
+        .bearer_auth(&session)
+        .json(&json!({ "name": "Menu bar app" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let device = issued["token"].as_str().unwrap().to_string();
+
+    let run = ask_run(&addr, &key, &agent, "hang around").await;
+    let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+    let aw_session = started["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&aw_session)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let propose = |text: &'static str| {
+        let (url, token, aw_session) = (url.clone(), token.clone(), aw_session.clone());
+        async move {
+            let (_, proposed) = mcp(
+                &url,
+                &token,
+                &aw_session,
+                "tools/call",
+                json!({ "name": "posts.publish", "arguments": { "text": text } }),
+            )
+            .await;
+            proposed["result"]["structuredContent"]["proposal_id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let post = |path: String, token: String, body: Value| {
+        let request = http()
+            .post(format!("{addr}{path}"))
+            .bearer_auth(token)
+            .json(&body)
+            .send();
+        async move { request.await.unwrap() }
+    };
+
+    // While the tool decides with a passkey, a session cannot decide.
+    let first = propose("Launch day").await;
+    let refused = post(
+        format!("/v1/proposals/{first}/decide"),
+        device.clone(),
+        json!({ "decision": "approve" }),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let why: Value = refused.json().await.unwrap();
+    assert_eq!(why["error"]["code"], "passkey", "{why}");
+
+    // Neither the key nor a device may lower it.
+    let lower = json!({ "decide_with": "session" });
+    let by_key = http()
+        .put(format!("{addr}/v1/tools/posts.publish/decide-with"))
+        .bearer_auth(&key)
+        .json(&lower)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_key.status(), StatusCode::FORBIDDEN);
+    for token in [&key, &device] {
+        let r = post(
+            "/v1/tools/posts.publish/decide-with/start".into(),
+            token.to_string(),
+            lower.clone(),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    }
+
+    // The person's passkey lowers it, signing that value alone.
+    let answer = passkey_answer(
+        &addr,
+        &session,
+        "/v1/tools/posts.publish/decide-with/start",
+        lower.clone(),
+        &mut passkey,
+    )
+    .await;
+    let mut switched = answer.clone();
+    switched["decide_with"] = json!("passkey");
+    let r = post(
+        "/v1/tools/posts.publish/decide-with/finish".into(),
+        session.clone(),
+        switched,
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "signed for session");
+    let answer = passkey_answer(
+        &addr,
+        &session,
+        "/v1/tools/posts.publish/decide-with/start",
+        lower.clone(),
+        &mut passkey,
+    )
+    .await;
+    let lowered = post(
+        "/v1/tools/posts.publish/decide-with/finish".into(),
+        session.clone(),
+        answer,
+    )
+    .await;
+    assert_eq!(lowered.status(), StatusCode::OK);
+    assert_eq!(
+        lowered.json::<Value>().await.unwrap()["decide_with"],
+        "session"
+    );
+
+    // The application puts its catalog on the server again: still lowered.
+    let replaced: Value = http()
+        .put(format!("{addr}/v1/tools/posts.publish"))
+        .bearer_auth(&key)
+        .json(&publish)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(replaced["decide_with"], "session", "{replaced}");
+
+    // The key still cannot decide; the device can, and the post is done.
+    let r = post(
+        format!("/v1/proposals/{first}/decide"),
+        key.clone(),
+        json!({ "decision": "approve" }),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    let decided = post(
+        format!("/v1/proposals/{first}/decide"),
+        device.clone(),
+        json!({ "decision": "approve" }),
+    )
+    .await;
+    assert_eq!(decided.status(), StatusCode::OK);
+    let decided: Value = decided.json().await.unwrap();
+    assert_eq!(decided["status"], "approved", "{decided}");
+    assert_eq!(
+        decided["decided_by"],
+        json!({ "kind": "person", "id": ada })
+    );
+    assert_eq!(decided["result"]["draft"], "Draft: Launch day");
+    assert_eq!(done.load(Ordering::Relaxed), 1);
+
+    // Raised again by the key, it needs the passkey once more.
+    let raised: Value = http()
+        .put(format!("{addr}/v1/tools/posts.publish/decide-with"))
+        .bearer_auth(&key)
+        .json(&json!({ "decide_with": "passkey" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(raised["decide_with"], "passkey");
+    let second = propose("Day two").await;
+    let r = post(
+        format!("/v1/proposals/{second}/decide"),
+        session.clone(),
+        json!({ "decision": "decline" }),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+
+    // The confirm ceremony signs the application's own words, and only
+    // those.
+    let what = "Hire Rosa as a writer";
+    let r = post(
+        "/v1/confirm/start".into(),
+        key.clone(),
+        json!({ "person_id": ada, "what": "x".repeat(201) }),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let answer = passkey_answer(
+        &addr,
+        &key,
+        "/v1/confirm/start",
+        json!({ "person_id": ada, "what": what }),
+        &mut passkey,
+    )
+    .await;
+    let mut other = answer.clone();
+    other["what"] = json!("Hire Rosa as a lead");
+    let r = post("/v1/confirm/finish".into(), key.clone(), other).await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let answer = passkey_answer(
+        &addr,
+        &key,
+        "/v1/confirm/start",
+        json!({ "person_id": ada, "what": what }),
+        &mut passkey,
+    )
+    .await;
+    let confirmed = post("/v1/confirm/finish".into(), key.clone(), answer).await;
+    assert_eq!(confirmed.status(), StatusCode::OK);
+    let confirmed: Value = confirmed.json().await.unwrap();
+    assert_eq!(
+        (&confirmed["person_id"], &confirmed["what"]),
+        (&json!(ada), &json!(what))
+    );
+
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let events = audit["events"].as_array().unwrap();
+    let find = |action: &str| -> Vec<Value> {
+        events
+            .iter()
+            .filter(|e| e["action"] == action)
+            .map(data_of)
+            .collect()
+    };
+    assert_eq!(find("proposal.approved")[0]["with"], "device");
+    let set = find("tool.decide_with_set");
+    assert!(
+        set.contains(&json!({ "tool": "posts.publish", "from": "passkey", "to": "session" })),
+        "{set:?}"
+    );
+    assert!(
+        set.contains(&json!({ "tool": "posts.publish", "from": "session", "to": "passkey" })),
+        "{set:?}"
+    );
+    assert_eq!(find("person.confirmed"), vec![json!({ "what": what })]);
+}
+
 /// Brave Search as the broker reaches it: one result for a search sent
 /// with the right key, 401 otherwise. Answers its address and how many
 /// searches it answered.
@@ -2144,6 +2481,17 @@ async fn signed_in_person(addr: &str, key: &str, name: &str) -> String {
     use webauthn_authenticator_rs::softpasskey::SoftPasskey;
     let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
     let person = person_with_passkey(addr, key, name, &mut device).await;
+    sign_in(addr, &person, &mut device).await
+}
+
+/// Signs `person` in with the passkey on `device`: their passkey session.
+async fn sign_in(
+    addr: &str,
+    person: &str,
+    device: &mut webauthn_authenticator_rs::WebauthnAuthenticator<
+        webauthn_authenticator_rs::softpasskey::SoftPasskey,
+    >,
+) -> String {
     let started: Value = http()
         .post(format!("{addr}/v1/passkeys/sign-in/start"))
         .json(&json!({ "person_id": person }))

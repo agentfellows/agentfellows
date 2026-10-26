@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 22;
+pub const SCHEMA_VERSION: i32 = 23;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22,
+    V22, V23,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -666,6 +666,15 @@ CREATE INDEX IF NOT EXISTS sessions_person ON agent_runtime.sessions (person_id)
     WHERE ended_at IS NULL;
 "#;
 
+/// Version 23: how a tool's proposals are decided (RFC 0011): with the
+/// person's passkey, as every one was before, or with any of their
+/// sessions.
+const V23: &str = r#"
+ALTER TABLE agent_runtime.tools
+    ADD COLUMN IF NOT EXISTS decide_with text NOT NULL DEFAULT 'passkey'
+        CHECK (decide_with IN ('passkey', 'session'));
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -850,6 +859,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};
          GRANT UPDATE (description, outside, input_schema, url, needs_approval, approval_hours)
              ON agent_runtime.tools TO {role};
+         GRANT UPDATE (decide_with) ON agent_runtime.tools TO {role};
          GRANT INSERT ON agent_runtime.recovery_codes TO {role};
          GRANT UPDATE (used_at) ON agent_runtime.recovery_codes TO {role};"
     )

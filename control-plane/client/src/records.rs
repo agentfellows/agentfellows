@@ -108,6 +108,16 @@ words! {
 }
 
 words! {
+    /// How a tool's proposals are decided (RFC 0011).
+    DecideWith {
+        /// The person's passkey signs each decision.
+        Passkey,
+        /// Any of the person's sessions decides, a device's included.
+        Session,
+    }
+}
+
+words! {
     /// A budget's period, in UTC; a week starts on Monday.
     Period { Day, Week, Month }
 }
@@ -405,6 +415,14 @@ pub struct Ceremony {
     pub options: Value,
 }
 
+/// What a person confirmed with their passkey (RFC 0011).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Confirmed {
+    pub person_id: String,
+    pub what: String,
+    pub confirmed_at: DateTime<Utc>,
+}
+
 /// A person signed in, with their session, `fs_...`, shown only now.
 #[derive(Clone, Debug, Deserialize)]
 pub struct SignedIn {
@@ -597,6 +615,11 @@ pub struct Tool {
     /// How long a proposal of it waits; 0 sends the server's default.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub approval_hours: i64,
+    /// How its proposals are decided, as the server answers it; never
+    /// sent, as only a person changes it
+    /// ([`Client::start_decide_with`](crate::Client::start_decide_with)).
+    #[serde(default, skip_serializing)]
+    pub decide_with: Option<DecideWith>,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -628,6 +651,7 @@ impl Tool {
             url: String::new(),
             needs_approval: false,
             approval_hours: 0,
+            decide_with: None,
         }
     }
 

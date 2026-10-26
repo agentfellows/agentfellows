@@ -1,5 +1,6 @@
 //! The passkey ceremonies: a person registers a passkey with their invite,
-//! signs in with it, and decides proposals with it. Each ceremony has two steps: the server gives the
+//! signs in with it, decides proposals with it, sets how a tool is
+//! decided, and confirms what an application asks. Each ceremony has two steps: the server gives the
 //! browser a challenge, and checks the browser's answer. Between them the
 //! server keeps the ceremony's state in memory for five minutes, under a
 //! random id the browser sends back. A server restarted between the steps
@@ -29,7 +30,19 @@ const CEREMONY: Duration = Duration::from_secs(5 * 60);
 #[derive(Clone, Debug, PartialEq)]
 pub enum Purpose {
     SignIn,
-    Decide { proposal_id: String, approve: bool },
+    Decide {
+        proposal_id: String,
+        approve: bool,
+    },
+    /// Setting how a tool's proposals are decided (RFC 0011).
+    DecideWith {
+        tool: String,
+        decide_with: String,
+    },
+    /// Confirming the application's own words (RFC 0011).
+    Confirm {
+        what: String,
+    },
 }
 
 /// A ceremony between its two steps.

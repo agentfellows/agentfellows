@@ -2681,6 +2681,74 @@
         }
       }
     },
+    "/v1/proposals/{id}/decide": {
+      "post": {
+        "tags": [
+          "proposals"
+        ],
+        "operationId": "decideProposal",
+        "summary": "Decide a proposal with a person's session",
+        "description": "Needs a person's session, a passkey's or a device's (RFC 0010); an API key is refused. Only for a tool whose `decide_with` is `session` (RFC 0011): a tool that decides with a passkey is refused with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "decline"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The proposal as it then is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/v1/proposals/{id}/decide/start": {
       "post": {
         "tags": [
@@ -6292,6 +6360,217 @@
         }
       }
     },
+    "/v1/tools/{name}/decide-with": {
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "requirePasskey",
+        "summary": "Have a tool's proposals decided with a passkey",
+        "description": "Needs the scope `agents:write`, or a person's session. Only `passkey` is taken: it asks more, so it needs no ceremony. Lowering a tool to `session` is refused with 403 `passkey`; it takes `/decide-with/start` and `/finish`. Recorded as `tool.decide_with_set` with `from` and `to` when it changes.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decide_with"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "decide_with": {
+                    "type": "string",
+                    "enum": [
+                      "passkey",
+                      "session"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tool.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tool"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/tools/{name}/decide-with/start": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "startDecideWith",
+        "summary": "Start setting how a tool is decided, with a passkey",
+        "description": "Needs a person's passkey session: never a device's session or an API key. The person's grade, if they have one, must be able to decide the tool. Starts a passkey assertion for this tool and this value; send the browser's answer to `/finish` within five minutes.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decide_with"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "decide_with": {
+                    "type": "string",
+                    "enum": [
+                      "passkey",
+                      "session"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The ceremony and the browser's options.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ceremony"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/tools/{name}/decide-with/finish": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "finishDecideWith",
+        "summary": "Set how a tool is decided with the person's passkey",
+        "description": "Needs the same person's passkey session and their passkey's assertion from `/start` for the same tool and value. Recorded as `tool.decide_with_set` by the person, with `from` and `to`. A tool added to the catalog decides with a passkey, and replacing it keeps what it was.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ceremony",
+                  "credential",
+                  "decide_with"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ceremony": {
+                    "type": "string"
+                  },
+                  "credential": {
+                    "type": "object",
+                    "description": "The browser's PublicKeyCredential, as JSON.",
+                    "additionalProperties": true
+                  },
+                  "decide_with": {
+                    "type": "string",
+                    "enum": [
+                      "passkey",
+                      "session"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tool.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tool"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/v1/passkeys/add/start": {
       "post": {
         "tags": [
@@ -6528,6 +6807,130 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/confirm/start": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "startConfirm",
+        "summary": "Start confirming the application's own words with a passkey",
+        "description": "Needs the scope `proposals:read`, or a person's session (RFC 0011). Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's answer to `/finish` within five minutes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "what"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "person_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "what": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The ceremony and the browser's options.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ceremony"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/confirm/finish": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "finishConfirm",
+        "summary": "Confirm the application's own words with the person's passkey",
+        "description": "Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the answer.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ceremony",
+                  "credential",
+                  "what"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ceremony": {
+                    "type": "string"
+                  },
+                  "credential": {
+                    "type": "object",
+                    "description": "The browser's PublicKeyCredential, as JSON.",
+                    "additionalProperties": true
+                  },
+                  "what": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was confirmed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Confirmed"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -7192,6 +7595,28 @@
           }
         }
       },
+      "Confirmed": {
+        "type": "object",
+        "required": [
+          "person_id",
+          "what",
+          "confirmed_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "what": {
+            "type": "string"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "GradeInput": {
         "type": "object",
         "required": [
@@ -7596,13 +8021,22 @@
           },
           "needs_approval": {
             "type": "boolean",
-            "description": "A call waits as a proposal until a person approves it with their passkey."
+            "description": "A call waits as a proposal until a person approves it, with their passkey unless `decide_with` is `session`."
           },
           "approval_hours": {
             "type": "integer",
             "minimum": 1,
             "maximum": 720,
             "description": "How long a proposal waits before it expires; 48 when not given."
+          },
+          "decide_with": {
+            "type": "string",
+            "enum": [
+              "passkey",
+              "session"
+            ],
+            "readOnly": true,
+            "description": "How its proposals are decided (RFC 0011): `passkey`, the default, or `session`, by any of the person's sessions, a device's included. Answered, and ignored when sent: only a person changes it, at `/v1/tools/{name}/decide-with`."
           }
         }
       },
