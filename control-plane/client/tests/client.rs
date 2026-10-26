@@ -617,6 +617,36 @@ async fn every_method_reads_its_answer() {
         connections[2].settings[0].value.as_deref(),
         Some("ada.bsky.social")
     );
+    // What an application may call is a person's to allow.
+    assert_eq!(
+        code(fella.set_application_actions("web", &["web.fetch"]).await),
+        "forbidden"
+    );
+    assert_eq!(
+        as_rosa
+            .set_application_actions("web", &["web.fetch"])
+            .await
+            .unwrap(),
+        ["web.fetch"]
+    );
+    assert_eq!(
+        code(fella.call_connection("web", "web.search", &json!({})).await),
+        "forbidden",
+        "not on the list"
+    );
+    assert_eq!(
+        code(
+            fella
+                .call_connection("web", "web.fetch", &json!({ "url": "http://127.0.0.1:9/" }))
+                .await
+        ),
+        "broker",
+        "allowed, so it reaches the broker, which is not running"
+    );
+    assert_eq!(
+        fella.connections().await.unwrap().connections[0].application_actions,
+        ["web.fetch"]
+    );
     for result in [
         as_rosa
             .put_connection_secret("founder_bluesky", "bluesky_app_password", "pw")

@@ -1522,6 +1522,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/connections/{name}/application-actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Allow applications to call some of a connection's actions
+     * @description A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, cannot be listed: an application proposes it as an agent does. Recorded as `connection.application_actions_set`, with the list.
+     */
+    put: operations["setApplicationActions"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/connections/{name}/calls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Call a connection's action as the application
+     * @description Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and never one that needs approval. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or answer, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits.
+     */
+    post: operations["callConnection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/memory/settings": {
     parameters: {
       query?: never;
@@ -2029,7 +2069,15 @@ export interface components {
     Error: {
       error: {
         /** @enum {string} */
-        code: "invalid" | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "internal";
+        code:
+          | "invalid"
+          | "unauthenticated"
+          | "forbidden"
+          | "not_found"
+          | "conflict"
+          | "internal"
+          | "limit"
+          | "broker";
         message: string;
       };
     };
@@ -2060,6 +2108,7 @@ export interface components {
       | "escalations:read"
       | "escalations:write"
       | "connectors:write"
+      | "connectors:call"
       | "memory:read"
       | "memory:write"
       | "events:read"
@@ -3047,6 +3096,8 @@ export interface components {
         default: string | null;
         value: string | null;
       }[];
+      /** @description The actions applications may call with their keys, set by a person; none at first. */
+      application_actions: string[];
     };
   };
   responses: {
@@ -5947,6 +5998,97 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  setApplicationActions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection, such as github. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          actions: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description The list now, sorted. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            actions: string[];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  callConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection, such as github. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The manifest's name, such as github.issues. */
+          action: string;
+          /** @description The action's input, as its input_schema has it. */
+          input?: {
+            [key: string]: unknown;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The action's answer, as the connector's manifest describes it. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The connection's limits are used up; the message says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description The broker refused or cannot be reached. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
     };
   };
   getMemorySettings: {

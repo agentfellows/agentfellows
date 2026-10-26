@@ -18,6 +18,12 @@
 //! as the connector and always exists; others are added by a person. A
 //! connection's actions are tools named `<connection>.<verb>`.
 //!
+//! An application may call an action itself, with its API key ([`call`],
+//! RFC 0009), for work no agent does: only an action a person allowed for
+//! applications on that connection ([`set_application_actions`]), never
+//! one that needs approval, on a grant of one minute to the key, revoked
+//! when the call ends.
+//!
 //! Keys are the project's own: a key's name in the store is the project's
 //! id, the connection's name and the manifest's name ([`secret_name`]).
 
@@ -32,6 +38,7 @@ use tokio_postgres::{GenericClient, Transaction};
 use crate::Error;
 use crate::agents::Tool;
 use crate::audit::{self, Actor, Entry};
+use crate::broker::{self, Perform};
 use crate::secrets::Sealed;
 
 /// The program that reads keys, named in refusals.
@@ -420,6 +427,14 @@ pub async fn remove_connection(
         &[&project_id, &name],
     )
     .await?;
+    // Emptied, not deleted: the server role may update this row, and a
+    // connection added again under the name starts with no allowed action.
+    tx.execute(
+        "UPDATE agent_runtime.connection_application_actions SET actions = '{}', updated_at = now()
+         WHERE project_id::text = $1 AND connection = $2",
+        &[&project_id, &name],
+    )
+    .await?;
     tx.execute(
         "DELETE FROM agent_runtime.tools
          WHERE project_id::text = $1 AND kind = 'connector' AND name LIKE $2",
@@ -574,6 +589,196 @@ pub fn legacy_secret_name(project_id: &str, secret: &str) -> String {
     format!("{project_id}-{secret}")
 }
 
+/// How long the grant for one application call lasts: one minute.
+pub const CALL_GRANT: Duration = Duration::from_secs(60);
+
+/// The actions of `connection` that the project's applications may call,
+/// by the manifest's names such as `github.issues`; none until a person
+/// allows some.
+pub async fn application_actions<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    connection: &str,
+) -> Result<Vec<String>, Error> {
+    let row = c
+        .query_opt(
+            "SELECT actions FROM agent_runtime.connection_application_actions
+             WHERE project_id::text = $1 AND connection = $2",
+            &[&project_id, &connection],
+        )
+        .await?;
+    Ok(row.map(|r| r.get(0)).unwrap_or_default())
+}
+
+/// Replaces the actions of `connection` that applications may call,
+/// recorded as `connection.application_actions_set` with the list. Each is
+/// one of the connector's, by the manifest's name, and none may need
+/// approval: an application proposes those as an agent does.
+pub async fn set_application_actions(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    connection: &str,
+    connector: &Connector,
+    actions: &[String],
+) -> Result<Vec<String>, Error> {
+    let mut problems = Vec::new();
+    for name in actions {
+        match connector.actions.iter().find(|a| a.name == name) {
+            None => problems.push(format!("{} has no action {name}", connector.title)),
+            Some(a) if a.needs_approval => problems.push(format!(
+                "{name} needs a person's approval, so an application cannot call it"
+            )),
+            Some(_) => {}
+        }
+    }
+    if !problems.is_empty() {
+        return Err(Error::Invalid(problems.join("; ")));
+    }
+    let mut list: Vec<String> = actions.to_vec();
+    list.sort();
+    list.dedup();
+    crate::keys::project(tx, project_id).await?;
+    tx.execute(
+        "INSERT INTO agent_runtime.connection_application_actions (project_id, connection, actions)
+         VALUES ($1::text::uuid, $2, $3)
+         ON CONFLICT (project_id, connection) DO UPDATE SET actions = EXCLUDED.actions,
+             updated_at = now()",
+        &[&project_id, &connection, &list],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "connection.application_actions_set".into(),
+            target_kind: "connection".into(),
+            target_id: connection.into(),
+            data: audit::data(&json!({ "actions": list })),
+        },
+    )
+    .await?;
+    Ok(list)
+}
+
+/// Why an application's call did not happen or did not succeed.
+#[derive(Debug)]
+pub enum CallError {
+    /// Refused before anything ran: an action the connector lacks, one not
+    /// allowed for applications, or input that does not fit.
+    Refused(Error),
+    /// Past the connection's limits; the text says when to try again.
+    OverLimit(String),
+    /// The broker or the service failed it. The text holds no key.
+    Failed(String),
+}
+
+impl From<Error> for CallError {
+    fn from(e: Error) -> CallError {
+        CallError::Refused(e)
+    }
+}
+
+/// One call of an action by an application (RFC 0009): `actor` is its API
+/// key. The action is the manifest's name (`github.issues`), or the
+/// connection's tool name for it. The key's holder gets a grant for the
+/// action's keys for one minute, the broker does the action, and the
+/// grants are revoked however it went. Recorded as `connector.called`
+/// with how it went, never the input or the answer.
+pub async fn call(
+    pool: &Pool,
+    broker: &broker::Client,
+    actor: &Actor,
+    project_id: &str,
+    connection: &str,
+    action: &str,
+    input: Value,
+) -> Result<Value, CallError> {
+    let (conn_name, connector, settings, allowed) = {
+        let conn = pool.get().await.map_err(Error::from)?;
+        let (k, connector) = self::connection(&**conn, project_id, connection).await?;
+        let settings = settings_of(&**conn, project_id, &k.name, &connector).await?;
+        let allowed = application_actions(&**conn, project_id, &k.name).await?;
+        (k.name, connector, settings, allowed)
+    };
+    // The manifest's name, or the connection's own name for the tool.
+    let verb = action.split_once('.').map_or(action, |(_, v)| v);
+    let wanted = format!("{}.{verb}", connector.name);
+    let Some(manifest) = connector.actions.iter().find(|a| a.name == wanted) else {
+        return Err(Error::NotFound(format!("{} has no action {action}", conn_name)).into());
+    };
+    if manifest.needs_approval {
+        return Err(Error::Forbidden(format!(
+            "{} needs a person's approval: propose it as an agent does",
+            manifest.name
+        ))
+        .into());
+    }
+    if !allowed.contains(&manifest.name.to_string()) {
+        return Err(Error::Forbidden(format!(
+            "{} is not allowed for applications on {conn_name}; a signed-in person allows it",
+            manifest.name
+        ))
+        .into());
+    }
+    let input = if input.is_null() { json!({}) } else { input };
+    crate::gateway::conforms(&manifest.input_schema, &input).map_err(|why| {
+        Error::Invalid(format!(
+            "the input does not fit {}'s schema: {why}",
+            manifest.name
+        ))
+    })?;
+    let tool = tool_name(&conn_name, manifest);
+    {
+        let conn = pool.get().await.map_err(Error::from)?;
+        if let Some(why) = over_limits(&**conn, project_id, &tool).await? {
+            return Err(CallError::OverLimit(why));
+        }
+    }
+    let holder = format!("{}:{}", actor.kind, actor.id);
+    let grants = if manifest.uses_key {
+        grant(pool, project_id, &holder, &tool, CALL_GRANT).await?
+    } else {
+        Vec::new()
+    };
+    let done = broker
+        .perform(&Perform {
+            project_id: project_id.to_string(),
+            holder: holder.clone(),
+            tool,
+            arguments: input,
+            settings,
+        })
+        .await;
+    // Revoked whether it worked or not; only these grants, so a call made
+    // at the same time by the same key keeps its own.
+    let coffer = coffer(pool);
+    for id in &grants {
+        coffer
+            .revoke(id, "the call ended")
+            .await
+            .map_err(coffer_error)?;
+    }
+    let mut conn = pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "connector.called".into(),
+            target_kind: "connection".into(),
+            target_id: conn_name,
+            data: audit::data(&json!({ "action": manifest.name, "ok": done.is_ok() })),
+        },
+    )
+    .await
+    .map_err(CallError::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    done.map_err(CallError::Failed)
+}
+
 /// Who holds a run's grants.
 pub fn run_holder(run_id: &str) -> String {
     format!("run:{run_id}")
@@ -597,7 +802,7 @@ async fn grant(
     holder: &str,
     tool: &str,
     ttl: Duration,
-) -> Result<(), Error> {
+) -> Result<Vec<String>, Error> {
     let found = {
         let conn = pool.get().await?;
         resolve(&**conn, project_id, tool).await?
@@ -611,9 +816,10 @@ async fn grant(
         return Err(Error::Invalid(format!("{tool} is not a connector action")));
     };
     let coffer = coffer(pool);
+    let mut ids = Vec::new();
     for secret in connector.secrets {
         let name = secret_name(project_id, &connection, secret);
-        coffer
+        let made = coffer
             .grant(&GrantRequest {
                 secret: &name,
                 holder,
@@ -623,8 +829,9 @@ async fn grant(
             })
             .await
             .map_err(coffer_error)?;
+        ids.push(made.id);
     }
-    Ok(())
+    Ok(ids)
 }
 
 /// Grants a starting run the keys of its connector tools, for its time
@@ -661,7 +868,9 @@ pub async fn grant_proposal(
     tool: &str,
 ) -> Result<(), Error> {
     let holder = proposal_holder(proposal_id);
-    grant(pool, project_id, &holder, tool, PROPOSAL_GRANT).await
+    grant(pool, project_id, &holder, tool, PROPOSAL_GRANT)
+        .await
+        .map(|_| ())
 }
 
 /// Revokes every live grant of `holder`.
@@ -719,14 +928,24 @@ pub async fn over_limits<C: GenericClient>(
         .iter()
         .map(|a| tool_name(&connection, a))
         .collect();
+    // Agents' calls that ran, and the application's: each is recorded as
+    // `connector.called` in the audit chain, so the limits are shared.
     let row = c
         .query_one(
-            "SELECT count(*) FILTER (WHERE created_at > now() - interval '1 minute'),
-                    count(*)
-             FROM agent_runtime.tool_calls
-             WHERE project_id::text = $1 AND tool = ANY($2) AND refused_by IS NULL
-               AND created_at > now() - interval '1 day'",
-            &[&project_id, &names],
+            "SELECT
+                 (SELECT count(*) FROM agent_runtime.tool_calls
+                  WHERE project_id::text = $1 AND tool = ANY($2) AND refused_by IS NULL
+                    AND created_at > now() - interval '1 minute')
+               + (SELECT count(*) FROM agent_runtime.audit_events
+                  WHERE company_id::text = $1 AND action = 'connector.called' AND target_id = $3
+                    AND occurred_at > now() - interval '1 minute'),
+                 (SELECT count(*) FROM agent_runtime.tool_calls
+                  WHERE project_id::text = $1 AND tool = ANY($2) AND refused_by IS NULL
+                    AND created_at > now() - interval '1 day')
+               + (SELECT count(*) FROM agent_runtime.audit_events
+                  WHERE company_id::text = $1 AND action = 'connector.called' AND target_id = $3
+                    AND occurred_at > now() - interval '1 day')",
+            &[&project_id, &names, &connection],
         )
         .await?;
     let (minute, day): (i64, i64) = (row.get(0), row.get(1));

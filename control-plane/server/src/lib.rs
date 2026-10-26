@@ -311,6 +311,11 @@ pub fn router(api: Api) -> Router {
         )
         .route("/v1/connections/{name}", delete(remove_connection))
         .route(
+            "/v1/connections/{name}/application-actions",
+            put(set_application_actions),
+        )
+        .route("/v1/connections/{name}/calls", post(call_connection))
+        .route(
             "/v1/connections/{name}/settings",
             put(set_connector_settings),
         )
@@ -2067,6 +2072,9 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             "name": k.name, "connector": c.name, "title": c.title, "tools": tools,
             "secrets": secret_states(caller.project_id(), &k.name, &c, &names),
             "settings": setting_states(&conn, caller.project_id(), &k.name, &c).await?,
+            "application_actions": runtime::connectors::application_actions(
+                &**conn, caller.project_id(), &k.name,
+            ).await?,
         }));
     }
     Ok(Json(json!({ "connections": out, "store": store_state(&status) })).into_response())
@@ -2132,6 +2140,79 @@ async fn remove_connection(
     runtime::connectors::remove_connection(&tx, &person.actor(), &person.project_id, &name).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApplicationActions {
+    actions: Vec<String>,
+}
+
+/// Sets the actions of a connection that applications may call with their
+/// API keys: a person's alone, so a key that leaks reaches only what a
+/// person allowed.
+async fn set_application_actions(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(req): Json<ApplicationActions>,
+) -> Answer {
+    let person = caller.person("allow applications to call a connection's actions")?;
+    let (k, c) = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::connectors::connection(&**conn, &person.project_id, &name).await?
+    };
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let list = runtime::connectors::set_application_actions(
+        &tx,
+        &person.actor(),
+        &person.project_id,
+        &k.name,
+        &c,
+        &req.actions,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(json!({ "actions": list })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectorCall {
+    action: String,
+    #[serde(default)]
+    input: Value,
+}
+
+/// An application's call of a connection's action, with its API key: only
+/// an action a person allowed, never one that needs approval. The answer
+/// is the action's own.
+async fn call_connection(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(req): Json<ConnectorCall>,
+) -> Answer {
+    caller.needs("connectors:call")?;
+    match runtime::connectors::call(
+        &api.pool,
+        &api.broker,
+        &caller.actor(),
+        caller.project_id(),
+        &name,
+        &req.action,
+        req.input,
+    )
+    .await
+    {
+        Ok(answer) => Ok(Json(answer).into_response()),
+        Err(runtime::connectors::CallError::Refused(e)) => Err(e.into()),
+        Err(runtime::connectors::CallError::OverLimit(why)) => {
+            Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "limit", why))
+        }
+        Err(runtime::connectors::CallError::Failed(why)) => Err(broker_error(why)),
+    }
 }
 
 /// The connection `name` and its connector's manifest. Under

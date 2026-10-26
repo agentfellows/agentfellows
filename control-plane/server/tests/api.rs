@@ -188,7 +188,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 126);
+    assert_eq!(operations, 128);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -4540,6 +4540,376 @@ async fn the_broker_renames_the_keys_it_held_before_connections() {
         .unwrap();
     assert_eq!(audit.matches("\"secret.renamed\"").count(), 2);
     assert!(!audit.contains("brv-1") && !audit.contains("pw-1"));
+}
+
+/// An audit event's data.
+fn data_of(event: &Value) -> Value {
+    event["data"].clone()
+}
+
+/// A key with these scopes, made by the first key: its secret and id.
+async fn key_with(addr: &str, key: &str, name: &str, scopes: &[&str]) -> (String, String) {
+    let made: Value = http()
+        .post(format!("{addr}/v1/keys"))
+        .bearer_auth(key)
+        .json(&json!({ "name": name, "scopes": scopes }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    (
+        made["secret"].as_str().unwrap().to_string(),
+        made["key"]["id"].as_str().unwrap().to_string(),
+    )
+}
+
+/// RFC 0009: an application calls an action with its key, but only one a
+/// person allowed and never one that needs approval; the grant lasts the
+/// call; the audit chain says who called what, never the input or answer.
+#[tokio::test]
+async fn an_application_calls_only_what_a_person_allowed() {
+    let (brave, searched) = fake_brave().await;
+    let s = start_with_broker(&brave).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let (caller, caller_id) = key_with(addr, key, "sync", &["connectors:call"]).await;
+    let (reader, _) = key_with(addr, key, "reader", &["connectors:read"]).await;
+    let post = |token: &str, connection: &str, body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/connections/{connection}/calls"))
+            .bearer_auth(token.to_string())
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let search = json!({ "action": "web.search", "input": { "query": "rust" } });
+    let allow = |token: &str, actions: Value| {
+        let r = http()
+            .put(format!("{addr}/v1/connections/web/application-actions"))
+            .bearer_auth(token.to_string())
+            .json(&json!({ "actions": actions }));
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+
+    // The scope is needed; the key's own scopes are not enough without a
+    // person's list.
+    let (status, why) = post(&reader, "web", search.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("connectors:call")
+    );
+    let (status, why) = post(&caller, "web", search.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("not allowed for applications"),
+        "{why}"
+    );
+
+    // Only a person allows actions, and not one that needs approval.
+    let (status, _) = allow(key, json!(["web.search"])).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "never an API key");
+    let (status, _) = allow(&session, json!(["web.nothing"])).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let put = http()
+        .put(format!("{addr}/v1/connections/bluesky/application-actions"))
+        .bearer_auth(&session)
+        .json(&json!({ "actions": ["bluesky.post"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        put.status(),
+        StatusCode::BAD_REQUEST,
+        "a post needs a person's approval"
+    );
+    let (status, set) = allow(&session, json!(["web.search", "web.search"])).await;
+    assert_eq!(
+        (status, &set["actions"]),
+        (StatusCode::OK, &json!(["web.search"]))
+    );
+
+    // The key is not set yet: the broker says so, and the grant is gone.
+    let (status, why) = post(&caller, "web", search.clone()).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{why}");
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("has no key yet"),
+        "{why}"
+    );
+    let put = http()
+        .put(format!(
+            "{addr}/v1/connections/web/secrets/brave_search_api_key"
+        ))
+        .bearer_auth(&session)
+        .json(&json!({ "value": BRAVE_KEY }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put.status(), StatusCode::NO_CONTENT);
+
+    let (status, found) = post(&caller, "web", search.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(found["results"][0]["url"], "https://example.com/rust");
+    assert_eq!(searched.load(Ordering::Relaxed), 1);
+    // The connection's own tool name for the action works too.
+    let (status, _) = post(
+        &caller,
+        "web",
+        json!({ "action": "web.search", "input": { "query": "x" } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // Input that does not fit, and one the service refuses.
+    let (status, _) = post(
+        &caller,
+        "web",
+        json!({ "action": "web.search", "input": {} }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, why) = post(
+        &caller,
+        "web",
+        json!({ "action": "web.search", "input": { "query": "x", "count": 50 } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("count is 1 to 20"),
+        "{why}"
+    );
+    // An action not allowed, one that is not there, a connection that is not.
+    let (status, _) = post(
+        &caller,
+        "web",
+        json!({ "action": "web.fetch", "input": { "url": "http://x" } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = post(&caller, "web", json!({ "action": "web.find" })).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = post(&caller, "nowhere", search.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = post(
+        &caller,
+        "bluesky",
+        json!({ "action": "bluesky.post", "input": { "text": "hi" } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a post needs approval");
+
+    // The list is shown, and a grant lived only for its call.
+    let listed: Value = http()
+        .get(format!("{addr}/v1/connections"))
+        .bearer_auth(&reader)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        listed["connections"][0]["application_actions"],
+        json!(["web.search"])
+    );
+    assert_eq!(listed["connections"][1]["application_actions"], json!([]));
+    let db = connect(&s.url).await;
+    let holder = format!("key:{caller_id}");
+    let row = db
+        .query_one(
+            "SELECT count(*) FILTER (WHERE revoked_at IS NULL), count(*) FROM agent_coffer.grants WHERE holder = $1",
+            &[&holder],
+        )
+        .await
+        .unwrap();
+    let (live, all): (i64, i64) = (row.get(0), row.get(1));
+    assert_eq!(live, 0, "every grant revoked when its call ended");
+    assert!(
+        all >= 4,
+        "a grant for each of the web connector's two keys, per call"
+    );
+    let project_id = project_id_of(addr, key).await;
+    let broker = runtime::broker::Client::new(&s.socket).unwrap();
+    let after = broker
+        .perform(&runtime::broker::Perform {
+            project_id,
+            holder,
+            tool: "web.search".into(),
+            arguments: json!({ "query": "rust" }),
+            settings: Default::default(),
+        })
+        .await
+        .unwrap_err();
+    assert!(after.contains("no live grant"), "{after}");
+
+    // Recorded as the key's, with how it went and nothing it said.
+    let audit = http()
+        .get(format!("{addr}/v1/audit?limit=300"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!audit.contains(BRAVE_KEY) && !audit.contains("example.com/rust"));
+    let audit: Value = serde_json::from_str(&audit).unwrap();
+    let events = audit["events"].as_array().unwrap();
+    let called: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["action"] == "connector.called")
+        .collect();
+    assert_eq!(called.len(), 4, "the refused calls are not calls");
+    assert_eq!(called[0]["actor"]["id"], caller_id.as_str());
+    assert_eq!(called[0]["target_id"], "web");
+    assert_eq!(
+        data_of(called[0]),
+        json!({ "action": "web.search", "ok": false })
+    );
+    assert_eq!(
+        data_of(called[1]),
+        json!({ "action": "web.search", "ok": true })
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e["action"] == "connection.application_actions_set"
+                && data_of(e) == json!({ "actions": ["web.search"] }))
+    );
+    assert!(events.iter().any(|e| e["action"] == "secret.used"));
+}
+
+/// RFC 0009: an application's calls and agents' calls count together
+/// against the connection's limits.
+#[tokio::test]
+async fn applications_and_agents_share_a_connections_limits() {
+    let svc = services().await;
+    let fake = common::Fake::start().await;
+    let s = start_with_engines("http://127.0.0.1:9/", &svc.deepseek).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let (caller, _) = key_with(addr, key, "sync", &["connectors:call"]).await;
+    for (path, body) in [(
+        "/v1/connections/bluesky/secrets/bluesky_app_password",
+        json!({ "value": BLUESKY_PASSWORD }),
+    )] {
+        let put = http()
+            .put(format!("{addr}{path}"))
+            .bearer_auth(&session)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(put.status(), StatusCode::NO_CONTENT);
+    }
+    let set = http()
+        .put(format!("{addr}/v1/connections/bluesky/settings"))
+        .bearer_auth(key)
+        .json(&json!({ "handle": "desk.bsky.social", "pds": svc.pds }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let allowed = http()
+        .put(format!("{addr}/v1/connections/bluesky/application-actions"))
+        .bearer_auth(&session)
+        .json(&json!({ "actions": ["bluesky.search"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(allowed.status(), StatusCode::OK);
+    let added = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "bluesky.search", "kind": "connector" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), StatusCode::CREATED);
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(key)
+        .json(
+            &json!({ "instructions": "Search.", "profile_id": profile, "model": "qwen2.5:7b",
+                       "daily_budget_usd": 5.0, "tools": ["bluesky.search"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    let run = ask_run(addr, key, &agent, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session_id);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let agent_search = || {
+        mcp(
+            url,
+            token,
+            session_id,
+            "tools/call",
+            json!({ "name": "bluesky.search", "arguments": { "query": "rust" } }),
+        )
+    };
+    let app_search = || {
+        http()
+            .post(format!("{addr}/v1/connections/bluesky/calls"))
+            .bearer_auth(&caller)
+            .json(&json!({ "action": "bluesky.search", "input": { "query": "rust" } }))
+            .send()
+    };
+
+    // Bluesky allows 4 calls a minute: two by the agent, two by the
+    // application, and then neither may.
+    for _ in 0..2 {
+        let (_, found) = agent_search().await;
+        assert!(found["result"]["isError"].is_null(), "{found}");
+        assert_eq!(app_search().await.unwrap().status(), StatusCode::OK);
+    }
+    let refused = app_search().await.unwrap();
+    assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    let body: Value = refused.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "limit", "{body}");
+    let (_, found) = agent_search().await;
+    assert_eq!(
+        found["result"]["isError"], true,
+        "the agent is refused too: {found}"
+    );
 }
 
 /// Asks for a run with labels, as an application does.
