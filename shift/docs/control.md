@@ -34,6 +34,12 @@ A paused agent keeps everything that arrives for it: wakes, timer and schedule t
 
 The test `a_paused_agent_keeps_its_wakes_and_resuming_answers_them_in_one_shift` pauses an agent, sends three tickets, sees no shift for 800 milliseconds and three unanswered wakes on the agent's record, then resumes it and sees one shift answering tickets 1, 2 and 3.
 
+## Recheck
+
+A shift the gate put off waits for the time the gate gave. When what the gate would answer changes before then, such as the hours it allows work in, `recheck(agents)` makes each of those agents with wakes waiting due at once, so the gate is asked again now; a paused agent stays paused. It returns how many agents are due.
+
+The test `a_recheck_asks_the_gate_again_before_the_retry_time` has a gate put a shift off for a minute, opens the gate, rechecks three agents (one waiting, one paused, one with nothing waiting) and sees only the waiting one run, within seconds.
+
 ## Cancel
 
 ```mermaid

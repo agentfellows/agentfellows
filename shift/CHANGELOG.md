@@ -9,6 +9,7 @@ Nothing is released yet. What exists, by milestone:
 ### Control (M3)
 
 - `Runtime::pause` and `Runtime::resume`: a paused agent keeps its wakes and runs no shift; resuming runs one shift answering them all.
+- `Runtime::recheck`: agents with wakes waiting are due at once, so a shift the gate put off is asked about again when the gate's answer may have changed.
 - `Runtime::cancel`: a running shift is recorded cancelled at once, and the worker running it stops its executor within a second.
 - `Runtime::shift`, `Runtime::shifts`, `Runtime::wakes` and `Runtime::agent`: the records, read back.
 

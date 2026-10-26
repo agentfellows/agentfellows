@@ -125,6 +125,31 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         Ok(n == 1)
     }
 
+    /// Makes these agents' next shifts due at once, if they have wakes
+    /// waiting and are not paused, so the gate is asked again now. For when
+    /// what the gate would answer has changed, such as the hours it allows
+    /// work in: a shift the gate put off waits for the time the gate gave
+    /// then, which may no longer be right. Returns how many agents are due.
+    pub async fn recheck(&self, agents: &[String]) -> Result<u64, Error> {
+        let mut conn = self.inner.pool.get().await?;
+        let tx = conn.transaction().await?;
+        let due = tx
+            .query(
+                "UPDATE agent_shift.agents SET due_at = clock_timestamp()
+                 WHERE id = ANY($1) AND pending_since IS NOT NULL AND NOT paused
+                 RETURNING id",
+                &[&agents],
+            )
+            .await?;
+        for row in &due {
+            let id: String = row.get(0);
+            tx.execute("SELECT pg_notify('agent_shift', $1)", &[&id])
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(due.len() as u64)
+    }
+
     /// Cancels a running shift (T12). The record says `cancelled` at once,
     /// with the reason, and its wakes count as answered. The worker running
     /// it hears of it within moments, drops the executor's run and calls
