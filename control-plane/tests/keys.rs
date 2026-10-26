@@ -256,6 +256,14 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
     app.batch_execute("UPDATE agent_runtime.runs SET prompt = prompt WHERE false")
         .await
         .expect("the server role writes a run's prompt");
+    // A removed connection takes its tools with it (RFC 0009), and a
+    // connection's rows are its own.
+    app.batch_execute(
+        "DELETE FROM agent_runtime.tools WHERE false;
+         DELETE FROM agent_runtime.connections WHERE false",
+    )
+    .await
+    .expect("the server role removes a connection's tools and the connection");
     for sql in [
         "DELETE FROM agent_runtime.api_keys",
         "UPDATE agent_runtime.audit_events SET action = 'x'",
@@ -270,7 +278,6 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
         "DELETE FROM agent_runtime.grades",
         "DELETE FROM agent_runtime.agent_revisions",
         "UPDATE agent_runtime.agent_revisions SET settings = '{}'",
-        "DELETE FROM agent_runtime.tools",
     ] {
         let err = app.batch_execute(sql).await.expect_err(sql);
         assert_eq!(
@@ -383,6 +390,7 @@ const RELEASED: &[&str] = &[
     "f85971aea3139a308c602726b7e0cc5797b8f352a7b7b1f62769b2ab04edd608",
     "10f87b25f276751ca414d0c42abf13c6eedfac6e0ba6797d7af0699252d15fa9",
     "ab1e4e82614f17e256c11027ea16aa8ba7839516351500e872d0efd75f20f26a",
+    "271626406d0c01ce7ab0789d24769ccccdc27479d5491e6aa5b7f12228efd5dc",
 ];
 
 #[test]

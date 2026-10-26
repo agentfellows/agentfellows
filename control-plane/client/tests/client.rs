@@ -530,6 +530,12 @@ async fn every_method_reads_its_answer() {
         "the handle is required"
     );
     assert_eq!(connectors.store.status, "down", "no broker runs here");
+    let connections = fella.connections().await.unwrap();
+    assert_eq!(connections.connections[1].name, "bluesky");
+    assert_eq!(
+        connections.connections[1].tools,
+        ["bluesky.search", "bluesky.post"]
+    );
 
     // A person: invited, a passkey registered and signed in with, and
     // what only a person may do.
@@ -590,6 +596,42 @@ async fn every_method_reads_its_answer() {
         .await
         .unwrap();
     let as_rosa = fella.with_key(&rosa.session);
+    // Connections: a person's to add and to give keys.
+    assert_eq!(
+        code(fella.add_connection("bluesky", "founder_bluesky").await),
+        "forbidden"
+    );
+    as_rosa
+        .add_connection("bluesky", "founder_bluesky")
+        .await
+        .unwrap();
+    let set = fella
+        .set_connection_settings("founder_bluesky", &[("handle", "ada.bsky.social")])
+        .await
+        .unwrap();
+    assert_eq!(set["handle"], "ada.bsky.social");
+    let connections = fella.connections().await.unwrap().connections;
+    assert_eq!(connections[2].name, "founder_bluesky");
+    assert_eq!(connections[2].connector, "bluesky");
+    assert_eq!(
+        connections[2].settings[0].value.as_deref(),
+        Some("ada.bsky.social")
+    );
+    for result in [
+        as_rosa
+            .put_connection_secret("founder_bluesky", "bluesky_app_password", "pw")
+            .await,
+        as_rosa
+            .check_connection_secret("founder_bluesky", "bluesky_app_password")
+            .await
+            .map(|_| ()),
+        as_rosa
+            .remove_connection_secret("founder_bluesky", "bluesky_app_password")
+            .await,
+        as_rosa.remove_connection("founder_bluesky").await,
+    ] {
+        assert_eq!(code(result), "broker", "the broker is not running");
+    }
     assert_eq!(
         code(
             fella

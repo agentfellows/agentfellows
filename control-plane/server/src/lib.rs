@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Instant;
 
-use axum::extract::{FromRequestParts, Path, Query, Request, State};
+use axum::extract::{FromRequestParts, MatchedPath, Path, Query, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
@@ -305,6 +305,23 @@ pub fn router(api: Api) -> Router {
         .route("/v1/proposals/{id}/decide/start", post(start_decision))
         .route("/v1/proposals/{id}/decide/finish", post(finish_decision))
         .route("/v1/connectors", get(list_connectors))
+        .route(
+            "/v1/connections",
+            get(list_connections).post(add_connection),
+        )
+        .route("/v1/connections/{name}", delete(remove_connection))
+        .route(
+            "/v1/connections/{name}/settings",
+            put(set_connector_settings),
+        )
+        .route(
+            "/v1/connections/{name}/secrets/{secret}",
+            put(put_connector_secret).delete(remove_connector_secret),
+        )
+        .route(
+            "/v1/connections/{name}/secrets/{secret}/check",
+            post(check_connector_secret),
+        )
         .route(
             "/v1/connectors/{name}/settings",
             put(set_connector_settings),
@@ -1961,75 +1978,227 @@ async fn finish_decision(
     Ok(Json(answer).into_response())
 }
 
-// Connectors: the outside services whose actions are tools (RFC 0002).
-// Their keys go from a person, through the server, to the broker, which
-// keeps them; the server keeps no key and logs none.
+// Connectors: the outside services whose actions are tools (RFC 0002), set
+// up in a project as named connections (RFC 0009). Their keys go from a
+// person, through the server, to the broker, which keeps them; the server
+// keeps no key and logs none. The `/v1/connectors/{name}/...` routes mean
+// the connection named as the connector; `/v1/connections/{name}/...` any.
 
-/// Every connector, and whether the project has set each key it needs.
-/// When the broker cannot be reached, `set` is null and `store` says why.
+/// Whether the project has set each key a connection needs, by the store's
+/// names; `None` when the broker could not be read.
+fn secret_states(
+    project_id: &str,
+    connection: &str,
+    c: &runtime::connectors::Connector,
+    names: &Option<Vec<String>>,
+) -> Vec<Value> {
+    c.secrets
+        .iter()
+        .map(|s| {
+            let name = runtime::connectors::secret_name(project_id, connection, s);
+            let set = names.as_ref().map(|n| n.contains(&name));
+            json!({ "name": s, "set": set })
+        })
+        .collect()
+}
+
+/// A connection's settings with the project's values.
+async fn setting_states(
+    conn: &deadpool_postgres::Object,
+    project_id: &str,
+    connection: &str,
+    c: &runtime::connectors::Connector,
+) -> Result<Vec<Value>, Error> {
+    let values = runtime::connectors::settings_of(&***conn, project_id, connection, c).await?;
+    Ok(c.settings
+        .iter()
+        .map(|s| {
+            json!({ "name": s.name, "description": s.description, "required": s.required,
+                    "default": s.default, "value": values.get(s.name) })
+        })
+        .collect())
+}
+
+/// The broker's store, as the lists tell it.
+fn store_state(status: &Result<runtime::broker::StoreStatus, String>) -> Value {
+    match status {
+        Ok(s) => json!({ "status": s.status, "detail": s.detail, "describe": s.describe,
+                         "writable": s.writable }),
+        Err(why) => json!({ "status": "down", "detail": why }),
+    }
+}
+
+/// Every connector, and whether the project has set each key it needs on
+/// the connection named as it. When the broker cannot be reached, `set` is
+/// null and `store` says why.
 async fn list_connectors(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("connectors:read")?;
     let status = api.broker.status().await;
     let names = status.as_ref().map(|s| s.names.clone()).ok();
-    let store = match &status {
-        Ok(s) => json!({ "status": s.status, "detail": s.detail, "describe": s.describe,
-                         "writable": s.writable }),
-        Err(why) => json!({ "status": "down", "detail": why }),
-    };
     let conn = api.pool.get().await.map_err(Error::from)?;
     let mut connectors: Vec<Value> = Vec::new();
     for c in runtime::connectors::all() {
-        let secrets: Vec<Value> = c
-            .secrets
-            .iter()
-            .map(|s| {
-                let name = runtime::connectors::secret_name(caller.project_id(), s);
-                let set = names.as_ref().map(|n| n.contains(&name));
-                json!({ "name": s, "set": set })
-            })
-            .collect();
-        let values = runtime::connectors::settings_of(&**conn, caller.project_id(), &c).await?;
-        let settings: Vec<Value> = c
-            .settings
-            .iter()
-            .map(|s| {
-                json!({ "name": s.name, "description": s.description, "required": s.required,
-                        "default": s.default, "value": values.get(s.name) })
-            })
-            .collect();
+        let secrets = secret_states(caller.project_id(), c.name, &c, &names);
+        let settings = setting_states(&conn, caller.project_id(), c.name, &c).await?;
         connectors.push(json!({
             "name": c.name, "title": c.title, "hosts": c.hosts, "actions": c.actions,
             "limits": c.limits, "secrets": secrets, "one_key": c.one_key, "settings": settings,
         }));
     }
-    Ok(Json(json!({ "connectors": connectors, "store": store })).into_response())
+    Ok(Json(json!({ "connectors": connectors, "store": store_state(&status) })).into_response())
 }
 
-/// Sets a connector's settings in the project: none is a secret.
+/// The project's connections, each with its connector, the tools its
+/// actions are, which keys are set and its settings.
+async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("connectors:read")?;
+    let status = api.broker.status().await;
+    let names = status.as_ref().map(|s| s.names.clone()).ok();
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let mut out: Vec<Value> = Vec::new();
+    for k in runtime::connectors::connections(&**conn, caller.project_id()).await? {
+        let c = runtime::connectors::find(&k.connector)?;
+        let tools: Vec<String> = c
+            .actions
+            .iter()
+            .map(|a| runtime::connectors::tool_name(&k.name, a))
+            .collect();
+        out.push(json!({
+            "name": k.name, "connector": c.name, "title": c.title, "tools": tools,
+            "secrets": secret_states(caller.project_id(), &k.name, &c, &names),
+            "settings": setting_states(&conn, caller.project_id(), &k.name, &c).await?,
+        }));
+    }
+    Ok(Json(json!({ "connections": out, "store": store_state(&status) })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewConnection {
+    connector: String,
+    name: String,
+}
+
+/// Sets up a connector again under a name of its own: a person's alone.
+async fn add_connection(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<NewConnection>,
+) -> Answer {
+    let person = caller.person("add a connection")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let added = runtime::connectors::add_connection(
+        &tx,
+        &person.actor(),
+        &person.project_id,
+        &req.connector,
+        &req.name,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(added)).into_response())
+}
+
+/// Removes an added connection with its keys and its tools: a person's
+/// alone. A connector's own connection stays.
+async fn remove_connection(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+) -> Answer {
+    let person = caller.person("remove a connection")?;
+    let (k, c) = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::connectors::connection(&**conn, &person.project_id, &name).await?
+    };
+    if runtime::connectors::find(&name).is_ok() {
+        return Err(Error::Invalid(format!(
+            "{name} is the connector's own connection and stays; remove its keys instead"
+        ))
+        .into());
+    }
+    // The keys first: a connection that is gone must leave none behind.
+    let names = api.broker.status().await.map_err(broker_error)?.names;
+    for secret in &c.secrets {
+        let stored = runtime::connectors::secret_name(&person.project_id, &name, secret);
+        if names.contains(&stored) {
+            api.broker.remove(&stored).await.map_err(broker_error)?;
+            record_secret(&api, person, "secret.removed", &k, secret, json!({})).await?;
+        }
+    }
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    runtime::connectors::remove_connection(&tx, &person.actor(), &person.project_id, &name).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The connection `name` and its connector's manifest. Under
+/// `/v1/connectors`, `name` must be a connector's own: the connection
+/// named as it.
+async fn named_connection(
+    api: &Api,
+    project_id: &str,
+    matched: &MatchedPath,
+    name: &str,
+) -> Result<
+    (
+        runtime::connectors::Connection,
+        runtime::connectors::Connector,
+    ),
+    Error,
+> {
+    if matched.as_str().starts_with("/v1/connectors/") {
+        let c = runtime::connectors::find(name)?;
+        let k = runtime::connectors::Connection {
+            name: name.into(),
+            connector: c.name.into(),
+        };
+        return Ok((k, c));
+    }
+    let conn = api.pool.get().await?;
+    runtime::connectors::connection(&**conn, project_id, name).await
+}
+
+/// Sets a connection's settings in the project: none is a secret.
 async fn set_connector_settings(
     State(api): State<Api>,
     caller: Caller,
+    matched: MatchedPath,
     Path(name): Path<String>,
     Json(settings): Json<serde_json::Map<String, Value>>,
 ) -> Answer {
     caller.needs("connectors:write")?;
-    let c = runtime::connectors::find(&name)?;
+    let (k, c) = named_connection(&api, caller.project_id(), &matched, &name).await?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
-    let set =
-        runtime::connectors::set_settings(&tx, &caller.actor(), caller.project_id(), &c, &settings)
-            .await?;
+    let set = runtime::connectors::set_settings(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        &k.name,
+        &c,
+        &settings,
+    )
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(set).into_response())
 }
 
-/// The store's name of `secret`, a key `connector` needs.
-fn connector_secret(project_id: &str, connector: &str, secret: &str) -> Result<String, Error> {
-    let c = runtime::connectors::find(connector)?;
+/// The store's name of `secret`, a key the connection needs.
+fn connection_secret(
+    project_id: &str,
+    k: &runtime::connectors::Connection,
+    c: &runtime::connectors::Connector,
+    secret: &str,
+) -> Result<String, Error> {
     if !c.secrets.contains(&secret) {
-        return Err(Error::NotFound(format!("{connector} has no key {secret}")));
+        return Err(Error::NotFound(format!("{} has no key {secret}", k.name)));
     }
-    Ok(runtime::connectors::secret_name(project_id, secret))
+    Ok(runtime::connectors::secret_name(
+        project_id, &k.name, secret,
+    ))
 }
 
 /// The broker's refusal, as the request's.
@@ -2042,14 +2211,15 @@ async fn record_secret(
     api: &Api,
     person: &Person,
     action: &str,
-    connector: &str,
+    connection: &runtime::connectors::Connection,
     secret: &str,
     data: Value,
 ) -> Result<(), Error> {
     let mut conn = api.pool.get().await?;
     let tx = conn.transaction().await?;
     let mut data = data;
-    data["connector"] = json!(connector);
+    data["connector"] = json!(connection.connector);
+    data["connection"] = json!(connection.name);
     audit::append(
         &tx,
         &person.project_id,
@@ -2072,38 +2242,37 @@ struct NewSecret {
     value: String,
 }
 
-/// Gives the project a connector's key: a person's alone.
+/// Gives the project a connection's key: a person's alone.
 async fn put_connector_secret(
     State(api): State<Api>,
     caller: Caller,
-    Path((connector, secret)): Path<(String, String)>,
+    matched: MatchedPath,
+    Path((name, secret)): Path<(String, String)>,
     Json(req): Json<NewSecret>,
 ) -> Answer {
     let person = caller.person("give the project a key")?;
-    let name = connector_secret(&person.project_id, &connector, &secret)?;
+    let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
+    let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
     let value = agent_coffer::Secret::new(req.value);
-    api.broker.put(&name, &value).await.map_err(broker_error)?;
-    record_secret(&api, person, "secret.set", &connector, &secret, json!({})).await?;
+    api.broker
+        .put(&stored, &value)
+        .await
+        .map_err(broker_error)?;
+    record_secret(&api, person, "secret.set", &k, &secret, json!({})).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 async fn remove_connector_secret(
     State(api): State<Api>,
     caller: Caller,
-    Path((connector, secret)): Path<(String, String)>,
+    matched: MatchedPath,
+    Path((name, secret)): Path<(String, String)>,
 ) -> Answer {
     let person = caller.person("remove the project's key")?;
-    let name = connector_secret(&person.project_id, &connector, &secret)?;
-    api.broker.remove(&name).await.map_err(broker_error)?;
-    record_secret(
-        &api,
-        person,
-        "secret.removed",
-        &connector,
-        &secret,
-        json!({}),
-    )
-    .await?;
+    let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
+    let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
+    api.broker.remove(&stored).await.map_err(broker_error)?;
+    record_secret(&api, person, "secret.removed", &k, &secret, json!({})).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -2111,25 +2280,26 @@ async fn remove_connector_secret(
 async fn check_connector_secret(
     State(api): State<Api>,
     caller: Caller,
-    Path((connector, secret)): Path<(String, String)>,
+    matched: MatchedPath,
+    Path((name, secret)): Path<(String, String)>,
 ) -> Answer {
     let person = caller.person("check the project's key")?;
-    connector_secret(&person.project_id, &connector, &secret)?;
+    let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
+    connection_secret(&person.project_id, &k, &c, &secret)?;
     let settings = {
-        let c = runtime::connectors::find(&connector)?;
         let conn = api.pool.get().await.map_err(Error::from)?;
-        runtime::connectors::settings_of(&**conn, &person.project_id, &c).await?
+        runtime::connectors::settings_of(&**conn, &person.project_id, &k.name, &c).await?
     };
     let checked = api
         .broker
-        .check(&person.project_id, &connector, &settings)
+        .check(&person.project_id, &k.name, &settings)
         .await
         .map_err(broker_error)?;
     record_secret(
         &api,
         person,
         "secret.checked",
-        &connector,
+        &k,
         &secret,
         json!({ "ok": checked.ok }),
     )

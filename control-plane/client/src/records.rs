@@ -988,6 +988,26 @@ pub struct Connectors {
     pub store: Store,
 }
 
+/// A connector set up in the project under a name (RFC 0009): its keys
+/// and settings are its own, and its actions are the tools in `tools`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Connection {
+    pub name: String,
+    pub connector: String,
+    pub title: String,
+    /// The tools its actions are, named `<connection>.<verb>`.
+    pub tools: Vec<String>,
+    pub secrets: Vec<SecretState>,
+    pub settings: Vec<ConnectorSetting>,
+}
+
+/// The project's connections, and the broker's store.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Connections {
+    pub connections: Vec<Connection>,
+    pub store: Store,
+}
+
 /// What came of trying a key against its service.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Checked {

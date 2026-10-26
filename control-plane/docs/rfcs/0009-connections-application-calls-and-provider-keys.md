@@ -63,6 +63,8 @@ Later, the broker could be the service's upstream itself, adding the key to each
 
 In this order, each with its tests: connections with the key rename; application calls; the GitHub connector; the `models` connector and `fella-broker run`.
 
+Built on 2026-10-26, part 1, connections: the table `connections` (schema version 20), `GET`, `POST /v1/connections` and `DELETE /v1/connections/{name}` with keys and settings under `/v1/connections/{name}/...`, tools named `<connection>.<verb>` resolved against the project's connections, limits counted per connection, the client's methods, and the broker's one-time rename of keys (`secret.renamed`, no values). Decided in building: every connector's own connection exists in every project without a row, so the first connection needs no step and `DELETE` refuses it (its keys can be removed); a connector's name cannot be taken by another connection; a connection's setting stays `connectors:write` as before, only adding, removing and keys being a person's; the server role may delete a removed connection's rows and tools, the first delete it was given on the tool catalog.
+
 **Exit:** a project has two Bluesky connections, and an agent given one connection's tools cannot post from the other; an application reads a repository's issues through `POST /v1/connections/github/calls` with a key a person allowed, and a key not allowed is refused; agent-workspace's service runs on a provider key the broker handed it, with no other copy kept.
 
 ## Not in this RFC

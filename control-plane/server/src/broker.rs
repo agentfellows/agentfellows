@@ -161,12 +161,16 @@ impl Broker {
     async fn key_name(
         &self,
         project_id: &str,
+        connection: &str,
         c: &connectors::Connector,
         tool: &str,
     ) -> Result<(String, &'static str), String> {
         if !c.one_key {
             let secret = c.secrets[0];
-            return Ok((connectors::secret_name(project_id, secret), secret));
+            return Ok((
+                connectors::secret_name(project_id, connection, secret),
+                secret,
+            ));
         }
         let names = self.coffer.store().names().await.map_err(|e| {
             eprintln!("fella-broker: listing the keys for {tool}: {e}");
@@ -174,7 +178,7 @@ impl Broker {
         })?;
         c.secrets
             .iter()
-            .map(|s| (connectors::secret_name(project_id, s), *s))
+            .map(|s| (connectors::secret_name(project_id, connection, s), *s))
             .find(|(name, _)| names.contains(name))
             .ok_or_else(|| {
                 format!("{tool} has no key yet: a signed-in person gives the project its key")
@@ -197,19 +201,98 @@ impl Broker {
             .clone())
     }
 
+    /// Gives every key a project set before connections (RFC 0009) its
+    /// connection's name, `<project id>-<secret>` to
+    /// `<project id>-<connection>-<secret>`, and records `secret.renamed`
+    /// for each, with the names and never the value. Run at each start, it
+    /// finds nothing to do once the keys are renamed. A key already under
+    /// its new name is left, and the old one removed. Answers how many it
+    /// renamed.
+    pub async fn rename_keys(&self) -> Result<usize, String> {
+        let store = self.coffer.store();
+        let names = store.names().await.map_err(|e| e.to_string())?;
+        let projects: Vec<String> = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            conn.query("SELECT id::text FROM agent_runtime.projects", &[])
+                .await
+                .map_err(|e| e.to_string())?
+                .iter()
+                .map(|r| r.get(0))
+                .collect()
+        };
+        let mut renamed = 0;
+        for project in &projects {
+            for c in connectors::all() {
+                for secret in &c.secrets {
+                    let old = connectors::legacy_secret_name(project, secret);
+                    if !names.contains(&old) {
+                        continue;
+                    }
+                    let new = connectors::secret_name(project, c.name, secret);
+                    if !names.contains(&new) {
+                        let value = store.read(&old).await.map_err(|e| e.to_string())?;
+                        store.put(&new, &value).await.map_err(|e| e.to_string())?;
+                    }
+                    store.remove(&old).await.map_err(|e| e.to_string())?;
+                    self.record_renamed(project, c.name, secret).await?;
+                    renamed += 1;
+                }
+            }
+        }
+        Ok(renamed)
+    }
+
+    /// Records one key's rename in the project's chain: the connection and
+    /// the manifest's name, never the value.
+    async fn record_renamed(
+        &self,
+        project_id: &str,
+        connection: &str,
+        secret: &str,
+    ) -> Result<(), String> {
+        let done = async {
+            let mut conn = self.pool.get().await?;
+            let tx = conn.transaction().await?;
+            audit::append(
+                &tx,
+                project_id,
+                Entry {
+                    actor: actor(),
+                    action: "secret.renamed".into(),
+                    target_kind: "secret".into(),
+                    target_id: secret.to_string(),
+                    data: audit::data(&json!({ "connection": connection })),
+                },
+            )
+            .await?;
+            tx.commit().await?;
+            Ok::<(), runtime::Error>(())
+        };
+        done.await.map_err(|e| format!("recording the rename: {e}"))
+    }
+
     /// Does one connector action on its grant, and answers what came of
     /// it. Neither the answer nor its error holds a key. The arguments are
     /// read before a grant is redeemed, so a call that cannot be done is
     /// not counted as a use.
     pub async fn perform(&self, p: &Perform) -> Result<Value, String> {
-        let (connector, action) = connectors::action(&p.tool)
-            .ok_or_else(|| format!("{} is not a connector action", p.tool))?;
+        let found = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            connectors::resolve(&**conn, &p.project_id, &p.tool)
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        let connectors::Resolved {
+            connection,
+            connector,
+            action,
+        } = found.ok_or_else(|| format!("{} is not a connector action", p.tool))?;
         let args = |what: &str| format!("{what}'s arguments");
         match action.name {
             "web.search" => {
                 let s: Search = serde_json::from_value(p.arguments.clone())
                     .map_err(|e| format!("{}: {e}", args("web.search")))?;
-                self.search(p, &connector, s).await
+                self.search(p, &connection, &connector, s).await
             }
             "web.fetch" => {
                 let f: Fetch = serde_json::from_value(p.arguments.clone())
@@ -225,7 +308,9 @@ impl Broker {
                     return Err("limit is 1 to 25".into());
                 }
                 let account = self.account(&p.settings)?;
-                let (secret, _) = self.key_name(&p.project_id, &connector, &p.tool).await?;
+                let (secret, _) = self
+                    .key_name(&p.project_id, &connection, &connector, &p.tool)
+                    .await?;
                 let key = self
                     .redeem(&p.project_id, &p.holder, &p.tool, &secret)
                     .await?;
@@ -255,7 +340,9 @@ impl Broker {
                     }
                     None => None,
                 };
-                let (secret, _) = self.key_name(&p.project_id, &connector, &p.tool).await?;
+                let (secret, _) = self
+                    .key_name(&p.project_id, &connection, &connector, &p.tool)
+                    .await?;
                 let key = self
                     .redeem(&p.project_id, &p.holder, &p.tool, &secret)
                     .await?;
@@ -273,6 +360,7 @@ impl Broker {
     async fn search(
         &self,
         p: &Perform,
+        connection: &str,
         connector: &connectors::Connector,
         s: Search,
     ) -> Result<Value, String> {
@@ -285,7 +373,9 @@ impl Broker {
         {
             return Err(format!("freshness is one of {}", web::FRESHNESS.join(", ")));
         }
-        let (secret, plain) = self.key_name(&p.project_id, connector, &p.tool).await?;
+        let (secret, plain) = self
+            .key_name(&p.project_id, connection, connector, &p.tool)
+            .await?;
         let engine = match engine_of(plain) {
             Some(web::Engine::Brave) => &self.brave,
             Some(web::Engine::DeepSeek) => &self.deepseek,
@@ -301,17 +391,24 @@ impl Broker {
         scrub(answer, &key)
     }
 
-    /// Tries a project's key of `connector` against its service, once. The
-    /// key is read without a grant: a person asked, and only what came of
-    /// it goes back.
+    /// Tries a project's key of the connection `connection` against its
+    /// service, once. The key is read without a grant: a person asked, and
+    /// only what came of it goes back.
     pub async fn check(
         &self,
         project_id: &str,
-        connector: &str,
+        connection: &str,
         settings: &Map<String, Value>,
     ) -> Result<Checked, String> {
-        let c = connectors::find(connector).map_err(|e| e.to_string())?;
-        let (secret, plain) = self.key_name(project_id, &c, connector).await?;
+        let (_, c) = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            connectors::connection(&**conn, project_id, connection)
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        let (secret, plain) = self
+            .key_name(project_id, connection, &c, connection)
+            .await?;
         let key = match self.coffer.store().read(&secret).await {
             Ok(v) => v,
             Err(agent_coffer::Error::NotFound(_)) => {
