@@ -105,7 +105,7 @@ pub struct Limits {
 
 /// Every built-in connector.
 pub fn all() -> Vec<Connector> {
-    vec![web(), bluesky(), github()]
+    vec![web(), bluesky(), github(), models()]
 }
 
 /// The web: searching it through Brave Search or DeepSeek's own search,
@@ -342,6 +342,31 @@ fn github() -> Connector {
         limits: Limits {
             per_minute: 60,
             per_day: 5000,
+        },
+    }
+}
+
+/// The name of the connector (and its connection) that keeps the project's
+/// model providers' keys.
+pub const MODELS: &str = "models";
+
+/// Model providers: the keys a project's agent services call their
+/// providers with. It has no actions. A key is put and checked like any
+/// connector's, and handed by `fella-broker run` to the one program that
+/// needs it, never through the socket.
+fn models() -> Connector {
+    Connector {
+        name: MODELS,
+        title: "Model providers",
+        secrets: vec!["anthropic_api_key", "deepseek_api_key", "openai_api_key"],
+        // A project uses the providers it has; no one is needed.
+        one_key: true,
+        settings: Vec::new(),
+        hosts: Vec::new(),
+        actions: Vec::new(),
+        limits: Limits {
+            per_minute: 0,
+            per_day: 0,
         },
     }
 }
@@ -721,6 +746,34 @@ pub fn secret_name(project_id: &str, connection: &str, secret: &str) -> String {
     format!("{project_id}-{connection}-{secret}")
 }
 
+/// The connection whose name a key is stored under. A model provider's
+/// key is the project's one copy wherever another connector takes it too,
+/// such as `deepseek_api_key` for web search: it is kept under the
+/// `models` connection and set once. Any other key is kept under its own
+/// connection.
+pub fn key_connection<'a>(connection: &'a str, connector: &str, secret: &str) -> &'a str {
+    if connector != MODELS && models().secrets.contains(&secret) {
+        MODELS
+    } else {
+        connection
+    }
+}
+
+/// A key's name in the store, for a connection of `connector`: see
+/// [`key_connection`].
+pub fn stored_secret_name(
+    project_id: &str,
+    connection: &str,
+    connector: &str,
+    secret: &str,
+) -> String {
+    secret_name(
+        project_id,
+        key_connection(connection, connector, secret),
+        secret,
+    )
+}
+
 /// A key's name before connections (RFC 0009): the project's id and the
 /// manifest's name. The broker renames these once.
 pub fn legacy_secret_name(project_id: &str, secret: &str) -> String {
@@ -956,7 +1009,7 @@ async fn grant(
     let coffer = coffer(pool);
     let mut ids = Vec::new();
     for secret in connector.secrets {
-        let name = secret_name(project_id, &connection, secret);
+        let name = stored_secret_name(project_id, &connection, connector.name, secret);
         let made = coffer
             .grant(&GrantRequest {
                 secret: &name,
@@ -1126,7 +1179,12 @@ mod tests {
                 assert_eq!(action(a.name).unwrap().0.name, c.name);
             }
             for s in &c.secrets {
-                let name = secret_name("0196f6a2-0000-7000-8000-000000000001", &"x".repeat(40), s);
+                let name = stored_secret_name(
+                    "0196f6a2-0000-7000-8000-000000000001",
+                    &"x".repeat(40),
+                    c.name,
+                    s,
+                );
                 assert!(agent_coffer::valid_name(&name), "{name}");
             }
         }
@@ -1150,6 +1208,30 @@ mod tests {
         ] {
             assert!(!valid_connection_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_providers_key_is_kept_once() {
+        // Web search's DeepSeek key is the models connection's.
+        assert_eq!(key_connection("web", "web", "deepseek_api_key"), "models");
+        assert_eq!(
+            key_connection("web_two", "web", "deepseek_api_key"),
+            "models"
+        );
+        assert_eq!(
+            key_connection("models", "models", "deepseek_api_key"),
+            "models"
+        );
+        // Any other key is its own connection's.
+        assert_eq!(key_connection("web", "web", "brave_search_api_key"), "web");
+        assert_eq!(
+            stored_secret_name("p1", "founder_bluesky", "bluesky", "bluesky_app_password"),
+            "p1-founder_bluesky-bluesky_app_password"
+        );
+        assert_eq!(
+            stored_secret_name("p1", "web", "web", "deepseek_api_key"),
+            "p1-models-deepseek_api_key"
+        );
     }
 
     #[test]
