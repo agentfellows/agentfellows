@@ -2019,7 +2019,7 @@ async fn setting_states(
         .iter()
         .map(|s| {
             json!({ "name": s.name, "description": s.description, "required": s.required,
-                    "default": s.default, "value": values.get(s.name) })
+                    "default": s.default, "sends_key": s.sends_key, "value": values.get(s.name) })
         })
         .collect())
 }
@@ -2252,6 +2252,13 @@ async fn set_connector_settings(
 ) -> Answer {
     caller.needs("connectors:write")?;
     let (k, c) = named_connection(&api, caller.project_id(), &matched, &name).await?;
+    // A setting that says where the key is sent is a person's to set.
+    if c.settings
+        .iter()
+        .any(|s| s.sends_key && settings.contains_key(s.name))
+    {
+        caller.person("set where a connection's key is sent")?;
+    }
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let set = runtime::connectors::set_settings(

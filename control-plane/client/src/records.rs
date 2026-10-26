@@ -942,6 +942,9 @@ pub struct ConnectorSetting {
     pub description: String,
     pub required: bool,
     pub default: Option<String>,
+    /// It says where the key is sent, so only a person may set it.
+    #[serde(default)]
+    pub sends_key: bool,
     pub value: Option<String>,
 }
 

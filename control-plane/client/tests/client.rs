@@ -526,8 +526,16 @@ async fn every_method_reads_its_answer() {
                 .set_connector_settings("bluesky", &[("pds", "x")])
                 .await
         ),
-        "invalid",
-        "the handle is required"
+        "forbidden",
+        "where the key is sent is a person's to set"
+    );
+    assert_eq!(
+        code(
+            fella
+                .set_connector_settings("bluesky", &[("handle", "")])
+                .await
+        ),
+        "invalid"
     );
     assert_eq!(connectors.store.status, "down", "no broker runs here");
     let connections = fella.connections().await.unwrap();
@@ -611,10 +619,10 @@ async fn every_method_reads_its_answer() {
         .unwrap();
     assert_eq!(set["handle"], "ada.bsky.social");
     let connections = fella.connections().await.unwrap().connections;
-    assert_eq!(connections[2].name, "founder_bluesky");
-    assert_eq!(connections[2].connector, "bluesky");
+    assert_eq!(connections[3].name, "founder_bluesky");
+    assert_eq!(connections[3].connector, "bluesky");
     assert_eq!(
-        connections[2].settings[0].value.as_deref(),
+        connections[3].settings[0].value.as_deref(),
         Some("ada.bsky.social")
     );
     // What an application may call is a person's to allow.
