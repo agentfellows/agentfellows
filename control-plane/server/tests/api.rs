@@ -188,7 +188,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 119);
+    assert_eq!(operations, 126);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2233,7 +2233,7 @@ async fn an_agent_searches_the_web_through_the_broker() {
     let stored = std::fs::read_to_string(&s.secrets).unwrap();
     assert_eq!(
         stored,
-        format!("{project_id}-brave_search_api_key = {BRAVE_KEY}\n"),
+        format!("{project_id}-web-brave_search_api_key = {BRAVE_KEY}\n"),
         "kept under the project's own name"
     );
     let checked: Value = http()
@@ -4146,6 +4146,400 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
         used, 3,
         "the search, Bluesky's search and its post; reading a page used no key"
     );
+}
+
+/// A project's id, as its key reads it.
+async fn project_id_of(addr: &str, key: &str) -> String {
+    let project: Value = http()
+        .get(format!("{addr}/v1/project"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    project["id"].as_str().unwrap().to_string()
+}
+
+/// RFC 0009: a project has two Bluesky connections, each with its own key
+/// and account; an agent given one connection's tools cannot post from the
+/// other, and a proposal shows the tool and so the account. Connections
+/// are added and removed by a person alone, and a removed one takes its
+/// keys and tools with it.
+#[tokio::test]
+async fn two_bluesky_accounts_live_side_by_side() {
+    let svc = services().await;
+    let fake = common::Fake::start().await;
+    let s = start_with_engines("http://127.0.0.1:9/", &svc.deepseek).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let project_id = project_id_of(addr, key).await;
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |m: reqwest::Method, path: &str, token: &str, body: Value| {
+        let r = http()
+            .request(m, format!("{addr}{path}"))
+            .bearer_auth(token)
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    // Every connector is a connection named as it; an API key lists them
+    // but cannot add one.
+    let listed = http()
+        .get(format!("{addr}/v1/connections"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let names: Vec<&str> = listed["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["web", "bluesky"], "{listed}");
+    assert_eq!(
+        listed["connections"][1]["tools"],
+        json!(["bluesky.search", "bluesky.post"])
+    );
+    let body = json!({ "connector": "bluesky", "name": "founder_bluesky" });
+    let (status, _) = send(Method::POST, "/v1/connections", key, body.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a key adds none");
+    for (bad, want) in [
+        (
+            json!({ "connector": "bluesky", "name": "Founder" }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "connector": "bluesky", "name": "web" }),
+            StatusCode::CONFLICT,
+        ),
+        (
+            json!({ "connector": "mastodon", "name": "founder" }),
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let (status, _) = send(Method::POST, "/v1/connections", &session, bad.clone()).await;
+        assert_eq!(status, want, "{bad}");
+    }
+    let (status, added) = send(Method::POST, "/v1/connections", &session, body.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    let (status, _) = send(Method::POST, "/v1/connections", &session, body).await;
+    assert_eq!(status, StatusCode::CONFLICT, "the name is taken");
+
+    // Its keys and settings are its own. Under /v1/connectors only a
+    // connector's own connection is reached.
+    let account = format!("{addr}/v1/connections/founder_bluesky");
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/connectors/founder_bluesky/settings",
+        key,
+        json!({ "handle": "x" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, set) = send(
+        Method::PUT,
+        "/v1/connections/founder_bluesky/settings",
+        key,
+        json!({ "handle": "founder.bsky.social", "pds": svc.pds }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    let put = |token: &str| {
+        http()
+            .put(format!("{account}/secrets/bluesky_app_password"))
+            .bearer_auth(token.to_string())
+            .json(&json!({ "value": BLUESKY_PASSWORD }))
+            .send()
+    };
+    assert_eq!(put(key).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        put(&session).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    let stored = std::fs::read_to_string(&s.secrets).unwrap();
+    assert_eq!(
+        stored,
+        format!("{project_id}-founder_bluesky-bluesky_app_password = {BLUESKY_PASSWORD}\n"),
+        "kept under the connection's own name, and the company's account has none"
+    );
+    let checked: Value = http()
+        .post(format!("{account}/secrets/bluesky_app_password/check"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        checked["message"], "signed in to Bluesky as @founder.bsky.social",
+        "{checked}"
+    );
+    let listed = http()
+        .get(format!("{addr}/v1/connections"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let (company, founder) = (&listed["connections"][1], &listed["connections"][2]);
+    assert_eq!(
+        company["secrets"],
+        json!([{ "name": "bluesky_app_password", "set": false }])
+    );
+    assert_eq!(
+        founder["secrets"],
+        json!([{ "name": "bluesky_app_password", "set": true }])
+    );
+    assert_eq!(
+        founder["tools"],
+        json!(["founder_bluesky.search", "founder_bluesky.post"])
+    );
+    assert_eq!(founder["settings"][0]["value"], "founder.bsky.social");
+
+    // Its actions are tools of its name; the manifest's, with the account
+    // said; a verb it has not is refused.
+    for (tool, want) in [
+        ("founder_bluesky.post", StatusCode::CREATED),
+        ("founder_bluesky.search", StatusCode::CREATED),
+        ("founder_bluesky.delete", StatusCode::BAD_REQUEST),
+        ("elsewhere.post", StatusCode::BAD_REQUEST),
+        ("bluesky.post", StatusCode::CREATED),
+    ] {
+        let (status, added) = send(
+            Method::POST,
+            "/v1/tools",
+            key,
+            json!({ "name": tool, "kind": "connector" }),
+        )
+        .await;
+        assert_eq!(status, want, "{tool}: {added}");
+        if tool == "founder_bluesky.post" {
+            assert_eq!(added["needs_approval"], true);
+            assert!(
+                added["description"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("the project's founder_bluesky connection."),
+                "{added}"
+            );
+        }
+    }
+
+    // Ben is given the founder's tools only.
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(key)
+        .json(&json!({ "instructions": "Post as the founder.", "profile_id": profile, "model": "qwen2.5:7b",
+                       "daily_budget_usd": 5.0, "tools": ["founder_bluesky.search", "founder_bluesky.post"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    let run = ask_run(addr, key, &agent, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session_id);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let (_, listed) = mcp(url, token, session_id, "tools/list", json!({})).await;
+    let offered: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(offered, ["founder_bluesky.post", "founder_bluesky.search"]);
+    let (_, company_post) = mcp(
+        url,
+        token,
+        session_id,
+        "tools/call",
+        json!({ "name": "bluesky.post", "arguments": { "text": "As the company." } }),
+    )
+    .await;
+    assert_eq!(company_post["result"]["isError"], true, "{company_post}");
+    let (_, found) = mcp(
+        url,
+        token,
+        session_id,
+        "tools/call",
+        json!({ "name": "founder_bluesky.search", "arguments": { "query": "rust" } }),
+    )
+    .await;
+    assert_eq!(
+        found["result"]["structuredContent"]["posts"][0]["author"], "rustacean.bsky.social",
+        "{found}"
+    );
+    let (_, proposed) = mcp(
+        url,
+        token,
+        session_id,
+        "tools/call",
+        json!({ "name": "founder_bluesky.post", "arguments": { "text": "As the founder." } }),
+    )
+    .await;
+    let proposal = proposed["result"]["structuredContent"]["proposal_id"]
+        .as_str()
+        .unwrap();
+    let shown: Value = http()
+        .get(format!("{addr}/v1/proposals/{proposal}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        shown["tool"], "founder_bluesky.post",
+        "the account is in the tool"
+    );
+    assert!(svc.posted.lock().unwrap().is_empty());
+
+    // Removing it takes its key, settings and tools; the company's own
+    // connection stays.
+    let (status, _) = send(
+        Method::DELETE,
+        "/v1/connections/founder_bluesky",
+        key,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(
+        Method::DELETE,
+        "/v1/connections/bluesky",
+        &session,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = send(
+        Method::DELETE,
+        "/v1/connections/founder_bluesky",
+        &session,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = send(
+        Method::DELETE,
+        "/v1/connections/founder_bluesky",
+        &session,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        std::fs::read_to_string(&s.secrets).unwrap(),
+        "",
+        "its key is gone"
+    );
+    let tools: Value = http()
+        .get(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let left: Vec<&str> = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(left, ["bluesky.post"]);
+    let audit = http()
+        .get(format!("{addr}/v1/audit?limit=300"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!audit.contains(BLUESKY_PASSWORD));
+    for action in [
+        "connection.added",
+        "connection.removed",
+        "secret.set",
+        "secret.removed",
+    ] {
+        assert!(audit.contains(&format!("\"{action}\"")), "{action}");
+    }
+}
+
+/// RFC 0009: the broker gives keys set before connections their
+/// connection's names, once, recording each without the value.
+#[tokio::test]
+async fn the_broker_renames_the_keys_it_held_before_connections() {
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let project_id = project_id_of(&s.addr, &s.key).await;
+    std::fs::write(
+        &s.secrets,
+        format!(
+            "{project_id}-brave_search_api_key = brv-1\n{project_id}-bluesky_app_password = pw-1\nother = untouched\n"
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&s.secrets, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let broker = agentfellows_server::broker::Broker::new(
+        pool(&s.url).unwrap(),
+        runtime::secrets::SecretStore::file(&s.secrets),
+    );
+    assert_eq!(broker.rename_keys().await.unwrap(), 2);
+    assert_eq!(broker.rename_keys().await.unwrap(), 0, "once");
+    let stored = std::fs::read_to_string(&s.secrets).unwrap();
+    let mut lines: Vec<&str> = stored.lines().collect();
+    lines.sort();
+    let mut want = vec![
+        format!("{project_id}-bluesky-bluesky_app_password = pw-1"),
+        format!("{project_id}-web-brave_search_api_key = brv-1"),
+        "other = untouched".to_string(),
+    ];
+    want.sort();
+    assert_eq!(lines, want);
+    let audit = http()
+        .get(format!("{}/v1/audit?limit=100", s.addr))
+        .bearer_auth(&s.key)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(audit.matches("\"secret.renamed\"").count(), 2);
+    assert!(!audit.contains("brv-1") && !audit.contains("pw-1"));
 }
 
 /// Asks for a run with labels, as an application does.

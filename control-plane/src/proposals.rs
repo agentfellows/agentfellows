@@ -290,12 +290,15 @@ pub async fn carry_out(
         Some(t) if t.kind == "connector" => {
             connectors::grant_proposal(pool, project_id, &p.id, &t.name).await?;
             let holder = connectors::proposal_holder(&p.id);
-            let settings = match connectors::action(&t.name) {
-                Some((c, _)) => {
-                    let conn = pool.get().await?;
-                    connectors::settings_of(&**conn, project_id, &c).await?
+            let settings = {
+                let conn = pool.get().await?;
+                match connectors::resolve(&**conn, project_id, &t.name).await? {
+                    Some(r) => {
+                        connectors::settings_of(&**conn, project_id, &r.connection, &r.connector)
+                            .await?
+                    }
+                    None => Default::default(),
                 }
-                None => Default::default(),
             };
             let done = broker
                 .perform(&Perform {

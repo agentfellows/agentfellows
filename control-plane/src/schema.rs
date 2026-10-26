@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 19;
+pub const SCHEMA_VERSION: i32 = 20;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -30,7 +30,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
-    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19,
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -618,6 +618,21 @@ const V19: &str = r#"
 ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS prompt text;
 "#;
 
+/// Version 20: connections (RFC 0009), a connector set up in a project
+/// under a name. A connector's own name is its first connection's and has
+/// no row; this table holds the ones added. `connector_settings.connector`
+/// holds a connection's name from now on, which for the first is what it
+/// always held.
+const V20: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.connections (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    name       text NOT NULL,
+    connector  text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, name)
+);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -756,7 +771,8 @@ pub fn migration_sql() -> String {
 /// key, use an invite, end a session, update a passkey's counter, add and
 /// change the organisation's records and a member's status, set and
 /// remove compute tiers and budgets, and only add to the audit chain. It
-/// deletes nothing else, and never changes the schema's records. Run it
+/// deletes nothing else but a removed connection's rows and tools, and
+/// never changes the schema's records. Run it
 /// as the owning role, after [`migrate`].
 pub fn grant_sql(role: &str) -> String {
     let role = format!("\"{}\"", role.replace('"', "\"\""));
@@ -789,7 +805,9 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.budgets TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.escalation_settings, agent_runtime.escalations TO {role};
          GRANT INSERT ON agent_runtime.escalation_steps TO {role};
-         GRANT INSERT, UPDATE ON agent_runtime.connector_settings TO {role};
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.connector_settings TO {role};
+         GRANT INSERT, DELETE ON agent_runtime.connections TO {role};
+         GRANT DELETE ON agent_runtime.tools TO {role};
          GRANT UPDATE (memory_tokens) ON agent_runtime.projects TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.wake_settings TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.schedules, agent_runtime.shift_hooks TO {role};

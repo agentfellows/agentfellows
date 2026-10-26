@@ -84,6 +84,11 @@ async fn serve() -> Result<(), String> {
     if let Some(url) = var("FELLA_DEEPSEEK_URL") {
         broker = broker.with_search_url(Engine::DeepSeek, &url);
     }
+    // Keys set before connections get their connection's name, once.
+    let renamed = broker.rename_keys().await?;
+    if renamed > 0 {
+        eprintln!("fella-broker: renamed {renamed} key(s) to their connections' names");
+    }
     let socket = runtime::broker::default_socket()?;
     let listener = broker::bind(&socket)?;
     eprintln!("fella-broker: listening on {}", socket.display());

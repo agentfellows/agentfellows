@@ -902,6 +902,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/connections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's connections
+     * @description Needs the scope `connectors:read`, or a person's session. Each connection (RFC 0009): a connector set up under a name, with the tools its actions are, named `<connection>.<verb>`, which of its keys are set (never a value) and its settings. A connector's own name is its first connection's, so every connector appears once at least; `store` is the broker's store.
+     */
+    get: operations["listConnections"];
+    put?: never;
+    /**
+     * Add a connection
+     * @description A person's session only. Sets a connector up again under a name of its own, with its own keys and settings, such as a second Bluesky account `founder_bluesky`. The name is 2 to 40 lower-case letters, digits and underscores, starting with a letter, and not a connector's own name. Its actions are tools `<name>.<verb>`, added to the catalog by name like any connector's. Recorded as `connection.added`.
+     */
+    post: operations["addConnection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/connections/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove a connection
+     * @description A person's session only. Removes an added connection with its keys in the broker's store, its settings and its tools in the catalog. A connector's own connection stays: remove its keys instead. Recorded as `connection.removed`, and `secret.removed` for each key.
+     */
+    delete: operations["removeConnection"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/connectors/{name}/secrets/{secret}": {
     parameters: {
       query?: never;
@@ -912,7 +956,7 @@ export interface paths {
     get?: never;
     /**
      * Give the project a connector's key
-     * @description A person's session only, never an API key. The key goes to fella-broker, which keeps it in its store as `<project id>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.
+     * @description A person's session only, never an API key. The key goes to fella-broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.
      */
     put: operations["putConnectorSecret"];
     post?: never;
@@ -921,6 +965,30 @@ export interface paths {
      * @description A person's session only. Recorded as `secret.removed`.
      */
     delete: operations["removeConnectorSecret"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/connections/{name}/secrets/{secret}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Give the project a connector's key
+     * @description A person's session only, never an API key. The key goes to fella-broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.
+     */
+    put: operations["putConnectionSecret"];
+    post?: never;
+    /**
+     * Remove the project's key
+     * @description A person's session only. Recorded as `secret.removed`.
+     */
+    delete: operations["removeConnectionSecret"];
     options?: never;
     head?: never;
     patch?: never;
@@ -940,6 +1008,26 @@ export interface paths {
      * @description A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.
      */
     post: operations["checkConnectorSecret"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/connections/{name}/secrets/{secret}/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Try the project's key against its service
+     * @description A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.
+     */
+    post: operations["checkConnectionSecret"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1407,6 +1495,26 @@ export interface paths {
      * @description Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them.
      */
     put: operations["setConnectorSettings"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/connections/{name}/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set a connection's settings
+     * @description Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them, the connection's name as the target.
+     */
+    put: operations["setConnectionSettings"];
     post?: never;
     delete?: never;
     options?: never;
@@ -2148,7 +2256,7 @@ export interface components {
     Tool: {
       name: string;
       /**
-       * @description A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer` or `memory_remember`, named by it; its description and schema are the server's.
+       * @description A connector tool is named by its connection and the action, such as web.search or founder_bluesky.post (GET /v1/connections lists them), and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer` or `memory_remember`, named by it; its description and schema are the server's.
        * @enum {string}
        */
       kind: "connector" | "webhook" | "library";
@@ -2917,6 +3025,28 @@ export interface components {
       ended_at: string | null;
       /** @description The wakes it answered, oldest first. A deferred shift shows none: they moved to the next. */
       wakes: components["schemas"]["WakeRecord"][];
+    };
+    Connection: {
+      /** @description The connection's name, such as founder_bluesky. */
+      name: string;
+      /** @description The built-in connector it sets up, such as bluesky. */
+      connector: string;
+      title: string;
+      /** @description The tools its actions are, `<connection>.<verb>`; add one to the catalog by name. */
+      tools: string[];
+      secrets: {
+        name: string;
+        /** @description Whether the project has given this key; null when the broker cannot be reached. */
+        set: boolean | null;
+      }[];
+      /** @description What it needs that is not a secret, such as an account's handle, with the project's value or the default. */
+      settings: {
+        name: string;
+        description: string;
+        required: boolean;
+        default: string | null;
+        value: string | null;
+      }[];
     };
   };
   responses: {
@@ -4527,12 +4657,113 @@ export interface operations {
       403: components["responses"]["Forbidden"];
     };
   };
+  listConnections: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The connections. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            connections: components["schemas"]["Connection"][];
+            store: {
+              /** @enum {string} */
+              status: "ok" | "down";
+              detail: string;
+              describe?: string;
+              writable?: boolean;
+            };
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  addConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description A built-in connector, such as bluesky. */
+          connector: string;
+          name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Added. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            name: string;
+            connector: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  removeConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection, such as founder_bluesky. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The broker refused or cannot be reached. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   putConnectorSecret: {
     parameters: {
       query?: never;
       header?: never;
       path: {
-        /** @description The connector, such as web. */
+        /** @description The connector, such as web: the connection named as it. Other connections are under /v1/connections. */
         name: string;
         /** @description A key its manifest names, such as brave_search_api_key. */
         secret: string;
@@ -4574,7 +4805,84 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description The connector, such as web. */
+        /** @description The connector, such as web: the connection named as it. Other connections are under /v1/connections. */
+        name: string;
+        /** @description A key its manifest names, such as brave_search_api_key. */
+        secret: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed, or not there. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The broker refused or cannot be reached. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  putConnectionSecret: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection, such as bluesky or founder_bluesky. */
+        name: string;
+        /** @description A key its manifest names, such as brave_search_api_key. */
+        secret: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description One line, without spaces at either end. */
+          value: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Kept. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The broker refused or cannot be reached. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  removeConnectionSecret: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection, such as bluesky or founder_bluesky. */
         name: string;
         /** @description A key its manifest names, such as brave_search_api_key. */
         secret: string;
@@ -4609,7 +4917,47 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description The connector, such as web. */
+        /** @description The connector, such as web: the connection named as it. Other connections are under /v1/connections. */
+        name: string;
+        /** @description A key its manifest names, such as brave_search_api_key. */
+        secret: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description What came of it. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            ok: boolean;
+            message: string;
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The broker refused or cannot be reached. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  checkConnectionSecret: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection, such as bluesky or founder_bluesky. */
         name: string;
         /** @description A key its manifest names, such as brave_search_api_key. */
         secret: string;
@@ -5536,7 +5884,42 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description The connector, such as bluesky. */
+        /** @description The connector, such as web: the connection named as it. Other connections are under /v1/connections. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The settings, with defaults. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  setConnectionSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection, such as bluesky or founder_bluesky. */
         name: string;
       };
       cookie?: never;

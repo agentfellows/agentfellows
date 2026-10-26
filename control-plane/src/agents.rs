@@ -419,7 +419,8 @@ pub async fn add_tool(
     project_id: &str,
     t: Tool,
 ) -> Result<Tool, Error> {
-    let t = checked(t)?;
+    let action = connector_action(tx, project_id, &t).await?;
+    let t = checked(t, action)?;
     crate::keys::project(tx, project_id).await?;
     let taken = tx
         .query_opt(
@@ -462,10 +463,40 @@ pub async fn add_tool(
     Ok(t)
 }
 
+/// For a connector tool, the connection's action it names and its
+/// description: the manifest's, and for a connection not named as its
+/// connector, saying which one, so an agent given two accounts' tools can
+/// tell them apart.
+async fn connector_action(
+    tx: &Transaction<'_>,
+    project_id: &str,
+    t: &Tool,
+) -> Result<Option<(crate::connectors::Resolved, String)>, Error> {
+    if t.kind != "connector" {
+        return Ok(None);
+    }
+    Ok(crate::connectors::resolve(tx, project_id, &t.name)
+        .await?
+        .map(|r| {
+            let description = if r.connection == r.connector.name {
+                r.action.description.to_string()
+            } else {
+                format!(
+                    "{} This is the project's {} connection.",
+                    r.action.description, r.connection
+                )
+            };
+            (r, description)
+        }))
+}
+
 /// A tool as the catalog keeps it, checked: its name and kind, a connector
 /// action's and a library tool's description and schema taken from the
 /// server, a webhook's address, and how long a proposal waits.
-fn checked(mut t: Tool) -> Result<Tool, Error> {
+fn checked(
+    mut t: Tool,
+    connector: Option<(crate::connectors::Resolved, String)>,
+) -> Result<Tool, Error> {
     let name_ok = t.name.len() <= 64
         && t.name.starts_with(|c: char| c.is_ascii_lowercase())
         && t.name
@@ -482,15 +513,16 @@ fn checked(mut t: Tool) -> Result<Tool, Error> {
         ));
     }
     if t.kind == "connector" {
-        let Some((_, a)) = crate::connectors::action(&t.name) else {
+        let Some((found, description)) = connector else {
             return Err(Error::Invalid(format!(
-                "{} is not a connector action; GET /v1/connectors lists them",
+                "{} is not a connector action; GET /v1/connections lists them",
                 t.name
             )));
         };
         // The manifest says what the action is. The project may make it
         // need approval, never the opposite.
-        t.description = a.description.to_string();
+        let a = found.action;
+        t.description = description;
         t.input_schema = a.input_schema;
         t.outside = a.outside;
         t.needs_approval = t.needs_approval || a.needs_approval;
@@ -550,7 +582,8 @@ pub async fn replace_tool(
             "a tool keeps its name: this is {name}"
         )));
     }
-    let t = checked(t)?;
+    let action = connector_action(tx, project_id, &t).await?;
+    let t = checked(t, action)?;
     let kind: Option<String> = tx
         .query_opt(
             "SELECT kind FROM agent_runtime.tools WHERE project_id = $1::text::uuid AND name = $2 FOR UPDATE",

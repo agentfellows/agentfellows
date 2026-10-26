@@ -2755,14 +2755,150 @@
         }
       }
     },
-    "/v1/connectors/{name}/secrets/{secret}": {
-      "put": {
+    "/v1/connections": {
+      "get": {
         "tags": [
           "connectors"
         ],
-        "operationId": "putConnectorSecret",
-        "summary": "Give the project a connector's key",
-        "description": "A person's session only, never an API key. The key goes to fella-broker, which keeps it in its store as `<project id>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.",
+        "operationId": "listConnections",
+        "summary": "The project's connections",
+        "description": "Needs the scope `connectors:read`, or a person's session. Each connection (RFC 0009): a connector set up under a name, with the tools its actions are, named `<connection>.<verb>`, which of its keys are set (never a value) and its settings. A connector's own name is its first connection's, so every connector appears once at least; `store` is the broker's store.",
+        "responses": {
+          "200": {
+            "description": "The connections.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "connections",
+                    "store"
+                  ],
+                  "properties": {
+                    "connections": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Connection"
+                      }
+                    },
+                    "store": {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "detail"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "down"
+                          ]
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "describe": {
+                          "type": "string"
+                        },
+                        "writable": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "addConnection",
+        "summary": "Add a connection",
+        "description": "A person's session only. Sets a connector up again under a name of its own, with its own keys and settings, such as a second Bluesky account `founder_bluesky`. The name is 2 to 40 lower-case letters, digits and underscores, starting with a letter, and not a connector's own name. Its actions are tools `<name>.<verb>`, added to the catalog by name like any connector's. Recorded as `connection.added`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "connector",
+                  "name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "connector": {
+                    "type": "string",
+                    "description": "A built-in connector, such as bluesky."
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "connector"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "connector": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/v1/connections/{name}": {
+      "delete": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "removeConnection",
+        "summary": "Remove a connection",
+        "description": "A person's session only. Removes an added connection with its keys in the broker's store, its settings and its tools in the catalog. A connector's own connection stays: remove its keys instead. Recorded as `connection.removed`, and `secret.removed` for each key.",
         "parameters": [
           {
             "name": "name",
@@ -2771,7 +2907,55 @@
             "schema": {
               "type": "string"
             },
-            "description": "The connector, such as web."
+            "description": "The connection, such as founder_bluesky."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "description": "The broker refused or cannot be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connectors/{name}/secrets/{secret}": {
+      "put": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "putConnectorSecret",
+        "summary": "Give the project a connector's key",
+        "description": "A person's session only, never an API key. The key goes to fella-broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connector, such as web: the connection named as it. Other connections are under /v1/connections."
           },
           {
             "name": "secret",
@@ -2843,7 +3027,133 @@
             "schema": {
               "type": "string"
             },
-            "description": "The connector, such as web."
+            "description": "The connector, such as web: the connection named as it. Other connections are under /v1/connections."
+          },
+          {
+            "name": "secret",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A key its manifest names, such as brave_search_api_key."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed, or not there."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "description": "The broker refused or cannot be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{name}/secrets/{secret}": {
+      "put": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "putConnectionSecret",
+        "summary": "Give the project a connector's key",
+        "description": "A person's session only, never an API key. The key goes to fella-broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection, such as bluesky or founder_bluesky."
+          },
+          {
+            "name": "secret",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A key its manifest names, such as brave_search_api_key."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "description": "One line, without spaces at either end."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Kept."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "description": "The broker refused or cannot be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "removeConnectionSecret",
+        "summary": "Remove the project's key",
+        "description": "A person's session only. Recorded as `secret.removed`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection, such as bluesky or founder_bluesky."
           },
           {
             "name": "secret",
@@ -2897,7 +3207,80 @@
             "schema": {
               "type": "string"
             },
-            "description": "The connector, such as web."
+            "description": "The connector, such as web: the connection named as it. Other connections are under /v1/connections."
+          },
+          {
+            "name": "secret",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A key its manifest names, such as brave_search_api_key."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What came of it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "message"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "description": "The broker refused or cannot be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{name}/secrets/{secret}/check": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "checkConnectionSecret",
+        "summary": "Try the project's key against its service",
+        "description": "A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection, such as bluesky or founder_bluesky."
           },
           {
             "name": "secret",
@@ -4470,7 +4853,68 @@
             "schema": {
               "type": "string"
             },
-            "description": "The connector, such as bluesky."
+            "description": "The connector, such as web: the connection named as it. Other connections are under /v1/connections."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The settings, with defaults.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/connections/{name}/settings": {
+      "put": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "setConnectionSettings",
+        "summary": "Set a connection's settings",
+        "description": "Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them, the connection's name as the target.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection, such as bluesky or founder_bluesky."
           }
         ],
         "requestBody": {
@@ -6822,7 +7266,7 @@
               "webhook",
               "library"
             ],
-            "description": "A connector tool is named by its connector's action, such as web.search, and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer` or `memory_remember`, named by it; its description and schema are the server's."
+            "description": "A connector tool is named by its connection and the action, such as web.search or founder_bluesky.post (GET /v1/connections lists them), and takes its description, input_schema and outside from the connector's manifest; it may be made to need approval, never the opposite. A library tool is one of the server's own, such as `escalation_answer` or `memory_remember`, named by it; its description and schema are the server's."
           },
           "description": {
             "type": "string"
@@ -9325,6 +9769,96 @@
               "$ref": "#/components/schemas/WakeRecord"
             },
             "description": "The wakes it answered, oldest first. A deferred shift shows none: they moved to the next."
+          }
+        }
+      },
+      "Connection": {
+        "type": "object",
+        "required": [
+          "name",
+          "connector",
+          "title",
+          "tools",
+          "secrets",
+          "settings"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The connection's name, such as founder_bluesky."
+          },
+          "connector": {
+            "type": "string",
+            "description": "The built-in connector it sets up, such as bluesky."
+          },
+          "title": {
+            "type": "string"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The tools its actions are, `<connection>.<verb>`; add one to the catalog by name."
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "set"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "set": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whether the project has given this key; null when the broker cannot be reached."
+                }
+              }
+            }
+          },
+          "settings": {
+            "type": "array",
+            "description": "What it needs that is not a secret, such as an account's handle, with the project's value or the default.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "description",
+                "required",
+                "default",
+                "value"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "default": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
           }
         }
       }

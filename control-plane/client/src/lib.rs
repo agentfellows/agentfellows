@@ -115,6 +115,13 @@ pub const OPERATIONS: &[&str] = &[
     "putConnectorSecret",
     "removeConnectorSecret",
     "checkConnectorSecret",
+    "listConnections",
+    "addConnection",
+    "removeConnection",
+    "setConnectionSettings",
+    "putConnectionSecret",
+    "removeConnectionSecret",
+    "checkConnectionSecret",
     "wakeAgent",
     "listEscalations",
     "raiseEscalation",
@@ -1200,16 +1207,21 @@ impl Client {
         connector: &str,
         settings: &[(&str, &str)],
     ) -> Result<std::collections::BTreeMap<String, String>, Error> {
+        self.put_settings("connectors", connector, settings).await
+    }
+
+    async fn put_settings(
+        &self,
+        family: &str,
+        name: &str,
+        settings: &[(&str, &str)],
+    ) -> Result<std::collections::BTreeMap<String, String>, Error> {
         let body: serde_json::Map<String, Value> = settings
             .iter()
             .map(|(k, v)| (k.to_string(), json!(v)))
             .collect();
-        self.with_body(
-            Method::PUT,
-            &format!("/v1/connectors/{connector}/settings"),
-            &body,
-        )
-        .await
+        self.with_body(Method::PUT, &format!("/v1/{family}/{name}/settings"), &body)
+            .await
     }
 
     pub async fn put_connector_secret(
@@ -1240,6 +1252,72 @@ impl Client {
         secret: &str,
     ) -> Result<Checked, Error> {
         let path = format!("/v1/connectors/{connector}/secrets/{secret}/check");
+        self.send(self.request(Method::POST, &path)).await
+    }
+
+    // Connections (RFC 0009): a connector set up under a name. Adding and
+    // removing one, and giving it keys, are a person's, with their session.
+
+    /// The project's connections: one for each connector, named as it,
+    /// then the ones added.
+    pub async fn connections(&self) -> Result<Connections, Error> {
+        self.get("/v1/connections").await
+    }
+
+    /// Sets up `connector` again under `name`, such as a second Bluesky
+    /// account called `founder_bluesky` whose tools are
+    /// `founder_bluesky.search` and `founder_bluesky.post`.
+    pub async fn add_connection(&self, connector: &str, name: &str) -> Result<(), Error> {
+        let req = self
+            .request(Method::POST, "/v1/connections")
+            .json(&json!({ "connector": connector, "name": name }));
+        self.send_empty(req).await
+    }
+
+    /// Removes an added connection with its keys and its tools.
+    pub async fn remove_connection(&self, name: &str) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, &format!("/v1/connections/{name}")))
+            .await
+    }
+
+    /// As [`Client::set_connector_settings`], for a connection.
+    pub async fn set_connection_settings(
+        &self,
+        connection: &str,
+        settings: &[(&str, &str)],
+    ) -> Result<std::collections::BTreeMap<String, String>, Error> {
+        self.put_settings("connections", connection, settings).await
+    }
+
+    /// As [`Client::put_connector_secret`], for a connection.
+    pub async fn put_connection_secret(
+        &self,
+        connection: &str,
+        secret: &str,
+        value: &str,
+    ) -> Result<(), Error> {
+        let path = format!("/v1/connections/{connection}/secrets/{secret}");
+        let req = self
+            .request(Method::PUT, &path)
+            .json(&json!({ "value": value }));
+        self.send_empty(req).await
+    }
+
+    pub async fn remove_connection_secret(
+        &self,
+        connection: &str,
+        secret: &str,
+    ) -> Result<(), Error> {
+        let path = format!("/v1/connections/{connection}/secrets/{secret}");
+        self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    pub async fn check_connection_secret(
+        &self,
+        connection: &str,
+        secret: &str,
+    ) -> Result<Checked, Error> {
+        let path = format!("/v1/connections/{connection}/secrets/{secret}/check");
         self.send(self.request(Method::POST, &path)).await
     }
 

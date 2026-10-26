@@ -13,8 +13,13 @@
 //! it ended. The broker, the only program that reads keys, redeems the
 //! grant when the gateway asks it to do the action.
 //!
+//! A project sets a connector up as one or more **connections** (RFC 0009),
+//! each with a name, its own keys and its own settings. The first is named
+//! as the connector and always exists; others are added by a person. A
+//! connection's actions are tools named `<connection>.<verb>`.
+//!
 //! Keys are the project's own: a key's name in the store is the project's
-//! id and the manifest's name ([`secret_name`]).
+//! id, the connection's name and the manifest's name ([`secret_name`]).
 
 use std::time::Duration;
 
@@ -239,18 +244,246 @@ pub fn action(name: &str) -> Option<(Connector, Action)> {
     })
 }
 
-/// A connector's settings in a project, each one the project set or its
+/// A connector set up in a project under a name (RFC 0009). The first
+/// connection of a connector is named as it and always exists; the rest
+/// are added by a person.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Connection {
+    pub name: String,
+    pub connector: String,
+}
+
+/// Whether `name` can name a connection: lower-case letters, digits and
+/// underscores, starting with a letter, 2 to 40 characters.
+pub fn valid_connection_name(name: &str) -> bool {
+    (2..=40).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// A connection with its connector's manifest and one of its actions.
+#[derive(Clone, Debug)]
+pub struct Resolved {
+    pub connection: String,
+    pub connector: Connector,
+    /// The manifest's action: its name is the connector's, such as
+    /// `bluesky.post`, whatever the connection is called.
+    pub action: Action,
+}
+
+/// The tool an action is, on a connection: `founder_bluesky.post`.
+pub fn tool_name(connection: &str, action: &Action) -> String {
+    let verb = action.name.split_once('.').map_or(action.name, |(_, v)| v);
+    format!("{connection}.{verb}")
+}
+
+/// Every connection of a project: one for each built-in connector, named
+/// as it, then the ones a person added, by name.
+pub async fn connections<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+) -> Result<Vec<Connection>, Error> {
+    let mut out: Vec<Connection> = all()
+        .into_iter()
+        .map(|k| Connection {
+            name: k.name.into(),
+            connector: k.name.into(),
+        })
+        .collect();
+    let rows = c
+        .query(
+            "SELECT name, connector FROM agent_runtime.connections
+             WHERE project_id::text = $1 ORDER BY created_at, name",
+            &[&project_id],
+        )
+        .await?;
+    out.extend(rows.iter().map(|r| Connection {
+        name: r.get(0),
+        connector: r.get(1),
+    }));
+    Ok(out)
+}
+
+/// The connection `name` and its connector's manifest.
+pub async fn connection<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<(Connection, Connector), Error> {
+    if let Ok(k) = find(name) {
+        return Ok((
+            Connection {
+                name: name.into(),
+                connector: k.name.into(),
+            },
+            k,
+        ));
+    }
+    let connector: Option<String> = c
+        .query_opt(
+            "SELECT connector FROM agent_runtime.connections
+             WHERE project_id::text = $1 AND name = $2",
+            &[&project_id, &name],
+        )
+        .await?
+        .map(|r| r.get(0));
+    let connector = connector.ok_or_else(|| Error::NotFound(format!("a connection {name}")))?;
+    let k = find(&connector)?;
+    Ok((
+        Connection {
+            name: name.into(),
+            connector,
+        },
+        k,
+    ))
+}
+
+/// Adds a connection of `connector` called `name`, recorded as
+/// `connection.added`. A connector's own name is its first connection's,
+/// which exists already.
+pub async fn add_connection(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    connector: &str,
+    name: &str,
+) -> Result<Connection, Error> {
+    let k = find(connector)?;
+    if !valid_connection_name(name) {
+        return Err(Error::Invalid(
+            "a connection's name is 2 to 40 lower-case letters, digits and underscores, starting with a letter"
+                .into(),
+        ));
+    }
+    crate::keys::project(tx, project_id).await?;
+    // A connector's own name is its first connection's, so no other
+    // connection may take it.
+    if all().iter().any(|c| c.name == name) {
+        return Err(Error::Exists(format!("a connection {name}")));
+    }
+    let added = tx
+        .execute(
+            "INSERT INTO agent_runtime.connections (project_id, name, connector)
+             VALUES ($1::text::uuid, $2, $3) ON CONFLICT DO NOTHING",
+            &[&project_id, &name, &k.name],
+        )
+        .await?;
+    if added == 0 {
+        return Err(Error::Exists(format!("a connection {name}")));
+    }
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "connection.added".into(),
+            target_kind: "connection".into(),
+            target_id: name.into(),
+            data: audit::data(&json!({ "connector": k.name })),
+        },
+    )
+    .await?;
+    Ok(Connection {
+        name: name.into(),
+        connector: k.name.into(),
+    })
+}
+
+/// Removes an added connection with its settings and its tools in the
+/// catalog, recorded as `connection.removed`. Its keys are the broker's
+/// to remove. The first connection of a connector cannot be removed: its
+/// keys can.
+pub async fn remove_connection(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+) -> Result<(), Error> {
+    if find(name).is_ok() {
+        return Err(Error::Invalid(format!(
+            "{name} is the connector's own connection and stays; remove its keys instead"
+        )));
+    }
+    let gone = tx
+        .execute(
+            "DELETE FROM agent_runtime.connections WHERE project_id::text = $1 AND name = $2",
+            &[&project_id, &name],
+        )
+        .await?;
+    if gone == 0 {
+        return Err(Error::NotFound(format!("a connection {name}")));
+    }
+    tx.execute(
+        "DELETE FROM agent_runtime.connector_settings WHERE project_id::text = $1 AND connector = $2",
+        &[&project_id, &name],
+    )
+    .await?;
+    tx.execute(
+        "DELETE FROM agent_runtime.tools
+         WHERE project_id::text = $1 AND kind = 'connector' AND name LIKE $2",
+        &[&project_id, &format!("{name}.%")],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "connection.removed".into(),
+            target_kind: "connection".into(),
+            target_id: name.into(),
+            data: audit::data(&json!({})),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// The tool `tool` names, if it is an action of one of the project's
+/// connections: `founder_bluesky.post` is `bluesky.post` on the
+/// connection `founder_bluesky`.
+pub async fn resolve<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    tool: &str,
+) -> Result<Option<Resolved>, Error> {
+    let Some((name, verb)) = tool.split_once('.') else {
+        return Ok(None);
+    };
+    let (conn, connector) = match connection(c, project_id, name).await {
+        Ok(found) => found,
+        Err(Error::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let wanted = format!("{}.{verb}", connector.name);
+    let Some(action) = connector.actions.iter().find(|a| a.name == wanted).cloned() else {
+        return Ok(None);
+    };
+    Ok(Some(Resolved {
+        connection: conn.name,
+        connector,
+        action,
+    }))
+}
+
+/// A connection's settings in a project, each one the project set or its
 /// default; one with neither is left out.
 pub async fn settings_of<C: GenericClient>(
     c: &C,
     project_id: &str,
+    connection: &str,
     connector: &Connector,
 ) -> Result<Map<String, Value>, Error> {
+    // The table's `connector` column holds the connection's name: a
+    // connector's own for the first, which is what it held before
+    // connections.
     let stored: Option<Value> = c
         .query_opt(
             "SELECT settings FROM agent_runtime.connector_settings
              WHERE project_id::text = $1 AND connector = $2",
-            &[&project_id, &connector.name],
+            &[&project_id, &connection],
         )
         .await?
         .map(|r| r.get(0));
@@ -271,13 +504,14 @@ pub async fn settings_of<C: GenericClient>(
     Ok(out)
 }
 
-/// Replaces a connector's settings in a project, each a string the
+/// Replaces a connection's settings in a project, each a string the
 /// manifest names, the required ones present. Recorded as
 /// `connector.settings_set`, with the settings: none is a secret.
 pub async fn set_settings(
     tx: &Transaction<'_>,
     actor: &Actor,
     project_id: &str,
+    connection: &str,
     connector: &Connector,
     settings: &Map<String, Value>,
 ) -> Result<Map<String, Value>, Error> {
@@ -309,7 +543,7 @@ pub async fn set_settings(
          VALUES ($1::text::uuid, $2, $3)
          ON CONFLICT (project_id, connector) DO UPDATE SET settings = EXCLUDED.settings,
              updated_at = now()",
-        &[&project_id, &connector.name, &stored],
+        &[&project_id, &connection, &stored],
     )
     .await?;
     audit::append(
@@ -319,17 +553,24 @@ pub async fn set_settings(
             actor: actor.clone(),
             action: "connector.settings_set".into(),
             target_kind: "connector".into(),
-            target_id: connector.name.into(),
+            target_id: connection.into(),
             data: audit::data(&stored),
         },
     )
     .await?;
-    settings_of(tx, project_id, connector).await
+    settings_of(tx, project_id, connection, connector).await
 }
 
-/// A project's key's name in the store: its id, a hyphen and the
-/// manifest's name, so one server's projects never share a key.
-pub fn secret_name(project_id: &str, secret: &str) -> String {
+/// A project's key's name in the store: its id, the connection's name and
+/// the manifest's name, so one server's projects never share a key, nor
+/// do two connections of one project.
+pub fn secret_name(project_id: &str, connection: &str, secret: &str) -> String {
+    format!("{project_id}-{connection}-{secret}")
+}
+
+/// A key's name before connections (RFC 0009): the project's id and the
+/// manifest's name. The broker renames these once.
+pub fn legacy_secret_name(project_id: &str, secret: &str) -> String {
     format!("{project_id}-{secret}")
 }
 
@@ -357,12 +598,21 @@ async fn grant(
     tool: &str,
     ttl: Duration,
 ) -> Result<(), Error> {
-    let Some((connector, _)) = action(tool) else {
+    let found = {
+        let conn = pool.get().await?;
+        resolve(&**conn, project_id, tool).await?
+    };
+    let Some(Resolved {
+        connection,
+        connector,
+        ..
+    }) = found
+    else {
         return Err(Error::Invalid(format!("{tool} is not a connector action")));
     };
     let coffer = coffer(pool);
     for secret in connector.secrets {
-        let name = secret_name(project_id, secret);
+        let name = secret_name(project_id, &connection, secret);
         coffer
             .grant(&GrantRequest {
                 secret: &name,
@@ -388,12 +638,16 @@ pub async fn grant_run(
 ) -> Result<(), Error> {
     let ttl = Duration::from_secs(60 * run_minutes.max(1) as u64).min(MAX_TTL);
     let holder = run_holder(run_id);
-    let keyed = tools
-        .iter()
-        .filter(|t| t.kind == "connector")
-        .filter(|t| action(&t.name).is_some_and(|(_, a)| a.uses_key));
-    for t in keyed {
-        grant(pool, project_id, &holder, &t.name, ttl).await?;
+    for t in tools.iter().filter(|t| t.kind == "connector") {
+        let uses_key = {
+            let conn = pool.get().await?;
+            resolve(&**conn, project_id, &t.name)
+                .await?
+                .is_some_and(|r| r.action.uses_key)
+        };
+        if uses_key {
+            grant(pool, project_id, &holder, &t.name, ttl).await?;
+        }
     }
     Ok(())
 }
@@ -443,7 +697,7 @@ pub async fn revoke_ended(pool: &Pool) -> Result<u64, Error> {
     Ok(revoked)
 }
 
-/// Why a call of `tool` would go past its connector's limits, or `None`
+/// Why a call of `tool` would go past its connection's limits, or `None`
 /// when it is within them. Calls that ran are counted, from the project's
 /// tool call history.
 pub async fn over_limits<C: GenericClient>(
@@ -451,10 +705,20 @@ pub async fn over_limits<C: GenericClient>(
     project_id: &str,
     tool: &str,
 ) -> Result<Option<String>, Error> {
-    let Some((connector, _)) = action(tool) else {
+    let Some(Resolved {
+        connection,
+        connector,
+        ..
+    }) = resolve(c, project_id, tool).await?
+    else {
         return Ok(None);
     };
-    let names: Vec<&str> = connector.actions.iter().map(|a| a.name).collect();
+    // Every action of the connection counts, whoever called it.
+    let names: Vec<String> = connector
+        .actions
+        .iter()
+        .map(|a| tool_name(&connection, a))
+        .collect();
     let row = c
         .query_one(
             "SELECT count(*) FILTER (WHERE created_at > now() - interval '1 minute'),
@@ -505,11 +769,36 @@ mod tests {
                 assert_eq!(action(a.name).unwrap().0.name, c.name);
             }
             for s in &c.secrets {
-                let name = secret_name("0196f6a2-0000-7000-8000-000000000001", s);
+                let name = secret_name("0196f6a2-0000-7000-8000-000000000001", &"x".repeat(40), s);
                 assert!(agent_coffer::valid_name(&name), "{name}");
             }
         }
         assert!(action("web.nothing").is_none());
         assert!(find("web").is_ok());
+    }
+
+    #[test]
+    fn connection_names_are_checked() {
+        for ok in ["bluesky", "founder_bluesky", "b2", "ab"] {
+            assert!(valid_connection_name(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "a",
+            "Bluesky",
+            "2fa",
+            "founder-bluesky",
+            "has.dot",
+            &"a".repeat(41),
+        ] {
+            assert!(!valid_connection_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_tool_is_named_by_its_connection() {
+        let (_, post) = action("bluesky.post").unwrap();
+        assert_eq!(tool_name("founder_bluesky", &post), "founder_bluesky.post");
+        assert_eq!(tool_name("bluesky", &post), "bluesky.post");
     }
 }

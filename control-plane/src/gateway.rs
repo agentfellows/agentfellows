@@ -417,12 +417,20 @@ async fn done(
             return crate::library::call(pool, run, &tool.name, arguments).await;
         }
         "connector" => {
-            let settings = match connectors::action(&tool.name) {
-                Some((c, _)) => {
-                    let conn = pool.get().await?;
-                    connectors::settings_of(&**conn, &run.project_id, &c).await?
+            let settings = {
+                let conn = pool.get().await?;
+                match connectors::resolve(&**conn, &run.project_id, &tool.name).await? {
+                    Some(r) => {
+                        connectors::settings_of(
+                            &**conn,
+                            &run.project_id,
+                            &r.connection,
+                            &r.connector,
+                        )
+                        .await?
+                    }
+                    None => Default::default(),
                 }
-                None => Default::default(),
             };
             let p = Perform {
                 project_id: run.project_id.clone(),
