@@ -51,6 +51,12 @@ pub const OPERATIONS: &[&str] = &[
     "revokeKey",
     "listAudit",
     "verifyAudit",
+    "listAuditAreas",
+    "recordAuditEvents",
+    "healthParts",
+    "getRunPrompt",
+    "listShifts",
+    "listWakes",
     "listPeople",
     "invitePerson",
     "startRegistration",
@@ -355,6 +361,46 @@ impl MemoryQuery {
     }
 }
 
+/// Which events of the audit chain to read. Every part is optional, and
+/// all given must hold.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AuditQuery {
+    /// Only events before this one: the next page.
+    pub before: Option<i64>,
+    /// 1 to 200; 50 when not given.
+    pub limit: Option<i64>,
+    /// Words separated by spaces, at most 10: each must be in the event's
+    /// action, actor, target or data, in any case.
+    pub q: Option<String>,
+    /// The part of the action before its dot, such as `page`.
+    pub area: Option<String>,
+    /// The kind of the actor in the chain, such as `key` or `person`.
+    pub actor: Option<String>,
+    /// Only events from the last this many days, 1 to 3650.
+    pub days: Option<i64>,
+}
+
+impl AuditQuery {
+    fn pairs(&self) -> Vec<(&'static str, String)> {
+        let mut query = Vec::new();
+        if let Some(b) = self.before {
+            query.push(("before", b.to_string()));
+        }
+        if let Some(l) = self.limit {
+            query.push(("limit", l.to_string()));
+        }
+        for (name, value) in [("q", &self.q), ("area", &self.area), ("actor", &self.actor)] {
+            if let Some(v) = value {
+                query.push((name, v.clone()));
+            }
+        }
+        if let Some(d) = self.days {
+            query.push(("days", d.to_string()));
+        }
+        query
+    }
+}
+
 impl Client {
     /// A client for the server at `base`, such as `http://127.0.0.1:7080`,
     /// sending `key` as `Authorization: Bearer` with every request, each
@@ -458,6 +504,13 @@ impl Client {
         self.get::<Value>("/v1/health").await.map(|_| ())
     }
 
+    /// Each part of the server and whether it is well: the database, the
+    /// broker, and the workers that run inside the server. `health` stays
+    /// the cheap probe.
+    pub async fn health_parts(&self) -> Result<Vec<Part>, Error> {
+        field(self.get("/v1/health/parts").await?, "parts")
+    }
+
     /// The API's description, `openapi.json`.
     pub async fn openapi(&self) -> Result<Value, Error> {
         self.get("/v1/openapi.json").await
@@ -505,6 +558,50 @@ impl Client {
         }
         self.send(self.request(Method::GET, "/v1/audit").query(&query))
             .await
+    }
+
+    /// The chain searched: newest first, only the events that match every
+    /// part of `query`. The words are read in the action, the actor, the
+    /// target and the data, so an event recorded with
+    /// [`record_events`](Client::record_events) is found by the name of
+    /// the actor it says acted.
+    pub async fn search_audit(&self, query: &AuditQuery) -> Result<AuditPage, Error> {
+        self.send(self.request(Method::GET, "/v1/audit").query(&query.pairs()))
+            .await
+    }
+
+    /// The areas of the chain's actions (the part before the dot), most
+    /// events first.
+    pub async fn audit_areas(&self) -> Result<Vec<AuditArea>, Error> {
+        field(self.get("/v1/audit/areas").await?, "areas")
+    }
+
+    /// Records the application's own events in the chain, in order and in
+    /// one transaction (1 to 100). Needs the scope `audit:write`. The
+    /// chain's actor for each is this key; the actor the application names
+    /// is in the event's data as `by`. Sent again with the same
+    /// [idempotency key](Client::with_idempotency_key), it appends nothing
+    /// and answers the same:
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::NewAuditEvent;
+    /// let event = NewAuditEvent::new("person", "ada", "page.edited", "page", "home")
+    ///     .data(serde_json::json!({ "title": "Home" }));
+    /// let recorded = fella
+    ///     .with_idempotency_key("edit-8812")
+    ///     .record_events(&[event])
+    ///     .await?;
+    /// println!("seq {}", recorded[0].seq);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn record_events(&self, events: &[NewAuditEvent]) -> Result<Vec<Event>, Error> {
+        let body = json!({ "events": events });
+        let answer: Value = self
+            .with_body(Method::POST, "/v1/audit/events", &body)
+            .await?;
+        field(answer, "events")
     }
 
     /// Recomputes the chain.
@@ -890,6 +987,46 @@ impl Client {
     pub async fn wake_agent(&self, wake: &NewWake) -> Result<bool, Error> {
         let answer: Value = self.with_body(Method::POST, "/v1/wakes", wake).await?;
         field(answer, "woken")
+    }
+
+    /// The project's latest shifts, newest first: one agent's, or every
+    /// agent's. `limit` is 1 to 100, 20 when not given. Needs the scope
+    /// `runs:read`.
+    pub async fn shifts(
+        &self,
+        agent_id: Option<&str>,
+        limit: Option<i64>,
+    ) -> Result<Vec<Shift>, Error> {
+        let query = Self::agent_and_limit(agent_id, limit);
+        let answer: Value = self
+            .send(self.request(Method::GET, "/v1/shifts").query(&query))
+            .await?;
+        field(answer, "shifts")
+    }
+
+    /// The project's latest wakes, newest first, answered or not, each
+    /// with the shift that answered it. Needs the scope `runs:read`.
+    pub async fn wakes(
+        &self,
+        agent_id: Option<&str>,
+        limit: Option<i64>,
+    ) -> Result<Vec<WakeRecord>, Error> {
+        let query = Self::agent_and_limit(agent_id, limit);
+        let answer: Value = self
+            .send(self.request(Method::GET, "/v1/wakes").query(&query))
+            .await?;
+        field(answer, "wakes")
+    }
+
+    fn agent_and_limit(agent_id: Option<&str>, limit: Option<i64>) -> Vec<(&'static str, String)> {
+        let mut query = Vec::new();
+        if let Some(a) = agent_id {
+            query.push(("agent_id", a.to_string()));
+        }
+        if let Some(l) = limit {
+            query.push(("limit", l.to_string()));
+        }
+        query
     }
 
     pub async fn holds(&self) -> Result<Vec<Hold>, Error> {
@@ -1304,6 +1441,16 @@ impl Client {
     pub async fn forget_shared_memory(&self, record: i64) -> Result<(), Error> {
         let path = format!("/v1/memory/shared/{record}");
         self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// The prompt a run's session was started with: the agent's
+    /// instructions then, the memory pack and the task. Not found for a run
+    /// that has not started a session, and for an imported one.
+    pub async fn run_prompt(&self, run_id: &str) -> Result<String, Error> {
+        field(
+            self.get(&format!("/v1/runs/{run_id}/prompt")).await?,
+            "prompt",
+        )
     }
 
     /// What a run was given from memory; not found when it was given none.

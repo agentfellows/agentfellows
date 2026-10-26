@@ -9,12 +9,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use agentfellows_client::{
-    Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput, GroupInput,
-    MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewBudget, NewEventEndpoint, NewHold,
-    NewMember, NewMemoryRecord, NewNotice, NewRun, NewSchedule, NewWake, NoticeSettings,
-    OPERATIONS, Outcome, PastLedgerEntry, PastMemoryRecord, PastRun, PastToolCall, Period, Place,
-    Profile, ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo,
-    StepOutcome, Stuck, Target, Tier, Tool, Trust, webhook,
+    AuditQuery, Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput,
+    GroupInput, MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewAuditEvent, NewBudget,
+    NewEventEndpoint, NewHold, NewMember, NewMemoryRecord, NewNotice, NewRun, NewSchedule, NewWake,
+    NoticeSettings, OPERATIONS, Outcome, PartStatus, PastLedgerEntry, PastMemoryRecord, PastRun,
+    PastToolCall, Period, Place, Profile, ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope,
+    Settings, Severity, ShareTo, Shift, ShiftGate, ShiftStatus, StepOutcome, Stuck, Target, Tier,
+    Tool, Trust, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -946,6 +947,73 @@ async fn every_method_reads_its_answer() {
         .unwrap();
     assert_eq!(older.events.len(), 1);
     assert!(fella.verify_audit().await.unwrap().ok);
+
+    // RFC 0008: the application's events, searched; areas; the prompt;
+    // shifts and wakes; the server's parts.
+    let by_ada = NewAuditEvent::new("person", "ada", "page.edited", "page", "home")
+        .data(json!({ "title": "Home" }));
+    let once = fella.with_idempotency_key("edit-1");
+    let recorded = once
+        .record_events(std::slice::from_ref(&by_ada))
+        .await
+        .unwrap();
+    assert_eq!(recorded[0].actor.kind, "key");
+    assert_eq!(
+        recorded[0].data["by"],
+        json!({ "kind": "person", "id": "ada" })
+    );
+    assert_eq!(
+        once.record_events(&[by_ada]).await.unwrap()[0].seq,
+        recorded[0].seq,
+        "the same answer, nothing appended"
+    );
+    let found = fella
+        .search_audit(&AuditQuery {
+            q: Some("ada".into()),
+            area: Some("page".into()),
+            actor: Some("key".into()),
+            days: Some(1),
+            limit: Some(10),
+            ..AuditQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(found.events.len(), 1);
+    let areas = fella.audit_areas().await.unwrap();
+    assert_eq!(
+        areas.iter().find(|a| a.area == "page").map(|a| a.events),
+        Some(1)
+    );
+    assert_eq!(code(fella.record_events(&[]).await), "invalid");
+    assert_eq!(code(fella.run_prompt(&run.id).await), "not_found");
+    let wakes = fella.wakes(Some(&ada.id), Some(5)).await.unwrap();
+    assert_eq!(wakes[0].key.as_deref(), Some("story:1:assigned"));
+    assert_eq!(wakes[0].task, "Write a post.");
+    // No shift worker runs here, so nothing has made a shift.
+    assert!(fella.shifts(Some(&ada.id), None).await.unwrap().is_empty());
+    let parts = fella.health_parts().await.unwrap();
+    assert_eq!(parts[0].name, "database");
+    assert_eq!(parts[0].status, PartStatus::Ok);
+}
+
+#[test]
+fn a_shift_reads_as_the_server_writes_it() {
+    let shift: Shift = serde_json::from_value(json!({
+        "key": "4b1c", "agent_id": "a1", "status": "refused", "attempt": 1,
+        "gate": "refuse", "gate_reason": "Ada is paused", "outcome": null,
+        "wait_key": null, "started_at": "2026-10-25T10:00:00Z", "ended_at": "2026-10-25T10:00:06Z",
+        "wakes": [{ "id": 7, "agent_id": "a1", "source": "api", "key": "k", "task": "Write.",
+                    "labels": ["story:1"], "prepare": false, "escalation_id": null,
+                    "data": null, "created_at": "2026-10-25T10:00:00Z", "shift": "4b1c" }]
+    }))
+    .unwrap();
+    assert_eq!(shift.status, ShiftStatus::Refused);
+    assert_eq!(shift.gate, Some(ShiftGate::Refuse));
+    assert_eq!(shift.wakes[0].shift.as_deref(), Some("4b1c"));
+    let part: agentfellows_client::Part =
+        serde_json::from_value(json!({ "name": "broker", "status": "not set up", "detail": "x" }))
+            .unwrap();
+    assert_eq!(part.status, PartStatus::NotSetUp);
 }
 
 #[test]
