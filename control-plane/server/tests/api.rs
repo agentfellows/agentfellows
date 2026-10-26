@@ -3970,9 +3970,18 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
             .unwrap();
         assert_eq!(put.status(), StatusCode::NO_CONTENT, "{connector}");
     }
-    let unset = http()
+    // Where the key is sent is a person's to set, never a key's.
+    let by_key = http()
         .put(format!("{addr}/v1/connectors/bluesky/settings"))
         .bearer_auth(key)
+        .json(&json!({ "handle": "desk.bsky.social", "pds": svc.pds }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_key.status(), StatusCode::FORBIDDEN);
+    let unset = http()
+        .put(format!("{addr}/v1/connectors/bluesky/settings"))
+        .bearer_auth(&session)
         .json(&json!({ "pds": svc.pds }))
         .send()
         .await
@@ -3984,7 +3993,7 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
     );
     let set: Value = http()
         .put(format!("{addr}/v1/connectors/bluesky/settings"))
-        .bearer_auth(key)
+        .bearer_auth(&session)
         .json(&json!({ "handle": "desk.bsky.social", "pds": svc.pds }))
         .send()
         .await
@@ -4206,7 +4215,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .iter()
         .map(|c| c["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["web", "bluesky"], "{listed}");
+    assert_eq!(names, ["web", "bluesky", "github"], "{listed}");
     assert_eq!(
         listed["connections"][1]["tools"],
         json!(["bluesky.search", "bluesky.post"])
@@ -4250,7 +4259,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
     let (status, set) = send(
         Method::PUT,
         "/v1/connections/founder_bluesky/settings",
-        key,
+        &session,
         json!({ "handle": "founder.bsky.social", "pds": svc.pds }),
     )
     .await;
@@ -4295,7 +4304,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .json::<Value>()
         .await
         .unwrap();
-    let (company, founder) = (&listed["connections"][1], &listed["connections"][2]);
+    let (company, founder) = (&listed["connections"][1], &listed["connections"][3]);
     assert_eq!(
         company["secrets"],
         json!([{ "name": "bluesky_app_password", "set": false }])
@@ -4825,7 +4834,7 @@ async fn applications_and_agents_share_a_connections_limits() {
     }
     let set = http()
         .put(format!("{addr}/v1/connections/bluesky/settings"))
-        .bearer_auth(key)
+        .bearer_auth(&session)
         .json(&json!({ "handle": "desk.bsky.social", "pds": svc.pds }))
         .send()
         .await
@@ -4910,6 +4919,270 @@ async fn applications_and_agents_share_a_connections_limits() {
         found["result"]["isError"], true,
         "the agent is refused too: {found}"
     );
+}
+
+const GITHUB_TOKEN: &str = "ghp-test-token-1";
+
+/// A stand-in for GitHub's API for the repository `desk/work`: it answers
+/// only the token, and keeps each request it was sent as
+/// `[method, path, body]`.
+async fn fake_github() -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    use axum::extract::Request;
+    use axum::http::HeaderMap;
+    use axum::response::IntoResponse;
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    let app = axum::Router::new().fallback(move |headers: HeaderMap, req: Request| {
+        let kept = kept.clone();
+        async move {
+            let authorised = headers.get("authorization").and_then(|v| v.to_str().ok())
+                == Some(&format!("Bearer {GITHUB_TOKEN}"));
+            if !authorised {
+                return axum::http::StatusCode::UNAUTHORIZED.into_response();
+            }
+            let (method, path) = (req.method().to_string(), req.uri().path().to_string());
+            let bytes = axum::body::to_bytes(req.into_body(), 1 << 20).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            kept.lock().unwrap().push(json!([method, path, body]));
+            let answer = match (method.as_str(), path.as_str()) {
+                ("GET", "/repos/desk/work") => json!({ "permissions": { "push": true } }),
+                ("POST", "/graphql") => json!({ "data": { "repository": { "issues": {
+                    "pageInfo": { "hasNextPage": false, "endCursor": null },
+                    "nodes": [{
+                        "number": 7, "title": "Fix the build", "body": "It fails.", "state": "OPEN",
+                        "stateReason": null, "updatedAt": "2026-10-25T09:00:00Z",
+                        "author": { "login": "ada" }, "labels": { "nodes": [{ "name": "bug" }] },
+                        "parent": null, "blockedBy": { "nodes": [] },
+                        "comments": { "nodes": [{ "databaseId": 55, "body": "On it.", "author": { "login": "ben" } }] },
+                    }],
+                } } } }),
+                ("POST", "/repos/desk/work/issues/7/comments") => json!({ "id": 901 }),
+                _ => json!({}),
+            };
+            axum::Json(answer).into_response()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, seen)
+}
+
+/// RFC 0009: GitHub is a built-in connector. An application keeps a
+/// repository's issues in step with its own records through the actions a
+/// person allowed: reading every issue with its comments, commenting,
+/// editing a comment and closing or reopening an issue.
+#[tokio::test]
+async fn an_application_works_a_repositorys_issues_through_github() {
+    let (github, seen) = fake_github().await;
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let (app, _) = key_with(addr, key, "sync", &["connectors:call"]).await;
+    let put = |path: &str, body: Value| {
+        let r = http()
+            .put(format!("{addr}{path}"))
+            .bearer_auth(session.clone())
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+
+    // The connector, its settings and its token.
+    let listed: Value = http()
+        .get(format!("{addr}/v1/connections"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let gh = &listed["connections"][2];
+    assert_eq!(gh["name"], "github");
+    assert_eq!(
+        gh["tools"],
+        json!([
+            "github.issues",
+            "github.comment",
+            "github.edit_comment",
+            "github.set_state"
+        ])
+    );
+    assert_eq!(
+        gh["secrets"],
+        json!([{ "name": "github_token", "set": false }])
+    );
+    assert_eq!(gh["settings"][1]["default"], "https://api.github.com");
+    assert_eq!(gh["settings"][1]["sends_key"], true);
+    let (status, _) = put(
+        "/v1/connections/github/settings",
+        json!({ "repo": "no-slash" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let by_key = http()
+        .put(format!("{addr}/v1/connections/github/settings"))
+        .bearer_auth(key)
+        .json(&json!({ "repo": "desk/work", "api": github }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        by_key.status(),
+        StatusCode::FORBIDDEN,
+        "where the token is sent is a person's"
+    );
+    let (status, set) = put(
+        "/v1/connections/github/settings",
+        json!({ "repo": "desk/work", "api": github }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    let (status, _) = put(
+        "/v1/connections/github/secrets/github_token",
+        json!({ "value": GITHUB_TOKEN }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let checked: Value = http()
+        .post(format!(
+            "{addr}/v1/connections/github/secrets/github_token/check"
+        ))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(checked["ok"], true, "{checked}");
+    assert!(
+        checked["message"].as_str().unwrap().contains("desk/work"),
+        "{checked}"
+    );
+
+    // Nothing is callable until a person allows it.
+    let call = |action: &str, input: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/connections/github/calls"))
+            .bearer_auth(app.clone())
+            .json(&json!({ "action": action, "input": input }));
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let (status, _) = call("github.issues", json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, set) = put(
+        "/v1/connections/github/application-actions",
+        json!({ "actions": ["github.issues", "github.comment", "github.edit_comment", "github.set_state"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+
+    let (status, issues) = call("github.issues", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{issues}");
+    let issue = &issues["issues"][0];
+    assert_eq!(
+        (&issue["number"], &issue["title"]),
+        (&json!(7), &json!("Fix the build"))
+    );
+    assert_eq!(issue["comments"]["nodes"][0]["databaseId"], 55);
+    let (status, commented) =
+        call("github.comment", json!({ "number": 7, "body": "Planned." })).await;
+    assert_eq!(
+        (status, &commented),
+        (StatusCode::OK, &json!({ "id": 901 }))
+    );
+    let (status, edited) = call("github.edit_comment", json!({ "id": 901, "body": "Done." })).await;
+    assert_eq!((status, &edited), (StatusCode::OK, &json!({ "id": 901 })));
+    let (status, closed) = call(
+        "github.set_state",
+        json!({ "number": 7, "closed_as": "not_planned" }),
+    )
+    .await;
+    assert_eq!(
+        (status, &closed),
+        (StatusCode::OK, &json!({ "number": 7, "state": "closed" }))
+    );
+    let (status, reopened) = call("github.set_state", json!({ "number": 7 })).await;
+    assert_eq!(
+        (status, &reopened),
+        (StatusCode::OK, &json!({ "number": 7, "state": "open" }))
+    );
+    let (status, _) = call("github.comment", json!({ "number": 7 })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "the body is missing");
+    let (status, why) = call(
+        "github.set_state",
+        json!({ "number": 7, "closed_as": "bored" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("completed or not_planned"),
+        "{why}"
+    );
+
+    // What GitHub was sent, with the token on each.
+    let sent: Vec<Value> = seen.lock().unwrap().clone();
+    let sent: Vec<(String, String)> = sent
+        .iter()
+        .map(|r| (r[0].as_str().unwrap().into(), r[1].as_str().unwrap().into()))
+        .collect();
+    assert_eq!(
+        sent[1..],
+        [
+            ("POST".into(), "/graphql".into()),
+            ("POST".into(), "/repos/desk/work/issues/7/comments".into()),
+            (
+                "PATCH".into(),
+                "/repos/desk/work/issues/comments/901".into()
+            ),
+            ("PATCH".into(), "/repos/desk/work/issues/7".into()),
+            ("PATCH".into(), "/repos/desk/work/issues/7".into()),
+        ],
+        "after the check's read of the repository"
+    );
+    let writes = seen.lock().unwrap().clone();
+    assert_eq!(writes[2][2], json!({ "body": "Planned." }));
+    assert_eq!(
+        writes[4][2],
+        json!({ "state": "closed", "state_reason": "not_planned" })
+    );
+    assert_eq!(writes[5][2], json!({ "state": "open" }));
+
+    // Issues are written by strangers; an agent may be given the actions.
+    let added: Value = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "github.issues", "kind": "connector" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(added["outside"], true);
+    assert_eq!(added["needs_approval"], false);
+    let audit = http()
+        .get(format!("{addr}/v1/audit?limit=300"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!audit.contains(GITHUB_TOKEN) && !audit.contains("Fix the build"));
 }
 
 /// Asks for a run with labels, as an application does.

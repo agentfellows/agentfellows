@@ -45,6 +45,7 @@ const QUERY: &str = "query($owner: String!, $name: String!, $after: String) {
         labels(first: 20) { nodes { name } }
         parent { number }
         blockedBy(first: 20) { nodes { number } }
+        comments(first: 100) { nodes { databaseId body author { login } } }
       }
     }
   }

@@ -23,7 +23,7 @@ use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{Checked, Key, Perform, StoreStatus};
 use runtime::secrets::SecretStore;
-use runtime::{bluesky, connectors, web};
+use runtime::{bluesky, connectors, github, web};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::net::UnixListener;
@@ -75,6 +75,31 @@ struct BlueskyPost {
     text: String,
     #[serde(default)]
     url: Option<String>,
+}
+
+/// `github.comment`'s.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GithubComment {
+    number: i64,
+    body: String,
+}
+
+/// `github.edit_comment`'s.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GithubEditComment {
+    id: i64,
+    body: String,
+}
+
+/// `github.set_state`'s.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GithubSetState {
+    number: i64,
+    #[serde(default)]
+    closed_as: Option<String>,
 }
 
 /// The engine a web key is for.
@@ -183,6 +208,25 @@ impl Broker {
             .ok_or_else(|| {
                 format!("{tool} has no key yet: a signed-in person gives the project its key")
             })
+    }
+
+    /// The repository the settings name, with the API it is reached at.
+    fn repo(settings: &Map<String, Value>) -> Result<github::Repo, String> {
+        let repo = settings.get("repo").and_then(Value::as_str).ok_or(
+            "GitHub's repository is not set: the project sets it in the connection's settings",
+        )?;
+        let (owner, name) = connectors::parse_repo(repo)
+            .ok_or("the repository is owner/name, such as agentfellows/desk")?;
+        let api = settings
+            .get("api")
+            .and_then(Value::as_str)
+            .unwrap_or(connectors::DEFAULT_GITHUB_API);
+        Ok(github::Repo {
+            owner: owner.into(),
+            name: name.into(),
+            api_url: api.trim_end_matches('/').into(),
+            author: String::new(),
+        })
     }
 
     /// The Bluesky account the settings name, shared by every use of it.
@@ -352,8 +396,90 @@ impl Broker {
                     .map(|posted| json!(posted));
                 scrub(posted, &key)
             }
+            "github.issues" => {
+                serde_json::from_value::<serde_json::Map<String, Value>>(p.arguments.clone())
+                    .ok()
+                    .filter(Map::is_empty)
+                    .ok_or_else(|| format!("{}: none", args("github.issues")))?;
+                let repo = Broker::repo(&p.settings)?;
+                self.with_key(p, &connection, &connector, |key| async move {
+                    repo.issue_nodes(&key)
+                        .await
+                        .map(|issues| json!({ "issues": issues }))
+                })
+                .await
+            }
+            "github.comment" => {
+                let c: GithubComment = serde_json::from_value(p.arguments.clone())
+                    .map_err(|e| format!("{}: {e}", args("github.comment")))?;
+                let repo = Broker::repo(&p.settings)?;
+                self.with_key(p, &connection, &connector, |key| async move {
+                    repo.comment(&key, c.number, &c.body)
+                        .await
+                        .map(|id| json!({ "id": id }))
+                })
+                .await
+            }
+            "github.edit_comment" => {
+                let c: GithubEditComment = serde_json::from_value(p.arguments.clone())
+                    .map_err(|e| format!("{}: {e}", args("github.edit_comment")))?;
+                let repo = Broker::repo(&p.settings)?;
+                self.with_key(p, &connection, &connector, |key| async move {
+                    repo.edit_comment(&key, c.id, &c.body)
+                        .await
+                        .map(|()| json!({ "id": c.id }))
+                })
+                .await
+            }
+            "github.set_state" => {
+                let c: GithubSetState = serde_json::from_value(p.arguments.clone())
+                    .map_err(|e| format!("{}: {e}", args("github.set_state")))?;
+                if let Some(why) = &c.closed_as
+                    && !["completed", "not_planned"].contains(&why.as_str())
+                {
+                    return Err("closed_as is completed or not_planned".into());
+                }
+                let repo = Broker::repo(&p.settings)?;
+                self.with_key(p, &connection, &connector, |key| async move {
+                    repo.set_state(&key, c.number, c.closed_as.as_deref())
+                        .await
+                        .map(|()| {
+                            let state = if c.closed_as.is_some() {
+                                "closed"
+                            } else {
+                                "open"
+                            };
+                            json!({ "number": c.number, "state": state })
+                        })
+                })
+                .await
+            }
             other => Err(format!("the broker cannot do {other} yet")),
         }
+    }
+
+    /// Redeems the grant for the connection's key, runs `act` with it, and
+    /// takes any trace of the key out of what comes back.
+    async fn with_key<F, Fut>(
+        &self,
+        p: &Perform,
+        connection: &str,
+        connector: &connectors::Connector,
+        act: F,
+    ) -> Result<Value, String>
+    where
+        F: FnOnce(Secret) -> Fut,
+        Fut: Future<Output = Result<Value, String>>,
+    {
+        let (name, _) = self
+            .key_name(&p.project_id, connection, connector, &p.tool)
+            .await?;
+        let key = self
+            .redeem(&p.project_id, &p.holder, &p.tool, &name)
+            .await?;
+        // The action takes the key by value; this copy is dropped with it.
+        let answer = act(Secret::new(key.expose().to_string())).await;
+        scrub(answer, &key)
     }
 
     /// A web search, through the engine whose key the project has set.
@@ -431,6 +557,20 @@ impl Broker {
                     .check(&key)
                     .await
                     .map(|handle| format!("signed in to Bluesky as @{handle}")),
+                Err(why) => Err(why),
+            },
+            ("github", _) => match Broker::repo(settings) {
+                Ok(repo) => repo.check(&key).await.map(|can_write| {
+                    format!(
+                        "GitHub accepts the token for {}, {}",
+                        repo.full_name(),
+                        if can_write {
+                            "which it may write"
+                        } else {
+                            "which it may only read"
+                        }
+                    )
+                }),
                 Err(why) => Err(why),
             },
             (other, _) => Err(format!("there is no check for {other}")),

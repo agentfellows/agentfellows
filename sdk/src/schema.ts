@@ -1492,7 +1492,7 @@ export interface paths {
     get?: never;
     /**
      * Set a connector's settings
-     * @description Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them.
+     * @description Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them. A setting that says where the key is sent (`sends_key`, such as GitHub's `api` or Bluesky's `pds`) is a person's session only.
      */
     put: operations["setConnectorSettings"];
     post?: never;
@@ -1512,7 +1512,7 @@ export interface paths {
     get?: never;
     /**
      * Set a connection's settings
-     * @description Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them, the connection's name as the target.
+     * @description Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them, the connection's name as the target. A setting that says where the key is sent (`sends_key`, such as GitHub's `api` or Bluesky's `pds`) is a person's session only.
      */
     put: operations["setConnectionSettings"];
     post?: never;
@@ -2549,6 +2549,8 @@ export interface components {
         description: string;
         required: boolean;
         default: string | null;
+        /** @description It says where the key is sent, such as a server's address, so only a person's session may set it. */
+        sends_key: boolean;
         value: string | null;
       }[];
     };
@@ -3094,6 +3096,8 @@ export interface components {
         description: string;
         required: boolean;
         default: string | null;
+        /** @description It says where the key is sent, such as a server's address, so only a person's session may set it. */
+        sends_key: boolean;
         value: string | null;
       }[];
       /** @description The actions applications may call with their keys, set by a person; none at first. */
