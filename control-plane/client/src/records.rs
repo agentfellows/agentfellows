@@ -248,6 +248,125 @@ pub struct AuditPage {
     pub before: Option<i64>,
 }
 
+/// One area of the chain's actions, with how many events it has.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct AuditArea {
+    /// The part of the action before its dot.
+    pub area: String,
+    pub events: i64,
+}
+
+/// An event of the application's own to record in the chain.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct NewAuditEvent {
+    /// Who the application says acted: kept in the event's data as `by`.
+    pub actor: Actor,
+    /// `noun.verb`, lower-case words joined by dots and underscores.
+    pub action: String,
+    pub target_kind: String,
+    pub target_id: String,
+    /// An object without a `by` field, at most 64 KiB.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+}
+
+impl NewAuditEvent {
+    pub fn new(
+        actor_kind: &str,
+        actor_id: &str,
+        action: &str,
+        target_kind: &str,
+        target_id: &str,
+    ) -> NewAuditEvent {
+        NewAuditEvent {
+            actor: Actor {
+                kind: actor_kind.to_string(),
+                id: actor_id.to_string(),
+            },
+            action: action.to_string(),
+            target_kind: target_kind.to_string(),
+            target_id: target_id.to_string(),
+            data: None,
+        }
+    }
+
+    pub fn data(mut self, data: Value) -> NewAuditEvent {
+        self.data = Some(data);
+        self
+    }
+}
+
+words! {
+    /// Where a shift is in its life.
+    ShiftStatus { Running, Done, Failed, Refused, Deferred, Waiting, Cancelled }
+}
+
+words! {
+    /// What an agent's pre-flight said about a shift.
+    ShiftGate { Allow, Refuse, Retry, Error }
+}
+
+/// A wake as the server kept it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct WakeRecord {
+    pub id: i64,
+    pub agent_id: String,
+    /// What woke the agent, such as `api`, `escalation` or `schedule`.
+    pub source: String,
+    pub key: Option<String>,
+    pub task: String,
+    pub labels: Vec<String>,
+    /// The application is asked at shift time what to run.
+    pub prepare: bool,
+    pub escalation_id: Option<String>,
+    /// The application's own data the wake carried.
+    pub data: Value,
+    pub created_at: DateTime<Utc>,
+    /// The shift that answered it; none while it waits.
+    pub shift: Option<String>,
+}
+
+/// One shift of an agent: what agent-shift made of its wakes.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Shift {
+    pub key: String,
+    pub agent_id: String,
+    pub status: ShiftStatus,
+    pub attempt: i32,
+    /// None until pre-flight has answered.
+    pub gate: Option<ShiftGate>,
+    /// Why a shift was refused or put off.
+    pub gate_reason: Option<String>,
+    /// What the shift returned, or why it failed, waited or was cancelled.
+    #[serde(default)]
+    pub outcome: Value,
+    pub wait_key: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+    /// The wakes it answered, oldest first. A deferred shift shows none:
+    /// they moved to the next.
+    pub wakes: Vec<WakeRecord>,
+}
+
+words! {
+    /// Whether a part of the server is well.
+    PartStatus {
+        Ok,
+        Down,
+        /// Not started with the server, or a worker that has not run yet.
+        #[serde(rename = "not set up")]
+        NotSetUp,
+    }
+}
+
+/// A part of the server, as `health_parts` shows it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Part {
+    pub name: String,
+    pub status: PartStatus,
+    pub detail: String,
+}
+
 /// What recomputing the chain found.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Verification {
