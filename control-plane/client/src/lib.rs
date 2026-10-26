@@ -113,6 +113,12 @@ pub const OPERATIONS: &[&str] = &[
     "getProposal",
     "startDecision",
     "finishDecision",
+    "decideProposal",
+    "requirePasskey",
+    "startDecideWith",
+    "finishDecideWith",
+    "startConfirm",
+    "finishConfirm",
     "listConnectors",
     "setConnectorSettings",
     "putConnectorSecret",
@@ -1215,6 +1221,93 @@ impl Client {
             &body,
         )
         .await
+    }
+
+    /// Decides proposal `id` as the signed-in person, for a tool that
+    /// decides with a session (RFC 0011); a device's session may. A tool
+    /// that decides with a passkey is refused with `passkey`. An approved
+    /// proposal is then done; answers the proposal as it then is.
+    pub async fn decide(&self, id: &str, decision: Decision) -> Result<Proposal, Error> {
+        self.with_body(
+            Method::POST,
+            &format!("/v1/proposals/{id}/decide"),
+            &json!({ "decision": decision }),
+        )
+        .await
+    }
+
+    /// Has the tool `name`'s proposals decided with a passkey again; it
+    /// asks more, so it needs no ceremony.
+    pub async fn require_passkey(&self, name: &str) -> Result<Tool, Error> {
+        self.with_body(
+            Method::PUT,
+            &format!("/v1/tools/{name}/decide-with"),
+            &json!({ "decide_with": DecideWith::Passkey }),
+        )
+        .await
+    }
+
+    /// Starts the passkey assertion that sets how the tool `name`'s
+    /// proposals are decided, with the signed-in person's passkey session.
+    pub async fn start_decide_with(
+        &self,
+        name: &str,
+        decide_with: DecideWith,
+    ) -> Result<Ceremony, Error> {
+        self.with_body(
+            Method::POST,
+            &format!("/v1/tools/{name}/decide-with/start"),
+            &json!({ "decide_with": decide_with }),
+        )
+        .await
+    }
+
+    /// Finishes setting how a tool is decided with the person's passkey
+    /// answer; answers the tool.
+    pub async fn finish_decide_with(
+        &self,
+        name: &str,
+        ceremony: &str,
+        credential: &Value,
+        decide_with: DecideWith,
+    ) -> Result<Tool, Error> {
+        let body =
+            json!({ "ceremony": ceremony, "credential": credential, "decide_with": decide_with });
+        self.with_body(
+            Method::POST,
+            &format!("/v1/tools/{name}/decide-with/finish"),
+            &body,
+        )
+        .await
+    }
+
+    /// Starts a passkey assertion that confirms `what`, the application's
+    /// own words (RFC 0011): for `person_id` when relayed with an API key,
+    /// or for the signed-in person when `None`.
+    pub async fn start_confirm(
+        &self,
+        person_id: Option<&str>,
+        what: &str,
+    ) -> Result<Ceremony, Error> {
+        let mut body = json!({ "what": what });
+        if let Some(p) = person_id {
+            body["person_id"] = json!(p);
+        }
+        self.with_body(Method::POST, "/v1/confirm/start", &body)
+            .await
+    }
+
+    /// Finishes confirming with the person's passkey answer over the same
+    /// words; answers what was confirmed, and by whom.
+    pub async fn finish_confirm(
+        &self,
+        ceremony: &str,
+        credential: &Value,
+        what: &str,
+    ) -> Result<Confirmed, Error> {
+        let body = json!({ "ceremony": ceremony, "credential": credential, "what": what });
+        self.with_body(Method::POST, "/v1/confirm/finish", &body)
+            .await
     }
 
     // Connectors and their keys. A key is given, checked and removed only

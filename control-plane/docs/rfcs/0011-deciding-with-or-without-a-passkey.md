@@ -1,6 +1,6 @@
 # RFC 0011: Deciding with or without a passkey
 
-**Status:** Accepted, 2026-10-26, with every question answered as recommended.
+**Status:** Accepted, 2026-10-26, with every question answered as recommended. Built.
 
 ## Summary
 
@@ -47,6 +47,8 @@ Lowering a tool is a person's choice, made with their passkey; raising it is alw
 ## What is built
 
 In this order, each with its tests: `decide_with` in the catalog, schema and client; `decide` for a `session` tool and its refusal for a `passkey` one; `with` in the decision events; lowering by ceremony and raising by session or key; the confirm ceremony; the client's and the SDK's methods.
+
+Built on 2026-10-26: schema version 23 (each tool's `decide_with`, `passkey` for every tool already there), `decide`, lowering and raising, `with` in `proposal.approved` and `proposal.declined`, the confirm ceremony with `person.confirmed`, the client's `decide`, `require_passkey`, `start_decide_with`, `finish_decide_with`, `start_confirm` and `finish_confirm`, and the SDK regenerated. Decided in building: the confirm ceremony takes the scope `proposals:read` from a key, as deciding does; the client's `Tool` reads `decide_with` but never sends it.
 
 **Exit:** a tool lowered to `session` by its person's passkey has its next proposal approved by that person's device session and done; a `passkey` tool's proposal is refused at `decide`; the application's key is refused lowering a tool, and its catalog update leaves a lowered tool lowered; a confirm ceremony answers the words it signed and is in the chain.
 

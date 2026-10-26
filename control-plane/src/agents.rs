@@ -408,6 +408,40 @@ pub struct Tool {
     /// given.
     #[serde(default)]
     pub approval_hours: i32,
+    /// How its proposals are decided (RFC 0011). Only
+    /// [`set_decide_with`] changes it: a tool is added deciding with a
+    /// passkey, and replacing it keeps what it was, so an application
+    /// putting its catalog on the server never undoes a person's choice.
+    #[serde(default)]
+    pub decide_with: DecideWith,
+}
+
+/// How a tool's proposals are decided (RFC 0011).
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DecideWith {
+    /// The person's passkey signs each decision in its own ceremony.
+    #[default]
+    Passkey,
+    /// Any of the person's sessions decides, a device's included.
+    Session,
+}
+
+impl DecideWith {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DecideWith::Passkey => "passkey",
+            DecideWith::Session => "session",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<DecideWith, Error> {
+        match s {
+            "passkey" => Ok(DecideWith::Passkey),
+            "session" => Ok(DecideWith::Session),
+            _ => Err(Error::Invalid("decide_with is passkey or session".into())),
+        }
+    }
 }
 
 /// Adds a tool to the project's catalog, recorded as `tool.added`. A
@@ -420,7 +454,10 @@ pub async fn add_tool(
     t: Tool,
 ) -> Result<Tool, Error> {
     let action = connector_action(tx, project_id, &t).await?;
-    let t = checked(t, action)?;
+    let t = Tool {
+        decide_with: DecideWith::Passkey,
+        ..checked(t, action)?
+    };
     crate::keys::project(tx, project_id).await?;
     let taken = tx
         .query_opt(
@@ -583,23 +620,24 @@ pub async fn replace_tool(
         )));
     }
     let action = connector_action(tx, project_id, &t).await?;
-    let t = checked(t, action)?;
-    let kind: Option<String> = tx
+    let mut t = checked(t, action)?;
+    let stored = tx
         .query_opt(
-            "SELECT kind FROM agent_runtime.tools WHERE project_id = $1::text::uuid AND name = $2 FOR UPDATE",
+            "SELECT kind, decide_with FROM agent_runtime.tools
+             WHERE project_id = $1::text::uuid AND name = $2 FOR UPDATE",
             &[&project_id, &name],
         )
-        .await?
-        .map(|r| r.get(0));
-    match kind {
-        None => return Err(Error::NotFound(format!("a tool {name}"))),
-        Some(k) if k != t.kind => {
-            return Err(Error::Invalid(format!(
-                "{name} is a {k} tool and stays one"
-            )));
-        }
-        Some(_) => {}
+        .await?;
+    let Some(stored) = stored else {
+        return Err(Error::NotFound(format!("a tool {name}")));
+    };
+    let kind: String = stored.get(0);
+    if kind != t.kind {
+        return Err(Error::Invalid(format!(
+            "{name} is a {kind} tool and stays one"
+        )));
     }
+    t.decide_with = DecideWith::parse(stored.get(1))?;
     tx.execute(
         "UPDATE agent_runtime.tools SET description = $3, outside = $4, input_schema = $5, url = $6,
              needs_approval = $7, approval_hours = $8
@@ -635,23 +673,94 @@ pub async fn replace_tool(
 pub async fn tools<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Tool>, Error> {
     let rows = c
         .query(
-            "SELECT name, kind, description, outside, input_schema, url, needs_approval, approval_hours
+            "SELECT name, kind, description, outside, input_schema, url, needs_approval, approval_hours,
+                 decide_with
              FROM agent_runtime.tools
              WHERE project_id = $1::text::uuid ORDER BY name",
             &[&project_id],
         )
         .await?;
-    Ok(rows
-        .iter()
-        .map(|r| Tool {
-            name: r.get(0),
-            kind: r.get(1),
-            description: r.get(2),
-            outside: r.get(3),
-            input_schema: r.get(4),
-            url: r.get(5),
-            needs_approval: r.get(6),
-            approval_hours: r.get(7),
+    rows.iter()
+        .map(|r| {
+            Ok(Tool {
+                name: r.get(0),
+                kind: r.get(1),
+                description: r.get(2),
+                outside: r.get(3),
+                input_schema: r.get(4),
+                url: r.get(5),
+                needs_approval: r.get(6),
+                approval_hours: r.get(7),
+                decide_with: DecideWith::parse(r.get(8))?,
+            })
         })
-        .collect())
+        .collect()
+}
+
+/// How the proposals of the project's tool `name` are decided, read in
+/// `c`'s transaction with the row locked against a change until it ends.
+/// A tool since removed from the catalog decides with a passkey.
+pub async fn decide_with<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<DecideWith, Error> {
+    let row = c
+        .query_opt(
+            "SELECT decide_with FROM agent_runtime.tools
+             WHERE project_id = $1::text::uuid AND name = $2 FOR SHARE",
+            &[&project_id, &name],
+        )
+        .await?;
+    match row {
+        Some(r) => DecideWith::parse(r.get(0)),
+        None => Ok(DecideWith::Passkey),
+    }
+}
+
+/// Sets how the tool `name`'s proposals are decided, recorded as
+/// `tool.decide_with_set` with the old value and the new. The caller has
+/// made sure lowering it to [`DecideWith::Session`] was signed by the
+/// person's passkey; raising it to a passkey is always allowed.
+pub async fn set_decide_with(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+    to: DecideWith,
+) -> Result<Tool, Error> {
+    let from = tx
+        .query_opt(
+            "SELECT decide_with FROM agent_runtime.tools
+             WHERE project_id = $1::text::uuid AND name = $2 FOR UPDATE",
+            &[&project_id, &name],
+        )
+        .await?
+        .ok_or_else(|| Error::NotFound(format!("a tool {name}")))?;
+    let from = DecideWith::parse(from.get(0))?;
+    if from != to {
+        tx.execute(
+            "UPDATE agent_runtime.tools SET decide_with = $3
+             WHERE project_id = $1::text::uuid AND name = $2",
+            &[&project_id, &name, &to.as_str()],
+        )
+        .await?;
+        audit::append(
+            tx,
+            project_id,
+            Entry {
+                actor: actor.clone(),
+                action: "tool.decide_with_set".into(),
+                target_kind: "tool".into(),
+                target_id: name.to_string(),
+                data: audit::data(&json!({ "tool": name, "from": from, "to": to })),
+            },
+        )
+        .await?;
+    }
+    tools(tx, project_id)
+        .await?
+        .into_iter()
+        .find(|t| t.name == name)
+        .ok_or_else(|| Error::NotFound(format!("a tool {name}")))
 }

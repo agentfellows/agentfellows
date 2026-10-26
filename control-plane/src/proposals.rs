@@ -4,10 +4,10 @@
 //! anything from outside first, and the agent is told it waits. A person
 //! approves or declines it, or it expires after the tool's hours.
 //!
-//! Deciding takes a person's passkey. This module records the decision of
-//! the person it is given; the server gives it only a person whose passkey
-//! has just signed this decision, so an application's key alone can never
-//! approve anything. A person whose member has a grade may decide only the
+//! Deciding takes a person: by default their passkey, signing this very
+//! decision, and for a tool set to decide with a session (RFC 0011) any of
+//! their sessions. This module records the decision of the person it is
+//! given, and how; an application's key alone can never approve anything. A person whose member has a grade may decide only the
 //! tools the grade's `may_decide` names (`*` for every one); a person with
 //! no grade, such as the project's owner, may decide any.
 //!
@@ -166,6 +166,27 @@ pub async fn list<C: GenericClient>(
     Ok(rows.iter().map(scan).collect())
 }
 
+/// How a decision was made (RFC 0011), recorded with it as `with`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum With {
+    /// The person's passkey signed this decision.
+    Passkey,
+    /// A person's session from a passkey sign-in.
+    Session,
+    /// A session the person issued to one of their devices (RFC 0010).
+    Device,
+}
+
+impl With {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            With::Passkey => "passkey",
+            With::Session => "session",
+            With::Device => "device",
+        }
+    }
+}
+
 /// Whether `person` may decide `p` now: it is pending and not expired,
 /// and the person's grade, if they have one, may decide its tool.
 pub async fn check_decider<C: GenericClient>(
@@ -179,6 +200,11 @@ pub async fn check_decider<C: GenericClient>(
     if p.expires_at <= Utc::now() {
         return Err(Error::Invalid("this proposal has expired".into()));
     }
+    may_decide(c, person, &p.tool).await
+}
+
+/// Whether `person`'s grade, if they have one, may decide the tool `tool`.
+pub async fn may_decide<C: GenericClient>(c: &C, person: &Person, tool: &str) -> Result<(), Error> {
     let grade = c
         .query_opt(
             "SELECT g.name, g.may_decide FROM agent_runtime.members m
@@ -189,10 +215,10 @@ pub async fn check_decider<C: GenericClient>(
         .await?;
     if let Some(g) = grade {
         let (name, may): (String, Vec<String>) = (g.get(0), g.get(1));
-        if !may.iter().any(|k| k == "*" || *k == p.tool) {
+        if !may.iter().any(|k| k == "*" || k == tool) {
             return Err(Error::Forbidden(format!(
-                "{}'s grade, {name}, may not decide {}",
-                person.name, p.tool
+                "{}'s grade, {name}, may not decide {tool}",
+                person.name
             )));
         }
     }
@@ -200,13 +226,16 @@ pub async fn check_decider<C: GenericClient>(
 }
 
 /// Records `person`'s decision on a pending proposal, as
-/// `proposal.approved` or `proposal.declined` by that person. Call it only
-/// with a person whose passkey has just signed this decision.
+/// `proposal.approved` or `proposal.declined` by that person, saying
+/// `with` what. Call it with [`With::Passkey`] only for a person whose
+/// passkey has just signed this decision; a decision made with a session
+/// is refused for a tool that decides with a passkey (RFC 0011).
 pub async fn decide(
     tx: &Transaction<'_>,
     person: &Person,
     id: &str,
     approve: bool,
+    with: With,
 ) -> Result<Proposal, Error> {
     // Locked, so two decisions arriving together are one after the other.
     let row = tx
@@ -219,7 +248,17 @@ pub async fn decide(
         )
         .await?
         .ok_or_else(|| Error::NotFound(format!("proposal {id}")))?;
-    check_decider(tx, person, &scan(&row)).await?;
+    let pending = scan(&row);
+    check_decider(tx, person, &pending).await?;
+    if with != With::Passkey
+        && agents::decide_with(tx, &person.project_id, &pending.tool).await?
+            == agents::DecideWith::Passkey
+    {
+        return Err(Error::Forbidden(format!(
+            "{} is decided with a passkey",
+            pending.tool
+        )));
+    }
     let status = if approve { "approved" } else { "declined" };
     let actor = person.actor();
     let row = tx
@@ -241,7 +280,7 @@ pub async fn decide(
             action: format!("proposal.{status}"),
             target_kind: "proposal".into(),
             target_id: p.id.clone(),
-            data: audit::data(&json!({ "tool": p.tool })),
+            data: audit::data(&json!({ "tool": p.tool, "with": with.as_str() })),
         },
     )
     .await?;

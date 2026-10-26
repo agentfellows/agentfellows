@@ -314,6 +314,59 @@ pub async fn used_passkey(
     Ok(())
 }
 
+/// What a person confirmed with their passkey (RFC 0011): the words the
+/// application showed them, which the passkey signed.
+#[derive(Clone, Debug, Serialize)]
+pub struct Confirmed {
+    pub person_id: String,
+    pub what: String,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub confirmed_at: DateTime<Utc>,
+}
+
+/// The longest `what` a person may be asked to confirm.
+pub const CONFIRM_MAX_CHARS: usize = 200;
+
+/// Checks the words a person is asked to confirm: 1 to
+/// [`CONFIRM_MAX_CHARS`] characters, not only spaces.
+pub fn check_confirm(what: &str) -> Result<(), Error> {
+    let n = what.trim().chars().count();
+    if n == 0 || what.chars().count() > CONFIRM_MAX_CHARS {
+        return Err(Error::Invalid(format!(
+            "what to confirm is 1 to {CONFIRM_MAX_CHARS} characters"
+        )));
+    }
+    Ok(())
+}
+
+/// Records that `person`'s passkey has just confirmed `what`, as
+/// `person.confirmed`. It changes nothing else: the application acts on
+/// the answer.
+pub async fn confirmed(
+    tx: &Transaction<'_>,
+    person: &Person,
+    what: &str,
+) -> Result<Confirmed, Error> {
+    check_confirm(what)?;
+    audit::append(
+        tx,
+        &person.project_id,
+        Entry {
+            actor: person.actor(),
+            action: "person.confirmed".into(),
+            target_kind: "person".into(),
+            target_id: person.id.clone(),
+            data: audit::data(&serde_json::json!({ "what": what })),
+        },
+    )
+    .await?;
+    Ok(Confirmed {
+        person_id: person.id.clone(),
+        what: what.to_string(),
+        confirmed_at: Utc::now(),
+    })
+}
+
 /// The session a request came with: which one, and whether it is a
 /// device's, which may not do everything a passkey's may (RFC 0010).
 #[derive(Clone, Debug, PartialEq)]
