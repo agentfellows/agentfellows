@@ -1,6 +1,6 @@
 # RFC 0009: Connections, application calls and provider keys
 
-**Status:** Proposed, 2026-10-26.
+**Status:** Accepted, 2026-10-26, with every question answered as recommended.
 
 ## Summary
 
@@ -72,6 +72,8 @@ In this order, each with its tests: connections with the key rename; application
 - The broker as a model provider's upstream.
 
 ## Questions
+
+Answered on 2026-10-26, each as recommended: tools per connection, one rule for key names with a one-time rename, application calls only for actions a person allowed, and provider keys handed by `fella-broker run`.
 
 1. **Tools per connection** (`founder_bluesky.post`), or one tool with an `account` in its input? Recommended: per connection, so giving tools, guardrails, approvals and limits all keep working unchanged and an agent never sees an account it may not use.
 2. **Key names** `<project id>-<connection>-<secret>` for every connection, with a one-time rename, or keep today's names for the first connection? Recommended: one rule for all, renamed once by the broker.
