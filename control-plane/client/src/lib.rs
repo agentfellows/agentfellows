@@ -122,6 +122,8 @@ pub const OPERATIONS: &[&str] = &[
     "putConnectionSecret",
     "removeConnectionSecret",
     "checkConnectionSecret",
+    "setApplicationActions",
+    "callConnection",
     "wakeAgent",
     "listEscalations",
     "raiseEscalation",
@@ -196,7 +198,7 @@ pub struct Client {
 #[derive(Debug)]
 pub enum Error {
     /// The server's answer. `code` is one of `invalid`, `unauthenticated`,
-    /// `forbidden`, `not_found`, `conflict`, `internal` or `broker`.
+    /// `forbidden`, `not_found`, `conflict`, `limit`, `internal` or `broker`.
     Api {
         status: u16,
         code: String,
@@ -1319,6 +1321,46 @@ impl Client {
     ) -> Result<Checked, Error> {
         let path = format!("/v1/connections/{connection}/secrets/{secret}/check");
         self.send(self.request(Method::POST, &path)).await
+    }
+
+    /// Sets the actions of a connection that applications may call with
+    /// [`Client::call_connection`], by the manifest's names such as
+    /// `github.issues`; a person's, with their session. Answers the list.
+    pub async fn set_application_actions(
+        &self,
+        connection: &str,
+        actions: &[&str],
+    ) -> Result<Vec<String>, Error> {
+        let path = format!("/v1/connections/{connection}/application-actions");
+        let answer: Value = self
+            .with_body(Method::PUT, &path, &json!({ "actions": actions }))
+            .await?;
+        field(answer, "actions")
+    }
+
+    /// Calls an action of a connection as the application, with its key
+    /// (scope `connectors:call`): only one a person allowed, and never one
+    /// that needs approval. Answers what the action answers.
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
+    /// let found = fella
+    ///     .call_connection("web", "web.search", &serde_json::json!({ "query": "rust" }))
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn call_connection(
+        &self,
+        connection: &str,
+        action: &str,
+        input: &Value,
+    ) -> Result<Value, Error> {
+        let path = format!("/v1/connections/{connection}/calls");
+        let req = self
+            .request(Method::POST, &path)
+            .json(&json!({ "action": action, "input": input }));
+        self.send(req).await
     }
 
     // Escalations: stuck work, stepped through the project's policy.

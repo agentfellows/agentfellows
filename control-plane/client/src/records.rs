@@ -999,6 +999,9 @@ pub struct Connection {
     pub tools: Vec<String>,
     pub secrets: Vec<SecretState>,
     pub settings: Vec<ConnectorSetting>,
+    /// The actions applications may call with their keys; a person sets
+    /// them, and there are none at first.
+    pub application_actions: Vec<String>,
 }
 
 /// The project's connections, and the broker's store.

@@ -4959,6 +4959,172 @@
         }
       }
     },
+    "/v1/connections/{name}/application-actions": {
+      "put": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "setApplicationActions",
+        "summary": "Allow applications to call some of a connection's actions",
+        "description": "A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, cannot be listed: an application proposes it as an agent does. Recorded as `connection.application_actions_set`, with the list.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection, such as github."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "actions"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "actions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The list now, sorted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "actions"
+                  ],
+                  "properties": {
+                    "actions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/connections/{name}/calls": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "callConnection",
+        "summary": "Call a connection's action as the application",
+        "description": "Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and never one that needs approval. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or answer, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection, such as github."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "description": "The manifest's name, such as github.issues."
+                  },
+                  "input": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "description": "The action's input, as its input_schema has it."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer, as the connector's manifest describes it.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "description": "The connection's limits are used up; the message says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The broker refused or cannot be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/memory/settings": {
       "get": {
         "tags": [
@@ -6613,7 +6779,9 @@
                   "forbidden",
                   "not_found",
                   "conflict",
-                  "internal"
+                  "internal",
+                  "limit",
+                  "broker"
                 ]
               },
               "message": {
@@ -6648,6 +6816,7 @@
           "escalations:read",
           "escalations:write",
           "connectors:write",
+          "connectors:call",
           "memory:read",
           "memory:write",
           "events:read",
@@ -9780,7 +9949,8 @@
           "title",
           "tools",
           "secrets",
-          "settings"
+          "settings",
+          "application_actions"
         ],
         "properties": {
           "name": {
@@ -9859,6 +10029,13 @@
                 }
               }
             }
+          },
+          "application_actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The actions applications may call with their keys, set by a person; none at first."
           }
         }
       }
