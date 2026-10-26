@@ -110,8 +110,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's audit events, newest first
-     * @description Needs the scope `audit:read`. Pass the answer's `before` to read the page after.
+     * The project's audit events, newest first, optionally searched
+     * @description Needs the scope `audit:read`. Pass the answer's `before` to read the page after. With `q`, `area`, `actor` or `days`, only the events that match all of them: the search reads the action, the actor, the target and the data, so an application's own events are found by the actor they name in `by`.
      */
     get: operations["listAudit"];
     put?: never;
@@ -1125,7 +1125,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * The project's latest wakes, newest first
+     * @description Needs the scope `runs:read`, or a person's session. Every wake, answered or not, with what it carried and the shift that answered it. Only the project's own agents' wakes are listed.
+     */
+    get: operations["listWakes"];
     put?: never;
     /**
      * Wake an agent
@@ -1810,6 +1814,106 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/audit/areas": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The areas of the project's audit events, with counts
+     * @description Needs the scope `audit:read`. An area is the part of an action before its dot. Most events first.
+     */
+    get: operations["listAuditAreas"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/audit/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record an application's own events in the chain
+     * @description Needs the scope `audit:write`. The events are appended in order in one transaction: all or none. In the chain the actor of each event is the calling key, and the actor the application names is added to its data as `by`, so the chain never claims that a person or an agent did what only the application says they did. Nothing else is recorded about the request. A request sent again with the same `Idempotency-Key` appends nothing.
+     */
+    post: operations["recordAuditEvents"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/runs/{id}/prompt": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The prompt a run was given
+     * @description Needs the scope `runs:read`, or a person's session. The text its session was started with, as kept at the start: the agent's instructions as they were then, the memory pack and the task. Not found for a run that has not started a session, and for an imported run.
+     */
+    get: operations["getRunPrompt"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/shifts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's latest shifts, newest first
+     * @description Needs the scope `runs:read`, or a person's session. A shift is what agent-shift makes of an agent's wakes that arrive together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed.
+     */
+    get: operations["listShifts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/health/parts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Each part of the server, and whether it is well
+     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the broker (never a secret), agent-shift's and agent-herald's workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet.
+     */
+    get: operations["healthParts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1857,6 +1961,7 @@ export interface components {
       | "wakes:read"
       | "wakes:write"
       | "notices:write"
+      | "audit:write"
       | "*";
     Project: {
       /** Format: uuid */
@@ -2757,6 +2862,62 @@ export interface components {
       /** @description Local `HH:MM`, when the day's digest is sent. */
       digest_at: string;
     };
+    NewAppEvent: {
+      /** @description Who the application says acted. Kept in the event's data as `by`; the chain's own actor is the calling key. */
+      actor: {
+        kind: string;
+        id: string;
+      };
+      /** @description noun.verb, such as `page.edited`. */
+      action: string;
+      target_kind: string;
+      target_id: string;
+      /** @description The application's own details, at most 64 KiB as JSON, without a `by` field. */
+      data?: Record<string, never>;
+    };
+    WakeRecord: {
+      id: number;
+      /** Format: uuid */
+      agent_id: string;
+      /** @description What woke the agent, such as `api`, `escalation` or `schedule`. */
+      source: string;
+      key: string | null;
+      task: string;
+      labels: string[];
+      /** @description The application was asked at shift time what to run. */
+      prepare: boolean;
+      escalation_id: string | null;
+      /** @description The application's own data the wake carried. */
+      data: unknown;
+      /** Format: date-time */
+      created_at: string;
+      /** @description The shift that answered it; null while it waits. */
+      shift: string | null;
+    };
+    Shift: {
+      key: string;
+      /** Format: uuid */
+      agent_id: string;
+      /** @enum {string} */
+      status: "running" | "done" | "failed" | "refused" | "deferred" | "waiting" | "cancelled";
+      attempt: number;
+      /**
+       * @description What the agent's pre-flight said; null until it has.
+       * @enum {string|null}
+       */
+      gate: "allow" | "refuse" | "retry" | "error" | null;
+      /** @description Why a shift was refused or put off. */
+      gate_reason: string | null;
+      /** @description What the shift returned, or why it failed, waited or was cancelled. */
+      outcome: unknown;
+      wait_key: string | null;
+      /** Format: date-time */
+      started_at: string;
+      /** Format: date-time */
+      ended_at: string | null;
+      /** @description The wakes it answered, oldest first. A deferred shift shows none: they moved to the next. */
+      wakes: components["schemas"]["WakeRecord"][];
+    };
   };
   responses: {
     /** @description The request is refused; the message says why. */
@@ -2970,6 +3131,14 @@ export interface operations {
       query?: {
         before?: number;
         limit?: number;
+        /** @description Words separated by spaces, at most 10. Each must be in the event's action, actor (`kind:id`), target or data, in any case. */
+        q?: string;
+        /** @description The part of the action before its dot, such as `agent`. */
+        area?: string;
+        /** @description The kind of the actor in the chain, such as `key` or `person`. */
+        actor?: string;
+        /** @description Only events from the last this many days. */
+        days?: number;
       };
       header?: never;
       path?: never;
@@ -2990,6 +3159,7 @@ export interface operations {
           };
         };
       };
+      400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
     };
@@ -4780,6 +4950,45 @@ export interface operations {
       404: components["responses"]["NotFound"];
     };
   };
+  listWakes: {
+    parameters: {
+      query?: {
+        /** @description Only this agent's; otherwise every agent of the project. */
+        agent_id?: string;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The wakes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            wakes: components["schemas"]["WakeRecord"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The server's wakes are not running. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   wakeAgent: {
     parameters: {
       query?: never;
@@ -6075,6 +6284,161 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+    };
+  };
+  listAuditAreas: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The areas. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            areas: {
+              area: string;
+              events: number;
+            }[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  recordAuditEvents: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          events: components["schemas"]["NewAppEvent"][];
+        };
+      };
+    };
+    responses: {
+      /** @description Recorded, each with its place in the chain. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            events: components["schemas"]["Event"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getRunPrompt: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The prompt. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            prompt: string;
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listShifts: {
+    parameters: {
+      query?: {
+        /** @description Only this agent's; otherwise every agent of the project. */
+        agent_id?: string;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The shifts. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            shifts: components["schemas"]["Shift"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The server's wakes are not running. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  healthParts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The parts. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            parts: {
+              name: string;
+              /** @enum {string} */
+              status: "ok" | "down" | "not set up";
+              detail: string;
+            }[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
     };
   };
 }
