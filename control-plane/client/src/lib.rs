@@ -64,6 +64,9 @@ pub const OPERATIONS: &[&str] = &[
     "startSignIn",
     "finishSignIn",
     "signOut",
+    "issueSession",
+    "listSessions",
+    "endSession",
     "listPasskeys",
     "startAddingPasskey",
     "finishAddingPasskey",
@@ -718,6 +721,25 @@ impl Client {
     /// Ends the session this client sends.
     pub async fn sign_out(&self) -> Result<(), Error> {
         self.send_empty(self.request(Method::POST, "/v1/sign-out"))
+            .await
+    }
+
+    /// Issues a session to one of the signed-in person's devices, named
+    /// `name` (RFC 0010). This client must send a passkey's session; the
+    /// answer holds the device's token, shown once.
+    pub async fn issue_session(&self, name: &str) -> Result<IssuedSession, Error> {
+        self.with_body(Method::POST, "/v1/sessions", &json!({ "name": name }))
+            .await
+    }
+
+    /// The signed-in person's open sessions, newest first.
+    pub async fn sessions(&self) -> Result<Vec<SessionInfo>, Error> {
+        field(self.get("/v1/sessions").await?, "sessions")
+    }
+
+    /// Ends one of the signed-in person's own sessions.
+    pub async fn end_session(&self, id: &str) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, &format!("/v1/sessions/{id}")))
             .await
     }
 
