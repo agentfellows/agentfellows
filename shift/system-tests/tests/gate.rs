@@ -208,6 +208,71 @@ async fn a_deferred_shift_holds_no_slot_and_runs_later() {
     db.drop().await;
 }
 
+/// Puts every shift off for a minute while `closed` is set, as hours that
+/// have not opened yet would.
+#[derive(Clone)]
+struct Hours {
+    closed: Arc<Mutex<bool>>,
+}
+
+impl Gate for Hours {
+    async fn decide(&self, _: &Shift) -> Result<Decision, String> {
+        if *self.closed.lock().unwrap() {
+            return Ok(Decision::RetryAt {
+                at: SystemTime::now() + Duration::from_secs(60),
+                reason: "outside the hours".into(),
+            });
+        }
+        Ok(Decision::Allow)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recheck_asks_the_gate_again_before_the_retry_time() {
+    let db = TestDb::new().await;
+    let gate = Hours {
+        closed: Arc::new(Mutex::new(true)),
+    };
+    let rec = Recorder::default();
+    let rt = start(config(&db), gate.clone(), rec.clone()).await;
+    rt.wake(&Wake::new("late", "test")).await.unwrap();
+    rt.pause("paused", "held").await.unwrap();
+    rt.wake(&Wake::new("paused", "test")).await.unwrap();
+    let c = db.runtime().await;
+    eventually(LONG, "the deferral", || async {
+        count(
+            &c,
+            "SELECT count(*) FROM agent_shift.shifts WHERE status = 'deferred'",
+        )
+        .await
+            == 1
+    })
+    .await;
+
+    // The hours change: the shift put off for a minute runs now.
+    *gate.closed.lock().unwrap() = false;
+    let agents = ["late".to_string(), "paused".to_string(), "idle".to_string()];
+    assert_eq!(
+        rt.recheck(&agents).await.unwrap(),
+        1,
+        "only the agent with wakes waiting and not paused"
+    );
+    eventually(Duration::from_secs(10), "the shift to run", || async {
+        !rec.shifts.lock().unwrap().is_empty()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let ran: Vec<String> = rec
+        .shifts
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(s, _)| s.agent.clone())
+        .collect();
+    assert_eq!(ran, ["late"], "a paused agent stays paused");
+    db.drop().await;
+}
+
 /// Records how many shifts run at once, in all and per agent.
 #[derive(Clone)]
 struct Concurrency {
