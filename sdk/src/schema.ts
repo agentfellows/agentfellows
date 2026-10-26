@@ -266,6 +266,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/sessions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The signed-in person's open sessions
+     * @description A person's session only (RFC 0010). Newest first: each passkey's and device's session, with `current` marking the one asking.
+     */
+    get: operations["listSessions"];
+    put?: never;
+    /**
+     * Issue a session to one of the person's devices
+     * @description A passkey's session only, never a device's or a key (RFC 0010). The device session lasts 30 days from its last use and at most 90 from now, and may not issue sessions, add passkeys, make recovery codes or API keys, invite people, or change a connection's keys or where they are sent. Recorded as `session.issued` with its name. The token is in this answer only.
+     */
+    post: operations["issueSession"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/sessions/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * End one of the person's own sessions
+     * @description A person's session only. Ending a passkey's session leaves the device sessions it issued. Recorded as `session.ended`.
+     */
+    delete: operations["endSession"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/grades": {
     parameters: {
       query?: never;
@@ -3103,6 +3147,25 @@ export interface components {
       /** @description The actions applications may call with their keys, set by a person; none at first. */
       application_actions: string[];
     };
+    SessionInfo: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: "passkey" | "device";
+      /** @description A device session's name; null for a passkey's. */
+      name: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      last_used_at: string | null;
+      /**
+       * Format: date-time
+       * @description Moves on as the session is used, up to its longest.
+       */
+      expires_at: string;
+      /** @description Whether it is the session that asked. */
+      current: boolean;
+    };
   };
   responses: {
     /** @description The request is refused; the message says why. */
@@ -3567,6 +3630,86 @@ export interface operations {
         content?: never;
       };
       401: components["responses"]["Unauthenticated"];
+    };
+  };
+  listSessions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The sessions. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            sessions: components["schemas"]["SessionInfo"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  issueSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description What the device is, such as `Menu bar app`. */
+          name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The session, with its token. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionInfo"] & {
+            /** @description The device's session, `fs_...`: shown once. */
+            token: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  endSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The session has ended. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
   listGrades: {
