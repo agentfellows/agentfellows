@@ -11,7 +11,10 @@
 
 use std::time::{Duration, SystemTime};
 
-use agent_shift::{Decision, Executor, Gate, Merge, Outcome, Shift, Wake};
+use agent_shift::{
+    Decision, Executor, Gate, GateAnswer, Merge, Outcome, Shift, ShiftRecord, Status, Wake,
+    WakeRecord,
+};
 use chrono::Utc;
 use deadpool_postgres::Pool;
 use serde::{Deserialize, Serialize};
@@ -22,6 +25,7 @@ use crate::Error;
 use crate::agents;
 use crate::audit::{self, Actor, Entry};
 use crate::budgets::label_ok;
+use crate::gojson;
 use crate::runs;
 use crate::shift_hook::{self, PreparedRun};
 use crate::wake_settings::{self, Held, WOKEN};
@@ -500,6 +504,134 @@ pub(crate) fn shift_error(e: agent_shift::Error) -> Error {
         agent_shift::Error::Database(e) => Error::Database(e),
         other => Error::Invalid(other.to_string()),
     }
+}
+
+/// The most shifts or wakes one request lists.
+pub const MAX_LIST: i64 = 100;
+
+/// The ids of a project's agents. agent-shift's tables hold every
+/// project's, so what is listed is narrowed to these.
+async fn agent_ids<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    only: Option<&str>,
+) -> Result<Vec<String>, Error> {
+    if let Some(id) = only {
+        // Refuses an id that is not one of the project's agents.
+        agents::get(c, project_id, id).await?;
+        return Ok(vec![id.to_string()]);
+    }
+    Ok(c.query(
+        "SELECT id::text FROM agent_runtime.members
+         WHERE project_id::text = $1 AND kind = 'agent' ORDER BY id",
+        &[&project_id],
+    )
+    .await?
+    .iter()
+    .map(|r| r.get(0))
+    .collect())
+}
+
+fn when(t: std::time::SystemTime) -> String {
+    gojson::time(&chrono::DateTime::<Utc>::from(t))
+}
+
+fn status_name(s: Status) -> &'static str {
+    match s {
+        Status::Running => "running",
+        Status::Done => "done",
+        Status::Failed => "failed",
+        Status::Refused => "refused",
+        Status::Deferred => "deferred",
+        Status::Waiting => "waiting",
+        Status::Cancelled => "cancelled",
+    }
+}
+
+fn gate_name(g: GateAnswer) -> &'static str {
+    match g {
+        GateAnswer::Allow => "allow",
+        GateAnswer::Refuse => "refuse",
+        GateAnswer::Retry => "retry",
+        GateAnswer::Error => "error",
+    }
+}
+
+/// A wake as the API shows it: what it carried, as the server read it,
+/// and the shift that answered it, if one has.
+fn wake_json(agent_id: &str, w: &WakeRecord) -> Value {
+    let reason = reason_of(&w.reason);
+    json!({
+        "id": w.id,
+        "agent_id": agent_id,
+        "source": w.source,
+        "key": w.key,
+        "task": reason.task,
+        "labels": reason.labels,
+        "prepare": reason.prepare,
+        "escalation_id": reason.escalation_id,
+        "data": reason.data,
+        "created_at": when(w.created_at),
+        "shift": w.shift,
+    })
+}
+
+/// A project's latest shifts, newest first: one agent's, or every agent's.
+/// A shift says how it ended, or why the gate refused or put it off, and
+/// the wakes it answered (a deferred shift's wakes moved to the next).
+pub async fn shifts<C: GenericClient>(
+    c: &C,
+    runtime: &Runtime,
+    project_id: &str,
+    agent_id: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Value>, Error> {
+    let limit = limit.clamp(1, MAX_LIST);
+    let mut all: Vec<ShiftRecord> = Vec::new();
+    for id in agent_ids(c, project_id, agent_id).await? {
+        all.extend(runtime.shifts(&id, limit).await.map_err(shift_error)?);
+    }
+    all.sort_by_key(|s| std::cmp::Reverse(s.started_at));
+    all.truncate(limit as usize);
+    Ok(all
+        .iter()
+        .map(|s| {
+            json!({
+                "key": s.key,
+                "agent_id": s.agent,
+                "status": status_name(s.status),
+                "attempt": s.attempt,
+                "gate": s.gate.map(gate_name),
+                "gate_reason": s.gate_reason,
+                "outcome": s.outcome,
+                "wait_key": s.wait_key,
+                "started_at": when(s.started_at),
+                "ended_at": s.ended_at.map(when),
+                "wakes": s.wakes.iter().map(|w| wake_json(&s.agent, w)).collect::<Vec<_>>(),
+            })
+        })
+        .collect())
+}
+
+/// A project's latest wakes, newest first, answered or not.
+pub async fn wakes<C: GenericClient>(
+    c: &C,
+    runtime: &Runtime,
+    project_id: &str,
+    agent_id: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Value>, Error> {
+    let limit = limit.clamp(1, MAX_LIST);
+    let mut all: Vec<(String, WakeRecord)> = Vec::new();
+    for id in agent_ids(c, project_id, agent_id).await? {
+        for w in runtime.wakes(&id, limit).await.map_err(shift_error)? {
+            all.push((id.clone(), w));
+        }
+    }
+    // Wake ids rise with time across agents.
+    all.sort_by_key(|(_, w)| std::cmp::Reverse(w.id));
+    all.truncate(limit as usize);
+    Ok(all.iter().map(|(id, w)| wake_json(id, w)).collect())
 }
 
 /// A wake's reason, for code that reads agent-shift's records.

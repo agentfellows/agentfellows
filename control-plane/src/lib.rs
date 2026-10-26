@@ -24,6 +24,7 @@
 //! a company, a team or a project. It is part of every hash, so it stays.
 
 pub mod agents;
+pub mod app_events;
 pub mod audit;
 pub mod bluesky;
 pub mod broker;

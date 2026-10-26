@@ -263,9 +263,21 @@ pub async fn start(
             String::new()
         }
     };
+    let prompt = prompt(&agent.settings, &memory, &run.task, tools.is_some());
+    // Kept before the session is made, so a run with a session always has
+    // its prompt; a start repeated after a crash keeps the first, which is
+    // what the session made then was given.
+    {
+        let conn = pool.get().await?;
+        conn.execute(
+            "UPDATE agent_runtime.runs SET prompt = coalesce(prompt, $2) WHERE id::text = $1",
+            &[&run.id, &prompt],
+        )
+        .await?;
+    }
     let request = CreateSessionRequest {
         manifest: manifest(run, &agent.settings, tools.as_ref()),
-        prompt: prompt(&agent.settings, &memory, &run.task, tools.is_some()),
+        prompt,
         output_format: "stream-json".into(),
         idempotency_key: Some(format!("run-{}", run.id)),
     };
