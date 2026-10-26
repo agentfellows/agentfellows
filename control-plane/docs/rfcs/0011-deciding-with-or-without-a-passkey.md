@@ -1,6 +1,6 @@
 # RFC 0011: Deciding with or without a passkey
 
-**Status:** Proposed, 2026-10-26.
+**Status:** Accepted, 2026-10-26, with every question answered as recommended.
 
 ## Summary
 
@@ -57,6 +57,8 @@ In this order, each with its tests: `decide_with` in the catalog, schema and cli
 - Keys held in a device's own secure hardware, which could sign a decision without a passkey ceremony in a web view.
 
 ## Questions
+
+Answered on 2026-10-26, each as recommended.
 
 1. **Where the choice is kept:** per tool, or per person or grade? Recommended: per tool, as approval itself and its hours are, so one choice covers everyone who decides that tool and the grade's `may_decide` still says who.
 2. **Lowering:** a passkey ceremony signing the change, or any passkey session? Recommended: the ceremony, so the one change that lets a lost device approve something is itself signed by the passkey, and a device session can never make it.
