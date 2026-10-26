@@ -188,7 +188,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 113);
+    assert_eq!(operations, 119);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -4828,4 +4828,472 @@ async fn a_person_recovers_with_a_code_and_adds_a_passkey() {
     .await;
     assert_eq!(status, StatusCode::OK, "{signed}");
     assert!(signed["session"].as_str().unwrap().starts_with("fs_"));
+}
+
+/// RFC 0008: an application's own events are in the chain with the
+/// calling key as the actor and the application's actor as `by`, found by
+/// search, recorded once for one idempotency key, and refused when they
+/// are not well formed.
+#[tokio::test]
+async fn an_application_records_its_events_in_the_chain() {
+    let (addr, key) = start().await;
+    let record = |key: &str, idem: Option<&str>, body: Value| {
+        let mut req = http()
+            .post(format!("{addr}/v1/audit/events"))
+            .bearer_auth(key)
+            .json(&body);
+        if let Some(i) = idem {
+            req = req.header("Idempotency-Key", i);
+        }
+        async move { req.send().await.unwrap() }
+    };
+    let get = |path: &str, key: &str| {
+        let r = http().get(format!("{addr}{path}")).bearer_auth(key).send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let made: Value = http()
+        .post(format!("{addr}/v1/keys"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "desk app", "scopes": ["audit:write", "audit:read"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, app_id) = (
+        made["secret"].as_str().unwrap().to_string(),
+        made["key"]["id"].as_str().unwrap().to_string(),
+    );
+    let event = |action: &str, who: &str| {
+        json!({ "actor": { "kind": "person", "id": who }, "action": action,
+                "target_kind": "page", "target_id": "home", "data": { "title": "Home" } })
+    };
+
+    let first = record(
+        &app,
+        Some("batch-1"),
+        json!({ "events": [event("page.edited", "ada"), event("page.published", "grace")] }),
+    )
+    .await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let first: Value = first.json().await.unwrap();
+    let events = first["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        events[1]["seq"].as_i64(),
+        Some(events[0]["seq"].as_i64().unwrap() + 1)
+    );
+    assert_eq!(events[0]["actor"], json!({ "kind": "key", "id": app_id }));
+    assert_eq!(
+        events[0]["data"],
+        json!({ "title": "Home", "by": { "kind": "person", "id": "ada" } })
+    );
+
+    // Sent again with the same key: the same answer, nothing appended.
+    let before = get("/v1/audit?limit=200", &app).await["events"]
+        .as_array()
+        .unwrap()
+        .len();
+    let replay = record(
+        &app,
+        Some("batch-1"),
+        json!({ "events": [event("page.edited", "ada"), event("page.published", "grace")] }),
+    )
+    .await;
+    assert_eq!(replay.status(), StatusCode::CREATED);
+    assert_eq!(replay.json::<Value>().await.unwrap(), first);
+    let after = get("/v1/audit?limit=200", &app).await["events"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(before, after);
+    let changed = record(
+        &app,
+        Some("batch-1"),
+        json!({ "events": [event("page.edited", "bob")] }),
+    )
+    .await;
+    assert_eq!(
+        changed.status(),
+        StatusCode::BAD_REQUEST,
+        "another request, same key"
+    );
+
+    // The chain still verifies, and the events are found by the actor
+    // they name.
+    let verified = get("/v1/audit/verify", &app).await;
+    assert_eq!(verified["ok"], true, "{verified}");
+    let found = get("/v1/audit?q=grace", &app).await;
+    let found = found["events"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["action"], "page.published");
+
+    // Refusals.
+    let too_many: Vec<Value> = (0..101).map(|_| event("page.edited", "ada")).collect();
+    let mut bad_by = event("page.edited", "ada");
+    bad_by["data"] = json!({ "by": "me" });
+    let mut not_object = event("page.edited", "ada");
+    not_object["data"] = json!([1]);
+    let mut huge = event("page.edited", "ada");
+    huge["data"] = json!({ "text": "x".repeat(70_000) });
+    let mut no_target = event("page.edited", "ada");
+    no_target["target_id"] = json!("");
+    for (why, body) in [
+        ("no events", json!({ "events": [] })),
+        ("101 events", json!({ "events": too_many })),
+        ("one word", json!({ "events": [event("edited", "ada")] })),
+        (
+            "capitals",
+            json!({ "events": [event("Page.Edited", "ada")] }),
+        ),
+        ("by in data", json!({ "events": [bad_by] })),
+        ("data not an object", json!({ "events": [not_object] })),
+        ("data too big", json!({ "events": [huge] })),
+        ("no target", json!({ "events": [no_target] })),
+        (
+            "unknown field",
+            json!({ "events": [event("page.edited", "ada")], "x": 1 }),
+        ),
+    ] {
+        let r = record(&app, None, body).await;
+        assert!(r.status().is_client_error(), "{why}: {}", r.status());
+    }
+    // One bad event among good ones appends none of them.
+    let mixed = record(
+        &app,
+        None,
+        json!({ "events": [event("page.edited", "ada"), event("bad", "ada")] }),
+    )
+    .await;
+    assert_eq!(mixed.status(), StatusCode::BAD_REQUEST);
+    let still = get("/v1/audit?limit=200", &app).await["events"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(still, after);
+
+    // A key without the scope may not.
+    let reader: Value = http()
+        .post(format!("{addr}/v1/keys"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "reader", "scopes": ["audit:read"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let denied = record(
+        reader["secret"].as_str().unwrap(),
+        None,
+        json!({ "events": [event("page.edited", "ada")] }),
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+}
+
+/// RFC 0008: the chain is searched by words, area, actor kind and days,
+/// and its areas are counted.
+#[tokio::test]
+async fn the_audit_chain_is_searched_and_its_areas_counted() {
+    let (addr, key) = start().await;
+    let send = |body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/audit/events"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send();
+        async move { assert_eq!(r.await.unwrap().status(), StatusCode::CREATED) }
+    };
+    let ev = |action: &str, target: &str| {
+        json!({ "actor": { "kind": "person", "id": "ada" }, "action": action,
+                "target_kind": "page", "target_id": target })
+    };
+    send(json!({ "events": [ev("page.edited", "home"), ev("page.edited", "about"), ev("backup.taken", "db")] })).await;
+    let get = |path: &str| {
+        let r = http().get(format!("{addr}{path}")).bearer_auth(&key).send();
+        async move { r.await.unwrap() }
+    };
+    let list = |path: &str| {
+        let r = get(path);
+        async move {
+            let r = r.await;
+            assert_eq!(r.status(), StatusCode::OK);
+            r.json::<Value>().await.unwrap()["events"]
+                .as_array()
+                .unwrap()
+                .clone()
+        }
+    };
+    assert_eq!(list("/v1/audit?area=page").await.len(), 2);
+    assert_eq!(list("/v1/audit?area=backup").await.len(), 1);
+    assert_eq!(list("/v1/audit?q=ABOUT").await.len(), 1);
+    assert_eq!(list("/v1/audit?q=page+home").await.len(), 1, "every word");
+    assert_eq!(list("/v1/audit?q=ada&area=page").await.len(), 2);
+    assert_eq!(list("/v1/audit?actor=key&area=page").await.len(), 2);
+    assert_eq!(
+        list("/v1/audit?actor=person&area=page").await.len(),
+        0,
+        "the chain's actor is the key"
+    );
+    assert_eq!(list("/v1/audit?area=page&days=1").await.len(), 2);
+    assert_eq!(list("/v1/audit?area=page&limit=1").await.len(), 1);
+    let paged: Value = get("/v1/audit?area=page&limit=1")
+        .await
+        .json()
+        .await
+        .unwrap();
+    let next = paged["before"].as_i64().unwrap();
+    assert_eq!(
+        list(&format!("/v1/audit?area=page&limit=1&before={next}"))
+            .await
+            .len(),
+        1
+    );
+    for bad in ["days=0", "days=x", "q=a+b+c+d+e+f+g+h+i+j+k"] {
+        let r = get(&format!("/v1/audit?{bad}")).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    let areas: Value = get("/v1/audit/areas").await.json().await.unwrap();
+    let count = |name: &str| {
+        areas["areas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["area"] == name)
+            .map(|a| a["events"].as_i64().unwrap())
+    };
+    assert_eq!(count("page"), Some(2));
+    assert_eq!(count("backup"), Some(1));
+    assert!(count("key").is_some(), "the server's own events too");
+}
+
+/// RFC 0008: shifts and wakes are listed, newest first, for an agent or
+/// for the project, and never another project's.
+#[tokio::test]
+async fn shifts_and_wakes_are_listed_for_the_project_alone() {
+    let fake = common::Fake::start().await;
+    let (addr, key, url) = start_on_db().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+
+    // Another project in the same database, with an agent woken too.
+    let other_key = {
+        let pool = pool(&url).unwrap();
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        let project = keys::create_project(&tx, &Actor::owner(), "Other desk")
+            .await
+            .unwrap();
+        let all: Vec<String> = SCOPES.iter().map(|s| s.to_string()).collect();
+        let k = keys::create_key(&tx, &Actor::owner(), &project.id, "other", &all)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        k.secret
+    };
+    let stranger = agent_on(&addr, &other_key, &fake, 5.0).await;
+
+    let wake = |key: &str, agent: &str, body: Value| {
+        let mut body = body;
+        body["agent_id"] = json!(agent);
+        let r = http()
+            .post(format!("{addr}/v1/wakes"))
+            .bearer_auth(key)
+            .json(&body)
+            .send();
+        async move { assert_eq!(r.await.unwrap().status(), StatusCode::ACCEPTED) }
+    };
+    wake(&key, &agent, json!({ "task": "Draft a post.", "labels": ["story:7"], "key": "story:7:assigned", "data": { "n": 1 } })).await;
+    wake(&other_key, &stranger, json!({ "task": "Not ours." })).await;
+    let get = |path: &str, key: &str| {
+        let r = http().get(format!("{addr}{path}")).bearer_auth(key).send();
+        async move { r.await.unwrap() }
+    };
+    // Waits for the shift to be done.
+    let mut shifts = Value::Null;
+    for _ in 0..250 {
+        shifts = get("/v1/shifts", &key).await.json().await.unwrap();
+        if shifts["shifts"][0]["status"] == "done" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    }
+    let list = shifts["shifts"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "only the project's own: {shifts}");
+    let shift = &list[0];
+    assert_eq!(shift["status"], "done", "{shift}");
+    assert_eq!(shift["agent_id"], json!(agent));
+    assert_eq!(shift["attempt"], 1);
+    assert_eq!(shift["gate"], "allow");
+    assert!(shift["started_at"].is_string() && shift["ended_at"].is_string());
+    assert_eq!(shift["wakes"].as_array().unwrap().len(), 1);
+
+    let wakes: Value = get(&format!("/v1/wakes?agent_id={agent}"), &key)
+        .await
+        .json()
+        .await
+        .unwrap();
+    let wakes = wakes["wakes"].as_array().unwrap();
+    assert_eq!(wakes.len(), 1);
+    let w = &wakes[0];
+    assert_eq!(w["source"], "api");
+    assert_eq!(w["key"], "story:7:assigned");
+    assert_eq!(w["task"], "Draft a post.");
+    assert_eq!(w["labels"], json!(["story:7"]));
+    assert_eq!(w["data"], json!({ "n": 1 }));
+    assert_eq!(w["shift"], shift["key"]);
+    let all: Value = get("/v1/wakes?limit=5", &key).await.json().await.unwrap();
+    assert_eq!(
+        all["wakes"].as_array().unwrap().len(),
+        1,
+        "not the other project's"
+    );
+
+    // Newest first, and an agent of another project is not found.
+    wake(&key, &agent, json!({ "task": "Second." })).await;
+    let two: Value = get("/v1/wakes", &key).await.json().await.unwrap();
+    assert_eq!(two["wakes"][0]["task"], "Second.");
+    assert_eq!(two["wakes"][1]["task"], "Draft a post.");
+    assert_eq!(
+        get(&format!("/v1/shifts?agent_id={stranger}"), &key)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&format!("/v1/wakes?agent_id={stranger}"), &key)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get("/v1/shifts?limit=0", &key).await.status(),
+        StatusCode::OK,
+        "limit is clamped"
+    );
+
+    // The scope is runs:read.
+    let made: Value = http()
+        .post(format!("{addr}/v1/keys"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "audit only", "scopes": ["audit:read"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let narrow = made["secret"].as_str().unwrap();
+    assert_eq!(
+        get("/v1/shifts", narrow).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        get("/v1/wakes", narrow).await.status(),
+        StatusCode::FORBIDDEN
+    );
+}
+
+/// RFC 0008: the prompt of a run is what its session was started with.
+#[tokio::test]
+async fn a_run_keeps_the_prompt_its_session_was_given() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let run = ask_run(&addr, &key, &agent, "Write the weekly note.").await;
+    let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap();
+    let got = http()
+        .get(format!("{addr}/v1/runs/{run}/prompt"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(got.status(), StatusCode::OK);
+    let got: Value = got.json().await.unwrap();
+    assert_eq!(got["prompt"].as_str().unwrap(), fake.prompt(session));
+    assert!(got["prompt"].as_str().unwrap().contains("Draft posts."));
+    assert!(
+        got["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("Write the weekly note.")
+    );
+
+    let missing = http()
+        .get(format!(
+            "{addr}/v1/runs/0196f6a2-0000-7000-8000-000000000001/prompt"
+        ))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+/// RFC 0008: the server's parts are listed, and `/v1/health` stays `ok`.
+#[tokio::test]
+async fn the_servers_parts_say_whether_they_are_well() {
+    let (addr, key) = start().await;
+    let health: Value = http()
+        .get(format!("{addr}/v1/health"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health, json!({ "ok": true }));
+    let unauthenticated = http()
+        .get(format!("{addr}/v1/health/parts"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
+    // The workers have each had a turn within moments.
+    let mut parts = Value::Null;
+    for _ in 0..100 {
+        parts = http()
+            .get(format!("{addr}/v1/health/parts"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let all_ok = parts["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["status"] == "ok");
+        if all_ok {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let names: Vec<&str> = parts["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "database",
+            "broker",
+            "agent-shift",
+            "agent-herald",
+            "run-worker",
+            "event-webhook",
+            "escalation-check"
+        ]
+    );
+    for p in parts["parts"].as_array().unwrap() {
+        assert_eq!(p["status"], "ok", "{p}");
+        assert!(p["detail"].is_string());
+    }
 }
