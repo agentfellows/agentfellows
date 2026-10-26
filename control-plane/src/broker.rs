@@ -135,18 +135,19 @@ impl Client {
         self.call::<Result<(), String>>(req).await?
     }
 
-    /// Tries the project's key of `connector` against its service, with
-    /// the connector's settings.
+    /// Tries the project's key `secret` of the connection `connection`
+    /// against its service, with the connection's settings.
     pub async fn check(
         &self,
         project_id: &str,
-        connector: &str,
+        connection: &str,
+        secret: &str,
         settings: &Map<String, Value>,
     ) -> Result<Checked, String> {
         let req = self
             .http
-            .post(format!("{BASE}/v1/check/{project_id}/{connector}"))
-            .json(&json!({ "settings": settings }));
+            .post(format!("{BASE}/v1/check/{project_id}/{connection}"))
+            .json(&json!({ "secret": secret, "settings": settings }));
         self.call::<Result<Checked, String>>(req).await?
     }
 

@@ -2000,7 +2000,7 @@ fn secret_states(
     c.secrets
         .iter()
         .map(|s| {
-            let name = runtime::connectors::secret_name(project_id, connection, s);
+            let name = runtime::connectors::stored_secret_name(project_id, connection, c.name, s);
             let set = names.as_ref().map(|n| n.contains(&name));
             json!({ "name": s, "set": set })
         })
@@ -2129,6 +2129,11 @@ async fn remove_connection(
     // The keys first: a connection that is gone must leave none behind.
     let names = api.broker.status().await.map_err(broker_error)?.names;
     for secret in &c.secrets {
+        // A model provider's key is the project's, shared with other
+        // connectors: it stays.
+        if runtime::connectors::key_connection(&name, c.name, secret) != name {
+            continue;
+        }
         let stored = runtime::connectors::secret_name(&person.project_id, &name, secret);
         if names.contains(&stored) {
             api.broker.remove(&stored).await.map_err(broker_error)?;
@@ -2284,8 +2289,8 @@ fn connection_secret(
     if !c.secrets.contains(&secret) {
         return Err(Error::NotFound(format!("{} has no key {secret}", k.name)));
     }
-    Ok(runtime::connectors::secret_name(
-        project_id, &k.name, secret,
+    Ok(runtime::connectors::stored_secret_name(
+        project_id, &k.name, c.name, secret,
     ))
 }
 
@@ -2380,7 +2385,7 @@ async fn check_connector_secret(
     };
     let checked = api
         .broker
-        .check(&person.project_id, &k.name, &settings)
+        .check(&person.project_id, &k.name, &secret, &settings)
         .await
         .map_err(broker_error)?;
     record_secret(

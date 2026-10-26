@@ -39,6 +39,10 @@ pub struct Broker {
     /// Bluesky accounts, by server and handle, each with the limiter every
     /// use of it shares, as only the broker signs in.
     accounts: Mutex<HashMap<(String, String), bluesky::Account>>,
+    /// Each model provider's key, with the provider's name and the address
+    /// that lists its models, to try a key.
+    providers: HashMap<&'static str, (&'static str, String)>,
+    http: reqwest::Client,
 }
 
 /// `web.search`'s arguments, as its manifest's schema has them.
@@ -122,7 +126,37 @@ impl Broker {
             deepseek: engine(web::Engine::DeepSeek),
             pages: engine(web::Engine::Brave),
             accounts: Mutex::new(HashMap::new()),
+            providers: HashMap::from([
+                (
+                    "anthropic_api_key",
+                    (
+                        "Anthropic",
+                        "https://api.anthropic.com/v1/models".to_string(),
+                    ),
+                ),
+                (
+                    "deepseek_api_key",
+                    ("DeepSeek", "https://api.deepseek.com/models".to_string()),
+                ),
+                (
+                    "openai_api_key",
+                    ("OpenAI", "https://api.openai.com/v1/models".to_string()),
+                ),
+            ]),
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(20))
+                .build()
+                .expect("an HTTP client"),
         }
+    }
+
+    /// The same, listing a provider's models at `url` to try its key: a
+    /// stand-in in tests.
+    pub fn with_provider_url(mut self, secret: &'static str, url: &str) -> Broker {
+        if let Some(p) = self.providers.get_mut(secret) {
+            p.1 = url.to_string();
+        }
+        self
     }
 
     /// The same, searching through `engine` at `url`: a stand-in in tests.
@@ -193,7 +227,7 @@ impl Broker {
         if !c.one_key {
             let secret = c.secrets[0];
             return Ok((
-                connectors::secret_name(project_id, connection, secret),
+                connectors::stored_secret_name(project_id, connection, c.name, secret),
                 secret,
             ));
         }
@@ -203,7 +237,12 @@ impl Broker {
         })?;
         c.secrets
             .iter()
-            .map(|s| (connectors::secret_name(project_id, connection, s), *s))
+            .map(|s| {
+                (
+                    connectors::stored_secret_name(project_id, connection, c.name, s),
+                    *s,
+                )
+            })
             .find(|(name, _)| names.contains(name))
             .ok_or_else(|| {
                 format!("{tool} has no key yet: a signed-in person gives the project its key")
@@ -245,16 +284,23 @@ impl Broker {
             .clone())
     }
 
-    /// Gives every key a project set before connections (RFC 0009) its
-    /// connection's name, `<project id>-<secret>` to
-    /// `<project id>-<connection>-<secret>`, and records `secret.renamed`
-    /// for each, with the names and never the value. Run at each start, it
-    /// finds nothing to do once the keys are renamed. A key already under
-    /// its new name is left, and the old one removed. Answers how many it
-    /// renamed.
+    /// Gives every key a project set earlier the name it has now (RFC 0009),
+    /// `<project id>-<secret>` or `<project id>-<connection>-<secret>` to
+    /// `<project id>-<connection>-<secret>`, where a model provider's key
+    /// that another connector takes too is kept under the `models`
+    /// connection ([`connectors::key_connection`]). Each is recorded as
+    /// `secret.renamed`, with the names and never the value. Run at each
+    /// start, it finds nothing to do once the keys are renamed. A key
+    /// already under its new name is not overwritten: the old one stays
+    /// for a person to settle. Answers how many it renamed.
     pub async fn rename_keys(&self) -> Result<usize, String> {
         let store = self.coffer.store();
-        let names = store.names().await.map_err(|e| e.to_string())?;
+        let mut names: std::collections::HashSet<String> = store
+            .names()
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .collect();
         let projects: Vec<String> = {
             let conn = self.pool.get().await.map_err(|e| e.to_string())?;
             conn.query("SELECT id::text FROM agent_runtime.projects", &[])
@@ -266,24 +312,115 @@ impl Broker {
         };
         let mut renamed = 0;
         for project in &projects {
-            for c in connectors::all() {
+            let ks = {
+                let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+                connectors::connections(&**conn, project)
+                    .await
+                    .map_err(|e| e.to_string())?
+            };
+            for k in ks {
+                let c = connectors::find(&k.connector).map_err(|e| e.to_string())?;
                 for secret in &c.secrets {
-                    let old = connectors::legacy_secret_name(project, secret);
-                    if !names.contains(&old) {
-                        continue;
+                    let new = connectors::stored_secret_name(project, &k.name, c.name, secret);
+                    // The name before this connection's keys had its own,
+                    // and the one before connections at all.
+                    let mut olds = vec![connectors::secret_name(project, &k.name, secret)];
+                    if k.name == c.name {
+                        olds.push(connectors::legacy_secret_name(project, secret));
                     }
-                    let new = connectors::secret_name(project, c.name, secret);
-                    if !names.contains(&new) {
+                    for old in olds {
+                        if old == new || !names.contains(&old) || names.contains(&new) {
+                            continue;
+                        }
                         let value = store.read(&old).await.map_err(|e| e.to_string())?;
                         store.put(&new, &value).await.map_err(|e| e.to_string())?;
+                        store.remove(&old).await.map_err(|e| e.to_string())?;
+                        names.remove(&old);
+                        names.insert(new.clone());
+                        let owner = connectors::key_connection(&k.name, c.name, secret);
+                        self.record_renamed(project, owner, secret).await?;
+                        renamed += 1;
                     }
-                    store.remove(&old).await.map_err(|e| e.to_string())?;
-                    self.record_renamed(project, c.name, secret).await?;
-                    renamed += 1;
                 }
             }
         }
         Ok(renamed)
+    }
+
+    /// Reads the model provider keys `wants` names, each an environment
+    /// variable and a key of the `models` connection (`VAR`, `secret`),
+    /// for `program`, and records `secret.handed` for each in the project's
+    /// chain: the program's name and the key's, never the value (RFC
+    /// 0009). Refuses any key that is not the `models` connector's, so a
+    /// parts file cannot hand out a Bluesky password this way. Nothing is
+    /// read until every name is checked, and nothing is returned unless
+    /// every record was made.
+    pub async fn hand_over(
+        &self,
+        project_id: &str,
+        program: &str,
+        wants: &[(String, String)],
+    ) -> Result<Vec<(String, Secret)>, String> {
+        let models = connectors::find(connectors::MODELS).map_err(|e| e.to_string())?;
+        let mut seen = std::collections::HashSet::new();
+        for (var, secret) in wants {
+            let plain = var.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && var.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            if !plain {
+                return Err(format!("{var} is not an environment variable's name"));
+            }
+            if !seen.insert(var) {
+                return Err(format!("{var} is given twice"));
+            }
+            if !models.secrets.contains(&secret.as_str()) {
+                return Err(format!(
+                    "{secret} is not a model provider's key; run hands out only {}",
+                    models.secrets.join(", ")
+                ));
+            }
+        }
+        let mut handed = Vec::new();
+        for (var, secret) in wants {
+            let name = connectors::secret_name(project_id, connectors::MODELS, secret);
+            let value = match self.coffer.store().read(&name).await {
+                Ok(v) => v,
+                Err(agent_coffer::Error::NotFound(_)) => {
+                    return Err(format!("{secret} is not set for this project"));
+                }
+                Err(e) => return Err(e.to_string()),
+            };
+            handed.push((var.clone(), value));
+        }
+        let program = std::path::Path::new(program)
+            .file_name()
+            .map_or(program.to_string(), |n| n.to_string_lossy().into_owned());
+        let recorded = async {
+            let mut conn = self.pool.get().await?;
+            let tx = conn.transaction().await?;
+            runtime::keys::project(&*tx, project_id).await?;
+            for (var, secret) in wants {
+                audit::append(
+                    &tx,
+                    project_id,
+                    Entry {
+                        actor: actor(),
+                        action: "secret.handed".into(),
+                        target_kind: "secret".into(),
+                        target_id: secret.clone(),
+                        data: audit::data(&json!({
+                            "connection": connectors::MODELS, "program": program, "env": var,
+                        })),
+                    },
+                )
+                .await?;
+            }
+            tx.commit().await?;
+            Ok::<(), runtime::Error>(())
+        };
+        recorded
+            .await
+            .map_err(|e| format!("recording what was handed: {e}"))?;
+        Ok(handed)
     }
 
     /// Records one key's rename in the project's chain: the connection and
@@ -517,13 +654,14 @@ impl Broker {
         scrub(answer, &key)
     }
 
-    /// Tries a project's key of the connection `connection` against its
-    /// service, once. The key is read without a grant: a person asked, and
-    /// only what came of it goes back.
+    /// Tries a project's key `secret` of the connection `connection`
+    /// against its service, once. The key is read without a grant: a
+    /// person asked, and only what came of it goes back.
     pub async fn check(
         &self,
         project_id: &str,
         connection: &str,
+        secret: &str,
         settings: &Map<String, Value>,
     ) -> Result<Checked, String> {
         let (_, c) = {
@@ -532,9 +670,12 @@ impl Broker {
                 .await
                 .map_err(|e| e.to_string())?
         };
-        let (secret, plain) = self
-            .key_name(project_id, connection, &c, connection)
-            .await?;
+        let plain = *c
+            .secrets
+            .iter()
+            .find(|s| **s == secret)
+            .ok_or_else(|| format!("{} has no key {secret}", c.title))?;
+        let secret = connectors::stored_secret_name(project_id, connection, c.name, plain);
         let key = match self.coffer.store().read(&secret).await {
             Ok(v) => v,
             Err(agent_coffer::Error::NotFound(_)) => {
@@ -559,6 +700,7 @@ impl Broker {
                     .map(|handle| format!("signed in to Bluesky as @{handle}")),
                 Err(why) => Err(why),
             },
+            ("models", _) => self.check_provider(plain, &key).await,
             ("github", _) => match Broker::repo(settings) {
                 Ok(repo) => repo.check(&key).await.map(|can_write| {
                     format!(
@@ -584,6 +726,31 @@ impl Broker {
             Err(message) => Checked { ok: false, message },
         };
         Ok(checked)
+    }
+
+    /// Asks a model provider whether it accepts the key, by listing its
+    /// models, which costs nothing.
+    async fn check_provider(&self, secret: &str, key: &Secret) -> Result<String, String> {
+        let (title, url) = self
+            .providers
+            .get(secret)
+            .ok_or_else(|| format!("there is no check for {secret}"))?;
+        let mut req = self.http.get(url);
+        req = if secret == "anthropic_api_key" {
+            req.header("x-api-key", key.expose())
+                .header("anthropic-version", "2023-06-01")
+        } else {
+            req.bearer_auth(key.expose())
+        };
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| format!("{title}: {}", e.without_url()))?;
+        if resp.status().is_success() {
+            Ok(format!("{title} accepts the key"))
+        } else {
+            Err(format!("{title} answered {}", resp.status()))
+        }
     }
 
     /// Where the keys are kept, and whether the store can be read.
@@ -692,9 +859,11 @@ async fn store_remove(
     )
 }
 
-/// What a check is sent: the connector's settings in the project.
+/// What a check is sent: the key to try and the connection's settings in
+/// the project.
 #[derive(Deserialize)]
 struct CheckRequest {
+    secret: String,
     #[serde(default)]
     settings: Map<String, Value>,
 }
@@ -704,7 +873,10 @@ async fn check_connector(
     UrlPath((project, connector)): UrlPath<(String, String)>,
     Json(req): Json<CheckRequest>,
 ) -> Json<Result<Checked, String>> {
-    Json(b.check(&project, &connector, &req.settings).await)
+    Json(
+        b.check(&project, &connector, &req.secret, &req.settings)
+            .await,
+    )
 }
 
 async fn perform(State(b): Shared, Json(p): Json<Perform>) -> Json<Result<Value, String>> {

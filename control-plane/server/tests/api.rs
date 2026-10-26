@@ -4215,7 +4215,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .iter()
         .map(|c| c["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["web", "bluesky", "github"], "{listed}");
+    assert_eq!(names, ["web", "bluesky", "github", "models"], "{listed}");
     assert_eq!(
         listed["connections"][1]["tools"],
         json!(["bluesky.search", "bluesky.post"])
@@ -4304,7 +4304,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .json::<Value>()
         .await
         .unwrap();
-    let (company, founder) = (&listed["connections"][1], &listed["connections"][3]);
+    let (company, founder) = (&listed["connections"][1], &listed["connections"][4]);
     assert_eq!(
         company["secrets"],
         json!([{ "name": "bluesky_app_password", "set": false }])
@@ -5183,6 +5183,304 @@ async fn an_application_works_a_repositorys_issues_through_github() {
         .await
         .unwrap();
     assert!(!audit.contains(GITHUB_TOKEN) && !audit.contains("Fix the build"));
+}
+
+/// Writes the broker's secrets file as a test needs it, mode 600.
+fn write_secrets(path: &std::path::Path, lines: &[String]) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, lines.join("\n") + "\n").unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+/// RFC 0009: a model provider's key is kept in the store like any other,
+/// put and checked by a person; a key another connector takes too, such as
+/// DeepSeek's for web search, is the same stored key, set once.
+#[tokio::test]
+async fn a_providers_key_is_set_once_for_every_connector_that_takes_it() {
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let project_id = project_id_of(addr, key).await;
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let list = || async {
+        http()
+            .get(format!("{addr}/v1/connections"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()
+    };
+    let listed = list().await;
+    let models = listed["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "models")
+        .unwrap();
+    assert_eq!(models["tools"], json!([]), "it has no actions");
+    assert_eq!(
+        models["secrets"],
+        json!([
+            { "name": "anthropic_api_key", "set": false },
+            { "name": "deepseek_api_key", "set": false },
+            { "name": "openai_api_key", "set": false },
+        ])
+    );
+
+    // Set through web search's route, it is the models connection's too.
+    let put = http()
+        .put(format!(
+            "{addr}/v1/connections/web/secrets/deepseek_api_key"
+        ))
+        .bearer_auth(&session)
+        .json(&json!({ "value": DEEPSEEK_KEY }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        std::fs::read_to_string(&s.secrets).unwrap(),
+        format!("{project_id}-models-deepseek_api_key = {DEEPSEEK_KEY}\n")
+    );
+    let listed = list().await;
+    let set_of = |name: &str| {
+        listed["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap()["secrets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["name"] == "deepseek_api_key")
+            .unwrap()["set"]
+            .clone()
+    };
+    assert_eq!(
+        (set_of("web"), set_of("models")),
+        (json!(true), json!(true))
+    );
+
+    // A person checks it against the provider, which lists its models.
+    use axum::http::HeaderMap;
+    let provider = axum::Router::new().route(
+        "/models",
+        axum::routing::get(|headers: HeaderMap| async move {
+            let ok = headers.get("authorization").and_then(|v| v.to_str().ok())
+                == Some(&format!("Bearer {DEEPSEEK_KEY}"));
+            if ok {
+                axum::http::StatusCode::OK
+            } else {
+                axum::http::StatusCode::UNAUTHORIZED
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let provider_url = format!("http://{}/models", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
+    let broker = agentfellows_server::broker::Broker::new(
+        pool(&s.url).unwrap(),
+        runtime::secrets::SecretStore::file(&s.secrets),
+    )
+    .with_provider_url("deepseek_api_key", &provider_url);
+    let checked = broker
+        .check(
+            &project_id,
+            "models",
+            "deepseek_api_key",
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (checked.ok, checked.message.as_str()),
+        (true, "DeepSeek accepts the key")
+    );
+    let unset = broker
+        .check(&project_id, "models", "openai_api_key", &Default::default())
+        .await
+        .unwrap_err();
+    assert!(unset.contains("key is not set"), "{unset}");
+    let wrong = broker
+        .check(&project_id, "models", "github_token", &Default::default())
+        .await
+        .unwrap_err();
+    assert!(wrong.contains("has no key"), "{wrong}");
+
+    // Removing an added web connection leaves the shared key alone.
+    let added = http()
+        .post(format!("{addr}/v1/connections"))
+        .bearer_auth(&session)
+        .json(&json!({ "connector": "web", "name": "web_two" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), StatusCode::CREATED);
+    let removed = http()
+        .delete(format!("{addr}/v1/connections/web_two"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    assert!(
+        std::fs::read_to_string(&s.secrets)
+            .unwrap()
+            .contains(DEEPSEEK_KEY),
+        "the project's key stays"
+    );
+}
+
+/// RFC 0009: keys named before models move to the names they have now,
+/// and a provider's key to the `models` connection, without overwriting
+/// one already there.
+#[tokio::test]
+async fn provider_keys_move_to_the_models_connection() {
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let project_id = project_id_of(&s.addr, &s.key).await;
+    write_secrets(
+        &s.secrets,
+        &[
+            // Before connections, and as the first release of them kept it.
+            format!("{project_id}-deepseek_api_key = ds-old"),
+            format!("{project_id}-web-brave_search_api_key = brv-1"),
+            // A project that set one under both names keeps the new.
+            format!("{project_id}-web-deepseek_api_key = ds-web"),
+            format!("{project_id}-models-deepseek_api_key = ds-new"),
+        ],
+    );
+    let broker = agentfellows_server::broker::Broker::new(
+        pool(&s.url).unwrap(),
+        runtime::secrets::SecretStore::file(&s.secrets),
+    );
+    assert_eq!(broker.rename_keys().await.unwrap(), 0, "nothing to move");
+    write_secrets(
+        &s.secrets,
+        &[
+            format!("{project_id}-web-deepseek_api_key = ds-web"),
+            format!("{project_id}-brave_search_api_key = brv-1"),
+        ],
+    );
+    assert_eq!(broker.rename_keys().await.unwrap(), 2);
+    assert_eq!(broker.rename_keys().await.unwrap(), 0);
+    let stored = std::fs::read_to_string(&s.secrets).unwrap();
+    let mut lines: Vec<&str> = stored.lines().collect();
+    lines.sort();
+    let mut want = vec![
+        format!("{project_id}-models-deepseek_api_key = ds-web"),
+        format!("{project_id}-web-brave_search_api_key = brv-1"),
+    ];
+    want.sort();
+    assert_eq!(lines, want);
+}
+
+/// RFC 0009: `fella-broker run` hands a provider's key to one program's
+/// environment, and nothing else: no other connector's key, nothing of the
+/// broker's own settings, and the chain says which program and which key.
+#[tokio::test]
+async fn fella_broker_run_hands_a_providers_key_to_one_program() {
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let project_id = project_id_of(addr, key).await;
+    write_secrets(
+        &s.secrets,
+        &[
+            format!("{project_id}-models-deepseek_api_key = {DEEPSEEK_KEY}"),
+            format!("{project_id}-bluesky-bluesky_app_password = {BLUESKY_PASSWORD}"),
+        ],
+    );
+    let run = |env: &[&str], program: &[&str]| {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_fella-broker"));
+        cmd.env("FELLA_DATABASE_URL", &s.url)
+            .env("FELLA_SECRETS_STORE", "file")
+            .env("FELLA_SECRETS_FILE", &s.secrets)
+            .arg("run")
+            .args(["--project", &project_id]);
+        for e in env {
+            cmd.args(["--env", e]);
+        }
+        cmd.arg("--").args(program);
+        async move {
+            tokio::task::spawn_blocking(move || cmd.output().unwrap())
+                .await
+                .unwrap()
+        }
+    };
+
+    // The key reaches the program's environment, and the broker's settings
+    // do not.
+    let out = run(
+        &["AW_UPSTREAM_API_KEY=deepseek_api_key"],
+        &[
+            "/bin/sh",
+            "-c",
+            "printf '%s|' \"$AW_UPSTREAM_API_KEY\"; env | grep -c FELLA_ || true",
+        ],
+    )
+    .await;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        format!("{DEEPSEEK_KEY}|0")
+    );
+
+    // Another connector's key, a key not set and a bad name are refused,
+    // and the program never starts.
+    for (env, why) in [
+        ("X=bluesky_app_password", "not a model provider's key"),
+        ("X=openai_api_key", "is not set for this project"),
+        ("1X=deepseek_api_key", "environment variable"),
+    ] {
+        let out = run(&[env], &["/bin/echo", "started"]).await;
+        assert!(!out.status.success(), "{env}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains(why), "{env}: {said}");
+        assert!(out.stdout.is_empty(), "{env}: the program did not start");
+        assert!(!said.contains(BLUESKY_PASSWORD) && !said.contains(DEEPSEEK_KEY));
+    }
+    let out = run(&["X=deepseek_api_key"], &["/nonexistent/program"]).await;
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("starting /nonexistent/program"));
+
+    // Recorded: the program, the key and the variable, never the value.
+    let audit = http()
+        .get(format!("{addr}/v1/audit?limit=100"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!audit.contains(DEEPSEEK_KEY) && !audit.contains(BLUESKY_PASSWORD));
+    let audit: Value = serde_json::from_str(&audit).unwrap();
+    let handed: Vec<&Value> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "secret.handed")
+        .collect();
+    assert_eq!(
+        handed.len(),
+        2,
+        "the successful run, and the one whose program was missing"
+    );
+    assert!(handed.iter().all(|e| e["actor"]["id"] == "fella-broker"));
+    assert!(handed.iter().all(|e| e["target_id"] == "deepseek_api_key"));
+    let datas: Vec<Value> = handed.iter().map(|e| data_of(e)).collect();
+    assert!(
+        datas.contains(
+            &json!({ "connection": "models", "program": "sh", "env": "AW_UPSTREAM_API_KEY" })
+        ),
+        "{datas:?}"
+    );
 }
 
 /// Asks for a run with labels, as an application does.
