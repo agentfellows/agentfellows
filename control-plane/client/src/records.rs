@@ -1597,6 +1597,29 @@ pub struct CallSource {
     pub record: Value,
 }
 
+/// One of a person's open sessions, as a list shows it (RFC 0010).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct SessionInfo {
+    pub id: String,
+    /// `passkey` or `device`.
+    pub kind: String,
+    /// A device session's name.
+    pub name: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+    pub expires_at: DateTime<Utc>,
+    /// Whether it is the session that asked.
+    pub current: bool,
+}
+
+/// A device session just issued, with its token: shown once.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct IssuedSession {
+    #[serde(flatten)]
+    pub session: SessionInfo,
+    pub token: String,
+}
+
 /// One of a person's passkeys, as a list shows it.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct PasskeyInfo {

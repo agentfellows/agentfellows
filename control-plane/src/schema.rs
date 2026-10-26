@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 21;
+pub const SCHEMA_VERSION: i32 = 22;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,6 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
+    V22,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -649,6 +650,22 @@ CREATE INDEX IF NOT EXISTS audit_events_connector_calls
     ON agent_runtime.audit_events (company_id, occurred_at) WHERE action = 'connector.called';
 "#;
 
+/// Version 22: sessions for a person's devices (RFC 0010). Each session has
+/// an id to list and end it by; a device session has a name and the
+/// passkey session that issued it; and every session records when it was
+/// last used, which is what renews it. `expires_at` stays the longest a
+/// session may last, fixed when it opens.
+const V22: &str = r#"
+ALTER TABLE agent_runtime.sessions
+    ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT gen_random_uuid(),
+    ADD COLUMN IF NOT EXISTS name text CHECK (length(btrim(name)) BETWEEN 1 AND 60),
+    ADD COLUMN IF NOT EXISTS issued_by uuid,
+    ADD COLUMN IF NOT EXISTS last_used_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS sessions_id ON agent_runtime.sessions (id);
+CREATE INDEX IF NOT EXISTS sessions_person ON agent_runtime.sessions (person_id)
+    WHERE ended_at IS NULL;
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -799,7 +816,7 @@ pub fn grant_sql(role: &str) -> String {
              agent_runtime.people, agent_runtime.passkeys, agent_runtime.invites, agent_runtime.sessions TO {role};
          GRANT UPDATE (revoked_at) ON agent_runtime.api_keys TO {role};
          GRANT UPDATE (used_at) ON agent_runtime.invites TO {role};
-         GRANT UPDATE (ended_at) ON agent_runtime.sessions TO {role};
+         GRANT UPDATE (ended_at, last_used_at) ON agent_runtime.sessions TO {role};
          GRANT UPDATE (credential, last_used_at) ON agent_runtime.passkeys TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.grades, agent_runtime.roles, agent_runtime.groups,
              agent_runtime.members TO {role};

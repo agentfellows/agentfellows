@@ -21,8 +21,17 @@ use crate::keys::{hash, project, token};
 /// How long an invite may be used.
 pub const INVITE_HOURS: i64 = 24;
 
-/// How long a session lasts.
+/// How long a passkey session lasts from when it was last used (RFC 0010).
 pub const SESSION_HOURS: i64 = 12;
+
+/// The longest a passkey session lasts from its ceremony, however used.
+pub const SESSION_MAX_DAYS: i64 = 7;
+
+/// How long a device session lasts from when it was last used.
+pub const DEVICE_SESSION_DAYS: i64 = 30;
+
+/// The longest a device session lasts from when it was issued.
+pub const DEVICE_SESSION_MAX_DAYS: i64 = 90;
 
 /// What an invite starts with.
 const INVITE_START: &str = "fi_";
@@ -264,13 +273,13 @@ pub async fn sign_in(
     used_passkey(tx, passkey_id, credential).await?;
     let session = token(SESSION_START)?;
     tx.execute(
-        "INSERT INTO agent_runtime.sessions (hash, person_id, passkey_id, expires_at)
-         VALUES ($1, $2::text::uuid, $3::text::uuid, $4)",
+        "INSERT INTO agent_runtime.sessions (hash, person_id, passkey_id, expires_at, last_used_at)
+         VALUES ($1, $2::text::uuid, $3::text::uuid, $4, now())",
         &[
             &hash(&session),
             &person.id,
             &passkey_id,
-            &(Utc::now() + Duration::hours(SESSION_HOURS)),
+            &(Utc::now() + Duration::days(SESSION_MAX_DAYS)),
         ],
     )
     .await?;
@@ -305,22 +314,219 @@ pub async fn used_passkey(
     Ok(())
 }
 
-/// The person a session belongs to, while it has not ended or expired.
-pub async fn session<C: GenericClient>(c: &C, token: &str) -> Result<Option<Person>, Error> {
+/// The session a request came with: which one, and whether it is a
+/// device's, which may not do everything a passkey's may (RFC 0010).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Session {
+    pub id: String,
+    pub device: bool,
+}
+
+/// The person a session belongs to, and the session, while it has not
+/// ended or expired. A session's `expires_at` is fixed when it opens: the
+/// longest it may last, [`SESSION_MAX_DAYS`] for a passkey's and
+/// [`DEVICE_SESSION_MAX_DAYS`] for a device's. Before that it lasts
+/// [`SESSION_HOURS`], or [`DEVICE_SESSION_DAYS`], from its last use, so
+/// using it renews it: only `last_used_at` moves, written at most once a
+/// minute so a busy session is not a write per request, and the server's
+/// role cannot move a session past its longest.
+pub async fn session<C: GenericClient>(
+    c: &C,
+    token: &str,
+) -> Result<Option<(Person, Session)>, Error> {
     if !token.starts_with(SESSION_START) {
         return Ok(None);
     }
     let row = c
         .query_opt(
-            "SELECT person_id::text FROM agent_runtime.sessions
-             WHERE hash = $1 AND ended_at IS NULL AND expires_at > now()",
-            &[&hash(token)],
+            &format!(
+                "SELECT person_id::text, id::text, name IS NOT NULL,
+                     last_used_at IS NULL OR last_used_at < now() - interval '1 minute'
+                 FROM agent_runtime.sessions
+                 WHERE hash = $1 AND ended_at IS NULL AND {ENDS} > now()"
+            ),
+            &[
+                &hash(token),
+                &(SESSION_HOURS as i32),
+                &(DEVICE_SESSION_DAYS as i32),
+            ],
         )
         .await?;
-    match row {
-        Some(r) => Ok(Some(get(c, &r.get::<_, String>(0)).await?)),
-        None => Ok(None),
+    let Some(r) = row else {
+        return Ok(None);
+    };
+    let (person_id, id, device, stale): (String, String, bool, bool) =
+        (r.get(0), r.get(1), r.get(2), r.get(3));
+    if stale {
+        c.execute(
+            "UPDATE agent_runtime.sessions SET last_used_at = now() WHERE id = $1::text::uuid",
+            &[&id],
+        )
+        .await?;
     }
+    let person = get(c, &person_id).await?;
+    Ok(Some((person, Session { id, device })))
+}
+
+/// When a session ends if not used again: its longest, or the window from
+/// its last use, whichever is sooner. `$2` is a passkey session's window in
+/// hours, `$3` a device session's in days.
+const ENDS: &str = "least(expires_at, coalesce(last_used_at, created_at) + CASE WHEN name IS NULL
+         THEN make_interval(hours => $2::int) ELSE make_interval(days => $3::int) END)";
+
+/// One of a person's open sessions, as they list them.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct SessionRecord {
+    pub id: String,
+    /// `passkey` for one opened by a passkey's ceremony, `device` for one
+    /// issued to a device.
+    pub kind: &'static str,
+    /// A device session's name; none for a passkey's.
+    pub name: Option<String>,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub last_used_at: Option<DateTime<Utc>>,
+    /// When it ends if not used again.
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub expires_at: DateTime<Utc>,
+    /// Whether it is the session that asked.
+    pub current: bool,
+}
+
+/// A device session just issued, its token shown once.
+pub struct Issued {
+    pub session: SessionRecord,
+    pub token: String,
+}
+
+/// Issues a session to one of `person`'s devices, by the passkey session
+/// `by` (RFC 0010). Recorded as `session.issued` with its name.
+pub async fn issue_device(
+    tx: &Transaction<'_>,
+    person: &Person,
+    by: &Session,
+    name: &str,
+) -> Result<Issued, Error> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(Error::Invalid(
+            "a device session's name is 1 to 60 characters".into(),
+        ));
+    }
+    if by.device {
+        return Err(Error::Forbidden(
+            "a device session cannot issue another".into(),
+        ));
+    }
+    let token = token(SESSION_START)?;
+    let row = tx
+        .query_one(
+            "INSERT INTO agent_runtime.sessions
+                 (hash, person_id, name, issued_by, expires_at, last_used_at)
+             VALUES ($1, $2::text::uuid, $3, $4::text::uuid,
+                     now() + make_interval(days => $5::int), now())
+             RETURNING id::text, created_at, last_used_at,
+                 least(expires_at, now() + make_interval(days => $6::int))",
+            &[
+                &hash(&token),
+                &person.id,
+                &name,
+                &by.id,
+                &(DEVICE_SESSION_MAX_DAYS as i32),
+                &(DEVICE_SESSION_DAYS as i32),
+            ],
+        )
+        .await?;
+    let session = SessionRecord {
+        id: row.get(0),
+        kind: "device",
+        name: Some(name.to_string()),
+        created_at: row.get(1),
+        last_used_at: row.get(2),
+        expires_at: row.get(3),
+        current: false,
+    };
+    audit::append(
+        tx,
+        &person.project_id,
+        Entry {
+            actor: person.actor(),
+            action: "session.issued".into(),
+            target_kind: "session".into(),
+            target_id: session.id.clone(),
+            data: audit::data(&serde_json::json!({ "name": name })),
+        },
+    )
+    .await?;
+    Ok(Issued { session, token })
+}
+
+/// A person's open sessions, newest first; `current` is the asking one.
+pub async fn sessions<C: GenericClient>(
+    c: &C,
+    person_id: &str,
+    current: &str,
+) -> Result<Vec<SessionRecord>, Error> {
+    let rows = c
+        .query(
+            &format!(
+                "SELECT id::text, name, created_at, last_used_at, {ENDS}
+                 FROM agent_runtime.sessions
+                 WHERE person_id = $1::text::uuid AND ended_at IS NULL AND {ENDS} > now()
+                 ORDER BY created_at DESC"
+            ),
+            &[
+                &person_id,
+                &(SESSION_HOURS as i32),
+                &(DEVICE_SESSION_DAYS as i32),
+            ],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let id: String = r.get(0);
+            let name: Option<String> = r.get(1);
+            SessionRecord {
+                current: id == current,
+                kind: if name.is_some() { "device" } else { "passkey" },
+                id,
+                name,
+                created_at: r.get(2),
+                last_used_at: r.get(3),
+                expires_at: r.get(4),
+            }
+        })
+        .collect())
+}
+
+/// Ends one of `person`'s own sessions, recorded as `session.ended`. Ending
+/// a passkey session leaves the device sessions it issued.
+pub async fn end_session(tx: &Transaction<'_>, person: &Person, id: &str) -> Result<(), Error> {
+    let ended = tx
+        .execute(
+            "UPDATE agent_runtime.sessions SET ended_at = now()
+             WHERE id::text = $1 AND person_id = $2::text::uuid AND ended_at IS NULL",
+            &[&id, &person.id],
+        )
+        .await?;
+    if ended == 0 {
+        return Err(Error::NotFound(format!("session {id}")));
+    }
+    audit::append(
+        tx,
+        &person.project_id,
+        Entry {
+            actor: person.actor(),
+            action: "session.ended".into(),
+            target_kind: "session".into(),
+            target_id: id.to_string(),
+            data: String::new(),
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 /// Ends a session at once.
@@ -485,12 +691,12 @@ pub async fn recover(tx: &Transaction<'_>, code: &str) -> Result<Recovered, Erro
         .get(0);
     let session = token(SESSION_START)?;
     tx.execute(
-        "INSERT INTO agent_runtime.sessions (hash, person_id, expires_at)
-         VALUES ($1, $2::text::uuid, $3)",
+        "INSERT INTO agent_runtime.sessions (hash, person_id, expires_at, last_used_at)
+         VALUES ($1, $2::text::uuid, $3, now())",
         &[
             &hash(&session),
             &person.id,
-            &(Utc::now() + Duration::hours(SESSION_HOURS)),
+            &(Utc::now() + Duration::days(SESSION_MAX_DAYS)),
         ],
     )
     .await?;

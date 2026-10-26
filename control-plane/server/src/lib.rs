@@ -193,6 +193,8 @@ pub fn router(api: Api) -> Router {
         .route("/v1/passkeys/sign-in/start", post(start_sign_in))
         .route("/v1/passkeys/sign-in/finish", post(finish_sign_in))
         .route("/v1/sign-out", post(sign_out))
+        .route("/v1/sessions", get(list_sessions).post(issue_session))
+        .route("/v1/sessions/{id}", delete(end_session))
         .route("/v1/passkeys", get(list_passkeys))
         .route("/v1/passkeys/add/start", post(start_adding_passkey))
         .route("/v1/passkeys/add/finish", post(finish_adding_passkey))
@@ -511,7 +513,9 @@ type Answer = Result<Response, ApiError>;
 /// from the request before its body.
 pub enum Caller {
     Key(Key),
-    Person(Person),
+    /// A person, with the session they came with: a passkey's or a
+    /// device's (RFC 0010).
+    Person(Person, people::Session),
 }
 
 impl Caller {
@@ -519,7 +523,7 @@ impl Caller {
     /// scope in their project.
     fn needs(&self, scope: &str) -> Result<(), ApiError> {
         match self {
-            Caller::Person(_) => Ok(()),
+            Caller::Person(..) => Ok(()),
             Caller::Key(key) if key.allows(scope) => Ok(()),
             Caller::Key(_) => Err(ApiError::new(
                 StatusCode::FORBIDDEN,
@@ -533,7 +537,7 @@ impl Caller {
     /// do, such as giving the project a connector's key.
     fn person(&self, what: &str) -> Result<&Person, ApiError> {
         match self {
-            Caller::Person(person) => Ok(person),
+            Caller::Person(person, _) => Ok(person),
             Caller::Key(_) => Err(Error::Forbidden(format!(
                 "only a signed-in person may {what}, never an API key"
             ))
@@ -541,10 +545,38 @@ impl Caller {
         }
     }
 
+    /// The signed-in person with a passkey's session, refusing a key and a
+    /// device's session: what changes who may act or which keys are kept,
+    /// which a lost device must not reach (RFC 0010).
+    fn passkey_person(&self, what: &str) -> Result<(&Person, &people::Session), ApiError> {
+        match self {
+            Caller::Person(person, session) if !session.device => Ok((person, session)),
+            Caller::Person(..) => Err(Error::Forbidden(format!(
+                "a device's session may not {what}; use a passkey's"
+            ))
+            .into()),
+            Caller::Key(_) => Err(Error::Forbidden(format!(
+                "only a signed-in person may {what}, never an API key"
+            ))
+            .into()),
+        }
+    }
+
+    /// Refuses a device's session, letting a key or a passkey's session by.
+    fn not_device(&self, what: &str) -> Result<(), ApiError> {
+        match self {
+            Caller::Person(_, session) if session.device => Err(Error::Forbidden(format!(
+                "a device's session may not {what}; use a passkey's"
+            ))
+            .into()),
+            _ => Ok(()),
+        }
+    }
+
     fn project_id(&self) -> &str {
         match self {
             Caller::Key(key) => &key.project_id,
-            Caller::Person(person) => &person.project_id,
+            Caller::Person(person, _) => &person.project_id,
         }
     }
 
@@ -555,7 +587,7 @@ impl Caller {
                 kind: "key".into(),
                 id: key.id.clone(),
             },
-            Caller::Person(person) => person.actor(),
+            Caller::Person(person, _) => person.actor(),
         }
     }
 }
@@ -582,7 +614,7 @@ impl FromRequestParts<Api> for Caller {
         let conn = api.pool.get().await.map_err(Error::from)?;
         if token.starts_with(people::SESSION_START) {
             return match people::session(&**conn, token).await? {
-                Some(person) => Ok(Caller::Person(person)),
+                Some((person, session)) => Ok(Caller::Person(person, session)),
                 None => Err(unauthenticated(
                     "this session ended or expired; sign in again",
                 )),
@@ -829,6 +861,7 @@ async fn create_key(
     Json(req): Json<NewKeyRequest>,
 ) -> Answer {
     caller.needs("keys:write")?;
+    caller.not_device("make API keys")?;
     // A key may only give scopes it carries itself.
     for s in &req.scopes {
         caller.needs(s)?;
@@ -850,6 +883,7 @@ async fn create_key(
 
 async fn revoke_key(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     caller.needs("keys:write")?;
+    caller.not_device("revoke API keys")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let key = keys::revoke(&tx, &caller.actor(), caller.project_id(), &id).await?;
@@ -981,6 +1015,7 @@ async fn invite_person(
     Json(req): Json<InviteRequest>,
 ) -> Answer {
     caller.needs("people:write")?;
+    caller.not_device("invite people")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let invited = people::invite(&tx, &caller.actor(), caller.project_id(), &req.name).await?;
@@ -1066,7 +1101,10 @@ async fn list_passkeys(State(api): State<Api>, caller: Caller) -> Answer {
 
 /// A signed-in person starts adding another passkey.
 async fn start_adding_passkey(State(api): State<Api>, caller: Caller) -> Answer {
-    let person = caller.person("add a passkey")?.clone();
+    let person = caller
+        .passkey_person("add a passkey")
+        .map(|(p, _)| p)?
+        .clone();
     let conn = api.pool.get().await.map_err(Error::from)?;
     let existing: Vec<webauthn_rs::prelude::Passkey> = people::passkeys(&**conn, &person.id)
         .await?
@@ -1083,7 +1121,10 @@ async fn finish_adding_passkey(
     caller: Caller,
     Json(req): Json<FinishRegistration>,
 ) -> Answer {
-    let person = caller.person("add a passkey")?.clone();
+    let person = caller
+        .passkey_person("add a passkey")
+        .map(|(p, _)| p)?
+        .clone();
     let registered = api
         .passkeys
         .finish_registration(&req.ceremony, &req.credential)?;
@@ -1106,7 +1147,10 @@ async fn finish_adding_passkey(
 /// A signed-in person's new recovery codes, shown once; the unused ones
 /// they had stop working.
 async fn new_recovery_codes(State(api): State<Api>, caller: Caller) -> Answer {
-    let person = caller.person("make recovery codes")?.clone();
+    let person = caller
+        .passkey_person("make recovery codes")
+        .map(|(p, _)| p)?
+        .clone();
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let codes = people::make_recovery_codes(&tx, &person).await?;
@@ -1194,6 +1238,53 @@ async fn sign_out(State(api): State<Api>, parts: axum::http::HeaderMap) -> Answe
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     people::sign_out(&tx, token).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IssueSession {
+    name: String,
+}
+
+/// Issues a session to one of the signed-in person's devices (RFC 0010),
+/// by a passkey's session only. Its token is in this answer only.
+async fn issue_session(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<IssueSession>,
+) -> Answer {
+    let (person, session) = caller.passkey_person("issue a session")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let issued = people::issue_device(&tx, person, session, &req.name).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let mut body =
+        serde_json::to_value(&issued.session).map_err(|e| Error::Invalid(e.to_string()))?;
+    body["token"] = json!(issued.token);
+    Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+/// The signed-in person's open sessions, passkeys' and devices'.
+async fn list_sessions(State(api): State<Api>, caller: Caller) -> Answer {
+    let Caller::Person(person, session) = &caller else {
+        return Err(Error::Forbidden(
+            "only a signed-in person may list their sessions, never an API key".into(),
+        )
+        .into());
+    };
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = people::sessions(&**conn, &person.id, &session.id).await?;
+    Ok(Json(json!({ "sessions": list })).into_response())
+}
+
+/// Ends one of the signed-in person's own sessions.
+async fn end_session(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    let person = caller.person("end a session")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    people::end_session(&tx, person, &id).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -1903,8 +1994,8 @@ async fn start_decision(
     caller.needs("proposals:read")?;
     let approve = approves(&req.decision)?;
     let person_id = match (&caller, req.person_id) {
-        (Caller::Person(me), None) => me.id.clone(),
-        (Caller::Person(me), Some(other)) if other != me.id => {
+        (Caller::Person(me, _), None) => me.id.clone(),
+        (Caller::Person(me, _), Some(other)) if other != me.id => {
             return Err(Error::Forbidden("a person decides only as themselves".into()).into());
         }
         (_, Some(person_id)) => person_id,
@@ -2093,7 +2184,7 @@ async fn add_connection(
     caller: Caller,
     Json(req): Json<NewConnection>,
 ) -> Answer {
-    let person = caller.person("add a connection")?;
+    let person = caller.passkey_person("add a connection").map(|(p, _)| p)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let added = runtime::connectors::add_connection(
@@ -2115,7 +2206,9 @@ async fn remove_connection(
     caller: Caller,
     Path(name): Path<String>,
 ) -> Answer {
-    let person = caller.person("remove a connection")?;
+    let person = caller
+        .passkey_person("remove a connection")
+        .map(|(p, _)| p)?;
     let (k, c) = {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::connectors::connection(&**conn, &person.project_id, &name).await?
@@ -2162,7 +2255,9 @@ async fn set_application_actions(
     Path(name): Path<String>,
     Json(req): Json<ApplicationActions>,
 ) -> Answer {
-    let person = caller.person("allow applications to call a connection's actions")?;
+    let person = caller
+        .passkey_person("allow applications to call a connection's actions")
+        .map(|(p, _)| p)?;
     let (k, c) = {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::connectors::connection(&**conn, &person.project_id, &name).await?
@@ -2262,7 +2357,9 @@ async fn set_connector_settings(
         .iter()
         .any(|s| s.sends_key && settings.contains_key(s.name))
     {
-        caller.person("set where a connection's key is sent")?;
+        caller
+            .passkey_person("set where a connection's key is sent")
+            .map(|(p, _)| p)?;
     }
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
@@ -2343,7 +2440,9 @@ async fn put_connector_secret(
     Path((name, secret)): Path<(String, String)>,
     Json(req): Json<NewSecret>,
 ) -> Answer {
-    let person = caller.person("give the project a key")?;
+    let person = caller
+        .passkey_person("give the project a key")
+        .map(|(p, _)| p)?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
     let value = agent_coffer::Secret::new(req.value);
@@ -2361,7 +2460,9 @@ async fn remove_connector_secret(
     matched: MatchedPath,
     Path((name, secret)): Path<(String, String)>,
 ) -> Answer {
-    let person = caller.person("remove the project's key")?;
+    let person = caller
+        .passkey_person("remove the project's key")
+        .map(|(p, _)| p)?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
     api.broker.remove(&stored).await.map_err(broker_error)?;

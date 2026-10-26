@@ -188,7 +188,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 128);
+    assert_eq!(operations, 131);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -6707,4 +6707,192 @@ async fn the_servers_parts_say_whether_they_are_well() {
         assert_eq!(p["status"], "ok", "{p}");
         assert!(p["detail"].is_string());
     }
+}
+
+/// RFC 0010's exit: a device session issued by a person's passkey session
+/// reads that person's notices and is refused what changes who may act or
+/// which keys are kept; the person lists it and ends it, and its next
+/// request is refused; a device session cannot issue another, nor a key.
+#[tokio::test]
+async fn a_device_session_reads_but_cannot_change_who_may_act() {
+    let (addr, key) = start().await;
+    let passkey = signed_in_person(&addr, &key, "Ada").await;
+    let send = |method: reqwest::Method, path: &str, token: &str, body: Option<Value>| {
+        let mut req = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(token);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let r = req.send();
+        async move { r.await.unwrap() }
+    };
+    let issued = send(
+        reqwest::Method::POST,
+        "/v1/sessions",
+        &passkey,
+        Some(json!({ "name": "Menu bar app" })),
+    )
+    .await;
+    assert_eq!(issued.status(), StatusCode::CREATED);
+    let issued: Value = issued.json().await.unwrap();
+    assert_eq!(
+        (&issued["kind"], &issued["name"]),
+        (&json!("device"), &json!("Menu bar app"))
+    );
+    let device = issued["token"].as_str().unwrap().to_string();
+    assert!(device.starts_with("fs_"));
+
+    // It reads the person's notices.
+    let notices = send(reqwest::Method::GET, "/v1/notices", &device, None).await;
+    assert_eq!(notices.status(), StatusCode::OK);
+    // It may not add a passkey, make API keys, give a key, or issue a session.
+    for (method, path, body) in [
+        (reqwest::Method::POST, "/v1/passkeys/add/start", json!({})),
+        (
+            reqwest::Method::POST,
+            "/v1/keys",
+            json!({ "name": "x", "scopes": ["runs:read"] }),
+        ),
+        (
+            reqwest::Method::PUT,
+            "/v1/connectors/web/secrets/brave_search_api_key",
+            json!({ "value": "x" }),
+        ),
+        (
+            reqwest::Method::POST,
+            "/v1/sessions",
+            json!({ "name": "Another" }),
+        ),
+    ] {
+        let r = send(method, path, &device, Some(body)).await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    // Nor may a key.
+    let r = send(
+        reqwest::Method::POST,
+        "/v1/sessions",
+        &key,
+        Some(json!({ "name": "Key's" })),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+
+    // The person sees both sessions, the asking one marked.
+    let list: Value = send(reqwest::Method::GET, "/v1/sessions", &passkey, None)
+        .await
+        .json()
+        .await
+        .unwrap();
+    // Registering the passkey opened a session too, beside signing in.
+    let sessions = list["sessions"].as_array().unwrap();
+    assert_eq!(
+        sessions.iter().filter(|s| s["kind"] == "device").count(),
+        1,
+        "{list}"
+    );
+    let mine = sessions.iter().find(|s| s["current"] == true).unwrap();
+    assert_eq!(mine["kind"], "passkey");
+    let id = sessions.iter().find(|s| s["kind"] == "device").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Ended, the device's next request is refused.
+    let ended = send(
+        reqwest::Method::DELETE,
+        &format!("/v1/sessions/{id}"),
+        &passkey,
+        None,
+    )
+    .await;
+    assert_eq!(ended.status(), StatusCode::NO_CONTENT);
+    let after = send(reqwest::Method::GET, "/v1/notices", &device, None).await;
+    assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
+
+    let audit: Value = send(reqwest::Method::GET, "/v1/audit", &key, None)
+        .await
+        .json()
+        .await
+        .unwrap();
+    for action in ["session.issued", "session.ended"] {
+        assert!(
+            audit["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["action"] == action),
+            "{action}"
+        );
+    }
+}
+
+/// RFC 0010: a passkey session is renewed while used, 12 hours from its
+/// last use and at most 7 days from its ceremony; one used every hour for
+/// 13 hours is still accepted.
+#[tokio::test]
+async fn a_passkey_session_is_renewed_while_used() {
+    let (addr, key, url) = start_on_db().await;
+    let session = signed_in_person(&addr, &key, "Ada").await;
+    let db = connect(&url).await;
+    // Only the session signing in opened; registering opened one too.
+    db.execute(
+        "UPDATE agent_runtime.sessions SET ended_at = now() WHERE id <>
+             (SELECT id FROM agent_runtime.sessions ORDER BY created_at DESC LIMIT 1)",
+        &[],
+    )
+    .await
+    .unwrap();
+    let ask = || {
+        let r = http()
+            .get(format!("{addr}/v1/sessions"))
+            .bearer_auth(&session)
+            .send();
+        async move { r.await.unwrap().status() }
+    };
+    // Signed in 13 hours ago, last used an hour ago: past the old 12 hours
+    // from the ceremony, but within 12 of its last use.
+    db.execute(
+        "UPDATE agent_runtime.sessions SET created_at = now() - interval '13 hours',
+             last_used_at = now() - interval '1 hour', expires_at = now() + interval '7 days'
+         WHERE ended_at IS NULL",
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(ask().await, StatusCode::OK);
+    let hours: f64 = db
+        .query_one(
+            "SELECT extract(epoch FROM least(expires_at, last_used_at + interval '12 hours') - now())::float8
+                 / 3600 FROM agent_runtime.sessions WHERE ended_at IS NULL",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(
+        (11.9..=12.0).contains(&hours),
+        "renewed to 12 hours: {hours}"
+    );
+
+    // Near its seventh day, it is renewed no further than the seventh day.
+    db.execute(
+        "UPDATE agent_runtime.sessions SET created_at = now() - interval '7 days' + interval '1 hour',
+             expires_at = now() + interval '1 hour', last_used_at = now() - interval '1 hour'
+         WHERE ended_at IS NULL",
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(ask().await, StatusCode::OK);
+    let hours: f64 = db
+        .query_one(
+            "SELECT extract(epoch FROM least(expires_at, last_used_at + interval '12 hours') - now())::float8
+                 / 3600 FROM agent_runtime.sessions WHERE ended_at IS NULL",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(hours <= 1.0, "at most 7 days from the ceremony: {hours}");
 }
