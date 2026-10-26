@@ -640,6 +640,25 @@ pub async fn get<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<
     Ok(scan_run(&row))
 }
 
+/// The prompt a run's session was started with: its agent's instructions
+/// at that moment, the memory pack and the task. `None` when the run never
+/// started a session, or was imported.
+pub async fn prompt<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    id: &str,
+) -> Result<Option<String>, Error> {
+    let row = c
+        .query_opt(
+            "SELECT prompt FROM agent_runtime.runs
+             WHERE project_id = $1::text::uuid AND id::text = $2",
+            &[&project_id, &id],
+        )
+        .await?
+        .ok_or_else(|| Error::NotFound("run".into()))?;
+    Ok(row.get(0))
+}
+
 /// A project's runs, newest first, for one agent and with one label when
 /// given.
 pub async fn list<C: GenericClient>(

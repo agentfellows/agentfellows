@@ -302,3 +302,76 @@ async fn the_log_is_searched_and_filtered() {
         "{areas:?}"
     );
 }
+
+/// RFC 0008: an application's events carry the caller as the chain's
+/// actor and the actor it names in `by`; a batch is all or none.
+#[tokio::test]
+async fn an_applications_events_name_the_caller_and_keep_its_actor_in_data() {
+    use agentfellows_control_plane::Error;
+    use agentfellows_control_plane::app_events::{self, NewEvent};
+    use serde_json::json;
+
+    let url = fresh_db().await;
+    let mut c = connect(&url).await;
+    let key = Actor {
+        kind: "key".into(),
+        id: "k1".into(),
+    };
+    let event = |action: &str, who: &str, data: Option<serde_json::Value>| NewEvent {
+        actor: Actor {
+            kind: "person".into(),
+            id: who.into(),
+        },
+        action: action.into(),
+        target_kind: "page".into(),
+        target_id: "home".into(),
+        data,
+    };
+
+    let tx = c.transaction().await.unwrap();
+    let recorded = app_events::record(
+        &tx,
+        &key,
+        COMPANY,
+        &[
+            event("page.edited", "ada", Some(json!({ "title": "Home" }))),
+            event("page.published", "grace", None),
+        ],
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(recorded.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(recorded[0].actor, key);
+    assert_eq!(
+        recorded[0].data,
+        r#"{"by":{"id":"ada","kind":"person"},"title":"Home"}"#
+    );
+    assert_eq!(recorded[1].data, r#"{"by":{"id":"grace","kind":"person"}}"#);
+    assert!(audit::verify(&c, COMPANY).await.unwrap().ok);
+
+    // The actor named is found by search, though the chain's is the key.
+    let filter = Filter {
+        words: vec![vec!["grace".into()]],
+        ..Filter::default()
+    };
+    let found = audit::search(&c, COMPANY, 0, 10, &filter).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].actor, key);
+
+    // A bad event in a batch appends none, and `by` is the server's.
+    let tx = c.transaction().await.unwrap();
+    let refused = app_events::record(
+        &tx,
+        &key,
+        COMPANY,
+        &[
+            event("page.edited", "ada", None),
+            event("page.edited", "ada", Some(json!({ "by": "someone else" }))),
+        ],
+    )
+    .await;
+    assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+    tx.commit().await.unwrap();
+    assert_eq!(audit::verify(&c, COMPANY).await.unwrap().events, 2);
+}
