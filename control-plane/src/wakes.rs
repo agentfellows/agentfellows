@@ -576,6 +576,19 @@ fn wake_json(agent_id: &str, w: &WakeRecord) -> Value {
     })
 }
 
+/// Asks the gate again now for every one of a project's agents with wakes
+/// waiting, as after its wake settings change: a shift put off outside the
+/// old hours would otherwise wait for their next opening, not the new
+/// hours'. Returns how many agents are due again.
+pub async fn recheck<C: GenericClient>(
+    runtime: &Runtime,
+    c: &C,
+    project_id: &str,
+) -> Result<u64, Error> {
+    let agents = agent_ids(c, project_id, None).await?;
+    runtime.recheck(&agents).await.map_err(shift_error)
+}
+
 /// A project's latest shifts, newest first: one agent's, or every agent's.
 /// A shift says how it ended, or why the gate refused or put it off, and
 /// the wakes it answered (a deferred shift's wakes moved to the next).

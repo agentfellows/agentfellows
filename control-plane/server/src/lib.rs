@@ -2765,6 +2765,11 @@ async fn set_wake_settings(
     let settings =
         runtime::wake_settings::set(&tx, &caller.actor(), caller.project_id(), &req).await?;
     tx.commit().await.map_err(Error::from)?;
+    // Shifts put off under the old settings are asked about under the new
+    // ones now. Without the worker there is nothing waiting to ask about.
+    if let Some(shifts) = &api.wakes {
+        runtime::wakes::recheck(shifts, &**conn, caller.project_id()).await?;
+    }
     Ok(Json(settings).into_response())
 }
 
