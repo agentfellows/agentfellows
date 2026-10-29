@@ -28,6 +28,17 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::net::UnixListener;
 
+/// A key `fella-broker run` puts in a program's environment: the variable,
+/// the `models` connection's key, and whether the program cannot start
+/// without it (`--env`) or takes it only when the project has it
+/// (`--env-if-set`), as one agent service in front of every provider does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wanted {
+    pub var: String,
+    pub secret: String,
+    pub required: bool,
+}
+
 /// The broker's state: the store that reads, and the services it calls.
 pub struct Broker {
     coffer: Coffer<SecretStore>,
@@ -351,7 +362,8 @@ impl Broker {
     /// variable and a key of the `models` connection (`VAR`, `secret`),
     /// for `program`, and records `secret.handed` for each in the project's
     /// chain: the program's name and the key's, never the value (RFC
-    /// 0009). Refuses any key that is not the `models` connector's, so a
+    /// 0009). A key wanted only if set is left out when the project has
+    /// none, and recorded only when handed. Refuses any key that is not the `models` connector's, so a
     /// parts file cannot hand out a Bluesky password this way. Nothing is
     /// read until every name is checked, and nothing is returned unless
     /// every record was made.
@@ -359,11 +371,11 @@ impl Broker {
         &self,
         project_id: &str,
         program: &str,
-        wants: &[(String, String)],
+        wants: &[Wanted],
     ) -> Result<Vec<(String, Secret)>, String> {
         let models = connectors::find(connectors::MODELS).map_err(|e| e.to_string())?;
         let mut seen = std::collections::HashSet::new();
-        for (var, secret) in wants {
+        for Wanted { var, secret, .. } in wants {
             let plain = var.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
                 && var.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
             if !plain {
@@ -380,16 +392,21 @@ impl Broker {
             }
         }
         let mut handed = Vec::new();
-        for (var, secret) in wants {
-            let name = connectors::secret_name(project_id, connectors::MODELS, secret);
+        let mut recorded = Vec::new();
+        for want in wants {
+            let name = connectors::secret_name(project_id, connectors::MODELS, &want.secret);
             let value = match self.coffer.store().read(&name).await {
                 Ok(v) => v,
+                // A key asked for only if set is left out, so one program
+                // can serve every provider whose key the project has.
+                Err(agent_coffer::Error::NotFound(_)) if !want.required => continue,
                 Err(agent_coffer::Error::NotFound(_)) => {
-                    return Err(format!("{secret} is not set for this project"));
+                    return Err(format!("{} is not set for this project", want.secret));
                 }
                 Err(e) => return Err(e.to_string()),
             };
-            handed.push((var.clone(), value));
+            handed.push((want.var.clone(), value));
+            recorded.push(want);
         }
         let program = std::path::Path::new(program)
             .file_name()
@@ -398,7 +415,7 @@ impl Broker {
             let mut conn = self.pool.get().await?;
             let tx = conn.transaction().await?;
             runtime::keys::project(&*tx, project_id).await?;
-            for (var, secret) in wants {
+            for Wanted { var, secret, .. } in recorded {
                 audit::append(
                     &tx,
                     project_id,
