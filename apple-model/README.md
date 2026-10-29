@@ -1,6 +1,6 @@
 # fella-apple-model
 
-Serves Apple's on-device language model as an OpenAI-compatible API, so any client that speaks Chat Completions (an agent harness, a gateway, `curl`) can use it. The model runs on the Mac: no network, no key, no cost.
+Serves Apple's on-device language model as an OpenAI-compatible and an Anthropic-compatible API, so any client that speaks Chat Completions or Messages (an agent harness, a gateway, `curl`) can use it. The model runs on the Mac: no network, no key, no cost.
 
 It needs macOS 26 or later, Apple silicon, and Apple Intelligence turned on in System Settings.
 
@@ -30,6 +30,7 @@ bin/fella-apple-model serve --addr 127.0.0.1:11435
 - `GET /health`
 - `GET /v1/models`: one model, `apple-on-device`.
 - `POST /v1/chat/completions`: `messages` (system, user, assistant, tool; assistant `tool_calls`), `tools`, `stream`, `temperature`, `max_tokens` / `max_completion_tokens`. Other fields are ignored.
+- `POST /v1/messages`: Anthropic's Messages API: `system`, `messages` (`text`, `tool_use` and `tool_result` blocks), `tools` (`input_schema`), `stream` (named events), `temperature`, `max_tokens`. Other fields and blocks are ignored. Both APIs prompt the model the same way.
 
 ```sh
 curl -s http://127.0.0.1:11435/v1/chat/completions \

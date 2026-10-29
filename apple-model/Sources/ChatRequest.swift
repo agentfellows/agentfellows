@@ -24,6 +24,14 @@ struct ChatRequest {
     let temperature: Double?
     let maxTokens: Int?
 
+    init(messages: [ChatMessage], tools: [ToolSpec], stream: Bool, temperature: Double?, maxTokens: Int?) {
+        self.messages = messages
+        self.tools = tools
+        self.stream = stream
+        self.temperature = temperature
+        self.maxTokens = maxTokens
+    }
+
     /// Reads an OpenAI chat completion request. Unknown fields are ignored.
     init(body: Data) throws {
         guard let root = (try? JSONSerialization.jsonObject(with: body)) as? JSON else {
