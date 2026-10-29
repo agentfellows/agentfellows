@@ -188,7 +188,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 137);
+    assert_eq!(operations, 138);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()

@@ -1,5 +1,7 @@
-//! Provider profiles. A profile is an agent-workspace service, started with
-//! one upstream provider and its own price table, and how to reach it. The
+//! Provider profiles. A profile is an agent-workspace service and how to
+//! reach it, and which of the service's upstream profiles its runs use
+//! (agent-workspace RFC 0010): one service may front several providers,
+//! each a profile here naming its upstream, or one, named by none. The
 //! service's API key is never stored: the profile names the environment
 //! variable that holds it.
 //!
@@ -33,6 +35,10 @@ pub struct Profile {
     pub kind: String,
     pub service_url: String,
     pub key_env: String,
+    /// The service's upstream profile its runs use; empty for the
+    /// service's default.
+    #[serde(default)]
+    pub upstream: String,
     #[serde(
         serialize_with = "crate::time::serialize",
         skip_deserializing,
@@ -68,7 +74,8 @@ pub struct Store {
     pool: Pool,
 }
 
-const COLUMNS: &str = "id::text, company_id::text, name, kind, service_url, key_env, created_at";
+const COLUMNS: &str =
+    "id::text, company_id::text, name, kind, service_url, key_env, created_at, upstream";
 
 fn scan(row: &tokio_postgres::Row) -> Profile {
     Profile {
@@ -79,6 +86,7 @@ fn scan(row: &tokio_postgres::Row) -> Profile {
         service_url: row.get(4),
         key_env: row.get(5),
         created_at: row.get(6),
+        upstream: row.get(7),
     }
 }
 
@@ -94,30 +102,7 @@ impl Store {
         company_id: &str,
         mut p: Profile,
     ) -> Result<Profile, Error> {
-        p.name = p.name.trim().to_string();
-        p.service_url = p.service_url.trim().trim_end_matches('/').to_string();
-        if p.name.is_empty() || p.name.len() > 60 {
-            return Err(Error::Invalid(
-                "a profile name is 1 to 60 characters".into(),
-            ));
-        }
-        if p.kind != KIND_ANTHROPIC && p.kind != KIND_COMPATIBLE {
-            return Err(Error::Invalid(format!(
-                "kind must be {KIND_ANTHROPIC:?} or {KIND_COMPATIBLE:?}"
-            )));
-        }
-        if !is_env_name(&p.key_env) {
-            return Err(Error::Invalid(
-                "the key variable must be an environment variable name, such as AW_LOCAL_KEY"
-                    .into(),
-            ));
-        }
-        let url_ok = reqwest_url_ok(&p.service_url);
-        if !url_ok {
-            return Err(Error::Invalid(
-                "the service URL must be http(s)://host:port".into(),
-            ));
-        }
+        check(&mut p)?;
         // The caller's id when it chose one, as for groups and members:
         // an application keeping a copy uses the same.
         let id = if p.id.trim().is_empty() {
@@ -129,10 +114,10 @@ impl Store {
         let tx = conn.transaction().await?;
         let row = tx
             .query_one(
-                "INSERT INTO provider_profiles (id, company_id, name, kind, service_url, key_env, created_by_kind, created_by_id)
-                 VALUES (coalesce($8::text::uuid, gen_random_uuid()), $1::text::uuid, $2, $3, $4, $5, $6, $7)
+                "INSERT INTO provider_profiles (id, company_id, name, kind, service_url, key_env, created_by_kind, created_by_id, upstream)
+                 VALUES (coalesce($8::text::uuid, gen_random_uuid()), $1::text::uuid, $2, $3, $4, $5, $6, $7, $9)
                  RETURNING id::text, company_id::text, created_at",
-                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id, &id],
+                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id, &id, &p.upstream],
             )
             .await;
         let row = match row {
@@ -157,12 +142,86 @@ impl Store {
                 target_id: p.id.clone(),
                 data: audit::data(&serde_json::json!({
                     "name": p.name, "kind": p.kind, "service_url": p.service_url, "key_env": p.key_env,
+                    "upstream": p.upstream,
                 })),
             },
         )
         .await?;
         tx.commit().await?;
         Ok(p)
+    }
+
+    /// Changes a profile in place: its name, kind, service, key variable
+    /// and upstream, as when a company's providers move to one service.
+    /// Agents and tiers keep pointing at it. Audited as
+    /// `provider_profile.changed` with the parts that changed.
+    pub async fn change(
+        &self,
+        actor: &Actor,
+        company_id: &str,
+        id: &str,
+        mut p: Profile,
+    ) -> Result<Profile, Error> {
+        check(&mut p)?;
+        let was = self.get(id).await?;
+        if was.company_id != company_id {
+            return Err(Error::NotFound("provider profile".into()));
+        }
+        let changed: Vec<&str> = [
+            ("name", was.name != p.name),
+            ("kind", was.kind != p.kind),
+            ("service_url", was.service_url != p.service_url),
+            ("key_env", was.key_env != p.key_env),
+            ("upstream", was.upstream != p.upstream),
+        ]
+        .into_iter()
+        .filter_map(|(field, differs)| differs.then_some(field))
+        .collect();
+        if changed.is_empty() {
+            return Ok(was);
+        }
+        let mut conn = self.pool.get().await?;
+        let tx = conn.transaction().await?;
+        let row = tx
+            .query_one(
+                &format!(
+                    "UPDATE provider_profiles
+                     SET name = $3, kind = $4, service_url = $5, key_env = $6, upstream = $7
+                     WHERE id::text = $1 AND company_id::text = $2
+                     RETURNING {COLUMNS}"
+                ),
+                &[
+                    &id,
+                    &company_id,
+                    &p.name,
+                    &p.kind,
+                    &p.service_url,
+                    &p.key_env,
+                    &p.upstream,
+                ],
+            )
+            .await;
+        let row = match row {
+            Err(e) if e.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
+                return Err(Error::Exists(format!("a profile named {:?}", p.name)));
+            }
+            other => other?,
+        };
+        let now = scan(&row);
+        audit::append(
+            &tx,
+            company_id,
+            Entry {
+                actor: actor.clone(),
+                action: "provider_profile.changed".into(),
+                target_kind: "provider_profile".into(),
+                target_id: now.id.clone(),
+                data: audit::data(&serde_json::json!({ "name": now.name, "changed": changed })),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(now)
     }
 
     /// The company's profiles, by name.
@@ -191,6 +250,44 @@ impl Store {
             .ok_or_else(|| Error::NotFound("provider profile".into()))?;
         Ok(scan(&row))
     }
+}
+
+/// Tidies a profile as written and checks each part.
+fn check(p: &mut Profile) -> Result<(), Error> {
+    p.name = p.name.trim().to_string();
+    p.service_url = p.service_url.trim().trim_end_matches('/').to_string();
+    if p.name.is_empty() || p.name.len() > 60 {
+        return Err(Error::Invalid(
+            "a profile name is 1 to 60 characters".into(),
+        ));
+    }
+    if p.kind != KIND_ANTHROPIC && p.kind != KIND_COMPATIBLE {
+        return Err(Error::Invalid(format!(
+            "kind must be {KIND_ANTHROPIC:?} or {KIND_COMPATIBLE:?}"
+        )));
+    }
+    if !is_env_name(&p.key_env) {
+        return Err(Error::Invalid(
+            "the key variable must be an environment variable name, such as AW_LOCAL_KEY".into(),
+        ));
+    }
+    let url_ok = reqwest_url_ok(&p.service_url);
+    if !url_ok {
+        return Err(Error::Invalid(
+            "the service URL must be http(s)://host:port".into(),
+        ));
+    }
+    p.upstream = p.upstream.trim().to_string();
+    let upstream_ok = p.upstream.len() <= 64
+        && p.upstream
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !upstream_ok {
+        return Err(Error::Invalid(
+            "the upstream is the service's profile name: letters, digits, - and _".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Whether a URL is http(s)://host with an optional port and path.

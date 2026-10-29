@@ -217,6 +217,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/confirm/start", post(start_confirm))
         .route("/v1/confirm/finish", post(finish_confirm))
         .route("/v1/profiles", get(list_profiles).post(create_profile))
+        .route("/v1/profiles/{id}", put(change_profile))
         .route("/v1/tiers", get(list_tiers))
         .route("/v1/tiers/{tier}", put(set_tier))
         .route("/v1/agents/{id}", get(get_agent))
@@ -1618,6 +1619,19 @@ async fn create_profile(
         .create(&caller.actor(), caller.project_id(), profile)
         .await?;
     Ok((StatusCode::CREATED, Json(made)).into_response())
+}
+
+async fn change_profile(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(profile): Json<Profile>,
+) -> Answer {
+    caller.needs("agents:write")?;
+    let changed = profiles::Store::new(api.pool.clone())
+        .change(&caller.actor(), caller.project_id(), &id, profile)
+        .await?;
+    Ok(Json(changed).into_response())
 }
 
 async fn list_tiers(State(api): State<Api>, caller: Caller) -> Answer {

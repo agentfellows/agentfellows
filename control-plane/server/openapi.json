@@ -7239,6 +7239,63 @@
           }
         }
       }
+    },
+    "/v1/profiles/{id}": {
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "changeProfile",
+        "summary": "Change a provider profile in place",
+        "description": "Changes a profile's name, kind, service, key variable and upstream, as when a project's providers move to one agent-workspace service. Agents and tiers keep pointing at it. Audited as provider_profile.changed with the parts that changed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "200": {
+            "description": "Added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such profile in this project."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -8085,6 +8142,10 @@
             "type": "string",
             "format": "date-time",
             "readOnly": true
+          },
+          "upstream": {
+            "type": "string",
+            "description": "The agent-workspace service's upstream profile its runs use (agent-workspace RFC 0010); empty for the service's default. Letters, digits, - and _, at most 64."
           }
         }
       },

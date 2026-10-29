@@ -143,12 +143,16 @@ pub async fn running(pool: &Pool) -> Result<Vec<Run>, Error> {
 
 /// The agent-workspace client for a run's profile.
 async fn client_of(pool: &Pool, keys: &KeyLookup, run: &Run) -> Result<Client, Error> {
+    profiles::client(&profile_of(pool, run).await?, keys)
+}
+
+/// The provider profile a run uses.
+async fn profile_of(pool: &Pool, run: &Run) -> Result<profiles::Profile, Error> {
     let profile_id = run
         .profile_id
         .as_deref()
         .ok_or_else(|| Error::Invalid("the run has no provider profile".into()))?;
-    let profile = profiles::Store::new(pool.clone()).get(profile_id).await?;
-    profiles::client(&profile, keys)
+    profiles::Store::new(pool.clone()).get(profile_id).await
 }
 
 /// A run's session events after `after`, oldest first, as agent-workspace
@@ -221,7 +225,11 @@ pub async fn start(
         let conn = pool.get().await?;
         agents::get(&**conn, &run.project_id, &run.agent_id).await?
     };
-    let client = match client_of(pool, keys, run).await {
+    let profile = match profile_of(pool, run).await {
+        Ok(p) => p,
+        Err(e) => return end(pool, run, "error", &e.to_string()).await,
+    };
+    let client = match profiles::client(&profile, keys) {
         Ok(c) => c,
         Err(e) => return end(pool, run, "error", &e.to_string()).await,
     };
@@ -279,6 +287,9 @@ pub async fn start(
         manifest: manifest(run, &agent.settings, tools.as_ref()),
         prompt,
         output_format: "stream-json".into(),
+        // The service's upstream the profile names (agent-workspace RFC
+        // 0010); empty takes the service's default.
+        upstream: profile.upstream.clone(),
         idempotency_key: Some(format!("run-{}", run.id)),
     };
     let session = match client.create_session(&request).await {
