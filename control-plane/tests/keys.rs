@@ -264,6 +264,15 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
     )
     .await
     .expect("the server role removes a connection's tools and the connection");
+    // A profile changes in place (PUT /v1/profiles/{id}), as when a
+    // project's providers move to one agent-workspace service.
+    app.batch_execute(
+        "UPDATE agent_runtime.provider_profiles
+         SET name = name, kind = kind, service_url = service_url, key_env = key_env, upstream = upstream
+         WHERE false",
+    )
+    .await
+    .expect("the server role changes a provider profile");
     for sql in [
         "DELETE FROM agent_runtime.api_keys",
         "UPDATE agent_runtime.audit_events SET action = 'x'",
@@ -278,6 +287,7 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
         "DELETE FROM agent_runtime.grades",
         "DELETE FROM agent_runtime.agent_revisions",
         "UPDATE agent_runtime.agent_revisions SET settings = '{}'",
+        "UPDATE agent_runtime.provider_profiles SET company_id = gen_random_uuid()",
     ] {
         let err = app.batch_execute(sql).await.expect_err(sql);
         assert_eq!(
