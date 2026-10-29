@@ -840,6 +840,8 @@ pub fn grant_sql(role: &str) -> String {
              agent_runtime.members TO {role};
          GRANT INSERT ON agent_runtime.provider_profiles, agent_runtime.tools,
              agent_runtime.agent_revisions TO {role};
+         GRANT UPDATE (name, kind, service_url, key_env, upstream)
+             ON agent_runtime.provider_profiles TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.compute_tiers TO {role};
          GRANT INSERT ON agent_runtime.idempotency_keys TO {role};
          GRANT INSERT ON agent_runtime.holds, agent_runtime.runs, agent_runtime.ledger_entries TO {role};
