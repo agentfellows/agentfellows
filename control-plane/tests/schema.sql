@@ -63,6 +63,9 @@ CREATE TABLE provider_profiles (
     kind            text NOT NULL CHECK (kind IN ('anthropic', 'compatible')),
     service_url     text NOT NULL CHECK (service_url ~ '^https?://'),
     key_env         text NOT NULL CHECK (key_env ~ '^[A-Z_][A-Z0-9_]*$'),
+    -- The upstream profile inside the service its runs use (agent-workspace
+    -- RFC 0010); empty for the service's default.
+    upstream        text NOT NULL DEFAULT '' CHECK (upstream ~ '^[A-Za-z0-9_-]{0,64}$'),
     created_at      timestamptz NOT NULL DEFAULT now(),
     created_by_kind text NOT NULL,
     created_by_id   text NOT NULL

@@ -90,6 +90,7 @@ pub const OPERATIONS: &[&str] = &[
     "replaceTool",
     "listProfiles",
     "createProfile",
+    "changeProfile",
     "listTiers",
     "setTier",
     "getAgent",
@@ -857,6 +858,13 @@ impl Client {
 
     pub async fn create_profile(&self, profile: &Profile) -> Result<Profile, Error> {
         self.with_body(Method::POST, "/v1/profiles", profile).await
+    }
+
+    /// Changes a profile in place, as when a project's providers move to
+    /// one agent-workspace service; agents and tiers keep pointing at it.
+    pub async fn change_profile(&self, id: &str, profile: &Profile) -> Result<Profile, Error> {
+        self.with_body(Method::PUT, &format!("/v1/profiles/{id}"), profile)
+            .await
     }
 
     pub async fn tiers(&self) -> Result<Vec<Tier>, Error> {

@@ -687,6 +687,10 @@ pub struct Profile {
     pub service_url: String,
     /// The variable the server reads the service's key from.
     pub key_env: String,
+    /// The service's upstream profile its runs use (agent-workspace RFC
+    /// 0010); empty for the service's default.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub upstream: String,
     #[serde(default, skip_serializing)]
     pub created_at: Option<DateTime<Utc>>,
 }

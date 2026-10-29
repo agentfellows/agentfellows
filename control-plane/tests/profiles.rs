@@ -109,3 +109,62 @@ async fn a_tier_runs_on_a_known_profile_and_can_be_cleared() {
         ["tier.set", "tier.set", "provider_profile.created"]
     );
 }
+
+/// agent-workspace RFC 0010: a profile names its upstream inside the
+/// service, or none for the service's default; a bad name is refused; and
+/// a profile changes in place, as when a project's providers move to one
+/// service, audited with what changed.
+#[tokio::test]
+async fn a_profile_names_its_upstream_and_moves_in_place() {
+    let url = fresh_db().await;
+    let store = profiles::Store::new(pool(&url));
+    let owner = Actor::owner();
+    let made = store.create(&owner, COMPANY, local()).await.unwrap();
+    assert_eq!(made.upstream, "", "none named is the service's default");
+
+    let bad = Profile {
+        upstream: "deep seek".into(),
+        ..local()
+    };
+    let err = store
+        .change(&owner, COMPANY, &made.id, bad)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::Invalid(_)), "{err}");
+
+    let moved = Profile {
+        service_url: "http://127.0.0.1:7170".into(),
+        upstream: "ollama".into(),
+        ..local()
+    };
+    let now = store
+        .change(&owner, COMPANY, &made.id, moved)
+        .await
+        .unwrap();
+    assert_eq!(now.id, made.id);
+    assert_eq!(now.service_url, "http://127.0.0.1:7170");
+    assert_eq!(store.get(&made.id).await.unwrap().upstream, "ollama");
+
+    let elsewhere = "0196f6a2-0000-7000-8000-000000000002";
+    let err = store
+        .change(&owner, elsewhere, &made.id, local())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::NotFound(_)),
+        "another project's profile: {err}"
+    );
+
+    let events = audit::list(&connect(&url).await, COMPANY, 0, 10)
+        .await
+        .unwrap();
+    let changed = events
+        .iter()
+        .find(|e| e.action == "provider_profile.changed")
+        .unwrap();
+    let data = changed.data.to_string();
+    assert!(
+        data.contains("service_url") && data.contains("upstream"),
+        "{data}"
+    );
+}
