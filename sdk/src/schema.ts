@@ -2226,6 +2226,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/profiles/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Change a provider profile in place
+     * @description Changes a profile's name, kind, service, key variable and upstream, as when a project's providers move to one agent-workspace service. Agents and tiers keep pointing at it. Audited as provider_profile.changed with the parts that changed.
+     */
+    put: operations["changeProfile"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2519,6 +2539,8 @@ export interface components {
       key_env: string;
       /** Format: date-time */
       readonly created_at?: string;
+      /** @description The agent-workspace service's upstream profile its runs use (agent-workspace RFC 0010); empty for the service's default. Letters, digits, - and _, at most 64. */
+      upstream?: string;
     };
     Tier: {
       readonly tier?: number;
@@ -7447,6 +7469,43 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+    };
+  };
+  changeProfile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Profile"];
+      };
+    };
+    responses: {
+      /** @description Added. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Profile"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description No such profile in this project. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      409: components["responses"]["Conflict"];
     };
   };
 }
