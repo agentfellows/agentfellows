@@ -10,7 +10,9 @@ func route(_ request: HTTPRequest, _ responder: Responder) async {
         responder.json(200, ["object": "list", "data": [["id": modelId, "object": "model", "created": 0, "owned_by": "apple"]]])
     case ("POST", "/v1/chat/completions"):
         await chatCompletions(request, responder)
-    case (_, "/health"), (_, "/v1/models"), (_, "/v1/chat/completions"):
+    case ("POST", "/v1/messages"):
+        await messages(request, responder)
+    case (_, "/health"), (_, "/v1/models"), (_, "/v1/chat/completions"), (_, "/v1/messages"):
         responder.error(APIError(status: 405, type: "invalid_request_error", message: "method not allowed"))
     default:
         responder.error(APIError(status: 404, type: "invalid_request_error", message: "no such route: \(request.path)"))

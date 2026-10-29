@@ -38,8 +38,10 @@ final class Responder: @unchecked Sendable {
         connection.send(content: data, completion: .contentProcessed { _ in })
     }
 
-    func event(_ payload: String) {
-        let body = Data("data: \(payload)\n\n".utf8)
+    /// One event; a name, as the Messages API's events have, goes first.
+    func event(_ payload: String, name: String? = nil) {
+        let line = name.map { "event: \($0)\n" } ?? ""
+        let body = Data("\(line)data: \(payload)\n\n".utf8)
         var chunk = Data(String(body.count, radix: 16).utf8)
         chunk.append(Data("\r\n".utf8)); chunk.append(body); chunk.append(Data("\r\n".utf8))
         connection.send(content: chunk, completion: .contentProcessed { _ in })
