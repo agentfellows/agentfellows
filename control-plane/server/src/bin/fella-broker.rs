@@ -26,7 +26,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use agentfellows_server::broker::{self, Broker};
+use agentfellows_server::broker::{self, Broker, Wanted};
 use agentfellows_server::pool;
 use runtime::secrets::SecretStore;
 use runtime::web::Engine;
@@ -48,14 +48,14 @@ async fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: fella-broker serve | fella-broker run --project ID --env VAR=secret [--env VAR=secret ...] -- program [args...]";
+const USAGE: &str = "usage: fella-broker serve | fella-broker run --project ID [--env VAR=secret ...] [--env-if-set VAR=secret ...] -- program [args...]";
 
 /// What `run` was asked: the project, the variables and the keys to put in
 /// them, and the program with its arguments.
 #[derive(Debug, PartialEq)]
 struct RunArgs {
     project: String,
-    env: Vec<(String, String)>,
+    env: Vec<Wanted>,
     command: Vec<String>,
 }
 
@@ -68,20 +68,26 @@ fn run_args(args: &[String]) -> Result<RunArgs, String> {
                 project = Some(args.get(i + 1).ok_or("--project needs an id")?.clone());
                 i += 2;
             }
-            "--env" => {
-                let pair = args.get(i + 1).ok_or("--env needs VAR=secret")?;
+            flag @ ("--env" | "--env-if-set") => {
+                let pair = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("{flag} needs VAR=secret"))?;
                 let (var, secret) = pair
                     .split_once('=')
                     .filter(|(v, s)| !v.is_empty() && !s.is_empty())
-                    .ok_or_else(|| format!("--env takes VAR=secret, not {pair}"))?;
-                env.push((var.to_string(), secret.to_string()));
+                    .ok_or_else(|| format!("{flag} takes VAR=secret, not {pair}"))?;
+                env.push(Wanted {
+                    var: var.to_string(),
+                    secret: secret.to_string(),
+                    required: flag == "--env",
+                });
                 i += 2;
             }
             "--" => {
                 let command = args[i + 1..].to_vec();
                 let project = project.ok_or("--project is needed")?;
                 if env.is_empty() {
-                    return Err("give at least one --env VAR=secret".into());
+                    return Err("give at least one --env or --env-if-set VAR=secret".into());
                 }
                 if command.is_empty() {
                     return Err("give the program to run after --".into());
@@ -213,13 +219,23 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(got.project, "p1");
+        let want = |var: &str, secret: &str, required| Wanted {
+            var: var.into(),
+            secret: secret.into(),
+            required,
+        };
         assert_eq!(
             got.env,
             [
-                ("AW_KEY".to_string(), "deepseek_api_key".to_string()),
-                ("B".to_string(), "openai_api_key".to_string())
+                want("AW_KEY", "deepseek_api_key", true),
+                want("B", "openai_api_key", true)
             ]
         );
+        let optional = run_args(&words(
+            "--project p1 --env-if-set D=deepseek_api_key -- aw serve",
+        ))
+        .unwrap();
+        assert_eq!(optional.env, [want("D", "deepseek_api_key", false)]);
         assert_eq!(got.command, words("aw serve --port 7172"));
         for bad in [
             "--env A=b -- aw",
@@ -228,6 +244,7 @@ mod tests {
             "--project p --env A=b --",
             "--project p --env A -- aw",
             "--project p --env =b -- aw",
+            "--project p --env-if-set A -- aw",
             "--project p --bogus -- aw",
         ] {
             assert!(run_args(&words(bad)).is_err(), "{bad}");

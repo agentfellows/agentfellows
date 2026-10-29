@@ -5823,8 +5823,12 @@ async fn fella_broker_run_hands_a_providers_key_to_one_program() {
             .env("FELLA_SECRETS_FILE", &s.secrets)
             .arg("run")
             .args(["--project", &project_id]);
+        // A leading ? asks for the key only if it is set.
         for e in env {
-            cmd.args(["--env", e]);
+            match e.strip_prefix('?') {
+                Some(e) => cmd.args(["--env-if-set", e]),
+                None => cmd.args(["--env", e]),
+            };
         }
         cmd.arg("--").args(program);
         async move {
@@ -5853,6 +5857,28 @@ async fn fella_broker_run_hands_a_providers_key_to_one_program() {
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
         format!("{DEEPSEEK_KEY}|0")
+    );
+
+    // Asked for only if set: the key the project has is handed, the one it
+    // lacks is left out, and the program starts, as one agent service in
+    // front of every provider does.
+    let out = run(
+        &["?AW_D=deepseek_api_key", "?AW_O=openai_api_key"],
+        &[
+            "/bin/sh",
+            "-c",
+            "printf '%s|%s|' \"$AW_D\" \"${AW_O-unset}\"",
+        ],
+    )
+    .await;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        format!("{DEEPSEEK_KEY}|unset|")
     );
 
     // Another connector's key, a key not set and a bad name are refused,
@@ -5893,8 +5919,8 @@ async fn fella_broker_run_hands_a_providers_key_to_one_program() {
         .collect();
     assert_eq!(
         handed.len(),
-        2,
-        "the successful run, and the one whose program was missing"
+        3,
+        "the successful run, the key handed only if set (not the one it lacked), and the run whose program was missing"
     );
     assert!(handed.iter().all(|e| e["actor"]["id"] == "fella-broker"));
     assert!(handed.iter().all(|e| e["target_id"] == "deepseek_api_key"));
