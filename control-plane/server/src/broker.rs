@@ -1016,7 +1016,11 @@ mod tests {
 
     #[test]
     fn a_search_takes_the_engine_the_setting_names() {
-        let secrets = ["deepseek_api_key", "anthropic_api_key", "brave_search_api_key"];
+        let secrets = [
+            "deepseek_api_key",
+            "anthropic_api_key",
+            "brave_search_api_key",
+        ];
         let set = |v: Value| -> Map<String, Value> {
             let mut m = Map::new();
             m.insert("engine".into(), v);
@@ -1041,5 +1045,4 @@ mod tests {
         );
         assert_eq!(engine_of("anthropic_api_key"), Some(web::Engine::Anthropic));
     }
-
 }
