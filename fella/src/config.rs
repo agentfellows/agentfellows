@@ -28,6 +28,19 @@ struct FileConfig {
     /// `[update]`: how `fella update` moves the system to a new version.
     #[serde(default)]
     update: FileUpdate,
+    /// `[start]`: what runs each time the supervisor starts (RFC 0003).
+    #[serde(default)]
+    start: FileStart,
+}
+
+/// The `[start]` table as written.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileStart {
+    /// A program and its arguments, run before any part starts. It may
+    /// rewrite this file, which is read again after it.
+    #[serde(default)]
+    before: Vec<String>,
 }
 
 /// The `[update]` table as written. Each command is a program and its
@@ -93,6 +106,9 @@ pub struct Config {
     pub env: Vec<(String, String)>,
     pub parts: Vec<Part>,
     pub update: Update,
+    /// Run before any part starts, each time the supervisor starts (RFC
+    /// 0003): a program and its arguments, or nothing.
+    pub before_start: Vec<String>,
 }
 
 /// How `fella update` treats this version of the system (RFC 0002). A
@@ -253,6 +269,7 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
         env: shared,
         parts: in_order(parts)?,
         update,
+        before_start: command(&file.start.before),
     })
 }
 
