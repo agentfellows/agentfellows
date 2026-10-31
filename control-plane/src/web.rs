@@ -3,10 +3,12 @@
 //! sandbox, and what they return is text from strangers: the tools say so,
 //! and the guardrails decide what an agent may do with it.
 //!
-//! Search goes to one of two engines: DeepSeek's own web search,
-//! run by its API in a short model turn and paid for in tokens, by default;
-//! or the Brave Search API. Either way the agent calls the same tool and
-//! gets the same results, so the guardrails see every result.
+//! Search goes to one of three engines: DeepSeek's or Anthropic's own web
+//! search, each run by its API in a short model turn and paid for in
+//! tokens and searches, so a project searches with the model provider it
+//! already has a key for; or the Brave Search API. Either way the agent
+//! calls the same tool and gets the same results, so the guardrails see
+//! every result.
 //!
 //! The engine's key is a `Secret`, read through agent-coffer at each use,
 //! and errors are reduced to the HTTP status so no key or page text leaks
@@ -32,6 +34,9 @@ use serde_json::{Value, json};
 /// The model DeepSeek's search runs in. It only relays the query: the
 /// results come back as data, and its own words are thrown away.
 pub const DEEPSEEK_MODEL: &str = "deepseek-v4-flash";
+
+/// The model Anthropic's search runs in, the same way: its smallest.
+pub const ANTHROPIC_MODEL: &str = "claude-haiku-5-5";
 
 /// The least time between two searches, which also suits Brave's free plan
 /// of one a second.
@@ -64,6 +69,7 @@ const ROBOTS_TTL: Duration = Duration::from_secs(60 * 60);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Engine {
     DeepSeek,
+    Anthropic,
     Brave,
 }
 
@@ -71,6 +77,7 @@ impl Engine {
     pub fn from_name(name: &str) -> Option<Engine> {
         match name {
             "deepseek" => Some(Engine::DeepSeek),
+            "anthropic" => Some(Engine::Anthropic),
             "brave" => Some(Engine::Brave),
             _ => None,
         }
@@ -79,6 +86,7 @@ impl Engine {
     pub fn name(self) -> &'static str {
         match self {
             Engine::DeepSeek => "deepseek",
+            Engine::Anthropic => "anthropic",
             Engine::Brave => "brave",
         }
     }
@@ -87,6 +95,7 @@ impl Engine {
     pub fn secret(self) -> &'static str {
         match self {
             Engine::DeepSeek => "deepseek_api_key",
+            Engine::Anthropic => "anthropic_api_key",
             Engine::Brave => "brave_search_api_key",
         }
     }
@@ -94,6 +103,7 @@ impl Engine {
     pub fn default_url(self) -> &'static str {
         match self {
             Engine::DeepSeek => "https://api.deepseek.com/anthropic/v1/messages",
+            Engine::Anthropic => "https://api.anthropic.com/v1/messages",
             Engine::Brave => "https://api.search.brave.com/res/v1/web/search",
         }
     }
@@ -184,16 +194,23 @@ impl Web {
         }
         let http = reqwest::Client::new();
         let request = match self.engine {
-            Engine::DeepSeek => {
-                // DeepSeek's search has no date filter; the query says it.
+            // DeepSeek's API takes Anthropic's Messages format and its web
+            // search tool, so the two are asked the same way, each in its
+            // own model.
+            Engine::DeepSeek | Engine::Anthropic => {
+                // Neither search has a date filter; the query says it.
                 let query = match freshness {
                     Some(f) => format!("{query} (from the past {f})"),
                     None => query.to_string(),
                 };
+                let model = match self.engine {
+                    Engine::Anthropic => ANTHROPIC_MODEL,
+                    _ => DEEPSEEK_MODEL,
+                };
                 http.post(&self.search_url)
                     .header("x-api-key", key.expose())
                     .header("anthropic-version", "2023-06-01")
-                    .json(&deepseek_request(&query))
+                    .json(&relay_request(model, &query))
             }
             Engine::Brave => {
                 let mut params = vec![("q", query.to_string()), ("count", count.to_string())];
@@ -225,7 +242,7 @@ impl Web {
             .await
             .map_err(|_| "searching the web: an answer that is not JSON".to_string())?;
         let mut found = match self.engine {
-            Engine::DeepSeek => deepseek_hits(&body)?,
+            Engine::DeepSeek | Engine::Anthropic => relay_hits(&body)?,
             Engine::Brave => brave_hits(&body),
         };
         found.truncate(count as usize);
@@ -547,13 +564,15 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
         || (first & 0xffc0) == 0xfe80)
 }
 
-/// The request for one DeepSeek search: a short turn in which the model
-/// may search once, with the query as given, and need say nothing more.
-/// Its thinking is off and its reply capped, as only the results are used.
-fn deepseek_request(query: &str) -> Value {
+/// The request for one search of a model provider's (DeepSeek's or
+/// Anthropic's): a short turn in which `model` may search once, with the
+/// query as given, and need say nothing more. Its thinking is off and its
+/// reply capped, as only the results are used; the cap leaves room for a
+/// long query in the tool call.
+fn relay_request(model: &str, query: &str) -> Value {
     json!({
-        "model": DEEPSEEK_MODEL,
-        "max_tokens": 64,
+        "model": model,
+        "max_tokens": 256,
         "thinking": { "type": "disabled" },
         "system": "You are a search relay. Call web_search exactly once with the user message as the query, unchanged. Then reply with the single word: done.",
         "tools": [{ "type": "web_search_20250305", "name": "web_search", "max_uses": 1 }],
@@ -561,10 +580,10 @@ fn deepseek_request(query: &str) -> Value {
     })
 }
 
-/// The results of a DeepSeek answer: its `web_search_tool_result` block.
+/// The results of a provider's answer: its `web_search_tool_result` block.
 /// The model's own text is ignored. A search the engine reports as failed
 /// is an error; a search the model did not make is one too.
-fn deepseek_hits(body: &Value) -> Result<Vec<Hit>, String> {
+fn relay_hits(body: &Value) -> Result<Vec<Hit>, String> {
     let blocks = body["content"].as_array().cloned().unwrap_or_default();
     let Some(block) = blocks
         .iter()
@@ -946,7 +965,7 @@ mod tests {
             ]},
             { "type": "text", "text": "done" },
         ]});
-        let found = deepseek_hits(&body).unwrap();
+        let found = relay_hits(&body).unwrap();
         assert_eq!(found.len(), 2);
         assert_eq!(
             found[0].url, "https://docs.rs/crate/x/latest",
@@ -960,13 +979,20 @@ mod tests {
         let failed = json!({ "content": [{ "type": "web_search_tool_result",
             "content": { "type": "web_search_tool_result_error", "error_code": "max_uses_exceeded" } }]});
         assert!(
-            deepseek_hits(&failed)
+            relay_hits(&failed)
                 .unwrap_err()
                 .contains("max_uses_exceeded")
         );
         let skipped = json!({ "content": [{ "type": "text", "text": "I know this one." }] });
-        assert!(deepseek_hits(&skipped).unwrap_err().contains("not made"));
-        assert_eq!(deepseek_request("q")["tools"][0]["max_uses"], 1);
+        assert!(relay_hits(&skipped).unwrap_err().contains("not made"));
+        assert_eq!(
+            relay_request(DEEPSEEK_MODEL, "q")["tools"][0]["max_uses"],
+            1
+        );
+        let asked = relay_request(ANTHROPIC_MODEL, "rust news");
+        assert_eq!(asked["model"], ANTHROPIC_MODEL);
+        assert_eq!(asked["tools"][0]["type"], "web_search_20250305");
+        assert_eq!(asked["messages"][0]["content"], "rust news");
     }
 
     #[test]

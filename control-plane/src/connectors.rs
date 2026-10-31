@@ -108,19 +108,35 @@ pub fn all() -> Vec<Connector> {
     vec![web(), bluesky(), github(), models()]
 }
 
-/// The web: searching it through Brave Search or DeepSeek's own search,
-/// whichever key the project has set, Brave first; and reading a public
-/// page a search found.
+/// The web: searching it through a model provider's own search (DeepSeek's
+/// or Anthropic's, with the key the project's models already use) or Brave
+/// Search, and reading a public page a search found. The setting `engine`
+/// chooses; `auto` takes the first key set, in the order of `secrets`: a
+/// model provider's before Brave's.
 fn web() -> Connector {
     Connector {
         name: "web",
         title: "The web",
-        secrets: vec!["brave_search_api_key", "deepseek_api_key"],
+        secrets: vec![
+            "deepseek_api_key",
+            "anthropic_api_key",
+            "brave_search_api_key",
+        ],
         one_key: true,
-        settings: Vec::new(),
+        settings: vec![Setting {
+            name: "engine",
+            description: "Which service searches: auto (the first of DeepSeek, Anthropic and Brave \
+                          whose key is set), deepseek, anthropic or brave.",
+            required: false,
+            default: Some("auto"),
+            // It chooses which of the project's keys is used, each only
+            // with its own service: never where a key is sent.
+            sends_key: false,
+        }],
         hosts: vec![
-            "api.search.brave.com",
             "api.deepseek.com",
+            "api.anthropic.com",
+            "api.search.brave.com",
             "any public site, to read a page",
         ],
         actions: vec![

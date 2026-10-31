@@ -70,6 +70,11 @@ async fn start_with_broker(brave: &str) -> Started {
 
 /// The same, with DeepSeek's search at `deepseek` too.
 async fn start_with_engines(brave: &str, deepseek: &str) -> Started {
+    start_with_search(brave, deepseek, "http://127.0.0.1:9/").await
+}
+
+/// The same, with Anthropic's search at `anthropic` too.
+async fn start_with_search(brave: &str, deepseek: &str, anthropic: &str) -> Started {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -105,6 +110,7 @@ async fn start_with_engines(brave: &str, deepseek: &str) -> Started {
     )
     .with_search_url(runtime::web::Engine::Brave, brave)
     .with_search_url(runtime::web::Engine::DeepSeek, deepseek)
+    .with_search_url(runtime::web::Engine::Anthropic, anthropic)
     .reading_private_pages();
     let listener = agentfellows_server::broker::bind(&socket).unwrap();
     tokio::spawn(agentfellows_server::broker::serve(
@@ -2475,6 +2481,125 @@ async fn fake_brave() -> (String, Arc<AtomicU64>) {
 
 const BRAVE_KEY: &str = "brv-test-key-1";
 
+/// Anthropic's Messages API as the broker reaches it for a search: the
+/// relay turn's web search result for a request sent with the right key,
+/// 401 otherwise. Answers its address and how many searches it answered.
+async fn fake_anthropic() -> (String, Arc<AtomicU64>) {
+    use axum::http::HeaderMap;
+    use axum::response::IntoResponse;
+    let searched = Arc::new(AtomicU64::new(0));
+    let counted = searched.clone();
+    let app = axum::Router::new().route(
+        "/v1/messages",
+        axum::routing::post(move |headers: HeaderMap, axum::Json(body): axum::Json<Value>| {
+            let counted = counted.clone();
+            async move {
+                if headers.get("x-api-key").and_then(|v| v.to_str().ok()) != Some(ANTHROPIC_KEY) {
+                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                }
+                assert_eq!(body["model"], runtime::web::ANTHROPIC_MODEL);
+                counted.fetch_add(1, Ordering::Relaxed);
+                axum::Json(json!({ "content": [
+                    { "type": "server_tool_use", "input": { "query": body["messages"][0]["content"] } },
+                    { "type": "web_search_tool_result", "content": [
+                        { "type": "web_search_result", "url": "https://example.org/anthropic",
+                          "title": "Found by Anthropic", "page_age": "1 day ago" },
+                    ]},
+                    { "type": "text", "text": "done" },
+                ]}))
+                .into_response()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}/v1/messages", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, searched)
+}
+
+const ANTHROPIC_KEY: &str = "ant-test-key-1";
+
+/// The web connector searches with the model provider's own search before
+/// Brave's, unless its setting `engine` names one; a named engine without
+/// its key says so.
+#[tokio::test]
+async fn web_search_follows_the_engine_setting() {
+    let (brave, brave_searched) = fake_brave().await;
+    let (anthropic, anthropic_searched) = fake_anthropic().await;
+    let s = start_with_search(&brave, "http://127.0.0.1:9/", &anthropic).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let (caller, _) = key_with(addr, key, "desk", &["connectors:call"]).await;
+    let allowed = http()
+        .put(format!("{addr}/v1/connections/web/application-actions"))
+        .bearer_auth(&session)
+        .json(&json!({ "actions": ["web.search"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(allowed.status(), StatusCode::OK);
+    for (secret, value) in [
+        ("anthropic_api_key", ANTHROPIC_KEY),
+        ("brave_search_api_key", BRAVE_KEY),
+    ] {
+        let put = http()
+            .put(format!("{addr}/v1/connectors/web/secrets/{secret}"))
+            .bearer_auth(&session)
+            .json(&json!({ "value": value }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(put.status(), StatusCode::NO_CONTENT, "{secret}");
+    }
+    let search = || async {
+        let r = http()
+            .post(format!("{addr}/v1/connections/web/calls"))
+            .bearer_auth(&caller)
+            .json(&json!({ "action": "web.search", "input": { "query": "rust" } }))
+            .send()
+            .await
+            .unwrap();
+        (r.status(), r.json::<Value>().await.unwrap())
+    };
+    let engine = |name: &str| {
+        let r = http()
+            .put(format!("{addr}/v1/connectors/web/settings"))
+            .bearer_auth(&session)
+            .json(&json!({ "engine": name }));
+        async move { r.send().await.unwrap().status() }
+    };
+
+    // Automatic: the model provider's search, though Brave's key is set.
+    let (status, found) = search().await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert!(found.to_string().contains("Found by Anthropic"), "{found}");
+    assert_eq!(
+        (
+            anthropic_searched.load(Ordering::Relaxed),
+            brave_searched.load(Ordering::Relaxed)
+        ),
+        (1, 0)
+    );
+
+    // Named: Brave.
+    assert_eq!(engine("brave").await, StatusCode::OK);
+    let (status, found) = search().await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(brave_searched.load(Ordering::Relaxed), 1);
+
+    // Named, without its key: it says which.
+    assert_eq!(engine("deepseek").await, StatusCode::OK);
+    let (status, why) = search().await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("set to search with deepseek, and its key is not set"),
+        "{why}"
+    );
+}
+
 /// A person signed in with a new passkey: their session.
 async fn signed_in_person(addr: &str, key: &str, name: &str) -> String {
     use webauthn_authenticator_rs::WebauthnAuthenticator;
@@ -2546,7 +2671,11 @@ async fn an_agent_searches_the_web_through_the_broker() {
     assert_eq!(web["actions"][0]["name"], "web.search");
     assert_eq!(
         web["secrets"],
-        json!([{ "name": "brave_search_api_key", "set": false }, { "name": "deepseek_api_key", "set": false }])
+        json!([
+            { "name": "deepseek_api_key", "set": false },
+            { "name": "anthropic_api_key", "set": false },
+            { "name": "brave_search_api_key", "set": false },
+        ])
     );
 
     // An API key may not give the project a key; a person may.
@@ -2731,8 +2860,8 @@ async fn an_agent_searches_the_web_through_the_broker() {
             .unwrap();
         let (live, all): (i64, i64) = (row.get(0), row.get(1));
         assert_eq!(
-            all, 2,
-            "a grant for each key the connector takes, Brave's and DeepSeek's"
+            all, 3,
+            "a grant for each key the connector takes, DeepSeek's, Anthropic's and Brave's"
         );
         if live == 0 {
             revoked = true;

@@ -46,6 +46,7 @@ pub struct Broker {
     /// Searching through each engine, and reading pages.
     brave: web::Web,
     deepseek: web::Web,
+    anthropic: web::Web,
     pages: web::Web,
     /// Bluesky accounts, by server and handle, each with the limiter every
     /// use of it shares, as only the broker signs in.
@@ -119,9 +120,30 @@ struct GithubSetState {
 
 /// The engine a web key is for.
 fn engine_of(secret: &str) -> Option<web::Engine> {
-    [web::Engine::Brave, web::Engine::DeepSeek]
-        .into_iter()
-        .find(|e| e.secret() == secret)
+    [
+        web::Engine::Brave,
+        web::Engine::DeepSeek,
+        web::Engine::Anthropic,
+    ]
+    .into_iter()
+    .find(|e| e.secret() == secret)
+}
+
+/// The keys a search may use, in the order tried: the one engine the
+/// connection's setting `engine` names, or with `auto`, its default, every
+/// key of the connector in its order, a model provider's before Brave's.
+fn search_keys(
+    settings: &Map<String, Value>,
+    secrets: &[&'static str],
+) -> Result<Vec<&'static str>, String> {
+    match settings.get("engine").and_then(Value::as_str) {
+        None | Some("" | "auto") => Ok(secrets.to_vec()),
+        Some(name) => web::Engine::from_name(name)
+            .map(|e| vec![e.secret()])
+            .ok_or_else(|| {
+                format!("the web's engine is {name:?}: it is auto, deepseek, anthropic or brave")
+            }),
+    }
 }
 
 impl Broker {
@@ -135,6 +157,7 @@ impl Broker {
             pool,
             brave: engine(web::Engine::Brave),
             deepseek: engine(web::Engine::DeepSeek),
+            anthropic: engine(web::Engine::Anthropic),
             pages: engine(web::Engine::Brave),
             accounts: Mutex::new(HashMap::new()),
             providers: HashMap::from([
@@ -176,8 +199,18 @@ impl Broker {
         match engine {
             web::Engine::Brave => self.brave = w,
             web::Engine::DeepSeek => self.deepseek = w,
+            web::Engine::Anthropic => self.anthropic = w,
         }
         self
+    }
+
+    /// Where `engine`'s searches go.
+    fn engine(&self, engine: web::Engine) -> &web::Web {
+        match engine {
+            web::Engine::Brave => &self.brave,
+            web::Engine::DeepSeek => &self.deepseek,
+            web::Engine::Anthropic => &self.anthropic,
+        }
     }
 
     /// The same, reading pages on this machine too: for tests, whose pages
@@ -242,11 +275,24 @@ impl Broker {
                 secret,
             ));
         }
+        self.first_key_set(project_id, connection, c, tool, &c.secrets)
+            .await
+    }
+
+    /// The first of `secrets` the project has set, by its name in the store.
+    async fn first_key_set(
+        &self,
+        project_id: &str,
+        connection: &str,
+        c: &connectors::Connector,
+        tool: &str,
+        secrets: &[&'static str],
+    ) -> Result<(String, &'static str), String> {
         let names = self.coffer.store().names().await.map_err(|e| {
             eprintln!("fella-broker: listing the keys for {tool}: {e}");
             format!("{tool}'s key could not be read; the broker's log says why")
         })?;
-        c.secrets
+        secrets
             .iter()
             .map(|s| {
                 (
@@ -653,12 +699,21 @@ impl Broker {
         {
             return Err(format!("freshness is one of {}", web::FRESHNESS.join(", ")));
         }
+        let candidates = search_keys(&p.settings, &connector.secrets)?;
         let (secret, plain) = self
-            .key_name(&p.project_id, connection, connector, &p.tool)
-            .await?;
+            .first_key_set(&p.project_id, connection, connector, &p.tool, &candidates)
+            .await
+            .map_err(|why| match candidates.as_slice() {
+                // A chosen engine without its key says which is missing.
+                [one] if connector.secrets.len() > 1 => format!(
+                    "{} is set to search with {}, and its key is not set: a signed-in person gives it",
+                    p.tool,
+                    engine_of(one).map_or(*one, web::Engine::name)
+                ),
+                _ => why,
+            })?;
         let engine = match engine_of(plain) {
-            Some(web::Engine::Brave) => &self.brave,
-            Some(web::Engine::DeepSeek) => &self.deepseek,
+            Some(e) => self.engine(e),
             None => return Err(format!("{plain} names no search engine")),
         };
         let key = self
@@ -702,10 +757,7 @@ impl Broker {
         };
         let outcome: Result<String, String> = match (c.name, engine_of(plain)) {
             ("web", Some(engine)) => {
-                let w = match engine {
-                    web::Engine::Brave => &self.brave,
-                    web::Engine::DeepSeek => &self.deepseek,
-                };
+                let w = self.engine(engine);
                 w.search(&key, "agentfellows", 1, None)
                     .await
                     .map(|_| format!("{} accepts the key", engine.name()))
@@ -961,4 +1013,33 @@ mod tests {
         );
         assert_eq!(scrub(Ok(json!(1)), &key).unwrap(), json!(1));
     }
+
+    #[test]
+    fn a_search_takes_the_engine_the_setting_names() {
+        let secrets = ["deepseek_api_key", "anthropic_api_key", "brave_search_api_key"];
+        let set = |v: Value| -> Map<String, Value> {
+            let mut m = Map::new();
+            m.insert("engine".into(), v);
+            m
+        };
+        // Unset or auto: every key, a model provider's first.
+        assert_eq!(search_keys(&Map::new(), &secrets).unwrap(), secrets);
+        assert_eq!(search_keys(&set(json!("auto")), &secrets).unwrap(), secrets);
+        // Named: that engine's key alone.
+        assert_eq!(
+            search_keys(&set(json!("brave")), &secrets).unwrap(),
+            ["brave_search_api_key"]
+        );
+        assert_eq!(
+            search_keys(&set(json!("anthropic")), &secrets).unwrap(),
+            ["anthropic_api_key"]
+        );
+        assert!(
+            search_keys(&set(json!("google")), &secrets)
+                .unwrap_err()
+                .contains("auto, deepseek, anthropic or brave")
+        );
+        assert_eq!(engine_of("anthropic_api_key"), Some(web::Engine::Anthropic));
+    }
+
 }
