@@ -149,6 +149,13 @@ fn run(args: &[String]) -> Result<(), String> {
                     )
                 }
                 "check" => {
+                    if !config.before_start.is_empty() {
+                        println!(
+                            "{}: before start: {}",
+                            config.name,
+                            config.before_start.join(" ")
+                        );
+                    }
                     println!(
                         "{}: {} part(s), in starting order:",
                         config.name,
@@ -181,9 +188,42 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 fn supervise_here(config: Config) -> Result<(), String> {
+    let config = before_start(config);
     tokio::runtime::Runtime::new()
         .map_err(|e| e.to_string())?
         .block_on(supervise::run(config))
+}
+
+/// Runs the file's `[start] before` command, if any, then reads the file
+/// again, as the command may have rewritten it (RFC 0003). A command that
+/// fails, or a file that no longer reads, is said and does not keep the
+/// parts from starting: the file as it was read first is used.
+fn before_start(config: Config) -> Config {
+    let Some((program, args)) = config.before_start.split_first() else {
+        return config;
+    };
+    let dir = config.path.parent().unwrap_or(std::path::Path::new("/"));
+    let ran = std::process::Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .envs(config.env.iter().cloned())
+        .env("FELLA_CONFIG", &config.path)
+        .status();
+    match ran {
+        Ok(s) if s.success() => {}
+        Ok(s) => eprintln!("{}: before start: {program} failed ({s})", config.name),
+        Err(e) => eprintln!("{}: before start: {program}: {e}", config.name),
+    }
+    match config::load(&config.path) {
+        Ok(again) => again,
+        Err(e) => {
+            eprintln!(
+                "{}: after before start, the file no longer reads ({e}); starting it as read first",
+                config.name
+            );
+            config
+        }
+    }
 }
 
 /// The supervisor's status, if it is running now.

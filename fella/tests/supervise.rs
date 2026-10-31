@@ -260,3 +260,82 @@ after = ["silent"]
     );
     assert!(stop(supervisor).success());
 }
+
+/// RFC 0003: `[start] before` runs before any part starts, with the
+/// file's variables and `FELLA_CONFIG`; the file it rewrites is read again,
+/// so the parts start as the command left it. A command that fails does
+/// not keep the parts from starting.
+#[test]
+fn a_command_before_start_may_rewrite_the_file() {
+    let dir = Scratch::new("before-start");
+    let home = dir.0.join("home");
+    let config = dir.0.join("fella.toml");
+    let before = dir.0.join("before.sh");
+    // The command sees the file's variables, and swaps the word the part
+    // writes in the file it was given.
+    std::fs::write(
+        &before,
+        "#!/bin/sh\necho \"$GREETING\" > ran\nsed -i.bak 's/morning/evening/' \"$FELLA_CONFIG\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&before, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(
+        &config,
+        r#"name = "demo"
+env = { GREETING = "hello" }
+
+[start]
+before = ["./before.sh"]
+
+[[part]]
+name = "say"
+run = ["/bin/sh", "-c", "echo morning > said"]
+once = true
+"#,
+    )
+    .unwrap();
+    let check = run(fella().args(["check", "-c"]).arg(&config));
+    assert!(
+        String::from_utf8_lossy(&check.stdout).contains("before start: "),
+        "{check:?}"
+    );
+
+    let supervisor = fella()
+        .args(["supervise", "-c"])
+        .arg(&config)
+        .env("FELLA_HOME", &home)
+        .env("FELLA_TEST_FAST", "1")
+        .spawn()
+        .unwrap();
+    wait_for("the part ran", &home, |s| state_of(s, "say") == "done");
+    stop(supervisor);
+    assert_eq!(
+        std::fs::read_to_string(dir.0.join("ran")).unwrap(),
+        "hello\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.0.join("said")).unwrap(),
+        "evening\n",
+        "the part started as the command left the file"
+    );
+
+    // A command that fails is said, and the parts start all the same.
+    std::fs::write(&before, "#!/bin/sh\nexit 3\n").unwrap();
+    let _ = std::fs::remove_file(dir.0.join("said"));
+    let _ = std::fs::remove_dir_all(&home);
+    let supervisor = fella()
+        .args(["supervise", "-c"])
+        .arg(&config)
+        .env("FELLA_HOME", &home)
+        .env("FELLA_TEST_FAST", "1")
+        .spawn()
+        .unwrap();
+    wait_for("the part ran anyway", &home, |s| {
+        state_of(s, "say") == "done"
+    });
+    stop(supervisor);
+    assert_eq!(
+        std::fs::read_to_string(dir.0.join("said")).unwrap(),
+        "evening\n"
+    );
+}

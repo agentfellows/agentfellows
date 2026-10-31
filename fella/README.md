@@ -82,6 +82,17 @@ resume = ["bin/research-desk", "drain", "--end"]
 
 `fella update app/versions/1.5.0` asks the running version to drain and back up, switches the link, starts the new version and runs its check. If the new version is not up in time or its check fails, the link goes back and the old version starts again. Each step is told `FELLA_UPDATE_FROM`, `FELLA_UPDATE_TO` and, when resuming, `FELLA_UPDATE_OUTCOME`. fella never touches your data: a new version's migrations should only add, so the version before still runs on them. See [RFC 0002](docs/rfcs/0002-updates.md).
 
+## Before start
+
+A command can run each time the supervisor starts, before any part, to settle what changed while the system was stopped, such as a port another program took:
+
+```toml
+[start]
+before = ["bin/research-desk", "settle-ports"]
+```
+
+It gets the parts' shared variables and `FELLA_CONFIG`, and may rewrite the parts file, which fella reads again before starting the parts. If it fails, fella says so in its log and starts the parts all the same. See [RFC 0003](docs/rfcs/0003-a-command-before-start.md).
+
 ## Build and test
 
 ```
