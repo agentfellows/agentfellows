@@ -3,6 +3,7 @@
 # build settings for all of them.
 [workspace]
 members = [
+    "armory",
     "coffer",
     "control-plane",
     "control-plane/server",

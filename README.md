@@ -10,6 +10,7 @@ Open-source infrastructure for building agent systems: the parts every applicati
 | [`guard/`](guard/) | agent-guard | Deterministic guardrails for agents' tool calls: rules as data, checked against the run's own history. |
 | [`herald/`](herald/) | agent-herald | Notices from agent systems to the people they work for, told once and never lost. |
 | [`lore/`](lore/) | agent-lore | Memory for agents: short records kept between runs, labelled by the trusted side, recalled by search. |
+| [`armory/`](armory/) | agent-armory | Connectors as data: a manifest file per service, run by one engine that never lets a key leave the program that links it. |
 | [`control-plane/`](control-plane/) | agentfellows-control-plane | The runtime of an agent system, as a library: a tamper-evident audit log first. |
 | [`fella/`](fella/) | fella | The command line: runs an agent system's parts on one machine, and updates them. |
 | [`sdk/`](sdk/) | @agentfellows/sdk | A typed TypeScript client for the server's `/v1` API, generated from its description. |

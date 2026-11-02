@@ -1,0 +1,495 @@
+//! A connector's manifest and a provider's sign-in, as read from their
+//! TOML files, and the check every manifest passes before it is used.
+//!
+//! A manifest says what an action sends and keeps; it never says how a key
+//! is sent. That is the provider's, applied by the transport alone, so no
+//! manifest can put a key anywhere but where its provider says.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::template::{self, Reference};
+
+/// How a service is signed in to: one per service, shared by every
+/// connector of it.
+// Not `deny_unknown_fields`: serde cannot have it with a flattened enum.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Provider {
+    pub name: String,
+    pub title: String,
+    #[serde(flatten)]
+    pub sign_in: SignIn,
+}
+
+/// Where a provider's key goes on each request.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SignIn {
+    /// `Authorization: Bearer <key>`.
+    Bearer,
+    /// The key in a header of the provider's naming.
+    ApiKey { header: String },
+    /// The key as a query parameter, for services that take nothing else.
+    QueryKey { parameter: String },
+}
+
+/// A provider file: one `[provider]` table.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProviderFile {
+    provider: Provider,
+}
+
+impl Provider {
+    pub fn parse(toml_text: &str) -> Result<Provider, String> {
+        toml::from_str::<ProviderFile>(toml_text)
+            .map(|f| f.provider)
+            .map_err(|e| format!("a provider file: {e}"))
+    }
+}
+
+/// A connector: the service's hosts and settings, and its actions.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub connector: Header,
+    #[serde(default, rename = "setting")]
+    pub settings: Vec<Setting>,
+    #[serde(default, rename = "action")]
+    pub actions: Vec<Action>,
+    /// Recorded exchanges the engine is tested against.
+    #[serde(default, rename = "test")]
+    pub tests: Vec<Recording>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Header {
+    pub name: String,
+    pub title: String,
+    /// The provider it signs in with, by name.
+    pub provider: String,
+    /// The keys it takes, by the names they are stored under.
+    pub secrets: Vec<String>,
+    /// The only hosts a request may go to, unless a person set the base.
+    pub hosts: Vec<String>,
+    /// Where every path is joined to.
+    pub base: String,
+    /// A setting that replaces `base`, such as an Enterprise server's
+    /// address. It must be one only a person may set (`sends_key`).
+    #[serde(default)]
+    pub base_setting: Option<String>,
+    /// Headers on every request, never a key.
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+    #[serde(default)]
+    pub errors: Errors,
+    pub limits: Limits,
+}
+
+/// Where a service says what went wrong.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Errors {
+    /// A JSON pointer to the message in an answer whose status is not 2xx.
+    #[serde(default)]
+    pub message: Option<String>,
+    /// A JSON pointer to a message that means failure even with a 2xx
+    /// status, as GraphQL's `errors` do.
+    #[serde(default)]
+    pub in_body: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    pub per_minute: i64,
+    pub per_day: i64,
+}
+
+/// One setting a connection takes that is not a secret.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Setting {
+    pub name: String,
+    pub description: String,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub default: Option<String>,
+    /// It says where the key is sent, so only a person may set it.
+    #[serde(default)]
+    pub sends_key: bool,
+    /// The value's parts, split at `/`, each named: `owner/name` gives
+    /// `setting.repo.owner` and `setting.repo.name`.
+    #[serde(default)]
+    pub parts: Vec<String>,
+}
+
+/// What an action can do.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    /// It looks and changes nothing.
+    Read,
+    /// It changes something.
+    Write,
+    /// It deletes, or cannot be undone.
+    Destructive,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub name: String,
+    /// Words for people.
+    pub about: String,
+    /// Words for the model.
+    pub description: String,
+    pub level: Level,
+    /// Its answers carry text from strangers.
+    #[serde(default)]
+    pub outside: bool,
+    /// A call waits for a person whatever the project says, as a public
+    /// post does.
+    #[serde(default)]
+    pub ask_first: bool,
+    /// JSON Schema of its input.
+    pub input: Value,
+    pub request: Request,
+    #[serde(default)]
+    pub paging: Option<Paging>,
+    #[serde(default)]
+    pub answer: Answer,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub method: Method,
+    /// Joined to the base; each template in it fills one encoded segment.
+    pub path: String,
+    #[serde(default)]
+    pub query: BTreeMap<String, String>,
+    /// A JSON body, as a template.
+    #[serde(default)]
+    pub json: Option<Value>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Method {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl Method {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Patch => "PATCH",
+            Method::Delete => "DELETE",
+        }
+    }
+}
+
+/// Following a cursor: `{{page.cursor}}` in the request is the last
+/// answer's cursor, absent on the first page.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Paging {
+    /// A JSON pointer to the next page's cursor.
+    pub cursor: String,
+    /// A JSON pointer to whether there is a next page.
+    pub more: String,
+    pub max_pages: u32,
+}
+
+/// What an action answers, cut from what the service said.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Answer {
+    /// A JSON pointer to a list, gathered across pages.
+    #[serde(default)]
+    pub items: Option<String>,
+    /// The name the list is answered under.
+    #[serde(default, rename = "as")]
+    pub list_as: Option<String>,
+    /// The fields kept, as JSON pointers, of each item or of the answer;
+    /// each kept under its last segment.
+    #[serde(default)]
+    pub keep: Vec<String>,
+    /// An answer built from the input and the service's answer
+    /// (`{{answer.id}}`), for services that answer more than is wanted.
+    #[serde(default)]
+    pub json: Option<Value>,
+    /// The most bytes of the service's answer read.
+    #[serde(default = "default_max_bytes")]
+    pub max_bytes: usize,
+}
+
+fn default_max_bytes() -> usize {
+    4 << 20
+}
+
+// By hand: an action with no `answer` table takes the same limit as one
+// that leaves `max_bytes` out.
+impl Default for Answer {
+    fn default() -> Answer {
+        Answer {
+            items: None,
+            list_as: None,
+            keep: Vec::new(),
+            json: None,
+            max_bytes: default_max_bytes(),
+        }
+    }
+}
+
+/// A recorded call: the input, every exchange the engine must make, and
+/// what the action must answer.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Recording {
+    pub action: String,
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
+    pub input: Value,
+    #[serde(rename = "exchange")]
+    pub exchanges: Vec<Exchange>,
+    /// The answer, or `{ error = "words it contains" }`.
+    pub expect: Value,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Exchange {
+    pub method: Method,
+    pub url: String,
+    #[serde(default)]
+    pub json: Option<Value>,
+    pub status: u16,
+    #[serde(default)]
+    pub answer: Value,
+}
+
+impl Manifest {
+    /// Reads a manifest. It is not usable until `check` passes.
+    pub fn parse(toml_text: &str) -> Result<Manifest, String> {
+        toml::from_str(toml_text).map_err(|e| format!("a connector file: {e}"))
+    }
+
+    /// The action named `name`, without the connector's prefix.
+    pub fn action(&self, name: &str) -> Option<&Action> {
+        self.actions.iter().find(|a| a.name == name)
+    }
+
+    /// The setting named `name`.
+    pub fn setting(&self, name: &str) -> Option<&Setting> {
+        self.settings.iter().find(|s| s.name == name)
+    }
+
+    /// Every problem with the manifest, against its provider; none means
+    /// it may be used.
+    pub fn check(&self, provider: &Provider) -> Vec<String> {
+        let mut problems = Vec::new();
+        let c = &self.connector;
+        if !valid_name(&c.name) {
+            problems.push(format!(
+                "the name {:?} is lower-case letters, digits and _",
+                c.name
+            ));
+        }
+        if c.provider != provider.name {
+            problems.push(format!(
+                "it signs in with {}, not {}",
+                c.provider, provider.name
+            ));
+        }
+        if c.secrets.len() != 1 {
+            problems.push("it takes one key, which its provider sends".into());
+        }
+        match base_host(&c.base) {
+            Some(host) if c.hosts.contains(&host) => {}
+            Some(host) => problems.push(format!("its base's host {host} is not one of its hosts")),
+            None => problems.push(format!("its base {:?} is not an https address", c.base)),
+        }
+        if let Some(name) = &c.base_setting {
+            match self.setting(name) {
+                Some(s) if s.sends_key => {}
+                Some(_) => problems.push(format!(
+                    "the setting {name} replaces the base, so only a person may set it: sends_key"
+                )),
+                None => problems.push(format!("the base setting {name} is not a setting")),
+            }
+        }
+        for header in c.headers.keys() {
+            let lower = header.to_ascii_lowercase();
+            if lower == "authorization" || lower == "cookie" {
+                problems.push(format!("the header {header} is the provider's to send"));
+            }
+        }
+        for p in [&c.errors.message, &c.errors.in_body].into_iter().flatten() {
+            check_pointer(p, "an error pointer", &mut problems);
+        }
+        let mut seen = BTreeSet::new();
+        for s in &self.settings {
+            if !valid_name(&s.name) || !seen.insert(s.name.as_str()) {
+                problems.push(format!("the setting {:?} is not a unique name", s.name));
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for a in &self.actions {
+            if !valid_name(&a.name) || !seen.insert(a.name.as_str()) {
+                problems.push(format!("the action {:?} is not a unique name", a.name));
+            }
+            self.check_action(a, &mut problems);
+        }
+        for t in &self.tests {
+            if self.action(&t.action).is_none() {
+                problems.push(format!("a test calls {}, which is not an action", t.action));
+            }
+        }
+        problems
+    }
+
+    fn check_action(&self, a: &Action, problems: &mut Vec<String>) {
+        let at = |what: &str| format!("{}: {what}", a.name);
+        if a.input.get("type").and_then(Value::as_str) != Some("object") {
+            problems.push(at("its input is an object schema"));
+        }
+        if !a.request.path.starts_with('/') {
+            problems.push(at("its path starts with /"));
+        }
+        if a.level == Level::Read && a.request.method != Method::Get && a.request.json.is_none() {
+            problems.push(at("a read that is not a GET sends a query in its body"));
+        }
+        let properties: BTreeSet<String> = a
+            .input
+            .get("properties")
+            .and_then(Value::as_object)
+            .map(|p| p.keys().cloned().collect())
+            .unwrap_or_default();
+        let request_scope = Scope {
+            input: &properties,
+            manifest: self,
+            page: a.paging.is_some(),
+            answer: false,
+        };
+        let mut texts: Vec<&str> = vec![a.request.path.as_str()];
+        texts.extend(a.request.query.values().map(String::as_str));
+        if let Some(body) = &a.request.json {
+            strings_in(body, &mut texts);
+        }
+        for text in texts {
+            check_templates(text, &request_scope, &at, problems);
+        }
+        if let Some(p) = &a.paging {
+            check_pointer(&p.cursor, &at("its paging cursor"), problems);
+            check_pointer(&p.more, &at("its paging flag"), problems);
+            if p.max_pages == 0 {
+                problems.push(at("it reads at least one page"));
+            }
+        }
+        if let Some(items) = &a.answer.items {
+            check_pointer(items, &at("its answer's items"), problems);
+            if a.answer.list_as.is_none() {
+                problems.push(at("a list is answered under a name: as"));
+            }
+        } else if a.paging.is_some() {
+            problems.push(at("a paged action gathers its items"));
+        }
+        for k in &a.answer.keep {
+            check_pointer(k, &at("a kept field"), problems);
+        }
+        if let Some(json) = &a.answer.json {
+            if !a.answer.keep.is_empty() || a.answer.items.is_some() {
+                problems.push(at("an answer is built or cut, not both"));
+            }
+            let answer_scope = Scope {
+                answer: true,
+                page: false,
+                ..request_scope
+            };
+            let mut texts = Vec::new();
+            strings_in(json, &mut texts);
+            for text in texts {
+                check_templates(text, &answer_scope, &at, problems);
+            }
+        }
+    }
+}
+
+/// What a template may name where it is.
+#[derive(Clone, Copy)]
+struct Scope<'a> {
+    input: &'a BTreeSet<String>,
+    manifest: &'a Manifest,
+    page: bool,
+    answer: bool,
+}
+
+fn check_templates(
+    text: &str,
+    scope: &Scope,
+    at: &dyn Fn(&str) -> String,
+    problems: &mut Vec<String>,
+) {
+    let parsed = match template::parse(text) {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            problems.push(at(&e));
+            return;
+        }
+    };
+    for r in parsed.references() {
+        let fine = match r {
+            Reference::Input(path) => path.first().is_some_and(|p| scope.input.contains(p)),
+            Reference::Setting { name, part } => match scope.manifest.setting(name) {
+                Some(s) => part.as_ref().is_none_or(|p| s.parts.contains(p)),
+                None => false,
+            },
+            Reference::PageCursor => scope.page,
+            Reference::Answer(_) => scope.answer,
+        };
+        if !fine {
+            problems.push(at(&format!("{r} cannot be named here")));
+        }
+    }
+}
+
+/// Every string in a JSON value, where templates are.
+fn strings_in<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+    match v {
+        Value::String(s) => out.push(s),
+        Value::Array(a) => a.iter().for_each(|x| strings_in(x, out)),
+        Value::Object(o) => o.values().for_each(|x| strings_in(x, out)),
+        _ => {}
+    }
+}
+
+fn check_pointer(p: &str, what: &str, problems: &mut Vec<String>) {
+    if !p.starts_with('/') {
+        problems.push(format!("{what} {p:?} is a JSON pointer, starting with /"));
+    }
+}
+
+/// The host of an https address.
+pub(crate) fn base_host(base: &str) -> Option<String> {
+    let url = reqwest::Url::parse(base).ok()?;
+    (url.scheme() == "https").then(|| url.host_str().map(String::from))?
+}
+
+/// Lower-case letters, digits and `_`, starting with a letter.
+pub fn valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
