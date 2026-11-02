@@ -88,6 +88,7 @@ pub const OPERATIONS: &[&str] = &[
     "listTools",
     "addTool",
     "replaceTool",
+    "removeTool",
     "listProfiles",
     "createProfile",
     "changeProfile",
