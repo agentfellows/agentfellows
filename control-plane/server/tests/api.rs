@@ -5562,8 +5562,26 @@ async fn an_application_works_a_repositorys_issues_through_github() {
             "github.issues",
             "github.comment",
             "github.edit_comment",
+            "github.delete_comment",
             "github.set_state"
         ])
+    );
+    // Each action says what it can do (RFC 0013).
+    let levels: Vec<(&str, &str)> = gh["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["tool"].as_str().unwrap(), a["level"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            ("github.issues", "read"),
+            ("github.comment", "write"),
+            ("github.edit_comment", "write"),
+            ("github.delete_comment", "destructive"),
+            ("github.set_state", "write"),
+        ]
     );
     assert_eq!(
         gh["secrets"],
@@ -5726,6 +5744,25 @@ async fn an_application_works_a_repositorys_issues_through_github() {
         .unwrap();
     assert_eq!(added["outside"], true);
     assert_eq!(added["needs_approval"], false);
+
+    // One that deletes is turned on by a person, never by a key.
+    let delete = json!({ "name": "github.delete_comment", "kind": "connector" });
+    let by_key = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&delete)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_key.status(), StatusCode::FORBIDDEN);
+    let by_person = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(&session)
+        .json(&delete)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_person.status(), StatusCode::CREATED);
     let audit = http()
         .get(format!("{addr}/v1/audit?limit=300"))
         .bearer_auth(key)
@@ -7398,4 +7435,75 @@ async fn a_passkey_session_is_renewed_while_used() {
         .unwrap()
         .get(0);
     assert!(hours <= 1.0, "at most 7 days from the ceremony: {hours}");
+}
+
+/// RFC 0013: an agent's own policy may make a tool ask first, though the
+/// project lets every other agent call it straight away.
+#[tokio::test]
+async fn an_agent_may_be_made_to_ask_first() {
+    let fake = common::Fake::start().await;
+    let (addr, key, _db) = start_on_db().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, done) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    let added = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "posts.publish", "kind": "webhook", "url": app }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), StatusCode::CREATED);
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let set = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "instructions": "Publish posts.", "profile_id": profile, "model": "qwen2.5:7b",
+                       "daily_budget_usd": 5.0, "tools": ["posts.publish"],
+                       "ask_first": ["posts.publish"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert!(set.status().is_success(), "{}", set.text().await.unwrap());
+
+    let run = ask_run(&addr, &key, &agent, "hang around").await;
+    let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap();
+    let service = fake.manifest(session)["tools"]["services"][0].clone();
+    let (_, proposed) = mcp(
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+        session,
+        "tools/call",
+        json!({ "name": "posts.publish", "arguments": { "text": "Launch day" } }),
+    )
+    .await;
+    assert_eq!(
+        proposed["result"]["structuredContent"]["status"], "pending",
+        "{proposed}"
+    );
+    assert_eq!(
+        done.load(Ordering::Relaxed),
+        0,
+        "nothing is done before approval"
+    );
 }

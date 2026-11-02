@@ -512,7 +512,9 @@ impl Broker {
             connector,
             action,
         } = found.ok_or_else(|| format!("{} is not a connector action", p.tool))?;
-        if let Some(e) = agent_armory::catalog::find(connector.name) {
+        if let Some(e) = agent_armory::catalog::find(connector.name)
+            && e.manifest.connector.kind == agent_armory::manifest::Kind::Http
+        {
             // The action's own name, after its connector's.
             let verb = action
                 .name

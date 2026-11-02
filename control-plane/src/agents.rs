@@ -44,6 +44,10 @@ pub struct Settings {
     /// The tools it may call; none given starts with its role's.
     #[serde(default)]
     pub tools: Option<Vec<String>>,
+    /// Tools it may call only with a person's approval, whatever the
+    /// project allows (RFC 0013): an agent's policy only tightens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ask_first: Vec<String>,
     /// The hosts it may reach from its sandbox.
     #[serde(default)]
     pub hosts: Vec<String>,
