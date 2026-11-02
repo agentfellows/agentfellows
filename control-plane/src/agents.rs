@@ -512,32 +512,17 @@ async fn connector_action(
     tx: &Transaction<'_>,
     project_id: &str,
     t: &Tool,
-) -> Result<Option<(crate::connectors::Resolved, String)>, Error> {
+) -> Result<Option<crate::connectors::Described>, Error> {
     if t.kind != "connector" {
         return Ok(None);
     }
-    Ok(crate::connectors::resolve(tx, project_id, &t.name)
-        .await?
-        .map(|r| {
-            let description = if r.connection == r.connector.name {
-                r.action.description.to_string()
-            } else {
-                format!(
-                    "{} This is the project's {} connection.",
-                    r.action.description, r.connection
-                )
-            };
-            (r, description)
-        }))
+    crate::connectors::described(tx, project_id, &t.name).await
 }
 
 /// A tool as the catalog keeps it, checked: its name and kind, a connector
 /// action's and a library tool's description and schema taken from the
 /// server, a webhook's address, and how long a proposal waits.
-fn checked(
-    mut t: Tool,
-    connector: Option<(crate::connectors::Resolved, String)>,
-) -> Result<Tool, Error> {
+fn checked(mut t: Tool, connector: Option<crate::connectors::Described>) -> Result<Tool, Error> {
     let name_ok = t.name.len() <= 64
         && t.name.starts_with(|c: char| c.is_ascii_lowercase())
         && t.name
@@ -554,16 +539,15 @@ fn checked(
         ));
     }
     if t.kind == "connector" {
-        let Some((found, description)) = connector else {
+        let Some(a) = connector else {
             return Err(Error::Invalid(format!(
                 "{} is not a connector action; GET /v1/connections lists them",
                 t.name
             )));
         };
-        // The manifest says what the action is. The project may make it
-        // need approval, never the opposite.
-        let a = found.action;
-        t.description = description;
+        // The manifest, or the MCP server, says what the action is. The
+        // project may make it need approval, never the opposite.
+        t.description = a.description;
         t.input_schema = a.input_schema;
         t.outside = a.outside;
         t.needs_approval = t.needs_approval || a.needs_approval;

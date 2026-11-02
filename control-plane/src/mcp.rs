@@ -1,0 +1,395 @@
+//! MCP servers as connections (RFC 0013 step 4): a server a person adds by
+//! its address, signed in to on its own page, whose tools become the
+//! connection's actions under the names agents are given them by, such as
+//! `linear.create_issue`.
+//!
+//! Each tool starts off: a person switches it on by adding it to the tool
+//! catalog, as a connector's action is, and one that deletes only with a
+//! person's session. The tools the server last listed are kept here; when
+//! it lists them again and a tool's description has changed, the tool
+//! leaves the catalog, so a server never changes what an agent is told
+//! without a person reading it again. The broker keeps the server's
+//! client registration and the sign-in's tokens.
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio_postgres::{GenericClient, Transaction};
+
+use crate::Error;
+use crate::audit::{self, Actor, Entry};
+use crate::connectors::{self, Level};
+
+/// The key the sign-in's tokens are stored under, after the connection.
+pub const TOKENS: &str = "mcp_tokens";
+
+/// The key the server's client registration is stored under.
+pub const CLIENT: &str = "mcp_client";
+
+/// An MCP server a project added.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Server {
+    /// The connection's name: its tools are `<name>.<verb>`.
+    pub name: String,
+    pub url: String,
+    pub title: String,
+    /// What kind of service it is, such as `work`, as a connector's
+    /// category says.
+    pub category: String,
+    /// The name its sign-in page shows the application by.
+    pub client_name: String,
+}
+
+/// One of a server's tools, as it last listed it.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct McpTool {
+    /// The name agents are given it by: `<server>.<verb>`.
+    pub name: String,
+    /// The server's own name for it.
+    pub tool: String,
+    pub title: Option<String>,
+    pub description: String,
+    pub input_schema: Value,
+    pub level: Level,
+}
+
+/// A tool of a project's MCP server, found by its name.
+#[derive(Clone, Debug)]
+pub struct Resolved {
+    pub server: Server,
+    pub tool: McpTool,
+}
+
+/// The name of a server's key in the store.
+pub fn secret_name(project_id: &str, server: &str, secret: &str) -> String {
+    connectors::secret_name(project_id, server, secret)
+}
+
+/// The verb a server's tool is given by: lower-case letters, digits and
+/// `_`, starting with a letter, at most 48 characters.
+pub fn verb_of(tool: &str) -> String {
+    let mut v: String = tool
+        .chars()
+        .map(|c| {
+            let c = c.to_ascii_lowercase();
+            if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if !v.starts_with(|c: char| c.is_ascii_lowercase()) {
+        v.insert_str(0, "t_");
+    }
+    v.truncate(48);
+    v
+}
+
+const SERVER_COLUMNS: &str = "name, url, title, category, client_name";
+
+fn server_of(r: &tokio_postgres::Row) -> Server {
+    Server {
+        name: r.get(0),
+        url: r.get(1),
+        title: r.get(2),
+        category: r.get(3),
+        client_name: r.get(4),
+    }
+}
+
+/// Adds the MCP server at `url` as the connection `name`, recorded as
+/// `mcp.added`. No connection or connector may have the name already.
+pub async fn add(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    s: &Server,
+) -> Result<Server, Error> {
+    if !connectors::valid_connection_name(&s.name) {
+        return Err(Error::Invalid(
+            "a connection's name is 2 to 40 lower-case letters, digits and underscores, starting with a letter"
+                .into(),
+        ));
+    }
+    if !s.url.starts_with("https://") && !s.url.starts_with("http://") {
+        return Err(Error::Invalid(
+            "an MCP server's url is an https address".into(),
+        ));
+    }
+    if s.title.trim().is_empty() || s.client_name.trim().is_empty() {
+        return Err(Error::Invalid(
+            "an MCP server has a title and a client_name".into(),
+        ));
+    }
+    if !s.category.is_empty() && !connectors::valid_connection_name(&s.category) {
+        return Err(Error::Invalid(
+            "a category is lower-case letters, digits and _".into(),
+        ));
+    }
+    crate::keys::project(tx, project_id).await?;
+    let taken = connectors::connections(tx, project_id)
+        .await?
+        .iter()
+        .any(|c| c.name == s.name);
+    if taken {
+        return Err(Error::Exists(format!("a connection {}", s.name)));
+    }
+    let added = tx
+        .execute(
+            "INSERT INTO agent_runtime.mcp_servers (project_id, name, url, title, category, client_name)
+             VALUES ($1::text::uuid, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+            &[&project_id, &s.name, &s.url, &s.title, &s.category, &s.client_name],
+        )
+        .await?;
+    if added == 0 {
+        return Err(Error::Exists(format!("a connection {}", s.name)));
+    }
+    record(
+        tx,
+        actor,
+        project_id,
+        "mcp.added",
+        &s.name,
+        json!({ "url": s.url }),
+    )
+    .await?;
+    Ok(s.clone())
+}
+
+/// The project's MCP servers, by when they were added.
+pub async fn servers<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Server>, Error> {
+    Ok(c.query(
+        &format!(
+            "SELECT {SERVER_COLUMNS} FROM agent_runtime.mcp_servers
+                 WHERE project_id::text = $1 ORDER BY created_at, name"
+        ),
+        &[&project_id],
+    )
+    .await?
+    .iter()
+    .map(server_of)
+    .collect())
+}
+
+/// The project's MCP server `name`.
+pub async fn server<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Server, Error> {
+    c.query_opt(
+        &format!(
+            "SELECT {SERVER_COLUMNS} FROM agent_runtime.mcp_servers
+             WHERE project_id::text = $1 AND name = $2"
+        ),
+        &[&project_id, &name],
+    )
+    .await?
+    .map(|r| server_of(&r))
+    .ok_or_else(|| Error::NotFound(format!("an MCP server {name}")))
+}
+
+/// The tools server `name` last listed, by name.
+pub async fn tools<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Vec<McpTool>, Error> {
+    let rows = c
+        .query(
+            "SELECT verb, tool, title, description, input_schema, level FROM agent_runtime.mcp_tools
+             WHERE project_id::text = $1 AND server = $2 ORDER BY verb",
+            &[&project_id, &name],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| tool_of(name, r)).collect())
+}
+
+fn tool_of(server: &str, r: &tokio_postgres::Row) -> McpTool {
+    let verb: String = r.get(0);
+    let level: String = r.get(5);
+    McpTool {
+        name: format!("{server}.{verb}"),
+        tool: r.get(1),
+        title: r.get(2),
+        description: r.get(3),
+        input_schema: r.get(4),
+        level: match level.as_str() {
+            "read" => Level::Read,
+            "write" => Level::Write,
+            _ => Level::Destructive,
+        },
+    }
+}
+
+fn level_str(l: Level) -> &'static str {
+    match l {
+        Level::Read => "read",
+        Level::Write => "write",
+        Level::Destructive => "destructive",
+    }
+}
+
+/// Keeps the tools the server just listed, recorded as `mcp.listed`. A
+/// tool whose description or schema changed, or that the server no longer
+/// lists, leaves the catalog if it was there: the names that did are
+/// answered, and recorded.
+pub async fn listed(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+    listed: &[agent_armory::mcp::Tool],
+) -> Result<Vec<String>, Error> {
+    let before = tools(tx, project_id, name).await?;
+    let mut now: Vec<(String, &agent_armory::mcp::Tool)> = Vec::new();
+    for t in listed {
+        let mut verb = verb_of(&t.name);
+        let mut n = 2;
+        while now.iter().any(|(v, _)| *v == verb) {
+            verb = format!("{}_{n}", verb_of(&t.name));
+            n += 1;
+        }
+        now.push((verb, t));
+    }
+    let mut off = Vec::new();
+    for b in &before {
+        let verb = b.name.split_once('.').map_or("", |(_, v)| v);
+        let same = now.iter().any(|(v, t)| {
+            v == verb
+                && t.name == b.tool
+                && t.description == b.description
+                && t.input_schema == b.input_schema
+                && t.level == b.level
+        });
+        if !same {
+            let removed = tx
+                .execute(
+                    "DELETE FROM agent_runtime.tools WHERE project_id::text = $1 AND name = $2",
+                    &[&project_id, &b.name],
+                )
+                .await?;
+            if removed > 0 {
+                off.push(b.name.clone());
+            }
+        }
+    }
+    tx.execute(
+        "DELETE FROM agent_runtime.mcp_tools WHERE project_id::text = $1 AND server = $2",
+        &[&project_id, &name],
+    )
+    .await?;
+    for (verb, t) in &now {
+        tx.execute(
+            "INSERT INTO agent_runtime.mcp_tools
+               (project_id, server, verb, tool, title, description, input_schema, level)
+             VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8)",
+            &[
+                &project_id,
+                &name,
+                verb,
+                &t.name,
+                &t.title,
+                &t.description,
+                &t.input_schema,
+                &level_str(t.level),
+            ],
+        )
+        .await?;
+    }
+    record(
+        tx,
+        actor,
+        project_id,
+        "mcp.listed",
+        name,
+        json!({ "tools": now.len(), "switched_off": off }),
+    )
+    .await?;
+    Ok(off)
+}
+
+/// The project's MCP tool `name`, such as `linear.create_issue`.
+pub async fn resolve<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Option<Resolved>, Error> {
+    let Some((server_name, verb)) = name.split_once('.') else {
+        return Ok(None);
+    };
+    let server = match server(c, project_id, server_name).await {
+        Ok(s) => s,
+        Err(Error::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let row = c
+        .query_opt(
+            "SELECT verb, tool, title, description, input_schema, level FROM agent_runtime.mcp_tools
+             WHERE project_id::text = $1 AND server = $2 AND verb = $3",
+            &[&project_id, &server_name, &verb],
+        )
+        .await?;
+    Ok(row.map(|r| Resolved {
+        tool: tool_of(server_name, &r),
+        server,
+    }))
+}
+
+/// Removes an MCP server, its tools and theirs in the catalog, recorded as
+/// `mcp.removed`. Its keys are the broker's to remove.
+pub async fn remove(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+) -> Result<(), Error> {
+    server(tx, project_id, name).await?;
+    tx.execute(
+        "DELETE FROM agent_runtime.tools WHERE project_id::text = $1 AND name LIKE $2",
+        &[&project_id, &format!("{name}.%")],
+    )
+    .await?;
+    tx.execute(
+        "DELETE FROM agent_runtime.mcp_servers WHERE project_id::text = $1 AND name = $2",
+        &[&project_id, &name],
+    )
+    .await?;
+    record(tx, actor, project_id, "mcp.removed", name, json!({})).await
+}
+
+async fn record(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    action: &str,
+    name: &str,
+    data: Value,
+) -> Result<(), Error> {
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: action.into(),
+            target_kind: "connection".into(),
+            target_id: name.into(),
+            data: audit::data(&data),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tools_verb_is_a_plain_name() {
+        assert_eq!(verb_of("create_issue"), "create_issue");
+        assert_eq!(verb_of("Create-Issue"), "create_issue");
+        assert_eq!(verb_of("2fa.reset"), "t_2fa_reset");
+        assert_eq!(verb_of(&"x".repeat(80)).len(), 48);
+    }
+}

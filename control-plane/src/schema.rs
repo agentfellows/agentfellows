@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 24;
+pub const SCHEMA_VERSION: i32 = 25;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24,
+    V22, V23, V24, V25,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -684,6 +684,37 @@ ALTER TABLE agent_runtime.provider_profiles
         CHECK (upstream ~ '^[A-Za-z0-9_-]{0,64}$');
 "#;
 
+/// Version 25: MCP servers as connections (RFC 0013 step 4): each server
+/// a project added, by its connection's name, and the tools it last
+/// listed, each under the name agents are given it by. Its sign-in and
+/// client registration are the broker's.
+const V25: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.mcp_servers (
+    project_id  uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    name        text NOT NULL,
+    url         text NOT NULL,
+    title       text NOT NULL,
+    category    text NOT NULL DEFAULT '',
+    client_name text NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, name)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.mcp_tools (
+    project_id   uuid NOT NULL,
+    server       text NOT NULL,
+    verb         text NOT NULL,
+    tool         text NOT NULL,
+    title        text,
+    description  text NOT NULL,
+    input_schema jsonb NOT NULL,
+    level        text NOT NULL CHECK (level IN ('read', 'write', 'destructive')),
+    listed_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, server, verb),
+    FOREIGN KEY (project_id, server) REFERENCES agent_runtime.mcp_servers (project_id, name)
+        ON DELETE CASCADE
+);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -822,7 +853,8 @@ pub fn migration_sql() -> String {
 /// key, use an invite, end a session, update a passkey's counter, add and
 /// change the organisation's records and a member's status, set and
 /// remove compute tiers and budgets, and only add to the audit chain. It
-/// deletes nothing else but a removed connection's rows and tools, and
+/// deletes nothing else but a removed connection's or MCP server's rows
+/// and tools, and
 /// never changes the schema's records. Run it
 /// as the owning role, after [`migrate`].
 pub fn grant_sql(role: &str) -> String {
@@ -872,6 +904,8 @@ pub fn grant_sql(role: &str) -> String {
              ON agent_runtime.tools TO {role};
          GRANT UPDATE (decide_with) ON agent_runtime.tools TO {role};
          GRANT INSERT ON agent_runtime.recovery_codes TO {role};
-         GRANT UPDATE (used_at) ON agent_runtime.recovery_codes TO {role};"
+         GRANT UPDATE (used_at) ON agent_runtime.recovery_codes TO {role};
+         GRANT INSERT, DELETE ON agent_runtime.mcp_servers TO {role};
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.mcp_tools TO {role};"
     )
 }

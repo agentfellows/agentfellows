@@ -90,6 +90,11 @@ pub const OPERATIONS: &[&str] = &[
     "replaceTool",
     "removeTool",
     "signInConnection",
+    "listMcpServers",
+    "addMcpServer",
+    "removeMcpServer",
+    "signInMcpServer",
+    "refreshMcpTools",
     "listSignInApps",
     "setSignInApp",
     "removeSignInApp",
@@ -1421,6 +1426,61 @@ impl Client {
             )
             .await?;
         field(answer, "url")
+    }
+
+    // MCP servers (RFC 0013 step 4): a server added by its address, signed
+    // in to on its own page, its tools off until added to the catalog.
+
+    pub async fn mcp_servers(&self) -> Result<Vec<McpServer>, Error> {
+        field(self.get("/v1/mcp-servers").await?, "servers")
+    }
+
+    /// Adds the MCP server at `url` as the connection `name`. Needs a
+    /// person's passkey session.
+    pub async fn add_mcp_server(&self, server: &NewMcpServer) -> Result<(), Error> {
+        let _: Value = self
+            .with_body(Method::POST, "/v1/mcp-servers", server)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn remove_mcp_server(&self, name: &str) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, &format!("/v1/mcp-servers/{name}")))
+            .await
+    }
+
+    /// Begins signing in to an MCP server: its page, to open in the
+    /// person's browser.
+    pub async fn sign_in_mcp_server(
+        &self,
+        name: &str,
+        return_to: Option<&str>,
+    ) -> Result<String, Error> {
+        let body = match return_to {
+            Some(r) => json!({ "return_to": r }),
+            None => json!({}),
+        };
+        let answer: Value = self
+            .with_body(
+                Method::POST,
+                &format!("/v1/mcp-servers/{name}/sign-in"),
+                &body,
+            )
+            .await?;
+        field(answer, "url")
+    }
+
+    /// Lists an MCP server's tools again: the names that left the catalog
+    /// because they changed or are gone.
+    pub async fn refresh_mcp_tools(&self, name: &str) -> Result<Vec<String>, Error> {
+        let answer: Value = self
+            .with_body(
+                Method::POST,
+                &format!("/v1/mcp-servers/{name}/tools/refresh"),
+                &json!({}),
+            )
+            .await?;
+        field(answer, "switched_off")
     }
 
     /// Each provider people sign in to, and which of its apps the project

@@ -22,8 +22,8 @@ use axum::{Json, Router};
 use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{
-    Checked, Key, Perform, SignInApp, SignInFinish, SignInStart, SignInStarted, SignedIn,
-    StoreStatus,
+    Checked, Key, McpServer, McpSignInStart, Perform, SignInApp, SignInFinish, SignInStart,
+    SignInStarted, SignedIn, StoreStatus,
 };
 use runtime::secrets::SecretStore;
 use runtime::{bluesky, connectors, github, web};
@@ -67,6 +67,8 @@ pub struct Broker {
     sign_ins: Mutex<HashMap<String, Pending>>,
     /// One refresh of a connection's tokens at a time.
     refreshing: tokio::sync::Mutex<()>,
+    /// Reaches MCP servers (RFC 0013 step 4).
+    mcp: agent_armory::mcp::Mcp,
     /// Stand-ins for tests: each OAuth 2 provider's token and revocation
     /// addresses, and each connector's base.
     oauth_at: Option<String>,
@@ -86,7 +88,26 @@ struct Pending {
     client_id: String,
     /// The connection's settings when it began, for what follows sign-in.
     settings: Map<String, Value>,
+    /// For an MCP server: its address and how it is signed in to.
+    mcp: Option<McpPending>,
     began: std::time::Instant,
+}
+
+/// An MCP server's sign-in begun.
+struct McpPending {
+    url: String,
+    oauth: agent_armory::manifest::OAuth2,
+    client_secret: Option<String>,
+}
+
+/// An MCP server's client registration, as the broker keeps it: the
+/// client, and the return address it was registered with.
+#[derive(serde::Serialize, Deserialize)]
+struct McpClient {
+    client_id: String,
+    #[serde(default)]
+    client_secret: Option<String>,
+    redirect: String,
 }
 
 /// How long a person has to approve on the service's page.
@@ -194,6 +215,7 @@ impl Broker {
             armory: agent_armory::Engine::new(agent_armory::Http::new(BROKER_AGENT)),
             sign_ins: Mutex::new(HashMap::new()),
             refreshing: tokio::sync::Mutex::new(()),
+            mcp: agent_armory::mcp::Mcp::new(BROKER_AGENT).expect("an MCP client"),
             oauth_at: None,
             bases: HashMap::new(),
         }
@@ -236,6 +258,13 @@ impl Broker {
         self.bases.insert(connector.to_string(), base.to_string());
         self.armory = agent_armory::Engine::new(agent_armory::Http::new(BROKER_AGENT))
             .reaching_this_machine();
+        self
+    }
+
+    /// The same, reaching MCP servers on this machine over plain HTTP: a
+    /// test's stand-ins.
+    pub fn with_mcp_on_this_machine(mut self) -> Broker {
+        self.mcp = self.mcp.reaching_this_machine();
         self
     }
 
@@ -345,6 +374,7 @@ impl Broker {
                 actor: s.actor.clone(),
                 client_id: app.client_id.clone(),
                 settings: s.settings.clone(),
+                mcp: None,
                 began: std::time::Instant::now(),
             },
         );
@@ -363,6 +393,9 @@ impl Broker {
         }
         .filter(|p| p.began.elapsed().as_secs() < SIGN_IN_MINUTES * 60)
         .ok_or("this sign-in is not one begun here, or took too long: begin it again")?;
+        if let Some(m) = &p.mcp {
+            return self.mcp_sign_in_finish(&p, m, &f.code).await;
+        }
         let e = agent_armory::catalog::find(&p.connector)
             .ok_or_else(|| format!("{} is not a connector", p.connector))?;
         let o = self
@@ -418,7 +451,232 @@ impl Broker {
             return_to: p.return_to,
             connector: p.connector,
             settings,
+            mcp_tools: None,
         })
+    }
+
+    /// Begins a person's sign-in to an MCP server: how is found from the
+    /// server, the application registered with it once for this return
+    /// address, and its approval page answered.
+    pub async fn mcp_sign_in_start(&self, s: &McpSignInStart) -> Result<SignInStarted, String> {
+        let found = self.mcp.discover(&s.url).await?;
+        let name = runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::CLIENT);
+        let kept: Option<McpClient> = match self.coffer.store().read(&name).await {
+            Ok(v) => serde_json::from_str(v.expose()).ok(),
+            Err(_) => None,
+        };
+        let client = match kept.filter(|c| c.redirect == s.redirect) {
+            Some(c) => c,
+            None => {
+                let at = found.registration.as_deref().ok_or(
+                    "the server lets no application register itself: it is not supported yet",
+                )?;
+                let r = self.mcp.register(at, &s.client_name, &s.redirect).await?;
+                let c = McpClient {
+                    client_id: r.client_id,
+                    client_secret: r.client_secret,
+                    redirect: s.redirect.clone(),
+                };
+                let value = serde_json::to_string(&c).map_err(|e| e.to_string())?;
+                self.coffer
+                    .store()
+                    .put(&name, &Secret::new(value))
+                    .await
+                    .map_err(|e| format!("keeping the registration: {e}"))?;
+                c
+            }
+        };
+        let started = agent_armory::oauth::start(
+            &found.oauth,
+            agent_armory::oauth::Client {
+                id: &client.client_id,
+                secret: client.client_secret.as_deref(),
+            },
+            &found.scopes,
+            &s.redirect,
+        )?;
+        let mut pending = self.sign_ins.lock().expect("the sign-ins");
+        pending.retain(|_, p| p.began.elapsed().as_secs() < SIGN_IN_MINUTES * 60);
+        pending.insert(
+            started.state.clone(),
+            Pending {
+                project_id: s.project_id.clone(),
+                connection: s.server.clone(),
+                connector: "mcp".into(),
+                verifier: started.verifier,
+                redirect: s.redirect.clone(),
+                return_to: s.return_to.clone(),
+                actor: s.actor.clone(),
+                client_id: client.client_id,
+                settings: Map::new(),
+                mcp: Some(McpPending {
+                    url: s.url.clone(),
+                    oauth: found.oauth,
+                    client_secret: client.client_secret,
+                }),
+                began: std::time::Instant::now(),
+            },
+        );
+        Ok(SignInStarted {
+            url: started.url.to_string(),
+        })
+    }
+
+    /// Finishes an MCP server's sign-in: the tokens kept, and the tools it
+    /// lists now answered for the server to keep.
+    async fn mcp_sign_in_finish(
+        &self,
+        p: &Pending,
+        m: &McpPending,
+        code: &str,
+    ) -> Result<SignedIn, String> {
+        let tokens = agent_armory::oauth::exchange(
+            self.mcp.http(),
+            &m.oauth,
+            agent_armory::oauth::Client {
+                id: &p.client_id,
+                secret: m.client_secret.as_deref(),
+            },
+            code,
+            &p.verifier,
+            &p.redirect,
+        )
+        .await?;
+        let name = runtime::mcp::secret_name(&p.project_id, &p.connection, runtime::mcp::TOKENS);
+        let value = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
+        self.coffer
+            .store()
+            .put(&name, &Secret::new(value))
+            .await
+            .map_err(|e| format!("keeping the tokens: {e}"))?;
+        let access = Secret::new(tokens.access_token.clone());
+        let tools = self.mcp.tools(&m.url, access.expose()).await;
+        let tools = scrub(tools.map(|t| json!(t)), &access)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|why| format!("signed in, but listing its tools: {why}"))?;
+        Ok(SignedIn {
+            project_id: p.project_id.clone(),
+            connection: p.connection.clone(),
+            secret: runtime::mcp::TOKENS.into(),
+            actor: p.actor.clone(),
+            return_to: p.return_to.clone(),
+            connector: "mcp".into(),
+            settings: Map::new(),
+            mcp_tools: Some(tools),
+        })
+    }
+
+    /// An MCP server's tokens as `kept`, refreshed first when they are
+    /// about to run out, one refresh at a time.
+    async fn mcp_fresh(
+        &self,
+        s: &McpServer,
+        kept: &Secret,
+    ) -> Result<agent_armory::oauth::Tokens, String> {
+        let mut tokens: agent_armory::oauth::Tokens = serde_json::from_str(kept.expose())
+            .map_err(|_| format!("{}'s sign-in is unreadable: sign in again", s.server))?;
+        if !tokens.expiring(60) {
+            return Ok(tokens);
+        }
+        let _one = self.refreshing.lock().await;
+        let name = runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::TOKENS);
+        if let Ok(now) = self.coffer.store().read(&name).await
+            && let Ok(t) = serde_json::from_str::<agent_armory::oauth::Tokens>(now.expose())
+            && !t.expiring(60)
+        {
+            return Ok(t);
+        }
+        let again = || format!("{} needs a person to sign in again", s.server);
+        let found = self.mcp.discover(&s.url).await.map_err(|_| again())?;
+        let client_name = runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::CLIENT);
+        let client: McpClient = self
+            .coffer
+            .store()
+            .read(&client_name)
+            .await
+            .ok()
+            .and_then(|v| serde_json::from_str(v.expose()).ok())
+            .ok_or_else(again)?;
+        tokens = agent_armory::oauth::refresh(
+            self.mcp.http(),
+            &found.oauth,
+            agent_armory::oauth::Client {
+                id: &client.client_id,
+                secret: client.client_secret.as_deref(),
+            },
+            &tokens,
+        )
+        .await
+        .map_err(|why| format!("{} ({why})", again()))?;
+        let value = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
+        self.coffer
+            .store()
+            .put(&name, &Secret::new(value))
+            .await
+            .map_err(|e| format!("keeping the refreshed tokens: {e}"))?;
+        Ok(tokens)
+    }
+
+    /// The tools an MCP server lists now, with the project's sign-in: what
+    /// a person asks for, so no grant.
+    pub async fn mcp_tools(&self, s: &McpServer) -> Result<Vec<agent_armory::mcp::Tool>, String> {
+        let name = runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::TOKENS);
+        let kept = self
+            .coffer
+            .store()
+            .read(&name)
+            .await
+            .map_err(|_| format!("{} is not signed in to", s.server))?;
+        let tokens = self.mcp_fresh(s, &kept).await?;
+        let access = Secret::new(tokens.access_token.clone());
+        let tools = self.mcp.tools(&s.url, access.expose()).await;
+        scrub(tools.map(|t| json!(t)), &access)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+    }
+
+    /// Revokes an MCP server's sign-in where it can, and forgets it and
+    /// the client registration.
+    pub async fn mcp_forget(&self, s: &McpServer) -> Result<(), String> {
+        let tokens = runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::TOKENS);
+        if let Ok(kept) = self.coffer.store().read(&tokens).await
+            && let Ok(t) = serde_json::from_str::<agent_armory::oauth::Tokens>(kept.expose())
+            && let Ok(found) = self.mcp.discover(&s.url).await
+            && let Err(why) = agent_armory::oauth::revoke(self.mcp.http(), &found.oauth, &t).await
+        {
+            eprintln!("fella-broker: revoking {}'s sign-in: {why}", s.server);
+        }
+        for name in [
+            tokens,
+            runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::CLIENT),
+        ] {
+            match self.coffer.store().remove(&name).await {
+                Ok(()) | Err(agent_coffer::Error::NotFound(_)) => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(())
+    }
+
+    /// One of an MCP server's tools, on a grant: the tokens redeemed,
+    /// refreshed when about to run out, the call made with the access
+    /// token, which no answer carries back.
+    async fn perform_mcp(&self, p: &Perform, m: runtime::mcp::Resolved) -> Result<Value, String> {
+        let name = runtime::mcp::secret_name(&p.project_id, &m.server.name, runtime::mcp::TOKENS);
+        let kept = self
+            .redeem(&p.project_id, &p.holder, &p.tool, &name)
+            .await?;
+        let s = McpServer {
+            project_id: p.project_id.clone(),
+            server: m.server.name.clone(),
+            url: m.server.url.clone(),
+        };
+        let tokens = self.mcp_fresh(&s, &kept).await?;
+        let access = Secret::new(tokens.access_token.clone());
+        let answer = self
+            .mcp
+            .call(&m.server.url, access.expose(), &m.tool.tool, &p.arguments)
+            .await;
+        scrub(scrub(answer, &kept), &access)
     }
 
     /// Revokes a connection's tokens at its service and removes them.
@@ -838,11 +1096,24 @@ impl Broker {
                 .await
                 .map_err(|e| e.to_string())?
         };
+        let Some(found) = found else {
+            // One of an MCP server's tools (RFC 0013 step 4).
+            let m = {
+                let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+                runtime::mcp::resolve(&**conn, &p.project_id, &p.tool)
+                    .await
+                    .map_err(|e| e.to_string())?
+            };
+            return match m {
+                Some(m) => self.perform_mcp(p, m).await,
+                None => Err(format!("{} is not a connector action", p.tool)),
+            };
+        };
         let connectors::Resolved {
             connection,
             connector,
             action,
-        } = found.ok_or_else(|| format!("{} is not a connector action", p.tool))?;
+        } = found;
         if let Some(e) = agent_armory::catalog::find(connector.name)
             && e.manifest.connector.kind == agent_armory::manifest::Kind::Http
         {
@@ -1134,6 +1405,9 @@ impl Broker {
             .route("/v1/perform", post(perform))
             .route("/v1/sign-in/start", post(sign_in_start))
             .route("/v1/sign-in/finish", post(sign_in_finish))
+            .route("/v1/mcp/sign-in", post(mcp_sign_in_start))
+            .route("/v1/mcp/tools", post(mcp_tools))
+            .route("/v1/mcp/forget", post(mcp_forget))
             .route(
                 "/v1/sign-out/{project}/{connection}/{connector}",
                 post(sign_out),
@@ -1204,6 +1478,24 @@ async fn sign_in_finish(
     Json(f): Json<SignInFinish>,
 ) -> Json<Result<SignedIn, String>> {
     Json(b.sign_in_finish(&f).await)
+}
+
+async fn mcp_sign_in_start(
+    State(b): Shared,
+    Json(s): Json<McpSignInStart>,
+) -> Json<Result<SignInStarted, String>> {
+    Json(b.mcp_sign_in_start(&s).await)
+}
+
+async fn mcp_tools(
+    State(b): Shared,
+    Json(s): Json<McpServer>,
+) -> Json<Result<Vec<agent_armory::mcp::Tool>, String>> {
+    Json(b.mcp_tools(&s).await)
+}
+
+async fn mcp_forget(State(b): Shared, Json(s): Json<McpServer>) -> Json<Result<(), String>> {
+    Json(b.mcp_forget(&s).await)
 }
 
 async fn sign_out(
