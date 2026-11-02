@@ -2802,6 +2802,8 @@ export interface components {
     Connector: {
       name: string;
       title: string;
+      /** @description What kind of service it is, such as `documents`, `social`, `developer` or `search`, as its manifest says; empty when it says none. */
+      category: string;
       /** @description The hosts the broker reaches for it. */
       hosts: string[];
       actions: {
@@ -3378,6 +3380,8 @@ export interface components {
       /** @description The built-in connector it sets up, such as bluesky. */
       connector: string;
       title: string;
+      /** @description What kind of service it is, such as `documents`, `social`, `developer` or `search`, as its manifest says; empty when it says none. */
+      category: string;
       /** @description The tools its actions are, `<connection>.<verb>`; add one to the catalog by name. */
       tools: string[];
       secrets: {

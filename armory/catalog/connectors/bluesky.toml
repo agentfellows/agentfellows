@@ -5,6 +5,7 @@
 [connector]
 name = "bluesky"
 title = "Bluesky"
+category = "social"
 kind = "native"
 provider = "bluesky"
 secrets = ["bluesky_app_password"]

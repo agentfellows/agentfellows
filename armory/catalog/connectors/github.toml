@@ -5,6 +5,7 @@
 [connector]
 name = "github"
 title = "GitHub"
+category = "developer"
 provider = "github"
 secrets = ["github_token"]
 hosts = ["api.github.com"]

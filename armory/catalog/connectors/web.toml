@@ -5,6 +5,7 @@
 [connector]
 name = "web"
 title = "The web"
+category = "search"
 kind = "native"
 provider = "web"
 # The first of these set is used, a model provider's before Brave's.

@@ -953,6 +953,10 @@ pub struct Proposal {
 pub struct Connector {
     pub name: String,
     pub title: String,
+    /// What kind of service it is, such as `documents`; empty when its
+    /// manifest says none.
+    #[serde(default)]
+    pub category: String,
     pub hosts: Vec<String>,
     pub actions: Vec<ConnectorAction>,
     pub limits: Limits,
@@ -1036,6 +1040,9 @@ pub struct Connection {
     pub name: String,
     pub connector: String,
     pub title: String,
+    /// Its connector's kind of service, such as `documents`.
+    #[serde(default)]
+    pub category: String,
     /// The tools its actions are, named `<connection>.<verb>`.
     pub tools: Vec<String>,
     pub secrets: Vec<SecretState>,

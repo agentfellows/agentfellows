@@ -7,6 +7,7 @@
 [connector]
 name = "google_drive"
 title = "Google Drive"
+category = "documents"
 provider = "google"
 secrets = ["google_tokens"]
 scopes = ["https://www.googleapis.com/auth/drive.file"]
