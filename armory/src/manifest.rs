@@ -31,10 +31,31 @@ pub enum SignIn {
     Bearer,
     /// A native connector's program signs in its own way.
     Native,
+    /// OAuth 2's authorization code, with PKCE and refresh: a person
+    /// approves on the service's own page, and the tokens it returns are
+    /// sent as a bearer token.
+    #[serde(rename = "oauth2")]
+    OAuth2(OAuth2),
     /// The key in a header of the provider's naming.
     ApiKey { header: String },
     /// The key as a query parameter, for services that take nothing else.
     QueryKey { parameter: String },
+}
+
+/// Where a service's OAuth 2 sign-in happens.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct OAuth2 {
+    /// The service's page a person approves on.
+    pub authorize: String,
+    /// Where a code, or a refresh token, is exchanged for tokens.
+    pub token: String,
+    /// Where tokens are revoked when a connection is removed.
+    #[serde(default)]
+    pub revoke: Option<String>,
+    /// Extra parameters on the approval page's address, such as Google's
+    /// `access_type = "offline"` for a refresh token.
+    #[serde(default)]
+    pub extra_authorize: BTreeMap<String, String>,
 }
 
 /// A provider file: one `[provider]` table.
@@ -82,8 +103,14 @@ pub struct Header {
     pub one_key: bool,
     /// The provider it signs in with, by name.
     pub provider: String,
-    /// The keys it takes, by the names they are stored under.
+    /// The keys it takes, by the names they are stored under. An OAuth 2
+    /// connector's first is its tokens, set only by signing in, and its
+    /// second, if any, the registered app's secret.
     pub secrets: Vec<String>,
+    /// The scopes an OAuth 2 connector asks for: the least its actions
+    /// need.
+    #[serde(default)]
+    pub scopes: Vec<String>,
     /// The only hosts a request may go to, unless a person set the base.
     /// A native connector's say where its program goes, in words.
     pub hosts: Vec<String>,
@@ -197,6 +224,10 @@ pub struct Action {
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub method: Method,
+    /// Another base for this action, one of the connector's hosts, for a
+    /// service whose APIs live on more than one host.
+    #[serde(default)]
+    pub base: Option<String>,
     /// Joined to the base; each template in it fills one encoded segment.
     pub path: String,
     #[serde(default)]
@@ -349,8 +380,25 @@ impl Manifest {
             self.check_native(provider, &mut problems);
             return problems;
         }
-        if c.secrets.len() != 1 || c.one_key {
-            problems.push("it takes one key, which its provider sends".into());
+        let oauth = matches!(provider.sign_in, SignIn::OAuth2(_));
+        let keys = if oauth { 1..=2 } else { 1..=1 };
+        if !keys.contains(&c.secrets.len()) || c.one_key {
+            problems.push(if oauth {
+                "it takes its tokens, and the registered app's secret if it has one".into()
+            } else {
+                "it takes one key, which its provider sends".into()
+            });
+        }
+        if oauth {
+            if c.scopes.is_empty() {
+                problems.push("an OAuth 2 connector asks for its scopes".into());
+            }
+            if self.setting("client_id").is_none_or(|s| !s.required) {
+                problems.push(
+                    "an OAuth 2 connector takes the registered app's id: a required setting client_id"
+                        .into(),
+                );
+            }
         }
         match base_host(&c.base) {
             Some(host) if c.hosts.contains(&host) => {}
@@ -430,6 +478,12 @@ impl Manifest {
         };
         if a.input.get("type").and_then(Value::as_str) != Some("object") {
             problems.push(at("its input is an object schema"));
+        }
+        if let Some(base) = &request.base {
+            match base_host(base) {
+                Some(host) if self.connector.hosts.contains(&host) => {}
+                _ => problems.push(at("its own base is an https address on one of its hosts")),
+            }
         }
         if !request.path.starts_with('/') {
             problems.push(at("its path starts with /"));

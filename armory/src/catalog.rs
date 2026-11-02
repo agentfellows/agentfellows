@@ -27,6 +27,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../catalog/providers/github.toml"),
         include_str!("../catalog/connectors/github.toml"),
     ),
+    (
+        include_str!("../catalog/providers/google.toml"),
+        include_str!("../catalog/connectors/google_drive.toml"),
+    ),
 ];
 
 /// Every built-in connector.

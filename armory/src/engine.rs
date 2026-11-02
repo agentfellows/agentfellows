@@ -64,11 +64,24 @@ pub trait Transport: Sync {
 /// Runs actions through `T`.
 pub struct Engine<T> {
     transport: T,
+    /// Any base on this machine over plain HTTP: for tests, whose services
+    /// are stand-ins on 127.0.0.1. Nothing else should.
+    private: bool,
 }
 
 impl<T: Transport> Engine<T> {
     pub fn new(transport: T) -> Engine<T> {
-        Engine { transport }
+        Engine {
+            transport,
+            private: false,
+        }
+    }
+
+    /// The same, reaching services on this machine over plain HTTP, as a
+    /// test's stand-ins are.
+    pub fn reaching_this_machine(mut self) -> Engine<T> {
+        self.private = true;
+        self
     }
 
     /// Does `action` of `m` with `input`, the connection's `settings` and
@@ -95,12 +108,19 @@ impl<T: Transport> Engine<T> {
         };
         input::check(&a.input, input)?;
         let values = setting_values(m, settings)?;
-        let (base, hosts) = base_of(m, &values)?;
+        let (base, hosts) = base_of(m, &values, self.private)?;
         let key = match &provider.sign_in {
-            SignIn::Bearer => Key::Bearer(key),
+            // The access token, which the program holding it keeps fresh.
+            SignIn::Bearer | SignIn::OAuth2(_) => Key::Bearer(key),
             SignIn::ApiKey { header } => Key::Header(header, key),
             SignIn::QueryKey { parameter } => Key::Query(parameter, key),
             SignIn::Native => return Err(format!("{} is native: its program signs in", c.name)),
+        };
+        // An action on another of the service's hosts has its own base.
+        let base = match &request.base {
+            Some(own) => Url::parse(own.trim_end_matches('/'))
+                .map_err(|_| format!("{}.{action}'s base is not an address", c.name))?,
+            None => base,
         };
         let pages = a.paging.as_ref().map_or(1, |p| p.max_pages);
         let mut cursor: Option<Value> = None;
@@ -199,7 +219,11 @@ fn setting_values(
 
 /// The base every path joins, and the hosts a request may reach. A base a
 /// person set may be any host, and plain HTTP only on a private address.
-fn base_of(m: &Manifest, values: &BTreeMap<String, String>) -> Result<(Url, Vec<String>), String> {
+fn base_of(
+    m: &Manifest,
+    values: &BTreeMap<String, String>,
+    this_machine: bool,
+) -> Result<(Url, Vec<String>), String> {
     let c = &m.connector;
     let (text, by_person) = match c.base_setting.as_ref().and_then(|n| values.get(n)) {
         Some(v) => (v.as_str(), true),
@@ -213,7 +237,7 @@ fn base_of(m: &Manifest, values: &BTreeMap<String, String>) -> Result<(Url, Vec<
         .to_string();
     let scheme_fine = match url.scheme() {
         "https" => true,
-        "http" => by_person && private(&host),
+        "http" => (by_person || this_machine) && private(&host),
         _ => false,
     };
     if !scheme_fine {
@@ -222,7 +246,7 @@ fn base_of(m: &Manifest, values: &BTreeMap<String, String>) -> Result<(Url, Vec<
             c.name
         ));
     }
-    if !by_person && !c.hosts.contains(&host) {
+    if !by_person && !this_machine && !c.hosts.contains(&host) {
         return Err(format!("{}: {host} is not one of its hosts", c.name));
     }
     let mut hosts = c.hosts.clone();
@@ -407,9 +431,15 @@ impl Transport for Http {
                 }
                 bytes.extend_from_slice(&chunk);
             }
+            // JSON when it is JSON; a document exported as text is text.
+            let body = match serde_json::from_slice(&bytes) {
+                Ok(json) => json,
+                Err(_) if bytes.is_empty() => Value::Null,
+                Err(_) => Value::String(String::from_utf8_lossy(&bytes).into_owned()),
+            };
             return Ok(Reply {
                 status: status.as_u16(),
-                body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+                body,
             });
         }
         Err("too many redirects".into())

@@ -16,6 +16,12 @@ toml = { version = "0.9", default-features = false, features = ["parse", "serde"
 # puts it on a request.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
+# OAuth's PKCE: a random verifier, its SHA-256 challenge, base64url.
+# Cryptography is never written by hand.
+sha2 = "0.10"
+getrandom = "0.3"
+base64 = "0.22"
+
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 axum = "0.8"

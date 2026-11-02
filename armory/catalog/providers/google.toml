@@ -1,0 +1,11 @@
+# Google: OAuth 2 with PKCE. access_type=offline and prompt=consent make
+# Google send a refresh token, so a connection keeps working after its
+# first hour.
+[provider]
+name = "google"
+title = "Google"
+kind = "oauth2"
+authorize = "https://accounts.google.com/o/oauth2/v2/auth"
+token = "https://oauth2.googleapis.com/token"
+revoke = "https://oauth2.googleapis.com/revoke"
+extra_authorize = { access_type = "offline", prompt = "consent" }

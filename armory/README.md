@@ -6,7 +6,7 @@ An agent that may act on GitHub, Linear or Notion should never hold their keys, 
 
 | Part | What it is |
 |---|---|
-| A **provider** | how a service is signed in to: a bearer token, a key in a header, or a key in the query |
+| A **provider** | how a service is signed in to: a bearer token, a key in a header or the query, or OAuth 2 with PKCE, whose tokens the program linking this keeps and refreshes |
 | A **connector** | its hosts, its settings, and each action: words for people and for the model, a level (read, write, destructive), the input's schema, the request, paging and the answer kept |
 | The **engine** | fills the request from the input and settings, sends it, follows the cursor, cuts the answer |
 | **Recordings** | each manifest's tests: the request the engine must make and the answer to give it, run with no network |
@@ -48,7 +48,7 @@ assert_eq!(answer, json!({ "id": 901 }));
 
 ## Status
 
-Early development, not ready for use. Built: the format, the checker, the engine, recordings, and GitHub. Next: levels and a policy per action, OAuth providers, MCP servers as connectors, and importing an OpenAPI description ([RFC 0013](../control-plane/docs/rfcs/0013-connectors-as-data.md)).
+Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), and in the catalogue the web, Bluesky, GitHub and Google Drive. Next: MCP servers as connectors, and importing an OpenAPI description ([RFC 0013](../control-plane/docs/rfcs/0013-connectors-as-data.md)).
 
 ## Testing
 
