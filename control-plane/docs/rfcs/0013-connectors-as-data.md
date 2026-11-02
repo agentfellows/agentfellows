@@ -172,6 +172,10 @@ A server may also be a local program the broker starts, as it starts a model pro
 
 A manifest with `kind = "native"` names a Rust adapter compiled into the broker. It keeps everything else: provider, level, policy, limits, words. Today's `web` (search relayed through a model provider), `bluesky` (its sessions and rich text) and the model providers stay native. `github` moves to the HTTP engine as the proof that the engine is enough.
 
+### Guardrails in the manifest
+
+A service's own permission is often wider than what an application means to allow: Google has no permission for one folder. A manifest narrows it with data the broker enforces, as agents never hold the token. An action's `needs` names settings it refuses to run without; each of its `check`s is a GET the engine makes first, refusing unless the answer holds what the check names, such as a document's `parents` including `{{setting.folder}}`. A check that cannot be made refuses too. A setting marked `guards` keeps actions to a place, so only a person's session may change it. A connector's `after_sign_in` makes what its guardrails name, such as Google Drive's folder, with the access just granted, keeping the answer as that setting while it is not set. Google Drive keeps every action to one folder this way; the same fields keep Slack to its channels or Notion under one page.
+
 ### Level and policy
 
 A level is what an action can do; a policy is what the project lets it do. Each action has a default policy from its level, which a person may change per connection and, more strictly, per agent:

@@ -7565,7 +7565,7 @@ async fn fake_google(
     use base64::Engine as _;
     use sha2::Digest as _;
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let (s1, s2, s3) = (seen.clone(), seen.clone(), seen.clone());
+    let (s1, s2, s3, s4) = (seen.clone(), seen.clone(), seen.clone(), seen.clone());
     let app = axum::Router::new()
         .route(
             "/token",
@@ -7605,12 +7605,23 @@ async fn fake_google(
         )
         .route(
             "/drive/v3/files",
-            axum::routing::get(move |headers: HeaderMap| {
-                let seen = s3.clone();
+            axum::routing::get(
+                move |headers: HeaderMap,
+                      axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>| {
+                    let seen = s3.clone();
+                    async move {
+                        let bearer = headers.get("authorization").unwrap().to_str().unwrap().to_string();
+                        seen.lock().unwrap().push(format!("files {bearer} {}", q["q"]));
+                        axum::Json(json!({ "files": [{ "id": "d1", "name": "Launch notes" }] }))
+                    }
+                },
+            )
+            .post(move |headers: HeaderMap, axum::Json(made): axum::Json<Value>| {
+                let seen = s4.clone();
                 async move {
                     let bearer = headers.get("authorization").unwrap().to_str().unwrap().to_string();
-                    seen.lock().unwrap().push(format!("files {bearer}"));
-                    axum::Json(json!({ "files": [{ "id": "d1", "name": "Launch notes" }] }))
+                    seen.lock().unwrap().push(format!("make {bearer} {}", made["name"].as_str().unwrap()));
+                    axum::Json(json!({ "id": "fold-1" }))
                 }
             }),
         );
@@ -7797,6 +7808,37 @@ async fn a_person_signs_in_to_google_drive() {
         json!({ "name": "google_tokens", "set": true })
     );
 
+    // Signing in made the folder its actions are kept to. Only a person
+    // may move it; the application may change what is anyone's.
+    let folder = drive["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["name"] == "folder")
+        .unwrap()
+        .clone();
+    assert_eq!(folder["value"], "fold-1", "{drive}");
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/google_drive/settings",
+        key,
+        Some(json!({ "folder": "fold-2" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "the folder is a person's to move"
+    );
+    let (status, why) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/google_drive/settings",
+        key,
+        Some(json!({ "folder": "fold-1", "folder_name": "Desk" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+
     // An application's call: the first token has run out, so the broker
     // refreshes it first; the second call uses the new one as it is.
     let (status, _) = send(
@@ -7832,9 +7874,10 @@ async fn a_person_signs_in_to_google_drive() {
         *seen.lock().unwrap(),
         [
             "token authorization_code",
+            "make Bearer at-1 Agents",
             "token refresh_token",
-            "files Bearer at-2",
-            "files Bearer at-2",
+            "files Bearer at-2 'fold-1' in parents and trashed = false",
+            "files Bearer at-2 'fold-1' in parents and trashed = false",
             "revoke rt-1",
         ]
     );

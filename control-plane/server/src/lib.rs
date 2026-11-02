@@ -2675,16 +2675,30 @@ async fn set_connector_settings(
 ) -> Answer {
     caller.needs("connectors:write")?;
     let (k, c) = named_connection(&api, caller.project_id(), &matched, &name).await?;
-    // A setting that says where the key is sent is a person's to set.
+    // A setting that says where the key is sent, or keeps actions to a
+    // place, is a person's to change. Settings are replaced as a whole, so
+    // one sent as it is stays anyone's with the scope.
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let now = runtime::connectors::settings_of(&**conn, caller.project_id(), &k.name, &c).await?;
     if c.settings
         .iter()
-        .any(|s| s.sends_key && settings.contains_key(s.name))
+        .filter(|s| s.sends_key || s.guards)
+        .any(|s| {
+            let value = |m: &serde_json::Map<String, Value>| {
+                m.get(s.name)
+                    .and_then(Value::as_str)
+                    .or(s.default)
+                    .map(String::from)
+            };
+            value(&settings) != value(&now)
+        })
     {
         caller
-            .passkey_person("set where a connection's key is sent")
+            .passkey_person(
+                "change where a connection's key is sent, or the place its actions are kept to",
+            )
             .map(|(p, _)| p)?;
     }
-    let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let set = runtime::connectors::set_settings(
         &tx,
@@ -3024,6 +3038,24 @@ async fn oauth_callback(State(api): State<Api>, Query(c): Query<Callback>) -> Re
     let recorded = async {
         let mut conn = api.pool.get().await?;
         let tx = conn.transaction().await?;
+        // What the sign-in made, such as the folder its actions are kept
+        // to, kept with the connection's other settings.
+        if !done.settings.is_empty() {
+            let c = runtime::connectors::find(&done.connector)?;
+            let mut all =
+                runtime::connectors::settings_of(&*tx, &done.project_id, &done.connection, &c)
+                    .await?;
+            all.extend(done.settings.clone());
+            runtime::connectors::set_settings(
+                &tx,
+                &done.actor,
+                &done.project_id,
+                &done.connection,
+                &c,
+                &all,
+            )
+            .await?;
+        }
         audit::append(
             &tx,
             &done.project_id,

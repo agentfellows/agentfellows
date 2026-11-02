@@ -84,6 +84,8 @@ struct Pending {
     return_to: Option<String>,
     actor: Actor,
     client_id: String,
+    /// The connection's settings when it began, for what follows sign-in.
+    settings: Map<String, Value>,
     began: std::time::Instant,
 }
 
@@ -342,6 +344,7 @@ impl Broker {
                 return_to: s.return_to.clone(),
                 actor: s.actor.clone(),
                 client_id: app.client_id.clone(),
+                settings: s.settings.clone(),
                 began: std::time::Instant::now(),
             },
         );
@@ -392,12 +395,29 @@ impl Broker {
             .put(&stored, &Secret::new(value))
             .await
             .map_err(|e| format!("keeping the tokens: {e}"))?;
+        // What the connector makes once signed in, such as its folder.
+        let m = self.manifest_of(e);
+        let access = Secret::new(tokens.access_token.clone());
+        let made = self
+            .armory
+            .after_sign_in(&m, &e.provider, &p.settings, access.expose())
+            .await;
+        let made = scrub(made.map(|m| json!(m)), &access)
+            .map_err(|why| format!("signed in, but {why}"))?;
+        let mut settings = Map::new();
+        if let Some([Value::String(name), Value::String(value)]) =
+            made.as_array().map(Vec::as_slice)
+        {
+            settings.insert(name.clone(), Value::String(value.clone()));
+        }
         Ok(SignedIn {
             project_id: p.project_id,
             connection: p.connection,
             secret: name.clone(),
             actor: p.actor,
             return_to: p.return_to,
+            connector: p.connector,
+            settings,
         })
     }
 

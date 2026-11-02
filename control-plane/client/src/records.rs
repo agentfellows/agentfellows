@@ -973,6 +973,10 @@ pub struct ConnectorSetting {
     /// It says where the key is sent, so only a person may set it.
     #[serde(default)]
     pub sends_key: bool,
+    /// It keeps actions to a place, such as Google Drive's folder, so
+    /// only a person may change it.
+    #[serde(default)]
+    pub guards: bool,
     pub value: Option<String>,
 }
 
