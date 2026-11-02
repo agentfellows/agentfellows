@@ -193,6 +193,8 @@ async fn every_operation_in_the_description_answers() {
                     .replace("{name}", "web")
                     .replace("{secret}", "brave_search_api_key")
                     .replace("{record}", "1")
+                    .replace("{provider}", "google")
+                    .replace("{source}", "own")
             );
             let req = match method.as_str() {
                 "get" => http().get(&url),
@@ -208,7 +210,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 141);
+    assert_eq!(operations, 144);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -7576,7 +7578,7 @@ async fn fake_google(
                         "authorization_code" => {
                             let made = base64::engine::general_purpose::URL_SAFE_NO_PAD
                                 .encode(sha2::Sha256::digest(f["code_verifier"].as_bytes()));
-                            if f["code"] != "c1" || f["client_id"] != "app-1" || made != *challenge.lock().unwrap() {
+                            if f["code"] != "c1" || f["client_id"] != "app-1" || f["client_secret"] != "s-1" || made != *challenge.lock().unwrap() {
                                 return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "invalid_grant" })));
                             }
                             json!({ "access_token": "at-1", "refresh_token": "rt-1", "expires_in": 1,
@@ -7644,15 +7646,76 @@ async fn a_person_signs_in_to_google_drive() {
         }
     };
 
-    // The registered app's id, then a sign-in: never a token given by hand.
+    // The application gives its Google app with its key, at every start:
+    // recorded once. A project's own app is a person's, and wins.
+    for _ in 0..2 {
+        let (status, why) = send(
+            reqwest::Method::PUT,
+            "/v1/sign-in-apps/google/application",
+            key,
+            Some(json!({ "client_id": "app-1", "client_secret": "s-1" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{why}");
+    }
+    let (_, apps) = send(reqwest::Method::GET, "/v1/sign-in-apps", key, None).await;
+    assert_eq!(
+        apps["apps"][0],
+        json!({ "provider": "google", "title": "Google", "connectors": ["google_drive"],
+                "own": false, "application": true, "using": "application" })
+    );
     let (status, _) = send(
         reqwest::Method::PUT,
-        "/v1/connections/google_drive/settings",
-        &session,
-        Some(json!({ "client_id": "app-1" })),
+        "/v1/sign-in-apps/google/own",
+        key,
+        Some(json!({ "client_id": "app-2" })),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "the project's own is a person's"
+    );
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/sign-in-apps/github/application",
+        key,
+        Some(json!({ "client_id": "app-3" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "GitHub takes a key");
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/sign-in-apps/google/own",
+        &session,
+        Some(json!({ "client_id": "app-2" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, started) = send(
+        reqwest::Method::POST,
+        "/v1/connections/google_drive/sign-in",
+        &session,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert!(
+        started["url"].as_str().unwrap().contains("client_id=app-2"),
+        "{started}"
+    );
+    let (status, _) = send(
+        reqwest::Method::DELETE,
+        "/v1/sign-in-apps/google/own",
+        &session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, apps) = send(reqwest::Method::GET, "/v1/sign-in-apps", key, None).await;
+    assert_eq!(apps["apps"][0]["using"], "application");
+
+    // Then a sign-in: never a token given by hand.
     let (status, why) = send(
         reqwest::Method::PUT,
         "/v1/connections/google_drive/secrets/google_tokens",
@@ -7778,7 +7841,9 @@ async fn a_person_signs_in_to_google_drive() {
     let (_, audit) = send(reqwest::Method::GET, "/v1/audit?limit=300", key, None).await;
     let audit = audit.to_string();
     assert!(audit.contains("signed_in"), "the sign-in is recorded");
-    for token in ["at-1", "at-2", "rt-1"] {
+    let sets = audit.matches("sign_in_app.set").count();
+    assert_eq!(sets, 2, "the application's once, the project's own once");
+    for token in ["at-1", "at-2", "rt-1", "s-1"] {
         assert!(!audit.contains(token), "{token} in the audit chain");
     }
 }

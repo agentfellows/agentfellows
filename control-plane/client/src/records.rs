@@ -1066,6 +1066,53 @@ pub struct Connections {
     pub store: Store,
 }
 
+/// Whose registered app a provider's sign-in uses: the project's own,
+/// set by a person, or the application's, given with its key.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AppSource {
+    Own,
+    Application,
+}
+
+impl AppSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AppSource::Own => "own",
+            AppSource::Application => "application",
+        }
+    }
+}
+
+/// An app registered with a provider that people sign in to.
+#[derive(Clone, Serialize, PartialEq)]
+pub struct SignInApp {
+    pub client_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+}
+
+impl std::fmt::Debug for SignInApp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignInApp")
+            .field("client_id", &self.client_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A provider people sign in to, its connectors, and which of its apps
+/// the project has.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct SignInApps {
+    pub provider: String,
+    pub title: String,
+    pub connectors: Vec<String>,
+    pub own: bool,
+    pub application: bool,
+    /// The one a sign-in uses: the project's own when it has one.
+    pub using: Option<AppSource>,
+}
+
 /// What came of trying a key against its service.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Checked {

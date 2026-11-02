@@ -184,6 +184,11 @@ pub fn router(api: Api) -> Router {
         // answer to a sign-in a person began.
         .route("/v1/oauth/callback", get(oauth_callback))
         .route("/v1/connections/{name}/sign-in", post(sign_in))
+        .route("/v1/sign-in-apps", get(list_sign_in_apps))
+        .route(
+            "/v1/sign-in-apps/{provider}/{source}",
+            put(set_sign_in_app).delete(remove_sign_in_app),
+        )
         .route("/v1/metrics", get(metrics))
         .route("/v1/project", get(project))
         .route("/v1/keys", get(list_keys).post(create_key))
@@ -2758,6 +2763,153 @@ fn signs_in(connector: &str) -> bool {
             agent_armory::manifest::SignIn::OAuth2(_)
         )
     })
+}
+
+// Sign-in apps (RFC 0013): the app registered with each provider that
+// people sign in to. The application built on this server gives its own,
+// shipped with it; a project may set its own instead, which wins. Both are
+// kept by the broker; no answer holds a secret.
+
+/// Each provider people sign in to, its connectors, and which apps the
+/// project has for it.
+async fn list_sign_in_apps(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("connectors:read")?;
+    let status = api.broker.status().await;
+    let names = status.as_ref().map(|s| s.names.clone()).unwrap_or_default();
+    let has = |provider: &str, source| {
+        let name = runtime::connectors::sign_in_app_name(caller.project_id(), provider, source);
+        names.contains(&name)
+    };
+    let apps: Vec<Value> = agent_armory::catalog::signing_in()
+        .into_iter()
+        .map(|p| {
+            let connectors: Vec<&str> = agent_armory::catalog::all()
+                .iter()
+                .filter(|e| e.provider.name == p.name)
+                .map(|e| e.manifest.connector.name.as_str())
+                .collect();
+            let own = has(&p.name, runtime::connectors::AppSource::Own);
+            let application = has(&p.name, runtime::connectors::AppSource::Application);
+            let using = runtime::connectors::AppSource::ALL
+                .into_iter()
+                .find(|s| has(&p.name, *s))
+                .map(|s| s.as_str());
+            json!({ "provider": p.name, "title": p.title, "connectors": connectors,
+                    "own": own, "application": application, "using": using })
+        })
+        .collect();
+    Ok(Json(json!({ "apps": apps, "store": store_state(&status) })).into_response())
+}
+
+/// The provider and source a sign-in app's path names, and who may change
+/// it: the project's own app is a passkey's person's alone; the
+/// application's is given with its key, or by a person.
+fn sign_in_app_path<'a>(
+    caller: &Caller,
+    provider: &'a str,
+    source: &str,
+) -> Result<(&'a str, runtime::connectors::AppSource), ApiError> {
+    if agent_armory::catalog::signing_in()
+        .iter()
+        .all(|p| p.name != provider)
+    {
+        return Err(
+            Error::NotFound(format!("no provider {provider} that people sign in to")).into(),
+        );
+    }
+    let source = runtime::connectors::AppSource::parse(source)
+        .ok_or_else(|| Error::NotFound(format!("no sign-in app {source}: own or application")))?;
+    match source {
+        runtime::connectors::AppSource::Own => {
+            caller.passkey_person("set the project's own sign-in app")?;
+        }
+        runtime::connectors::AppSource::Application => {
+            caller.needs("connectors:write")?;
+            caller.not_device("set the application's sign-in app")?;
+        }
+    }
+    Ok((provider, source))
+}
+
+/// Records a change to a sign-in app, without its secret.
+async fn record_sign_in_app(
+    api: &Api,
+    caller: &Caller,
+    action: &str,
+    provider: &str,
+    source: runtime::connectors::AppSource,
+) -> Result<(), Error> {
+    let mut conn = api.pool.get().await?;
+    let tx = conn.transaction().await?;
+    audit::append(
+        &tx,
+        caller.project_id(),
+        audit::Entry {
+            actor: caller.actor(),
+            action: action.into(),
+            target_kind: "sign_in_app".into(),
+            target_id: provider.into(),
+            data: audit::data(&json!({ "source": source.as_str() })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Sets a provider's sign-in app; recorded only when it changes, so an
+/// application may give its own at every start.
+async fn set_sign_in_app(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((provider, source)): Path<(String, String)>,
+    Json(app): Json<runtime::broker::SignInApp>,
+) -> Answer {
+    let (provider, source) = sign_in_app_path(&caller, &provider, &source)?;
+    let id = app.client_id.trim();
+    if id.is_empty() || id.len() > 512 || id.chars().any(char::is_whitespace) {
+        return Err(
+            Error::Invalid("client_id is the registered app's id, without spaces".into()).into(),
+        );
+    }
+    let app = runtime::broker::SignInApp {
+        client_id: id.to_string(),
+        client_secret: app
+            .client_secret
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+    };
+    let value = serde_json::to_string(&app).map_err(|e| Error::Invalid(e.to_string()))?;
+    let name = runtime::connectors::sign_in_app_name(caller.project_id(), provider, source);
+    let changed = api
+        .broker
+        .replace(&name, &agent_coffer::Secret::new(value))
+        .await
+        .map_err(broker_error)?;
+    if changed {
+        record_sign_in_app(&api, &caller, "sign_in_app.set", provider, source).await?;
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Removes a provider's sign-in app. Connections signed in with it ask a
+/// person to sign in again once their tokens need refreshing.
+async fn remove_sign_in_app(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((provider, source)): Path<(String, String)>,
+) -> Answer {
+    let (provider, source) = sign_in_app_path(&caller, &provider, &source)?;
+    let name = runtime::connectors::sign_in_app_name(caller.project_id(), provider, source);
+    let names = api.broker.status().await.map_err(broker_error)?.names;
+    if !names.contains(&name) {
+        return Err(
+            Error::NotFound(format!("no {} sign-in app for {provider}", source.as_str())).into(),
+        );
+    }
+    api.broker.remove(&name).await.map_err(broker_error)?;
+    record_sign_in_app(&api, &caller, "sign_in_app.removed", provider, source).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[derive(Deserialize, Default)]

@@ -90,6 +90,9 @@ pub const OPERATIONS: &[&str] = &[
     "replaceTool",
     "removeTool",
     "signInConnection",
+    "listSignInApps",
+    "setSignInApp",
+    "removeSignInApp",
     "listProfiles",
     "createProfile",
     "changeProfile",
@@ -1398,8 +1401,6 @@ impl Client {
     // Connections (RFC 0009): a connector set up under a name. Adding and
     // removing one, and giving it keys, are a person's, with their session.
 
-    /// The project's connections: one for each connector, named as it,
-    /// then the ones added.
     /// Begins signing a connection in to its service with OAuth 2: the
     /// service's page to open in the person's browser. Needs a person's
     /// passkey session; `return_to` is an address on this machine.
@@ -1422,6 +1423,33 @@ impl Client {
         field(answer, "url")
     }
 
+    /// Each provider people sign in to, and which of its apps the project
+    /// has: its own, the application's, and the one a sign-in uses.
+    pub async fn sign_in_apps(&self) -> Result<Vec<SignInApps>, Error> {
+        field(self.get("/v1/sign-in-apps").await?, "apps")
+    }
+
+    /// Sets a provider's sign-in app. The application's is given with its
+    /// key, at every start if it likes (recorded only when it changes);
+    /// the project's own needs a person's passkey session, and wins.
+    pub async fn set_sign_in_app(
+        &self,
+        provider: &str,
+        source: AppSource,
+        app: &SignInApp,
+    ) -> Result<(), Error> {
+        let path = format!("/v1/sign-in-apps/{provider}/{}", source.as_str());
+        self.send_empty(self.request(Method::PUT, &path).json(app))
+            .await
+    }
+
+    pub async fn remove_sign_in_app(&self, provider: &str, source: AppSource) -> Result<(), Error> {
+        let path = format!("/v1/sign-in-apps/{provider}/{}", source.as_str());
+        self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// The project's connections: one for each connector, named as it,
+    /// then the ones added.
     pub async fn connections(&self) -> Result<Connections, Error> {
         self.get("/v1/connections").await
     }

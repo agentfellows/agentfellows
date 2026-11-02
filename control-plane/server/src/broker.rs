@@ -22,7 +22,8 @@ use axum::{Json, Router};
 use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{
-    Checked, Key, Perform, SignInFinish, SignInStart, SignInStarted, SignedIn, StoreStatus,
+    Checked, Key, Perform, SignInApp, SignInFinish, SignInStart, SignInStarted, SignedIn,
+    StoreStatus,
 };
 use runtime::secrets::SecretStore;
 use runtime::{bluesky, connectors, github, web};
@@ -264,18 +265,53 @@ impl Broker {
         m
     }
 
-    /// The registered app's secret for a connection, when it has one: the
-    /// manifest's second key.
-    async fn client_secret(
+    /// A provider's sign-in app in a project, from `source`.
+    async fn app_from(
         &self,
         project_id: &str,
-        connection: &str,
-        m: &agent_armory::Manifest,
-    ) -> Option<Secret> {
-        let name = m.connector.secrets.get(1)?;
-        let stored =
-            connectors::stored_secret_name(project_id, connection, &m.connector.name, name);
-        self.coffer.store().read(&stored).await.ok()
+        provider: &str,
+        source: connectors::AppSource,
+    ) -> Option<SignInApp> {
+        let name = connectors::sign_in_app_name(project_id, provider, source);
+        let kept = self.coffer.store().read(&name).await.ok()?;
+        match serde_json::from_str(kept.expose()) {
+            Ok(app) => Some(app),
+            Err(_) => {
+                eprintln!("fella-broker: {name} is not a sign-in app");
+                None
+            }
+        }
+    }
+
+    /// The app a provider's sign-in uses in a project: its own, else the
+    /// application's.
+    async fn sign_in_app(&self, project_id: &str, provider: &str) -> Result<SignInApp, String> {
+        for source in connectors::AppSource::ALL {
+            if let Some(app) = self.app_from(project_id, provider, source).await {
+                return Ok(app);
+            }
+        }
+        Err(format!(
+            "no app to sign in to {provider} with: a person sets the project's own, or the application gives its own"
+        ))
+    }
+
+    /// The project's app whose id is `client_id`: tokens are exchanged
+    /// and refreshed only by the app they were issued to.
+    async fn app_with_id(
+        &self,
+        project_id: &str,
+        provider: &str,
+        client_id: &str,
+    ) -> Option<SignInApp> {
+        for source in connectors::AppSource::ALL {
+            if let Some(app) = self.app_from(project_id, provider, source).await
+                && app.client_id == client_id
+            {
+                return Some(app);
+            }
+        }
+        None
     }
 
     /// Begins a person's sign-in: the service's page, with a challenge
@@ -286,21 +322,10 @@ impl Broker {
         let o = self
             .oauth_of(&e.provider)
             .ok_or_else(|| format!("{} is not signed in to; it takes a key", s.connector))?;
-        let client_id = s
-            .settings
-            .get("client_id")
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-            .ok_or(
-                "the registered app's id is not set: set client_id in the connection's settings",
-            )?
-            .to_string();
-        let secret = self
-            .client_secret(&s.project_id, &s.connection, &e.manifest)
-            .await;
+        let app = self.sign_in_app(&s.project_id, &e.provider.name).await?;
         let client = agent_armory::oauth::Client {
-            id: &client_id,
-            secret: secret.as_ref().map(Secret::expose),
+            id: &app.client_id,
+            secret: app.client_secret.as_deref(),
         };
         let started =
             agent_armory::oauth::start(&o, client, &e.manifest.connector.scopes, &s.redirect)?;
@@ -316,7 +341,7 @@ impl Broker {
                 redirect: s.redirect.clone(),
                 return_to: s.return_to.clone(),
                 actor: s.actor.clone(),
-                client_id,
+                client_id: app.client_id.clone(),
                 began: std::time::Instant::now(),
             },
         );
@@ -340,12 +365,14 @@ impl Broker {
         let o = self
             .oauth_of(&e.provider)
             .ok_or("not an OAuth 2 connector")?;
-        let secret = self
-            .client_secret(&p.project_id, &p.connection, &e.manifest)
-            .await;
+        // The app it began with, which a person may have changed since.
+        let app = self
+            .app_with_id(&p.project_id, &e.provider.name, &p.client_id)
+            .await
+            .ok_or("the app this sign-in began with is gone: begin it again")?;
         let client = agent_armory::oauth::Client {
-            id: &p.client_id,
-            secret: secret.as_ref().map(Secret::expose),
+            id: &app.client_id,
+            secret: app.client_secret.as_deref(),
         };
         let tokens = agent_armory::oauth::exchange(
             &self.http,
@@ -437,16 +464,18 @@ impl Broker {
                 tokens = t;
             }
             if tokens.expiring(60) {
-                let client_id = p
-                    .settings
-                    .get("client_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let secret = self.client_secret(&p.project_id, connection, &m).await;
+                let app = match &tokens.client_id {
+                    Some(id) => self.app_with_id(&p.project_id, &e.provider.name, id).await,
+                    None => self.sign_in_app(&p.project_id, &e.provider.name).await.ok(),
+                }
+                .ok_or_else(|| {
+                    format!(
+                        "{connection} needs a person to sign in again: the app it signed in with is gone"
+                    )
+                })?;
                 let client = agent_armory::oauth::Client {
-                    id: &client_id,
-                    secret: secret.as_ref().map(Secret::expose),
+                    id: &app.client_id,
+                    secret: app.client_secret.as_deref(),
                 };
                 tokens = agent_armory::oauth::refresh(&self.http, o, client, &tokens)
                     .await
@@ -1080,6 +1109,7 @@ impl Broker {
         Router::new()
             .route("/v1/store", get(store_status))
             .route("/v1/store/{name}", put(store_put).delete(store_remove))
+            .route("/v1/store/{name}/replace", put(store_replace))
             .route("/v1/check/{project}/{connector}", post(check_connector))
             .route("/v1/perform", post(perform))
             .route("/v1/sign-in/start", post(sign_in_start))
@@ -1174,6 +1204,29 @@ async fn store_put(
             .store()
             .put(&name, &value)
             .await
+            .map_err(|e| e.to_string()),
+    )
+}
+
+/// Puts a key, answering whether it was not already there as it is, so
+/// what gives the same key at every start records only a change.
+async fn store_replace(
+    State(b): Shared,
+    UrlPath(name): UrlPath<String>,
+    Json(key): Json<Key>,
+) -> Json<Result<bool, String>> {
+    let store = b.coffer.store();
+    if let Ok(kept) = store.read(&name).await
+        && kept.expose() == key.value
+    {
+        return Json(Ok(false));
+    }
+    let value = Secret::new(key.value);
+    Json(
+        store
+            .put(&name, &value)
+            .await
+            .map(|()| true)
             .map_err(|e| e.to_string()),
     )
 }
