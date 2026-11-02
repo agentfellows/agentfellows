@@ -7,7 +7,7 @@ An agent that may act on GitHub, Linear or Notion should never hold their keys, 
 | Part | What it is |
 |---|---|
 | A **provider** | how a service is signed in to: a bearer token, a key in a header or the query, or OAuth 2 with PKCE, whose tokens the program linking this keeps and refreshes |
-| A **connector** | its hosts, its settings, and each action: words for people and for the model, a level (read, write, destructive), the input's schema, the request, paging and the answer kept |
+| A **connector** | its hosts, its settings, and each action: words for people and for the model, a level (read, write, destructive), the input's schema, the request, paging and the answer kept; the settings an action `needs`, and its `check`s, guardrails passed before its request; and what it makes `after_sign_in`, such as a folder |
 | The **engine** | fills the request from the input and settings, sends it, follows the cursor, cuts the answer |
 | **Recordings** | each manifest's tests: the request the engine must make and the answer to give it, run with no network |
 | The **catalogue** | the built-in providers and connectors in [`catalog/`](catalog/), compiled in |
@@ -19,6 +19,7 @@ An agent that may act on GitHub, Linear or Notion should never hold their keys, 
 - A value filled into a path as more than one segment: `a/b` is sent as `a%2Fb`.
 - A redirect to a host the manifest does not list.
 - An answer larger than the action's limit.
+- An action missing a setting it `needs`, or failing one of its checks: the engine first asks the service (a GET) and finds the value the check names, such as a document's folders including the connection's folder. A check that cannot be made refuses too.
 - Templates that compute: they fill values, take a default, or look a value up in a table the manifest writes out. Nothing else.
 
 ## Use

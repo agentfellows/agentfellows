@@ -127,6 +127,40 @@ pub struct Header {
     #[serde(default)]
     pub errors: Errors,
     pub limits: Limits,
+    /// What the engine does once a person has signed in, for an OAuth 2
+    /// connector: such as making the folder its actions are kept to.
+    #[serde(default)]
+    pub after_sign_in: Option<AfterSignIn>,
+}
+
+/// A request made once a person signs in, while the setting it fills is
+/// not set yet, its answer kept as that setting: a place of the
+/// connection's own at the service, made with the access just granted.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AfterSignIn {
+    pub setting: String,
+    pub request: Request,
+    /// A JSON pointer to the value kept, in the answer.
+    pub from: String,
+}
+
+/// A guardrail an action passes before its request is sent. The engine
+/// asks the service (a GET, with the same rules as any request) and finds
+/// what the check names in the answer, such as a file's folders including
+/// the connection's folder; otherwise the action is refused. A check that
+/// cannot be made refuses too.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Check {
+    pub request: Request,
+    /// A JSON pointer in the answer: a list that must include the value,
+    /// or a value that must equal it.
+    pub at: String,
+    /// The value: a template, such as `{{setting.folder}}`.
+    pub includes: String,
+    /// Why it is refused, as the agent is told.
+    pub refuse: String,
 }
 
 /// Where a service says what went wrong.
@@ -171,6 +205,10 @@ pub struct Setting {
     /// It says where the key is sent, so only a person may set it.
     #[serde(default)]
     pub sends_key: bool,
+    /// It keeps actions to a place, such as a folder an action's check
+    /// names, so only a person may change it.
+    #[serde(default)]
+    pub guards: bool,
     /// The value's parts, split at `/`, each named: `owner/name` gives
     /// `setting.repo.owner` and `setting.repo.name`.
     #[serde(default)]
@@ -218,6 +256,13 @@ pub struct Action {
     pub paging: Option<Paging>,
     #[serde(default)]
     pub answer: Answer,
+    /// Settings it cannot run without, beyond the connector's required
+    /// ones: a setting that keeps it to a place, missing, refuses it.
+    #[serde(default)]
+    pub needs: Vec<String>,
+    /// Guardrails passed before its request, in order.
+    #[serde(default, rename = "check")]
+    pub checks: Vec<Check>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -298,7 +343,7 @@ fn yes() -> bool {
     true
 }
 
-fn default_max_bytes() -> usize {
+pub(crate) fn default_max_bytes() -> usize {
     4 << 20
 }
 
@@ -325,7 +370,8 @@ pub struct Recording {
     #[serde(default)]
     pub settings: BTreeMap<String, String>,
     pub input: Value,
-    #[serde(rename = "exchange")]
+    /// None when the action is refused before anything is sent.
+    #[serde(default, rename = "exchange")]
     pub exchanges: Vec<Exchange>,
     /// The answer, or `{ error = "words it contains" }`.
     pub expect: Value,
@@ -407,6 +453,27 @@ impl Manifest {
                 None => problems.push(format!("the base setting {name} is not a setting")),
             }
         }
+        if let Some(after) = &c.after_sign_in {
+            if !oauth {
+                problems.push("only an OAuth 2 connector does something after sign-in".into());
+            }
+            if self.setting(&after.setting).is_none() {
+                problems.push(format!(
+                    "after sign-in fills {}, which is not a setting",
+                    after.setting
+                ));
+            }
+            let none = BTreeSet::new();
+            let scope = Scope {
+                input: &none,
+                manifest: self,
+                page: false,
+                answer: false,
+            };
+            let at = |what: &str| format!("after sign-in: {what}");
+            self.check_request(&after.request, &scope, &at, &mut problems);
+            check_pointer(&after.from, "after sign-in's value", &mut problems);
+        }
         for header in c.headers.keys() {
             let lower = header.to_ascii_lowercase();
             if lower == "authorization" || lower == "cookie" {
@@ -463,6 +530,34 @@ impl Manifest {
         }
     }
 
+    /// A request besides an action's own: on one of the connector's hosts,
+    /// its templates naming what there is.
+    fn check_request(
+        &self,
+        r: &Request,
+        scope: &Scope,
+        at: &dyn Fn(&str) -> String,
+        problems: &mut Vec<String>,
+    ) {
+        if let Some(base) = &r.base {
+            match base_host(base) {
+                Some(host) if self.connector.hosts.contains(&host) => {}
+                _ => problems.push(at("its base is an https address on one of its hosts")),
+            }
+        }
+        if !r.path.starts_with('/') {
+            problems.push(at("its path starts with /"));
+        }
+        let mut texts: Vec<&str> = vec![r.path.as_str()];
+        texts.extend(r.query.values().map(String::as_str));
+        if let Some(body) = &r.json {
+            strings_in(body, &mut texts);
+        }
+        for text in texts {
+            check_templates(text, scope, at, problems);
+        }
+    }
+
     fn check_action(&self, a: &Action, problems: &mut Vec<String>) {
         let at = |what: &str| format!("{}: {what}", a.name);
         let Some(request) = &a.request else {
@@ -480,6 +575,11 @@ impl Manifest {
         }
         if !request.path.starts_with('/') {
             problems.push(at("its path starts with /"));
+        }
+        for n in &a.needs {
+            if self.setting(n).is_none() {
+                problems.push(at(&format!("it needs {n}, which is not a setting")));
+            }
         }
         if a.level == Level::Read && request.method != Method::Get && request.json.is_none() {
             problems.push(at("a read that is not a GET sends a query in its body"));
@@ -503,6 +603,18 @@ impl Manifest {
         }
         for text in texts {
             check_templates(text, &request_scope, &at, problems);
+        }
+        for c in &a.checks {
+            // A check only looks.
+            if c.request.method != Method::Get {
+                problems.push(at("a check is a GET"));
+            }
+            self.check_request(&c.request, &request_scope, &at, problems);
+            check_pointer(&c.at, &at("a check's place"), problems);
+            check_templates(&c.includes, &request_scope, &at, problems);
+            if c.refuse.trim().is_empty() {
+                problems.push(at("a check says why it refuses"));
+            }
         }
         if let Some(p) = &a.paging {
             check_pointer(&p.cursor, &at("its paging cursor"), problems);

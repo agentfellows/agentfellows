@@ -209,6 +209,40 @@ input = { type = "object", properties = {} }
 request = { method = "GET", path = "/y" }"#,
             "not a unique name",
         ),
+        (
+            r#"[[action]]
+name = "kept"
+about = "x"
+description = "x"
+level = "write"
+needs = ["folder"]
+input = { type = "object", properties = { id = { type = "string" } } }
+check = [{ request = { method = "DELETE", path = "/x/{{input.id}}" }, at = "/p", includes = "{{setting.api}}", refuse = "no" }]
+request = { method = "POST", path = "/x", json = {} }"#,
+            "a check is a GET",
+        ),
+        (
+            r#"[[action]]
+name = "kept"
+about = "x"
+description = "x"
+level = "write"
+needs = ["folder"]
+input = { type = "object", properties = {} }
+request = { method = "POST", path = "/x", json = {} }"#,
+            "it needs folder, which is not a setting",
+        ),
+        (
+            r#"[[action]]
+name = "kept"
+about = "x"
+description = "x"
+level = "write"
+input = { type = "object", properties = {} }
+check = [{ request = { method = "GET", base = "https://elsewhere.example", path = "/x" }, at = "/p", includes = "{{setting.api}}", refuse = "no" }]
+request = { method = "POST", path = "/x", json = {} }"#,
+            "its base is an https address on one of its hosts",
+        ),
     ];
     for (action, words) in cases {
         let problems = manifest(action).check(&bearer);

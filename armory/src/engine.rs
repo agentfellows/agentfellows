@@ -14,7 +14,7 @@ use reqwest::Url;
 use serde_json::{Map, Value, json};
 
 use crate::input;
-use crate::manifest::{Action, Manifest, Method, Provider, Request, SignIn};
+use crate::manifest::{Action, Check, Manifest, Method, Provider, Request, SignIn};
 use crate::template::{self, Context};
 
 /// One request, ready but for the key.
@@ -108,20 +108,21 @@ impl<T: Transport> Engine<T> {
         };
         input::check(&a.input, input)?;
         let values = setting_values(m, settings)?;
-        let (base, hosts) = base_of(m, &values, self.private)?;
-        let key = match &provider.sign_in {
-            // The access token, which the program holding it keeps fresh.
-            SignIn::Bearer | SignIn::OAuth2(_) => Key::Bearer(key),
-            SignIn::ApiKey { header } => Key::Header(header, key),
-            SignIn::QueryKey { parameter } => Key::Query(parameter, key),
-            SignIn::Native => return Err(format!("{} is native: its program signs in", c.name)),
-        };
-        // An action on another of the service's hosts has its own base.
-        let base = match &request.base {
-            Some(own) => Url::parse(own.trim_end_matches('/'))
-                .map_err(|_| format!("{}.{action}'s base is not an address", c.name))?,
-            None => base,
-        };
+        for n in &a.needs {
+            if !values.contains_key(n) {
+                return Err(format!(
+                    "{}.{action} needs the connection's {n}, which is not set",
+                    c.name
+                ));
+            }
+        }
+        let (connector_base, hosts) = base_of(m, &values, self.private)?;
+        let key = key_of(m, provider, key)?;
+        for check in &a.checks {
+            self.check(m, &connector_base, &hosts, key, check, input, &values)
+                .await?;
+        }
+        let base = own_base(m, action, request, connector_base)?;
         let pages = a.paging.as_ref().map_or(1, |p| p.max_pages);
         let mut cursor: Option<Value> = None;
         let mut items = Vec::new();
@@ -172,6 +173,135 @@ impl<T: Transport> Engine<T> {
             cursor = body.pointer(&p.cursor).cloned();
         }
         answer_of(a, input, &values, items, &last)
+    }
+}
+
+impl<T: Transport> Engine<T> {
+    /// Passes one of an action's guardrails, or refuses with its words.
+    /// What cannot be read refuses too.
+    #[allow(clippy::too_many_arguments)]
+    async fn check(
+        &self,
+        m: &Manifest,
+        base: &Url,
+        hosts: &[String],
+        key: Key<'_>,
+        check: &Check,
+        input: &Value,
+        values: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        let cx = Context {
+            input,
+            settings: values,
+            cursor: None,
+            answer: None,
+        };
+        let refused = || format!("{}: {}", m.connector.name, check.refuse);
+        let wanted = template::fill_str(&check.includes, &cx)
+            .ok()
+            .flatten()
+            .ok_or_else(refused)?;
+        let base = own_base(m, "a check", &check.request, base.clone())?;
+        let call = Call {
+            method: check.request.method,
+            url: url_of(&base, "a check", &check.request, &cx)?,
+            headers: &m.connector.headers,
+            json: None,
+            key,
+            hosts,
+            max_bytes: crate::manifest::default_max_bytes(),
+        };
+        let body = self
+            .transport
+            .send(call)
+            .await
+            .and_then(|reply| understood(m, reply))
+            .map_err(|_| refused())?;
+        let fine = match body.pointer(&check.at) {
+            Some(Value::Array(list)) => list.contains(&wanted),
+            Some(v) => *v == wanted,
+            None => false,
+        };
+        if fine { Ok(()) } else { Err(refused()) }
+    }
+
+    /// Once a person signs in: makes what `after_sign_in` says while its
+    /// setting is not set, answering the setting and its value to keep.
+    pub async fn after_sign_in(
+        &self,
+        m: &Manifest,
+        provider: &Provider,
+        settings: &Map<String, Value>,
+        key: &str,
+    ) -> Result<Option<(String, String)>, String> {
+        let Some(after) = &m.connector.after_sign_in else {
+            return Ok(None);
+        };
+        let values = setting_values(m, settings)?;
+        if values.contains_key(&after.setting) {
+            return Ok(None);
+        }
+        let (base, hosts) = base_of(m, &values, self.private)?;
+        let key = key_of(m, provider, key)?;
+        let base = own_base(m, "after sign-in", &after.request, base)?;
+        let none = Value::Null;
+        let cx = Context {
+            input: &none,
+            settings: &values,
+            cursor: None,
+            answer: None,
+        };
+        let call = Call {
+            method: after.request.method,
+            url: url_of(&base, "after sign-in", &after.request, &cx)?,
+            headers: &m.connector.headers,
+            json: after
+                .request
+                .json
+                .as_ref()
+                .map(|j| template::fill_json(j, &cx))
+                .transpose()?,
+            key,
+            hosts: &hosts,
+            max_bytes: crate::manifest::default_max_bytes(),
+        };
+        let body = understood(m, self.transport.send(call).await?)?;
+        let value = body
+            .pointer(&after.from)
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| {
+                format!(
+                    "{}: after sign-in, no {} in the answer",
+                    m.connector.name, after.from
+                )
+            })?;
+        Ok(Some((after.setting.clone(), value.to_string())))
+    }
+}
+
+/// Where the provider puts the key.
+fn key_of<'a>(m: &Manifest, provider: &'a Provider, key: &'a str) -> Result<Key<'a>, String> {
+    Ok(match &provider.sign_in {
+        // The access token, which the program holding it keeps fresh.
+        SignIn::Bearer | SignIn::OAuth2(_) => Key::Bearer(key),
+        SignIn::ApiKey { header } => Key::Header(header, key),
+        SignIn::QueryKey { parameter } => Key::Query(parameter, key),
+        SignIn::Native => {
+            return Err(format!(
+                "{} is native: its program signs in",
+                m.connector.name
+            ));
+        }
+    })
+}
+
+/// A request on another of the service's hosts has its own base.
+fn own_base(m: &Manifest, what: &str, request: &Request, base: Url) -> Result<Url, String> {
+    match &request.base {
+        Some(own) => Url::parse(own.trim_end_matches('/'))
+            .map_err(|_| format!("{}: {what}'s base is not an address", m.connector.name)),
+        None => Ok(base),
     }
 }
 
