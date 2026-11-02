@@ -30,6 +30,7 @@ pub mod bluesky;
 pub mod broker;
 pub mod budgets;
 pub mod connectors;
+pub mod conversation;
 mod error;
 pub mod escalations;
 pub mod events;
