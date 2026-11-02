@@ -1590,6 +1590,7 @@ async fn add_tool(
     let once = Once::new(&headers, "POST", &uri, &tool);
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
+    destructive_by_a_person(&*tx, &caller, &tool).await?;
     if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
         return Ok(first);
     }
@@ -1599,6 +1600,26 @@ async fn add_tool(
         .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(answer)
+}
+
+/// A connector action that deletes or cannot be undone joins the catalog
+/// only by a person (RFC 0013): no key, however scoped, turns one on.
+async fn destructive_by_a_person<C: tokio_postgres::GenericClient>(
+    c: &C,
+    caller: &Caller,
+    tool: &Tool,
+) -> Result<(), ApiError> {
+    if tool.kind != "connector" {
+        return Ok(());
+    }
+    let found = runtime::connectors::resolve(c, caller.project_id(), &tool.name).await?;
+    if found.is_some_and(|f| f.action.level == runtime::connectors::Level::Destructive) {
+        caller.person(&format!(
+            "turn on {}, which deletes or cannot be undone",
+            tool.name
+        ))?;
+    }
+    Ok(())
 }
 
 async fn list_profiles(State(api): State<Api>, caller: Caller) -> Answer {
@@ -2440,8 +2461,19 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             .iter()
             .map(|a| runtime::connectors::tool_name(&k.name, a))
             .collect();
+        let actions: Vec<Value> = c
+            .actions
+            .iter()
+            .map(|a| {
+                json!({
+                    "tool": runtime::connectors::tool_name(&k.name, a),
+                    "level": a.level, "ask_first": a.needs_approval, "outside": a.outside,
+                })
+            })
+            .collect();
         out.push(json!({
             "name": k.name, "connector": c.name, "title": c.title, "tools": tools,
+            "actions": actions,
             "secrets": secret_states(caller.project_id(), &k.name, &c, &names),
             "settings": setting_states(&conn, caller.project_id(), &k.name, &c).await?,
             "application_actions": runtime::connectors::application_actions(
@@ -3500,6 +3532,15 @@ async fn replace_tool(
     caller.needs("agents:write")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
+    destructive_by_a_person(
+        &*tx,
+        &caller,
+        &Tool {
+            name: name.clone(),
+            ..tool.clone()
+        },
+    )
+    .await?;
     let tool = agents::replace_tool(&tx, &caller.actor(), caller.project_id(), &name, tool).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(tool).into_response())

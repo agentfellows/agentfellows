@@ -123,6 +123,12 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
         .await?
         .into_iter()
         .filter(|t| given.contains(&t.name))
+        .map(|mut t| {
+            // The agent's own policy may make a tool ask first, never the
+            // opposite.
+            t.needs_approval = t.needs_approval || settings.ask_first.contains(&t.name);
+            t
+        })
         .collect())
 }
 
