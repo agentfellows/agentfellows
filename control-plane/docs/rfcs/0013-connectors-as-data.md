@@ -193,7 +193,7 @@ A manifest's `tests` are recorded pairs: an action's input, the request the engi
 
 ## Where it lives
 
-A new folder of this repository, a library with its own crate: the schema, the template filler, the HTTP engine, the MCP client, the OpenAPI importer and the test runner. `fella-broker` links it to perform actions and to sign in; `fella-server` links it to check and list manifests and policies. The catalogue is a folder beside it. It is a library, not a framework embedded in agents: an agent framework reaches connectors through the server's MCP gateway, so the keys never enter its process.
+A new product of this repository, agent-armory, in its own folder and crate, usable on its own as agent-coffer is: the schema, the template filler, the HTTP engine, the MCP client, the OpenAPI importer and the test runner. `fella-broker` links it to perform actions and to sign in; `fella-server` links it to check and list manifests and policies. The catalogue is a folder beside it. Others may link it into their own trusted program the same way, with a small CLI to check a manifest, run its recorded tests and import an OpenAPI description. Unlike an integration service, it runs no server of its own and keeps no tokens of its own: the program that links it holds them. It is a library, not a framework embedded in agents: an agent framework reaches connectors through the server's MCP gateway, so the keys never enter its process.
 
 ## Steps
 
@@ -213,7 +213,7 @@ A new folder of this repository, a library with its own crate: the schema, the t
 
 ## Open questions
 
-1. **The library's name and folder.** Recommended: `bridge/`, the crate `agent-bridge`.
+1. **The library's name and folder.** Recommended: `armory/`, the crate `agent-armory`.
 2. **The catalogue public from the start,** with the rest of this repository. Recommended: yes; manifests hold no secrets, and others writing connectors is how a catalogue grows.
 3. **OAuth clients.** Recommended: public clients with PKCE where a service allows them, and a project's own client always; a relay waits for its own RFC.
 4. **Local MCP servers.** Recommended: not yet; when they come, started by the broker as it starts a provider's service, in a sandbox.
