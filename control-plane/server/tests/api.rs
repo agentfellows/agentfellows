@@ -5763,6 +5763,30 @@ async fn an_application_works_a_repositorys_issues_through_github() {
         .await
         .unwrap();
     assert_eq!(by_person.status(), StatusCode::CREATED);
+
+    // Off again: out of the catalog, recorded; a second time finds nothing.
+    for expected in [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND] {
+        let removed = http()
+            .delete(format!("{addr}/v1/tools/github.delete_comment"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(removed.status(), expected);
+    }
+    let tools: Value = http()
+        .get(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        !tools.to_string().contains("github.delete_comment"),
+        "{tools}"
+    );
     let audit = http()
         .get(format!("{addr}/v1/audit?limit=300"))
         .bearer_auth(key)
