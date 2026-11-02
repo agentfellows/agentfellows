@@ -82,9 +82,18 @@ Kinds: `api_key` (a header or query parameter), `bearer`, `basic`, and `oauth2` 
 
 **OAuth clients.** A service only completes a flow for a registered client. A provider says which of these it allows, in this order of preference:
 
-1. **A public client with PKCE and a loopback address,** where the service supports desktop clients (Google, Microsoft, GitHub's device flow). The client id ships in the provider entry; there is no secret to keep.
+1. **A public client with PKCE and a loopback address,** where the service supports desktop clients (Google, Microsoft, GitHub's device flow). The client id is a setting of the provider, filled by the application that uses the server, because the service's approval page shows the registered app's name, and a person should read the name of the application they chose. There is no secret to keep: the code returns to the person's own machine and the broker exchanges it with a one-time PKCE proof, so the tokens go from the service straight to the broker.
 2. **The project's own client,** registered by a person with the service and its id and secret given to the broker, as a key is. Always possible, if tedious.
 3. **A hosted relay** that holds a registered client's secret and returns the tokens to the project's broker. Not in this RFC: the tokens would pass through a third program.
+
+**Signing in that people trust.** The approval page is where a person decides to trust the application, so the server supports, for every OAuth provider:
+
+- **The least scope.** A connector asks only for the scopes its actions need, and the server refuses a connection that asks for more than its manifest lists.
+- **A screen before the service's page,** for the application to show: the scopes asked, in words, that the tokens stay with the broker and never reach an agent, and how to revoke. `GET /v1/connections/{name}/sign-in` returns those words with the address to open.
+- **Revoking at the service.** Removing a connection calls the provider's revocation address, where it has one, before deleting the tokens, so the application leaves the person's list of connected apps at the service.
+- **What was granted,** kept with the connection: the scopes the service actually gave, which may be fewer than asked, shown with the connection and checked before each action.
+
+Verification of a registered app by the service (its name, logo and policy shown instead of an "unverified app" warning) is the registering application's to do; the server only needs the client id.
 
 ### Connectors: what an action does
 
@@ -214,7 +223,7 @@ A new product of this repository, agent-armory, in its own folder and crate, usa
 ## Open questions
 
 1. **The library's name and folder.** Recommended: `armory/`, the crate `agent-armory`.
-2. **The catalogue public from the start,** with the rest of this repository. Recommended: yes; manifests hold no secrets, and others writing connectors is how a catalogue grows.
-3. **OAuth clients.** Recommended: public clients with PKCE where a service allows them, and a project's own client always; a relay waits for its own RFC.
+2. **The catalogue with this repository.** Recommended: a folder of this repository, public when the repository is; manifests hold no secrets.
+3. **OAuth clients.** Recommended: each application registers its own clients and fills the client id; public clients with PKCE where a service allows them, and a project's own client always; a relay waits for its own RFC.
 4. **Local MCP servers.** Recommended: not yet; when they come, started by the broker as it starts a provider's service, in a sandbox.
 5. **The default for destructive actions.** Recommended: off, rather than ask first.
