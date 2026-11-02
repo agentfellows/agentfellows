@@ -97,6 +97,15 @@ request = { method = "PATCH", path = "/repos/{{setting.repo.owner}}/{{setting.re
 answer = { json = { id = "{{input.id}}" } }
 
 [[action]]
+name = "delete_comment"
+about = "Delete a comment"
+description = "Deletes a comment by its id. It cannot be undone. Answers the `id`."
+level = "destructive"
+input = { type = "object", properties = { id = { type = "integer", description = "The comment's id." } }, required = ["id"], additionalProperties = false }
+request = { method = "DELETE", path = "/repos/{{setting.repo.owner}}/{{setting.repo.name}}/issues/comments/{{input.id}}" }
+answer = { json = { id = "{{input.id}}" } }
+
+[[action]]
 name = "set_state"
 about = "Close or reopen an issue"
 description = """Closes an issue as `completed` or `not_planned`, or reopens it when \
@@ -174,6 +183,17 @@ url = "https://api.github.com/repos/desk/work/issues/comments/901"
 json = { body = "Done." }
 status = 200
 answer = { id = 901, body = "Done." }
+[test.expect]
+id = 901
+
+[[test]]
+action = "delete_comment"
+settings = { repo = "desk/work" }
+input = { id = 901 }
+[[test.exchange]]
+method = "DELETE"
+url = "https://api.github.com/repos/desk/work/issues/comments/901"
+status = 204
 [test.expect]
 id = 901
 

@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::template::{self, Reference};
@@ -29,6 +29,8 @@ pub struct Provider {
 pub enum SignIn {
     /// `Authorization: Bearer <key>`.
     Bearer,
+    /// A native connector's program signs in its own way.
+    Native,
     /// The key in a header of the provider's naming.
     ApiKey { header: String },
     /// The key as a query parameter, for services that take nothing else.
@@ -69,13 +71,24 @@ pub struct Manifest {
 pub struct Header {
     pub name: String,
     pub title: String,
+    /// `http`, run by the engine, or `native`, run by a program's own code
+    /// where a file cannot say what an action does; native connectors keep
+    /// the rest of the manifest.
+    #[serde(default)]
+    pub kind: Kind,
+    /// Any one of the keys is enough, the first set used: one engine or
+    /// another. Otherwise it needs every one.
+    #[serde(default)]
+    pub one_key: bool,
     /// The provider it signs in with, by name.
     pub provider: String,
     /// The keys it takes, by the names they are stored under.
     pub secrets: Vec<String>,
     /// The only hosts a request may go to, unless a person set the base.
+    /// A native connector's say where its program goes, in words.
     pub hosts: Vec<String>,
-    /// Where every path is joined to.
+    /// Where every path is joined to; none for a native connector.
+    #[serde(default)]
     pub base: String,
     /// A setting that replaces `base`, such as an Enterprise server's
     /// address. It must be one only a person may set (`sends_key`).
@@ -90,6 +103,15 @@ pub struct Header {
 }
 
 /// Where a service says what went wrong.
+/// Who runs a connector's actions.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    Http,
+    Native,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Errors {
@@ -129,7 +151,7 @@ pub struct Setting {
 }
 
 /// What an action can do.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
     /// It looks and changes nothing.
@@ -156,9 +178,15 @@ pub struct Action {
     /// post does.
     #[serde(default)]
     pub ask_first: bool,
+    /// It uses the connection's key; one that does not, such as reading a
+    /// public page, needs no grant.
+    #[serde(default = "yes")]
+    pub uses_key: bool,
     /// JSON Schema of its input.
     pub input: Value,
-    pub request: Request,
+    /// What the engine sends; none for a native connector's action.
+    #[serde(default)]
+    pub request: Option<Request>,
     #[serde(default)]
     pub paging: Option<Paging>,
     #[serde(default)]
@@ -233,6 +261,10 @@ pub struct Answer {
     /// The most bytes of the service's answer read.
     #[serde(default = "default_max_bytes")]
     pub max_bytes: usize,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn default_max_bytes() -> usize {
@@ -313,7 +345,11 @@ impl Manifest {
                 c.provider, provider.name
             ));
         }
-        if c.secrets.len() != 1 {
+        if c.kind == Kind::Native {
+            self.check_native(provider, &mut problems);
+            return problems;
+        }
+        if c.secrets.len() != 1 || c.one_key {
             problems.push("it takes one key, which its provider sends".into());
         }
         match base_host(&c.base) {
@@ -360,15 +396,45 @@ impl Manifest {
         problems
     }
 
+    /// A native connector: its program runs the actions, so the manifest
+    /// says what they are, not what they send.
+    fn check_native(&self, provider: &Provider, problems: &mut Vec<String>) {
+        if provider.sign_in != SignIn::Native {
+            problems.push("a native connector's provider is native".into());
+        }
+        if self.connector.secrets.is_empty() {
+            problems.push("it names the keys its program uses".into());
+        }
+        let mut seen = BTreeSet::new();
+        for a in &self.actions {
+            if !valid_name(&a.name) || !seen.insert(a.name.as_str()) {
+                problems.push(format!("the action {:?} is not a unique name", a.name));
+            }
+            if a.request.is_some() || a.paging.is_some() {
+                problems.push(format!("{}: a native action's program sends it", a.name));
+            }
+            if a.input.get("type").and_then(Value::as_str) != Some("object") {
+                problems.push(format!("{}: its input is an object schema", a.name));
+            }
+        }
+        if !self.tests.is_empty() {
+            problems.push("a native connector is tested by its program's tests".into());
+        }
+    }
+
     fn check_action(&self, a: &Action, problems: &mut Vec<String>) {
         let at = |what: &str| format!("{}: {what}", a.name);
+        let Some(request) = &a.request else {
+            problems.push(at("it says what it sends: request"));
+            return;
+        };
         if a.input.get("type").and_then(Value::as_str) != Some("object") {
             problems.push(at("its input is an object schema"));
         }
-        if !a.request.path.starts_with('/') {
+        if !request.path.starts_with('/') {
             problems.push(at("its path starts with /"));
         }
-        if a.level == Level::Read && a.request.method != Method::Get && a.request.json.is_none() {
+        if a.level == Level::Read && request.method != Method::Get && request.json.is_none() {
             problems.push(at("a read that is not a GET sends a query in its body"));
         }
         let properties: BTreeSet<String> = a
@@ -383,9 +449,9 @@ impl Manifest {
             page: a.paging.is_some(),
             answer: false,
         };
-        let mut texts: Vec<&str> = vec![a.request.path.as_str()];
-        texts.extend(a.request.query.values().map(String::as_str));
-        if let Some(body) = &a.request.json {
+        let mut texts: Vec<&str> = vec![request.path.as_str()];
+        texts.extend(request.query.values().map(String::as_str));
+        if let Some(body) = &request.json {
             strings_in(body, &mut texts);
         }
         for text in texts {
