@@ -39,6 +39,9 @@ pub struct Wanted {
     pub required: bool,
 }
 
+/// The `User-Agent` the broker's calls to services carry; GitHub needs one.
+const BROKER_AGENT: &str = "fella-broker";
+
 /// The broker's state: the store that reads, and the services it calls.
 pub struct Broker {
     coffer: Coffer<SecretStore>,
@@ -55,6 +58,8 @@ pub struct Broker {
     /// that lists its models, to try a key.
     providers: HashMap<&'static str, (&'static str, String)>,
     http: reqwest::Client,
+    /// Runs the actions of connectors written as data (RFC 0013).
+    armory: agent_armory::Engine<agent_armory::Http>,
 }
 
 /// `web.search`'s arguments, as its manifest's schema has them.
@@ -91,31 +96,6 @@ struct BlueskyPost {
     text: String,
     #[serde(default)]
     url: Option<String>,
-}
-
-/// `github.comment`'s.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GithubComment {
-    number: i64,
-    body: String,
-}
-
-/// `github.edit_comment`'s.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GithubEditComment {
-    id: i64,
-    body: String,
-}
-
-/// `github.set_state`'s.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GithubSetState {
-    number: i64,
-    #[serde(default)]
-    closed_as: Option<String>,
 }
 
 /// The engine a web key is for.
@@ -181,6 +161,7 @@ impl Broker {
                 .timeout(std::time::Duration::from_secs(20))
                 .build()
                 .expect("an HTTP client"),
+            armory: agent_armory::Engine::new(agent_armory::Http::new(BROKER_AGENT)),
         }
     }
 
@@ -531,6 +512,28 @@ impl Broker {
             connector,
             action,
         } = found.ok_or_else(|| format!("{} is not a connector action", p.tool))?;
+        if let Some(e) = agent_armory::catalog::find(connector.name) {
+            // The action's own name, after its connector's.
+            let verb = action
+                .name
+                .split_once('.')
+                .map_or(action.name, |(_, verb)| verb);
+            let engine = &self.armory;
+            return self
+                .with_key(p, &connection, &connector, |key| async move {
+                    engine
+                        .perform(
+                            &e.manifest,
+                            &e.provider,
+                            verb,
+                            &p.arguments,
+                            &p.settings,
+                            key.expose(),
+                        )
+                        .await
+                })
+                .await;
+        }
         let args = |what: &str| format!("{what}'s arguments");
         match action.name {
             "web.search" => {
@@ -595,64 +598,6 @@ impl Broker {
                     .await
                     .map(|posted| json!(posted));
                 scrub(posted, &key)
-            }
-            "github.issues" => {
-                serde_json::from_value::<serde_json::Map<String, Value>>(p.arguments.clone())
-                    .ok()
-                    .filter(Map::is_empty)
-                    .ok_or_else(|| format!("{}: none", args("github.issues")))?;
-                let repo = Broker::repo(&p.settings)?;
-                self.with_key(p, &connection, &connector, |key| async move {
-                    repo.issue_nodes(&key)
-                        .await
-                        .map(|issues| json!({ "issues": issues }))
-                })
-                .await
-            }
-            "github.comment" => {
-                let c: GithubComment = serde_json::from_value(p.arguments.clone())
-                    .map_err(|e| format!("{}: {e}", args("github.comment")))?;
-                let repo = Broker::repo(&p.settings)?;
-                self.with_key(p, &connection, &connector, |key| async move {
-                    repo.comment(&key, c.number, &c.body)
-                        .await
-                        .map(|id| json!({ "id": id }))
-                })
-                .await
-            }
-            "github.edit_comment" => {
-                let c: GithubEditComment = serde_json::from_value(p.arguments.clone())
-                    .map_err(|e| format!("{}: {e}", args("github.edit_comment")))?;
-                let repo = Broker::repo(&p.settings)?;
-                self.with_key(p, &connection, &connector, |key| async move {
-                    repo.edit_comment(&key, c.id, &c.body)
-                        .await
-                        .map(|()| json!({ "id": c.id }))
-                })
-                .await
-            }
-            "github.set_state" => {
-                let c: GithubSetState = serde_json::from_value(p.arguments.clone())
-                    .map_err(|e| format!("{}: {e}", args("github.set_state")))?;
-                if let Some(why) = &c.closed_as
-                    && !["completed", "not_planned"].contains(&why.as_str())
-                {
-                    return Err("closed_as is completed or not_planned".into());
-                }
-                let repo = Broker::repo(&p.settings)?;
-                self.with_key(p, &connection, &connector, |key| async move {
-                    repo.set_state(&key, c.number, c.closed_as.as_deref())
-                        .await
-                        .map(|()| {
-                            let state = if c.closed_as.is_some() {
-                                "closed"
-                            } else {
-                                "open"
-                            };
-                            json!({ "number": c.number, "state": state })
-                        })
-                })
-                .await
             }
             other => Err(format!("the broker cannot do {other} yet")),
         }
