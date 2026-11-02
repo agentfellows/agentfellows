@@ -6,7 +6,7 @@
 name = "google_drive"
 title = "Google Drive"
 provider = "google"
-secrets = ["google_tokens", "google_client_secret"]
+secrets = ["google_tokens"]
 scopes = ["https://www.googleapis.com/auth/drive.file"]
 hosts = ["www.googleapis.com", "docs.googleapis.com"]
 base = "https://www.googleapis.com"
@@ -14,11 +14,6 @@ limits = { per_minute = 30, per_day = 2000 }
 
 [connector.errors]
 message = "/error/message"
-
-[[setting]]
-name = "client_id"
-description = "The id of the app registered with Google that people sign in to, which Google's approval page names."
-required = true
 
 [[action]]
 name = "files"
@@ -60,7 +55,6 @@ answer = { json = { id = "{{input.id}}" } }
 
 [[test]]
 action = "files"
-settings = { client_id = "app-1" }
 input = {}
 [[test.exchange]]
 method = "GET"
@@ -72,7 +66,6 @@ files = [{ id = "d1", name = "Launch notes", mimeType = "application/vnd.google-
 
 [[test]]
 action = "read_doc"
-settings = { client_id = "app-1" }
 input = { id = "d1" }
 [[test.exchange]]
 method = "GET"
@@ -85,7 +78,6 @@ text = "Launch on Monday."
 
 [[test]]
 action = "create_doc"
-settings = { client_id = "app-1" }
 input = { title = "Weekly signals" }
 [[test.exchange]]
 method = "POST"
@@ -99,7 +91,6 @@ title = "Weekly signals"
 
 [[test]]
 action = "append_text"
-settings = { client_id = "app-1" }
 input = { id = "d2", text = "Three posts on agents this week." }
 [[test.exchange]]
 method = "POST"
@@ -112,7 +103,6 @@ id = "d2"
 
 [[test]]
 action = "read_doc"
-settings = { client_id = "app-1" }
 input = { id = "nope" }
 [[test.exchange]]
 method = "GET"
