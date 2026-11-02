@@ -1920,7 +1920,11 @@ export interface paths {
      */
     put: operations["replaceTool"];
     post?: never;
-    delete?: never;
+    /**
+     * Remove a tool from the catalog
+     * @description Needs the scope `agents:write`, or a person's session. The tool leaves the catalog: no agent given it can call it until it is added again, and the agents' settings keep its name. Recorded as `tool.removed`.
+     */
+    delete: operations["removeTool"];
     options?: never;
     head?: never;
     patch?: never;
@@ -6998,6 +7002,29 @@ export interface operations {
         };
       };
       400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  removeTool: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
