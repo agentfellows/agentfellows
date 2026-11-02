@@ -8751,7 +8751,9 @@
                 "input_schema",
                 "outside",
                 "needs_approval",
-                "uses_key"
+                "uses_key",
+                "about",
+                "level"
               ],
               "properties": {
                 "name": {
@@ -8775,6 +8777,19 @@
                 "uses_key": {
                   "type": "boolean",
                   "description": "It uses the connector's key; one that does not, such as reading a public page, needs no grant."
+                },
+                "about": {
+                  "type": "string",
+                  "description": "What it does, in words for people; `description` is the model's."
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "destructive"
+                  ],
+                  "description": "What it can do (RFC 0013). A destructive action joins the catalog only by a person's session."
                 }
               }
             }
@@ -10623,7 +10638,8 @@
           "tools",
           "secrets",
           "settings",
-          "application_actions"
+          "application_actions",
+          "actions"
         ],
         "properties": {
           "name": {
@@ -10714,6 +10730,47 @@
               "type": "string"
             },
             "description": "The actions applications may call with their keys, set by a person; none at first."
+          },
+          "actions": {
+            "type": "array",
+            "description": "Its actions as tools, each with what it can do.",
+            "items": {
+              "type": "object",
+              "required": [
+                "tool",
+                "about",
+                "level",
+                "ask_first",
+                "outside"
+              ],
+              "properties": {
+                "tool": {
+                  "type": "string",
+                  "description": "`<connection>.<verb>`."
+                },
+                "about": {
+                  "type": "string",
+                  "description": "What it does, in words for people; `description` is the model's."
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "destructive"
+                  ],
+                  "description": "What it can do (RFC 0013). A destructive action joins the catalog only by a person's session."
+                },
+                "ask_first": {
+                  "type": "boolean",
+                  "description": "A call always waits for a person's approval."
+                },
+                "outside": {
+                  "type": "boolean",
+                  "description": "Its answers are text from strangers."
+                }
+              }
+            }
           }
         }
       },

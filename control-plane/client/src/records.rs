@@ -979,7 +979,13 @@ pub struct ConnectorSetting {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ConnectorAction {
     pub name: String,
+    /// What it does, in words for people.
+    #[serde(default)]
+    pub about: String,
     pub description: String,
+    /// `read`, `write` or `destructive` (RFC 0013).
+    #[serde(default)]
+    pub level: String,
     pub input_schema: Value,
     pub outside: bool,
     pub needs_approval: bool,
@@ -1033,6 +1039,24 @@ pub struct Connection {
     /// The actions applications may call with their keys; a person sets
     /// them, and there are none at first.
     pub application_actions: Vec<String>,
+    /// Its actions as tools, each with what it can do.
+    #[serde(default)]
+    pub actions: Vec<ConnectionAction>,
+}
+
+/// One action of a connection, as a tool (RFC 0013).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ConnectionAction {
+    /// `<connection>.<verb>`.
+    pub tool: String,
+    /// What it does, in words for people.
+    pub about: String,
+    /// `read`, `write` or `destructive`.
+    pub level: String,
+    /// A call always waits for a person's approval.
+    pub ask_first: bool,
+    /// Its answers are text from strangers.
+    pub outside: bool,
 }
 
 /// The project's connections, and the broker's store.

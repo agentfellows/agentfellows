@@ -5583,6 +5583,7 @@ async fn an_application_works_a_repositorys_issues_through_github() {
             ("github.set_state", "write"),
         ]
     );
+    assert_eq!(gh["actions"][3]["about"], "Delete a comment");
     assert_eq!(
         gh["secrets"],
         json!([{ "name": "github_token", "set": false }])

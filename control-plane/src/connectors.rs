@@ -84,6 +84,9 @@ pub struct Setting {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Action {
     pub name: &'static str,
+    /// What it does, in words for people.
+    pub about: &'static str,
+    /// What it does, in words for the model.
     pub description: &'static str,
     pub input_schema: Value,
     /// Its answers are text from strangers.
@@ -185,6 +188,7 @@ fn from_catalog(name: &'static str) -> Connector {
                     .map(|a| Action {
                         // Made once for each action, here, and kept.
                         name: Box::leak(format!("{}.{}", c.name, a.name).into_boxed_str()),
+                        about: &a.about,
                         description: &a.description,
                         input_schema: a.input.clone(),
                         outside: a.outside,

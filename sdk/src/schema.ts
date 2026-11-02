@@ -2732,6 +2732,13 @@ export interface components {
         needs_approval: boolean;
         /** @description It uses the connector's key; one that does not, such as reading a public page, needs no grant. */
         uses_key: boolean;
+        /** @description What it does, in words for people; `description` is the model's. */
+        about: string;
+        /**
+         * @description What it can do (RFC 0013). A destructive action joins the catalog only by a person's session.
+         * @enum {string}
+         */
+        level: "read" | "write" | "destructive";
       }[];
       /** @description Calls of its actions that ran, per project, in the last minute and day; a call past them is refused. */
       limits: {
@@ -3304,6 +3311,22 @@ export interface components {
       }[];
       /** @description The actions applications may call with their keys, set by a person; none at first. */
       application_actions: string[];
+      /** @description Its actions as tools, each with what it can do. */
+      actions: {
+        /** @description `<connection>.<verb>`. */
+        tool: string;
+        /** @description What it does, in words for people; `description` is the model's. */
+        about: string;
+        /**
+         * @description What it can do (RFC 0013). A destructive action joins the catalog only by a person's session.
+         * @enum {string}
+         */
+        level: "read" | "write" | "destructive";
+        /** @description A call always waits for a person's approval. */
+        ask_first: boolean;
+        /** @description Its answers are text from strangers. */
+        outside: boolean;
+      }[];
     };
     SessionInfo: {
       /** Format: uuid */

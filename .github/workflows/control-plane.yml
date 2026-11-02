@@ -53,11 +53,11 @@ jobs:
         with:
           key: control-plane
       - name: cargo fmt
-        run: cargo fmt --check -p agentfellows-control-plane -p agentfellows-server
+        run: cargo fmt --check -p agentfellows-control-plane -p agentfellows-server -p agentfellows-client
       - name: cargo clippy
-        run: cargo clippy -p agentfellows-control-plane -p agentfellows-server --all-targets -- -D warnings
+        run: cargo clippy -p agentfellows-control-plane -p agentfellows-server -p agentfellows-client --all-targets -- -D warnings
       - name: cargo test
-        run: cargo test -p agentfellows-control-plane -p agentfellows-server
+        run: cargo test -p agentfellows-control-plane -p agentfellows-server -p agentfellows-client
       # fella-server's description: valid OpenAPI 3.1, every rule an error.
       - name: openapi lint
         working-directory: control-plane/server
