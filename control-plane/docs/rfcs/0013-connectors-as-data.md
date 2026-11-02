@@ -1,6 +1,6 @@
 # RFC 0013: Connectors as data
 
-**Status:** Accepted, 2026-11-02, with every open question answered as recommended. Builds on [RFC 0002](0002-connectors-and-the-broker.md), [RFC 0009](0009-connections-application-calls-and-provider-keys.md), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) and [RFC 0012](0012-web-search-with-the-model-providers-key.md).
+**Status:** Accepted, 2026-11-02, with every open question answered as recommended. Step 1 built: [`armory/`](../../../armory/), with GitHub run by its engine. Builds on [RFC 0002](0002-connectors-and-the-broker.md), [RFC 0009](0009-connections-application-calls-and-provider-keys.md), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) and [RFC 0012](0012-web-search-with-the-model-providers-key.md).
 
 ## Summary
 
@@ -78,7 +78,7 @@ kind = "api_key"
 header = "X-Subscription-Token"
 ```
 
-Kinds: `api_key` (a header or query parameter), `bearer`, `basic`, and `oauth2` (authorization code with PKCE, refresh). The broker runs the OAuth flow itself: it makes the authorization address with a one-time state, receives the code at the server's callback, exchanges it, stores the access and refresh tokens as the connection's secrets, and refreshes them before they expire. The tokens are read by the broker alone, as keys are. A refresh that fails marks the connection as needing sign-in again and tells the project's people through its notices. An `oauth2` provider also takes a pasted token for a project's own account, where the service issues one (an internal integration secret, a bot token, a personal key), so a project using its own account needs no approval page and no registered client.
+Kinds: `bearer`, `api_key` (a header), `query_key` (a query parameter, for services that take nothing else), and, from step 3, `basic` and `oauth2` (authorization code with PKCE, refresh). The broker runs the OAuth flow itself: it makes the authorization address with a one-time state, receives the code at the server's callback, exchanges it, stores the access and refresh tokens as the connection's secrets, and refreshes them before they expire. The tokens are read by the broker alone, as keys are. A refresh that fails marks the connection as needing sign-in again and tells the project's people through its notices. An `oauth2` provider also takes a pasted token for a project's own account, where the service issues one (an internal integration secret, a bot token, a personal key), so a project using its own account needs no approval page and no registered client.
 
 **OAuth clients.** A service only completes a flow for a registered client. A provider says which of these it allows, in this order of preference:
 
@@ -136,12 +136,12 @@ The manifest's parts:
 | `outside` | its answers carry text from strangers |
 | `input` | JSON Schema the gateway checks every call against |
 | `request` | method, a path under one of the hosts, query, headers that are not secrets, a JSON or form body; values are templates |
-| `answer` | where the list is, which fields to keep, the size kept; anything else is dropped |
+| `answer` | where the list is, which fields to keep, the size kept, anything else dropped; or an answer built from the input and the service's answer (`{{answer.id}}`), for a service that answers more than callers want |
 | `paging` | how to follow a cursor or a next link, and at most how many pages |
 | `errors` | which statuses mean "try later", "sign in again" or "refused", with the service's message kept |
 | `tests` | recorded requests and answers (below) |
 
-**Templates fill values; they do not compute.** A template is `{{input.x}}`, `{{setting.x}}` or a default with `|`. There are no loops, conditions or functions. A value that is one template whole keeps its input's type, a number staying a number; a template inside a longer string is text, escaped for where it lands. A path's templates are encoded as one path segment each, so an input cannot add a segment or a query. In the Linear example the GraphQL query itself is constant and the input only fills its variables, so an agent's input cannot change the query. An action that needs logic is native.
+**Templates fill values; they do not compute.** A template names a value, `{{input.x}}`, `{{setting.x}}` or a setting's part, `{{setting.repo.owner}}`, and may take a default, `{{input.limit | default(20)}}`, or look the value up in a table the manifest writes out, `{{input.closed_as | map(completed=closed, not_planned=closed, *=open)}}`: a table is data, as the rest of the manifest is. There are no loops, conditions or functions. A value that is one template whole keeps its input's type, a number staying a number; a template inside a longer string is text, escaped for where it lands. A path's templates are encoded as one path segment each, so an input cannot add a segment or a query. In the Linear example the GraphQL query itself is constant and the input only fills its variables, so an agent's input cannot change the query. An action that needs logic is native.
 
 **Rules the engine enforces whatever a manifest says:**
 
@@ -186,7 +186,7 @@ A level is what an action can do; a policy is what the project lets it do. Each 
 
 ### Catalogue
 
-The catalogue is a folder of provider and connector files in this repository, each with a version and its content's hash. The server lists it at `GET /v1/catalog`; a person adds a connection from it, and the connection keeps the version and hash it was added at. An update to a manifest in the catalogue is shown as a change to accept, never applied by itself. A project may also hold its own manifests, made by import or by description; they are the project's data, listed beside the catalogue's.
+The catalogue is a folder of provider and connector files in this repository, `armory/catalog/`, compiled into the library, each with a version and its content's hash. The server lists it at `GET /v1/catalog`; a person adds a connection from it, and the connection keeps the version and hash it was added at. An update to a manifest in the catalogue is shown as a change to accept, never applied by itself. A project may also hold its own manifests, made by import or by description; they are the project's data, listed beside the catalogue's.
 
 ### From an OpenAPI description
 
@@ -198,7 +198,7 @@ An application may give a model a person's description ("post to our Discord cha
 
 ### Tests by recording
 
-A manifest's `tests` are recorded pairs: an action's input, the request the engine must make (with the secret replaced by a marker), and an answer to give back with what the action must return. The schema check runs them with no network, so a manifest is tested where it is written, in the catalogue's CI, and when imported. A person can record a pair by calling an action once on their own connection; the secret is never written into it.
+A manifest's `tests` are recorded exchanges: an action's input, each request the engine must make (its method, its address, and the body's fields that matter), and the answer to give back, with what the action must return or the words its error must contain. The key is never in a recording: only the transport puts it on a request, and the replay is a transport of its own. The schema check runs them with no network, so a manifest is tested where it is written, in the catalogue's CI, and when imported. A person can record a pair by calling an action once on their own connection; the secret is never written into it.
 
 ## Where the broker runs
 
@@ -221,7 +221,7 @@ A new product of this repository, agent-armory, in its own folder and crate, usa
 
 ## Steps
 
-1. **The format and the HTTP engine.** The schema, templates, the engine and its rules, recorded tests; today's built-in manifests as files; `github` performed by the engine. Exit: the GitHub connector's tests pass with no GitHub adapter in the broker.
+1. **The format and the HTTP engine.** The schema, templates, the engine and its rules, recorded tests; `github` as a file, performed by the engine. Exit: the GitHub connector's tests pass with no GitHub adapter in the broker. Built: `armory/`, its catalogue holding GitHub, and the broker running any catalogue connector through the engine; the server's GitHub test passes unchanged. The web and Bluesky stay native until their manifests can say `kind = "native"`, with step 2.
 2. **Levels and policy.** `level` on every action, the policy per connection and per agent, the gateway checking it, off actions out of the catalog. Exit: a destructive action is off until a person turns it on, and an agent's tighter policy holds.
 3. **Providers and OAuth.** The provider files, the flow, token storage and refresh, a connection needing sign-in again. Exit: a connection to one OAuth service is made, used by an agent, and keeps working past its first token's expiry.
 4. **MCP servers.** Remote servers with their OAuth, and local programs the broker starts; tools proposed with levels, kept by a person, changes held. Exit: an agent calls a kept tool of a remote server and of a local one; a new tool on either stays off.
