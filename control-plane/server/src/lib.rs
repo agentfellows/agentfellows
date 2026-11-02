@@ -210,7 +210,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/members/{id}", put(move_member))
         .route("/v1/members/{id}/status", put(set_member_status))
         .route("/v1/tools", get(list_tools).post(add_tool))
-        .route("/v1/tools/{name}", put(replace_tool))
+        .route("/v1/tools/{name}", put(replace_tool).delete(remove_tool))
         .route("/v1/tools/{name}/decide-with", put(raise_decide_with))
         .route("/v1/tools/{name}/decide-with/start", post(start_lowering))
         .route("/v1/tools/{name}/decide-with/finish", post(finish_lowering))
@@ -3523,6 +3523,15 @@ async fn run_output(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
 
 /// Replaces a tool of the catalog: its description, schema, address and
 /// approval; its name and kind stay.
+async fn remove_tool(State(api): State<Api>, caller: Caller, Path(name): Path<String>) -> Answer {
+    caller.needs("agents:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    agents::remove_tool(&tx, &caller.actor(), caller.project_id(), &name).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 async fn replace_tool(
     State(api): State<Api>,
     caller: Caller,

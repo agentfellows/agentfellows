@@ -852,6 +852,13 @@ impl Client {
             .await
     }
 
+    /// Takes a tool out of the catalog: no agent can call it until it is
+    /// added again.
+    pub async fn remove_tool(&self, name: &str) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, &format!("/v1/tools/{name}")))
+            .await
+    }
+
     pub async fn profiles(&self) -> Result<Vec<Profile>, Error> {
         field(self.get("/v1/profiles").await?, "profiles")
     }

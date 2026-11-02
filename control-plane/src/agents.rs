@@ -608,6 +608,39 @@ fn checked(
     Ok(t)
 }
 
+/// Takes a tool out of the project's catalog (RFC 0013's Off): no agent
+/// given it can call it until it is added again. The agents' settings keep
+/// its name, so adding it again gives it back to them.
+pub async fn remove_tool(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+) -> Result<(), Error> {
+    let removed = tx
+        .execute(
+            "DELETE FROM agent_runtime.tools WHERE project_id = $1::text::uuid AND name = $2",
+            &[&project_id, &name],
+        )
+        .await?;
+    if removed == 0 {
+        return Err(Error::NotFound(format!("a tool {name}")));
+    }
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "tool.removed".into(),
+            target_kind: "tool".into(),
+            target_id: name.into(),
+            data: audit::data(&json!({})),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 /// Replaces a tool of the catalog, as [`add_tool`] checks it: its
 /// description, schema, address and approval change, its name and kind
 /// never. Recorded as `tool.changed`. Agents given it keep it.

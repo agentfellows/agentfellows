@@ -6358,6 +6358,38 @@
             "$ref": "#/components/responses/NotFound"
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "removeTool",
+        "summary": "Remove a tool from the catalog",
+        "description": "Needs the scope `agents:write`, or a person's session. The tool leaves the catalog: no agent given it can call it until it is added again, and the agents' settings keep its name. Recorded as `tool.removed`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
       }
     },
     "/v1/tools/{name}/decide-with": {
