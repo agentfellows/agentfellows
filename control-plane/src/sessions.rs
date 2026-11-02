@@ -22,6 +22,7 @@ use crate::Error;
 use crate::agents;
 use crate::audit::Actor;
 use crate::connectors;
+use crate::conversation;
 use crate::gateway;
 use crate::ledger;
 use crate::memory;
@@ -80,12 +81,24 @@ pub fn manifest(run: &Run, settings: &agents::Settings, tools: Option<&ToolServi
 /// The prompt: the agent's instructions, its memory pack when it has one,
 /// its task, and how to call its tools when it has any. pi has no MCP
 /// client of its own, so it calls them with agent-workspace's `aw-tool`.
-pub fn prompt(settings: &agents::Settings, memory: &str, task: &str, tools: bool) -> String {
+pub fn prompt(
+    settings: &agents::Settings,
+    memory: &str,
+    conversation: &str,
+    task: &str,
+    tools: bool,
+) -> String {
     let mut p = settings.instructions.clone();
     if !memory.is_empty() {
         p.push_str(&format!("\n\n{}", memory.trim_end()));
     }
-    p.push_str(&format!("\n\nYour task:\n{task}"));
+    if conversation.is_empty() {
+        p.push_str(&format!("\n\nYour task:\n{task}"));
+    } else {
+        p.push_str(&format!(
+            "\n\n{conversation}\n\nThe newest message, your task:\n{task}"
+        ));
+    }
     if tools && settings.harness == "pi" {
         p.push_str(&format!(
             "\n\nTools: they are reached through one shell command, `aw-tool`, which you run \
@@ -263,15 +276,43 @@ pub async fn start(
     } else {
         None
     };
+    // The conversation it continues, given as one (RFC 0014); like memory,
+    // it never stops a run.
+    let exchanges = {
+        let conn = pool.get().await?;
+        match conversation::of(&**conn, run).await {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("fella-server: the conversation of run {}: {e}", run.id);
+                Vec::new()
+            }
+        }
+    };
+    if exchanges.iter().any(|e| e.outside) {
+        // An answer that drew on outside content taints what the run
+        // writes, as an untrusted note in its pack does.
+        let conn = pool.get().await?;
+        conn.execute(
+            "UPDATE agent_runtime.runs SET memory_untrusted = true WHERE id::text = $1",
+            &[&run.id],
+        )
+        .await?;
+    }
     // Memory never stops a run: a pack that cannot be built is left out.
-    let memory = match memory::pack(pool, run).await {
+    let memory = match memory::pack(pool, run, exchanges.is_empty()).await {
         Ok(text) => text,
         Err(e) => {
             eprintln!("fella-server: memory: the pack of run {}: {e}", run.id);
             String::new()
         }
     };
-    let prompt = prompt(&agent.settings, &memory, &run.task, tools.is_some());
+    let prompt = prompt(
+        &agent.settings,
+        &memory,
+        &conversation::text(&exchanges),
+        &run.task,
+        tools.is_some(),
+    );
     // Kept before the session is made, so a run with a session always has
     // its prompt; a start repeated after a crash keeps the first, which is
     // what the session made then was given.

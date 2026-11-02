@@ -329,7 +329,10 @@ pub async fn set_tokens(
 /// logged against the run: empty when the project gives none or the agent
 /// has none yet. Starting the session again, after a crash, gives the
 /// same text from the log rather than a second pack.
-pub async fn pack(pool: &Pool, run: &Run) -> Result<String, Error> {
+///
+/// `with_thread` false leaves the thread's recent episodes out: the run is
+/// given its conversation itself instead (RFC 0014).
+pub async fn pack(pool: &Pool, run: &Run, with_thread: bool) -> Result<String, Error> {
     let (built, budget, scopes) = {
         let conn = pool.get().await?;
         let built: Option<i32> = conn
@@ -350,7 +353,7 @@ pub async fn pack(pool: &Pool, run: &Run) -> Result<String, Error> {
     }
     let (text, used, untrusted) = if budget > 0 {
         let request = PackRequest {
-            thread: thread_of(run),
+            thread: thread_of(run).filter(|_| with_thread),
             budget: budget as usize,
             run: Some(run.id.clone()),
             ..PackRequest::new(&run.task)

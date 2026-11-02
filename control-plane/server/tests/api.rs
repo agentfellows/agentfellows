@@ -6219,22 +6219,51 @@ async fn agents_remember_between_runs() {
     assert_eq!((status, &again["id"]), (StatusCode::OK, &written["id"]));
     let lesson_id = written["id"].as_i64().unwrap();
 
-    // The next run of the thread is given both, before its task.
-    let second = ask_labelled(addr, key, &d.ben, "Draft another post.", &["thread:launch"]).await;
+    // The next run of the thread continues the conversation (RFC 0014):
+    // given the first exchange itself, before the newest message, and the
+    // lesson as memory; the episode is not given twice as a note.
+    let second = ask_labelled(addr, key, &d.ben, "try now", &["thread:launch"]).await;
     let run = wait_run(addr, key, &second, |r| r["status"] == "ended").await;
     let prompt = fake.prompt(run["session_id"].as_str().unwrap());
-    let (memory_at, task_at) = (
+    let (memory_at, conversation_at, task_at) = (
         prompt.find("## Memory").unwrap(),
-        prompt.find("Your task:").unwrap(),
+        prompt.find("## The conversation so far").unwrap(),
+        prompt
+            .find("The newest message, your task:\ntry now")
+            .unwrap(),
     );
     assert!(
-        prompt.starts_with("Draft posts.") && memory_at < task_at,
+        prompt.starts_with("Draft posts.")
+            && memory_at < conversation_at
+            && conversation_at < task_at,
         "{prompt}"
     );
-    assert!(prompt.contains("### Recent in this thread"), "{prompt}");
+    assert!(
+        prompt
+            .contains("Asked: Draft a post about the launch.\n\nYou answered: Here is the draft."),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("### Recent in this thread"), "{prompt}");
     assert!(prompt.contains("Cite the company's own page"), "{prompt}");
     let given = d.get(&format!("/v1/runs/{second}/memory")).await;
-    assert_eq!(given["records"].as_array().unwrap().len(), 2, "{given}");
+    assert_eq!(given["records"].as_array().unwrap().len(), 1, "{given}");
+
+    // After a quiet gap the conversation is over: the next run of the
+    // thread is given its episodes as memory again, and no conversation.
+    connect(&d.s.url)
+        .await
+        .execute(
+            "UPDATE agent_runtime.runs SET created_at = created_at - interval '7 hours'
+             WHERE id::text = ANY($1)",
+            &[&vec![first.clone(), second.clone()]],
+        )
+        .await
+        .unwrap();
+    let later = ask_labelled(addr, key, &d.ben, "Draft a third post.", &["thread:launch"]).await;
+    let run = wait_run(addr, key, &later, |r| r["status"] == "ended").await;
+    let prompt = fake.prompt(run["session_id"].as_str().unwrap());
+    assert!(!prompt.contains("## The conversation so far"), "{prompt}");
+    assert!(prompt.contains("### Recent in this thread"), "{prompt}");
     assert_eq!(given["untrusted"], false);
     assert!(
         given["text"]
