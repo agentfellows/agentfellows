@@ -92,6 +92,11 @@ pub struct Manifest {
 pub struct Header {
     pub name: String,
     pub title: String,
+    /// What kind of service it is, such as `documents`, `social`,
+    /// `developer` or `search`: how an application groups its actions for
+    /// people.
+    #[serde(default)]
+    pub category: Option<String>,
     /// `http`, run by the engine, or `native`, run by a program's own code
     /// where a file cannot say what an action does; native connectors keep
     /// the rest of the manifest.
@@ -414,6 +419,13 @@ impl Manifest {
             problems.push(format!(
                 "the name {:?} is lower-case letters, digits and _",
                 c.name
+            ));
+        }
+        if let Some(cat) = &c.category
+            && !valid_name(cat)
+        {
+            problems.push(format!(
+                "the category {cat:?} is lower-case letters, digits and _"
             ));
         }
         if c.provider != provider.name {

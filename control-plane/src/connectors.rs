@@ -53,6 +53,10 @@ pub const PROPOSAL_GRANT: Duration = Duration::from_secs(5 * 60);
 pub struct Connector {
     pub name: &'static str,
     pub title: &'static str,
+    /// What kind of service it is, as its manifest says, such as
+    /// `documents`: how an application groups its actions. Empty when it
+    /// says none.
+    pub category: &'static str,
     /// The keys it takes, by the manifest's names.
     pub secrets: Vec<&'static str>,
     /// Any one of the keys is enough, and the first the project has set is
@@ -177,6 +181,7 @@ fn from_catalog(name: &'static str) -> Connector {
             Connector {
                 name: &c.name,
                 title: &c.title,
+                category: c.category.as_deref().unwrap_or_default(),
                 secrets: c.secrets.iter().map(String::as_str).collect(),
                 one_key: c.one_key,
                 settings: m
@@ -228,6 +233,7 @@ fn models() -> Connector {
     Connector {
         name: MODELS,
         title: "Model providers",
+        category: "models",
         secrets: vec!["anthropic_api_key", "deepseek_api_key", "openai_api_key"],
         // A project uses the providers it has; no one is needed.
         one_key: true,

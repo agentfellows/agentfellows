@@ -9051,7 +9051,8 @@
           "limits",
           "secrets",
           "one_key",
-          "settings"
+          "settings",
+          "category"
         ],
         "properties": {
           "name": {
@@ -9059,6 +9060,10 @@
           },
           "title": {
             "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "description": "What kind of service it is, such as `documents`, `social`, `developer` or `search`, as its manifest says; empty when it says none."
           },
           "hosts": {
             "type": "array",
@@ -10969,7 +10974,8 @@
           "secrets",
           "settings",
           "application_actions",
-          "actions"
+          "actions",
+          "category"
         ],
         "properties": {
           "name": {
@@ -10982,6 +10988,10 @@
           },
           "title": {
             "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "description": "What kind of service it is, such as `documents`, `social`, `developer` or `search`, as its manifest says; empty when it says none."
           },
           "tools": {
             "type": "array",

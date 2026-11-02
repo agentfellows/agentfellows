@@ -2449,7 +2449,7 @@ async fn list_connectors(State(api): State<Api>, caller: Caller) -> Answer {
         let secrets = secret_states(caller.project_id(), c.name, &c, &names);
         let settings = setting_states(&conn, caller.project_id(), c.name, &c).await?;
         connectors.push(json!({
-            "name": c.name, "title": c.title, "hosts": c.hosts, "actions": c.actions,
+            "name": c.name, "title": c.title, "category": c.category, "hosts": c.hosts, "actions": c.actions,
             "limits": c.limits, "secrets": secrets, "one_key": c.one_key, "settings": settings,
         }));
     }
@@ -2482,7 +2482,7 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             })
             .collect();
         out.push(json!({
-            "name": k.name, "connector": c.name, "title": c.title, "tools": tools,
+            "name": k.name, "connector": c.name, "title": c.title, "category": c.category, "tools": tools,
             "actions": actions,
             "secrets": secret_states(caller.project_id(), &k.name, &c, &names),
             "settings": setting_states(&conn, caller.project_id(), &k.name, &c).await?,
