@@ -49,3 +49,6 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 # A passkey in software, so the tests can register and sign in.
 webauthn-authenticator-rs = { version = "0.5", features = ["softpasskey"] }
 url = "2"
+# A stand-in for Google checks the PKCE verifier against its challenge.
+sha2 = "0.10"
+base64 = "0.22"

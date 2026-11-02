@@ -619,10 +619,10 @@ async fn every_method_reads_its_answer() {
         .unwrap();
     assert_eq!(set["handle"], "ada.bsky.social");
     let connections = fella.connections().await.unwrap().connections;
-    assert_eq!(connections[4].name, "founder_bluesky");
-    assert_eq!(connections[4].connector, "bluesky");
+    assert_eq!(connections[5].name, "founder_bluesky");
+    assert_eq!(connections[5].connector, "bluesky");
     assert_eq!(
-        connections[4].settings[0].value.as_deref(),
+        connections[5].settings[0].value.as_deref(),
         Some("ada.bsky.social")
     );
     // What an application may call is a person's to allow.

@@ -89,6 +89,7 @@ pub const OPERATIONS: &[&str] = &[
     "addTool",
     "replaceTool",
     "removeTool",
+    "signInConnection",
     "listProfiles",
     "createProfile",
     "changeProfile",
@@ -183,10 +184,16 @@ pub const OPERATIONS: &[&str] = &[
 ];
 
 /// Operations an application does not call, and why.
-pub const NOT_HERE: &[(&str, &str)] = &[(
-    "toolsMcp",
-    "agents call their tools there, through agent-workspace, with their run's token",
-)];
+pub const NOT_HERE: &[(&str, &str)] = &[
+    (
+        "toolsMcp",
+        "agents call their tools there, through agent-workspace, with their run's token",
+    ),
+    (
+        "oauthCallback",
+        "a person's browser arrives there from the service's page",
+    ),
+];
 
 /// How long a request may take, unless the client was given its own
 /// [`reqwest::Client`].
@@ -1393,6 +1400,28 @@ impl Client {
 
     /// The project's connections: one for each connector, named as it,
     /// then the ones added.
+    /// Begins signing a connection in to its service with OAuth 2: the
+    /// service's page to open in the person's browser. Needs a person's
+    /// passkey session; `return_to` is an address on this machine.
+    pub async fn sign_in(
+        &self,
+        connection: &str,
+        return_to: Option<&str>,
+    ) -> Result<String, Error> {
+        let body = match return_to {
+            Some(r) => json!({ "return_to": r }),
+            None => json!({}),
+        };
+        let answer: Value = self
+            .with_body(
+                Method::POST,
+                &format!("/v1/connections/{connection}/sign-in"),
+                &body,
+            )
+            .await?;
+        field(answer, "url")
+    }
+
     pub async fn connections(&self) -> Result<Connections, Error> {
         self.get("/v1/connections").await
     }

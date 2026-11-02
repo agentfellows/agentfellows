@@ -7328,6 +7328,128 @@
           }
         ]
       }
+    },
+    "/v1/connections/{name}/sign-in": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "signInConnection",
+        "summary": "Begin signing a connection in to its service",
+        "description": "A person's passkey session only, never an API key or a device's session (RFC 0013). For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The connection's registered app's id is its `client_id` setting.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection, such as google_drive."
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "return_to": {
+                    "type": "string",
+                    "description": "Where the person goes once signed in, with `signed_in=<connection>` added: an address on this machine."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The service's page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "url"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/oauth/callback": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "oauthCallback",
+        "summary": "Where a service sends a person back after they approve",
+        "description": "No session: the person's browser arrives from the service's page. The broker matches `state` to a sign-in a person began within ten minutes, once, and exchanges `code` for tokens with the verifier only it holds, keeping them as the connection's first key. Recorded as `secret.set` with `signed_in`, by the person who began it. Answers a redirect to the sign-in's `return_to`, or a page saying it is done or why not.",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Why the service did not sign the person in, such as access_denied."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page saying whether the person is signed in.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "303": {
+            "description": "Signed in: back to the sign-in's return_to."
+          }
+        }
+      }
     }
   },
   "components": {

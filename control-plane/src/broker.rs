@@ -43,6 +43,50 @@ pub struct Checked {
     pub message: String,
 }
 
+/// A sign-in to a connection's service begun by a person (RFC 0013): the
+/// broker keeps what proves the answer is this sign-in's, and answers the
+/// service's approval page.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SignInStart {
+    pub project_id: String,
+    pub connection: String,
+    pub connector: String,
+    /// The connection's settings, its registered app's id among them.
+    #[serde(default)]
+    pub settings: Map<String, Value>,
+    /// The server's address the service sends the person back to.
+    pub redirect: String,
+    /// Where the person goes once signed in, such as the app's page.
+    #[serde(default)]
+    pub return_to: Option<String>,
+    /// Who began it, as the audit chain names them.
+    pub actor: crate::audit::Actor,
+}
+
+/// The service's page to send the person to.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SignInStarted {
+    pub url: String,
+}
+
+/// What the service sent the person back with.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SignInFinish {
+    pub state: String,
+    pub code: String,
+}
+
+/// A sign-in done: the tokens are in the store, under the connection.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SignedIn {
+    pub project_id: String,
+    pub connection: String,
+    /// The tokens' name in the manifest, as audit names a key.
+    pub secret: String,
+    pub actor: crate::audit::Actor,
+    pub return_to: Option<String>,
+}
+
 /// Where the keys are kept and whether they can be read: names, never
 /// values.
 #[derive(Debug, Serialize, Deserialize)]
@@ -149,6 +193,32 @@ impl Client {
             .post(format!("{BASE}/v1/check/{project_id}/{connection}"))
             .json(&json!({ "secret": secret, "settings": settings }));
         self.call::<Result<Checked, String>>(req).await?
+    }
+
+    /// Begins a person's sign-in to a connection's service.
+    pub async fn sign_in_start(&self, s: &SignInStart) -> Result<SignInStarted, String> {
+        let req = self.http.post(format!("{BASE}/v1/sign-in/start")).json(s);
+        self.call::<Result<SignInStarted, String>>(req).await?
+    }
+
+    /// Finishes it with what the service sent back.
+    pub async fn sign_in_finish(&self, f: &SignInFinish) -> Result<SignedIn, String> {
+        let req = self.http.post(format!("{BASE}/v1/sign-in/finish")).json(f);
+        self.call::<Result<SignedIn, String>>(req).await?
+    }
+
+    /// Revokes a connection's tokens at its service, where it has a way to,
+    /// and removes them from the store.
+    pub async fn sign_out(
+        &self,
+        project_id: &str,
+        connection: &str,
+        connector: &str,
+    ) -> Result<(), String> {
+        let req = self.http.post(format!(
+            "{BASE}/v1/sign-out/{project_id}/{connection}/{connector}"
+        ));
+        self.call::<Result<(), String>>(req).await?
     }
 
     pub async fn perform(&self, p: &Perform) -> Result<Value, String> {
