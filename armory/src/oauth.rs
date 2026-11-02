@@ -112,6 +112,9 @@ pub fn start(
         for (k, v) in &provider.extra_authorize {
             q.append_pair(k, v);
         }
+        if let Some(r) = &provider.resource {
+            q.append_pair("resource", r);
+        }
     }
     Ok(Started {
         url,
@@ -139,6 +142,9 @@ pub async fn exchange(
     if let Some(secret) = client.secret {
         form.push(("client_secret", secret));
     }
+    if let Some(r) = &provider.resource {
+        form.push(("resource", r));
+    }
     tokens(http, &provider.token, &form, client.id, None).await
 }
 
@@ -161,6 +167,9 @@ pub async fn refresh(
     ];
     if let Some(secret) = client.secret {
         form.push(("client_secret", secret));
+    }
+    if let Some(r) = &provider.resource {
+        form.push(("resource", r));
     }
     tokens(http, &provider.token, &form, client.id, Some(old)).await
 }
@@ -235,6 +244,7 @@ mod tests {
             token: "https://accounts.example/token".into(),
             revoke: None,
             extra_authorize: [("access_type".to_string(), "offline".to_string())].into(),
+            resource: Some("https://mcp.example/mcp".into()),
         };
         let s = start(
             &p,
@@ -252,6 +262,7 @@ mod tests {
         assert_eq!(q["state"], s.state);
         assert_eq!(q["code_challenge_method"], "S256");
         assert_eq!(q["access_type"], "offline");
+        assert_eq!(q["resource"], "https://mcp.example/mcp");
         assert_eq!(
             q["code_challenge"],
             URL_SAFE_NO_PAD.encode(Sha256::digest(s.verifier.as_bytes()))

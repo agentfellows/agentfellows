@@ -56,6 +56,11 @@ pub struct OAuth2 {
     /// `access_type = "offline"` for a refresh token.
     #[serde(default)]
     pub extra_authorize: BTreeMap<String, String>,
+    /// The server the tokens are for (RFC 8707), sent with the approval
+    /// and every exchange, as MCP's servers ask; none for a service that
+    /// takes none.
+    #[serde(default)]
+    pub resource: Option<String>,
 }
 
 /// A provider file: one `[provider]` table.
