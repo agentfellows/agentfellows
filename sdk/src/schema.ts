@@ -1576,7 +1576,7 @@ export interface paths {
     get?: never;
     /**
      * Set a connection's settings
-     * @description Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them, the connection's name as the target. A setting that says where the key is sent (`sends_key`, such as GitHub's `api` or Bluesky's `pds`) is a person's session only.
+     * @description Needs the scope `connectors:write`, or a person's session. What the connector needs that is not a secret, such as Bluesky's `handle` and `pds`: every one a string the manifest names, the required ones present. Replaces the ones before. Recorded as `connector.settings_set`, with them, the connection's name as the target. A setting that says where the key is sent (`sends_key`, such as GitHub's `api` or Bluesky's `pds`) is a person's session only, as is one that keeps actions to a place (`guards`, such as Google Drive's `folder`); a setting sent as it was stays anyone's with the scope.
      */
     put: operations["setConnectionSettings"];
     post?: never;
@@ -2845,6 +2845,8 @@ export interface components {
         /** @description It says where the key is sent, such as a server's address, so only a person's session may set it. */
         sends_key: boolean;
         value: string | null;
+        /** @description It keeps actions to a place, such as Google Drive's folder, so only a person's session may change it. */
+        guards?: boolean;
       }[];
     };
     NewBudget: {
@@ -3392,6 +3394,8 @@ export interface components {
         /** @description It says where the key is sent, such as a server's address, so only a person's session may set it. */
         sends_key: boolean;
         value: string | null;
+        /** @description It keeps actions to a place, such as Google Drive's folder, so only a person's session may change it. */
+        guards?: boolean;
       }[];
       /** @description The actions applications may call with their keys, set by a person; none at first. */
       application_actions: string[];

@@ -103,6 +103,13 @@ pub struct SignedIn {
     pub secret: String,
     pub actor: crate::audit::Actor,
     pub return_to: Option<String>,
+    /// The connector, by name.
+    #[serde(default)]
+    pub connector: String,
+    /// Settings the sign-in made, such as the folder its actions are kept
+    /// to, for the server to keep.
+    #[serde(default)]
+    pub settings: Map<String, Value>,
 }
 
 /// Where the keys are kept and whether they can be read: names, never

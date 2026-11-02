@@ -78,6 +78,9 @@ pub struct Setting {
     /// address, so only a person may set it: a key with the scope could
     /// otherwise point the key at a server of its own.
     pub sends_key: bool,
+    /// It keeps actions to a place, such as Google Drive's folder, so only
+    /// a person may change it.
+    pub guards: bool,
 }
 
 /// One action of a connector: a tool a project may add.
@@ -185,6 +188,7 @@ fn from_catalog(name: &'static str) -> Connector {
                         required: s.required,
                         default: s.default.as_deref(),
                         sends_key: s.sends_key,
+                        guards: s.guards,
                     })
                     .collect(),
                 hosts: c.hosts.iter().map(String::as_str).collect(),
