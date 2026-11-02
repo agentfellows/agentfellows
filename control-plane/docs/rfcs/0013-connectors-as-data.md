@@ -1,6 +1,6 @@
 # RFC 0013: Connectors as data
 
-**Status:** Proposed, 2026-11-02. Builds on [RFC 0002](0002-connectors-and-the-broker.md), [RFC 0009](0009-connections-application-calls-and-provider-keys.md), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) and [RFC 0012](0012-web-search-with-the-model-providers-key.md).
+**Status:** Accepted, 2026-11-02, with every open question answered as recommended. Builds on [RFC 0002](0002-connectors-and-the-broker.md), [RFC 0009](0009-connections-application-calls-and-provider-keys.md), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) and [RFC 0012](0012-web-search-with-the-model-providers-key.md).
 
 ## Summary
 
@@ -235,7 +235,7 @@ A new product of this repository, agent-armory, in its own folder and crate, usa
 - **Code in manifests,** in any language, including WASM. Native adapters stay the way to add logic.
 - **Hosted deployments and the code router** they need for services that return codes only to a public HTTPS address: their own RFCs, on the boundary in Where the broker runs.
 
-## Open questions
+## Open questions, answered 2026-11-02 as recommended
 
 1. **The library's name and folder.** Recommended: `armory/`, the crate `agent-armory`.
 2. **The catalogue with this repository.** Recommended: a folder of this repository, public when the repository is; manifests hold no secrets.
