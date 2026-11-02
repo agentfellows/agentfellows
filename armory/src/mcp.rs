@@ -1,0 +1,571 @@
+//! MCP servers as connectors (RFC 0013 step 4): a server's own tools as a
+//! connection's actions, reached over MCP's Streamable HTTP with the
+//! access token of a person's sign-in, which only this program holds.
+//!
+//! A server is found and signed in to as MCP's authorization asks: its
+//! answer to a request without a token names its protected resource's
+//! metadata (RFC 9728), which names the authorization server, whose
+//! metadata (RFC 8414) gives the approval page, the token address and a
+//! registration address (RFC 7591). The program that links this registers
+//! itself there once, as a public client, and signs in with PKCE and the
+//! server as the token's resource (RFC 8707), with [`crate::oauth`].
+//!
+//! A tool's level comes from its annotations: `readOnlyHint` makes it a
+//! read; otherwise it deletes unless `destructiveHint` says it does not,
+//! as MCP's own default is. Every answer is a stranger's words.
+
+use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, WWW_AUTHENTICATE};
+use reqwest::{StatusCode, Url};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::manifest::{Level, OAuth2};
+
+/// The protocol version this client speaks.
+pub const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// The most bytes read of any one answer.
+pub const MAX_BYTES: usize = 1_048_576;
+
+/// The most pages of a server's tools read.
+const MAX_PAGES: usize = 20;
+
+/// The most tools kept from one server.
+pub const MAX_TOOLS: usize = 200;
+
+/// One of a server's tools, as it describes it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tool {
+    /// The server's own name for it, such as `create_issue`.
+    pub name: String,
+    /// Words for people, when the server gives them.
+    pub title: Option<String>,
+    /// Words for the model.
+    pub description: String,
+    pub input_schema: Value,
+    /// What it can do, from its annotations.
+    pub level: Level,
+}
+
+/// How a server is signed in to, as its metadata says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Discovered {
+    /// The approval page, the token address and the server as the token's
+    /// resource.
+    pub oauth: OAuth2,
+    /// Where a client registers itself, when the server lets one.
+    pub registration: Option<String>,
+    /// The scopes the server asks for.
+    pub scopes: Vec<String>,
+}
+
+/// A client registered with a server's authorization server.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Registered {
+    pub client_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+}
+
+impl std::fmt::Debug for Registered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Registered")
+            .field("client_id", &self.client_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A client of MCP servers. It follows no redirect, reaches only HTTPS
+/// (plain HTTP on this machine, for tests) and reads at most
+/// [`MAX_BYTES`] of any answer.
+#[derive(Clone)]
+pub struct Mcp {
+    http: reqwest::Client,
+    this_machine: bool,
+}
+
+impl Mcp {
+    pub fn new(agent: &str) -> Result<Mcp, String> {
+        let http = reqwest::Client::builder()
+            .user_agent(agent)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(60))
+            .build()
+            .map_err(|e| format!("the MCP client: {e}"))?;
+        Ok(Mcp {
+            http,
+            this_machine: false,
+        })
+    }
+
+    /// The same, reaching servers on this machine over plain HTTP, as a
+    /// test's stand-ins are.
+    pub fn reaching_this_machine(mut self) -> Mcp {
+        self.this_machine = true;
+        self
+    }
+
+    /// The client's HTTP, for signing in with [`crate::oauth`].
+    pub fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+
+    /// An address this client may reach.
+    pub fn address(&self, text: &str) -> Result<Url, String> {
+        let url = Url::parse(text.trim()).map_err(|_| format!("{text:?} is not an address"))?;
+        let host = url.host_str().unwrap_or_default().to_string();
+        let fine = match url.scheme() {
+            "https" => !host.is_empty(),
+            "http" => self.this_machine && crate::engine::private(&host),
+            _ => false,
+        };
+        if !fine || !url.username().is_empty() || url.password().is_some() {
+            return Err(format!("{text:?} is not an https address"));
+        }
+        Ok(url)
+    }
+
+    /// How `server` is signed in to: asked once without a token, its
+    /// answer names its resource's metadata, which names its
+    /// authorization server.
+    pub async fn discover(&self, server: &str) -> Result<Discovered, String> {
+        let url = self.address(server)?;
+        let resp = self
+            .http
+            .post(url.clone())
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json, text/event-stream")
+            .json(&initialize(0))
+            .send()
+            .await
+            .map_err(|e| format!("reaching {url}: {}", e.without_url()))?;
+        if resp.status() != StatusCode::UNAUTHORIZED {
+            return Err(format!(
+                "{url} answered {} without a sign-in: a server that needs none is not supported yet",
+                resp.status()
+            ));
+        }
+        let named = resource_metadata(resp.headers());
+        let metadata_url = match named {
+            Some(u) => self.address(&u)?,
+            None => well_known(&url, "oauth-protected-resource")?,
+        };
+        let resource: Value = self.get_json(&metadata_url).await?;
+        let issuer = resource["authorization_servers"]
+            .get(0)
+            .and_then(Value::as_str)
+            .ok_or("the server names no authorization server")?;
+        let issuer = self.address(issuer)?;
+        let auth: Value = self
+            .get_json(&well_known(&issuer, "oauth-authorization-server")?)
+            .await?;
+        let field = |name: &str| -> Result<String, String> {
+            let text = auth[name]
+                .as_str()
+                .ok_or_else(|| format!("the authorization server names no {name}"))?;
+            Ok(self.address(text)?.to_string())
+        };
+        if !auth["code_challenge_methods_supported"]
+            .as_array()
+            .is_some_and(|m| m.iter().any(|x| x == "S256"))
+        {
+            return Err("the authorization server does not take PKCE's S256".into());
+        }
+        let scopes = resource["scopes_supported"]
+            .as_array()
+            .map(|s| {
+                s.iter()
+                    .filter_map(Value::as_str)
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Discovered {
+            oauth: OAuth2 {
+                authorize: field("authorization_endpoint")?,
+                token: field("token_endpoint")?,
+                revoke: auth["revocation_endpoint"]
+                    .as_str()
+                    .and_then(|r| self.address(r).ok())
+                    .map(String::from),
+                extra_authorize: Default::default(),
+                resource: Some(
+                    resource["resource"]
+                        .as_str()
+                        .map(String::from)
+                        .unwrap_or_else(|| url.to_string()),
+                ),
+            },
+            registration: auth["registration_endpoint"]
+                .as_str()
+                .map(|r| self.address(r).map(String::from))
+                .transpose()?,
+            scopes,
+        })
+    }
+
+    /// Registers a public client named `name` that comes back to
+    /// `redirect` (RFC 7591).
+    pub async fn register(
+        &self,
+        registration: &str,
+        name: &str,
+        redirect: &str,
+    ) -> Result<Registered, String> {
+        let url = self.address(registration)?;
+        let resp = self
+            .http
+            .post(url)
+            .json(&json!({
+                "client_name": name,
+                "redirect_uris": [redirect],
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+                "token_endpoint_auth_method": "none",
+            }))
+            .send()
+            .await
+            .map_err(|e| format!("registering: {}", e.without_url()))?;
+        let status = resp.status();
+        let body: Value = read_json(resp).await?;
+        if !status.is_success() {
+            let why = body["error_description"]
+                .as_str()
+                .or(body["error"].as_str())
+                .unwrap_or("no reason given");
+            return Err(format!("registering: {status}: {why}"));
+        }
+        serde_json::from_value(body).map_err(|_| "registering: no client_id in the answer".into())
+    }
+
+    /// The server's tools, every page of them, at most [`MAX_TOOLS`].
+    pub async fn tools(&self, server: &str, token: &str) -> Result<Vec<Tool>, String> {
+        let mut s = self.session(server, token).await?;
+        let mut out = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_PAGES {
+            let params = match &cursor {
+                Some(c) => json!({ "cursor": c }),
+                None => json!({}),
+            };
+            let page = s.call("tools/list", params).await?;
+            for t in page["tools"].as_array().into_iter().flatten() {
+                if out.len() == MAX_TOOLS {
+                    return Ok(out);
+                }
+                out.push(tool_of(t)?);
+            }
+            cursor = page["nextCursor"].as_str().map(String::from);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Calls the server's tool `name` with `arguments`: its structured
+    /// answer, or its text as `{ "text": ... }`. A tool's error is an
+    /// error.
+    pub async fn call(
+        &self,
+        server: &str,
+        token: &str,
+        name: &str,
+        arguments: &Value,
+    ) -> Result<Value, String> {
+        let mut s = self.session(server, token).await?;
+        let result = s
+            .call(
+                "tools/call",
+                json!({ "name": name, "arguments": arguments }),
+            )
+            .await?;
+        let text: Vec<&str> = result["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|c| c["type"] == "text")
+            .filter_map(|c| c["text"].as_str())
+            .collect();
+        if result["isError"] == true {
+            return Err(format!("{name}: {}", text.join("\n")));
+        }
+        match result.get("structuredContent") {
+            Some(v) if !v.is_null() => Ok(v.clone()),
+            _ => Ok(json!({ "text": text.join("\n") })),
+        }
+    }
+
+    /// A session with `server`: initialized, its id kept for the requests
+    /// that follow.
+    async fn session(&self, server: &str, token: &str) -> Result<Session, String> {
+        let mut s = Session {
+            mcp: self.clone(),
+            url: self.address(server)?,
+            token: token.to_string(),
+            id: None,
+            next: 1,
+        };
+        s.call("initialize", initialize(0)["params"].clone())
+            .await?;
+        s.notify("notifications/initialized").await?;
+        Ok(s)
+    }
+
+    async fn get_json(&self, url: &Url) -> Result<Value, String> {
+        let resp = self
+            .http
+            .get(url.clone())
+            .header(ACCEPT, "application/json")
+            .send()
+            .await
+            .map_err(|e| format!("reaching {url}: {}", e.without_url()))?;
+        if !resp.status().is_success() {
+            return Err(format!("{url} answered {}", resp.status()));
+        }
+        read_json(resp).await
+    }
+}
+
+struct Session {
+    mcp: Mcp,
+    url: Url,
+    token: String,
+    /// `Mcp-Session-Id`, when the server gave one.
+    id: Option<String>,
+    next: u64,
+}
+
+impl Session {
+    fn request(&self, body: &Value) -> reqwest::RequestBuilder {
+        let mut r = self
+            .mcp
+            .http
+            .post(self.url.clone())
+            .bearer_auth(&self.token)
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", PROTOCOL_VERSION)
+            .json(body);
+        if let Some(id) = &self.id {
+            r = r.header("Mcp-Session-Id", id);
+        }
+        r
+    }
+
+    /// One request and its answer's result.
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next;
+        self.next += 1;
+        let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let resp = self
+            .request(&body)
+            .send()
+            .await
+            .map_err(|e| format!("{method}: {}", e.without_url()))?;
+        if resp.status() == StatusCode::UNAUTHORIZED {
+            return Err("the server refused the sign-in: sign in again".into());
+        }
+        if !resp.status().is_success() {
+            return Err(format!("{method}: the server answered {}", resp.status()));
+        }
+        if let Some(sid) = resp
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|v| v.to_str().ok())
+        {
+            self.id = Some(sid.to_string());
+        }
+        let streamed = resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|t| t.starts_with("text/event-stream"));
+        let text = read_text(resp).await?;
+        let answer = if streamed {
+            events(&text)
+                .into_iter()
+                .find(|m| m["id"] == id)
+                .ok_or_else(|| format!("{method}: no answer in the server's stream"))?
+        } else {
+            serde_json::from_str(&text).map_err(|_| format!("{method}: the answer is not JSON"))?
+        };
+        if let Some(e) = answer.get("error") {
+            let why = e["message"].as_str().unwrap_or("no reason given");
+            return Err(format!("{method}: {why}"));
+        }
+        Ok(answer["result"].clone())
+    }
+
+    async fn notify(&mut self, method: &str) -> Result<(), String> {
+        let body = json!({ "jsonrpc": "2.0", "method": method });
+        let resp = self
+            .request(&body)
+            .send()
+            .await
+            .map_err(|e| format!("{method}: {}", e.without_url()))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(format!("{method}: the server answered {}", resp.status()))
+        }
+    }
+}
+
+fn initialize(id: u64) -> Value {
+    json!({
+        "jsonrpc": "2.0", "id": id, "method": "initialize",
+        "params": {
+            "protocolVersion": PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": { "name": "agent-armory", "version": env!("CARGO_PKG_VERSION") },
+        },
+    })
+}
+
+/// The `resource_metadata` a 401's `WWW-Authenticate` names.
+fn resource_metadata(headers: &HeaderMap<HeaderValue>) -> Option<String> {
+    let h = headers.get(WWW_AUTHENTICATE)?.to_str().ok()?;
+    let at = h.find("resource_metadata=")? + "resource_metadata=".len();
+    let rest = &h[at..];
+    let value = match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next()?,
+        None => rest.split([',', ' ']).next()?,
+    };
+    Some(value.to_string())
+}
+
+/// `/.well-known/<name>` on `url`'s origin, with its path after, as RFC
+/// 8414 and RFC 9728 place it.
+fn well_known(url: &Url, name: &str) -> Result<Url, String> {
+    let path = url.path().trim_end_matches('/');
+    let mut out = url.clone();
+    out.set_query(None);
+    out.set_path(&format!("/.well-known/{name}{path}"));
+    Ok(out)
+}
+
+/// A tool as the server lists it.
+fn tool_of(t: &Value) -> Result<Tool, String> {
+    let name = t["name"]
+        .as_str()
+        .filter(|n| !n.is_empty() && n.len() <= 128)
+        .ok_or("a tool without a name")?;
+    let a = &t["annotations"];
+    let level = if a["readOnlyHint"] == true {
+        Level::Read
+    } else if a["destructiveHint"] == false {
+        Level::Write
+    } else {
+        Level::Destructive
+    };
+    Ok(Tool {
+        name: name.to_string(),
+        title: t["title"]
+            .as_str()
+            .or(a["title"].as_str())
+            .map(String::from),
+        description: t["description"].as_str().unwrap_or_default().to_string(),
+        input_schema: t
+            .get("inputSchema")
+            .cloned()
+            .unwrap_or_else(|| json!({ "type": "object" })),
+        level,
+    })
+}
+
+/// The JSON-RPC messages in a stream of server-sent events.
+fn events(text: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut data = String::new();
+    for line in text.lines().chain(std::iter::once("")) {
+        if let Some(d) = line.strip_prefix("data:") {
+            data.push_str(d.trim_start());
+        } else if line.is_empty() && !data.is_empty() {
+            if let Ok(v) = serde_json::from_str(&data) {
+                out.push(v);
+            }
+            data.clear();
+        }
+    }
+    out
+}
+
+async fn read_text(mut resp: reqwest::Response) -> Result<String, String> {
+    let mut body = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("reading the answer: {}", e.without_url()))?
+    {
+        if body.len() + chunk.len() > MAX_BYTES {
+            return Err(format!("the answer is larger than {MAX_BYTES} bytes"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    String::from_utf8(body).map_err(|_| "the answer is not text".into())
+}
+
+async fn read_json(resp: reqwest::Response) -> Result<Value, String> {
+    let text = read_text(resp).await?;
+    serde_json::from_str(&text).map_err(|_| "the answer is not JSON".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tools_level_follows_its_annotations() {
+        let level = |a: Value| {
+            tool_of(&json!({ "name": "t", "annotations": a }))
+                .unwrap()
+                .level
+        };
+        assert_eq!(level(json!({ "readOnlyHint": true })), Level::Read);
+        assert_eq!(level(json!({ "destructiveHint": false })), Level::Write);
+        assert_eq!(level(json!({})), Level::Destructive, "MCP's default");
+        assert_eq!(level(Value::Null), Level::Destructive);
+    }
+
+    #[test]
+    fn the_metadata_is_found() {
+        let mut h = HeaderMap::new();
+        h.insert(
+            WWW_AUTHENTICATE,
+            HeaderValue::from_static(
+                r#"Bearer realm="OAuth", resource_metadata="https://mcp.example/.well-known/oauth-protected-resource/mcp", scope="read write""#,
+            ),
+        );
+        assert_eq!(
+            resource_metadata(&h).as_deref(),
+            Some("https://mcp.example/.well-known/oauth-protected-resource/mcp")
+        );
+        let url = Url::parse("https://mcp.example/mcp").unwrap();
+        assert_eq!(
+            well_known(&url, "oauth-protected-resource")
+                .unwrap()
+                .as_str(),
+            "https://mcp.example/.well-known/oauth-protected-resource/mcp"
+        );
+    }
+
+    #[test]
+    fn a_stream_holds_its_answers() {
+        let text = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\n\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"x\"}\n";
+        let found = events(text);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0]["id"], 2);
+    }
+
+    #[test]
+    fn only_https_is_reached() {
+        let m = Mcp::new("t").unwrap();
+        assert!(m.address("https://mcp.example/mcp").is_ok());
+        assert!(m.address("http://mcp.example/mcp").is_err());
+        assert!(m.address("http://127.0.0.1:9/mcp").is_err());
+        assert!(m.address("https://user:pw@mcp.example/").is_err());
+        let local = Mcp::new("t").unwrap().reaching_this_machine();
+        assert!(local.address("http://127.0.0.1:9/mcp").is_ok());
+    }
+}

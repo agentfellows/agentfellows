@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod engine;
 pub mod input;
 pub mod manifest;
+pub mod mcp;
 pub mod oauth;
 pub mod recording;
 pub mod template;

@@ -49,7 +49,7 @@ assert_eq!(answer, json!({ "id": 901 }));
 
 ## Status
 
-Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), and in the catalogue the web, Bluesky, GitHub and Google Drive. Next: MCP servers as connectors, and importing an OpenAPI description ([RFC 0013](../control-plane/docs/rfcs/0013-connectors-as-data.md)).
+Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), and in the catalogue the web, Bluesky, GitHub and Google Drive. MCP servers' client (`mcp`): sign-in found from a server's metadata, a client registered with it, its tools listed with levels from their annotations, and called. Next: MCP connections in the broker, and importing an OpenAPI description ([RFC 0013](../control-plane/docs/rfcs/0013-connectors-as-data.md)).
 
 ## Testing
 
