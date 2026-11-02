@@ -35,6 +35,7 @@ impl fmt::Display for Reference {
                 part: Some(p),
             } => write!(f, "setting.{name}.{p}"),
             Reference::PageCursor => f.write_str("page.cursor"),
+            Reference::Answer(path) if path.is_empty() => f.write_str("answer"),
             Reference::Answer(path) => write!(f, "answer.{}", path.join(".")),
         }
     }
@@ -108,6 +109,10 @@ fn reference_of(text: &str) -> Result<Reference, String> {
     let mut parts = text.split('.').map(str::to_string);
     let root = parts.next().unwrap_or_default();
     let rest: Vec<String> = parts.collect();
+    // `{{answer}}` is the service's whole answer, such as a document's text.
+    if root == "answer" && rest.is_empty() {
+        return Ok(Reference::Answer(rest));
+    }
     if rest.is_empty() || rest.iter().any(String::is_empty) {
         return Err(format!("{{{{{text}}}}} names nothing"));
     }
