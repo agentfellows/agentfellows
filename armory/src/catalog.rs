@@ -1,0 +1,66 @@
+//! The built-in catalogue: the provider and connector files in `catalog/`,
+//! compiled in, read once, each checked and its recordings run by this
+//! crate's tests.
+
+use std::sync::OnceLock;
+
+use crate::manifest::{Manifest, Provider};
+
+/// A connector with the provider it signs in with.
+#[derive(Debug)]
+pub struct Entry {
+    pub provider: Provider,
+    pub manifest: Manifest,
+}
+
+/// The files, as (provider, connector).
+const FILES: &[(&str, &str)] = &[(
+    include_str!("../catalog/providers/github.toml"),
+    include_str!("../catalog/connectors/github.toml"),
+)];
+
+/// Every built-in connector.
+pub fn all() -> &'static [Entry] {
+    static CATALOG: OnceLock<Vec<Entry>> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        FILES
+            .iter()
+            .map(|(p, c)| Entry {
+                // The files are this crate's own, checked by its tests.
+                provider: Provider::parse(p).expect("a built-in provider"),
+                manifest: Manifest::parse(c).expect("a built-in connector"),
+            })
+            .collect()
+    })
+}
+
+/// The built-in connector named `name`.
+pub fn find(name: &str) -> Option<&'static Entry> {
+    all().iter().find(|e| e.manifest.connector.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recording;
+
+    #[tokio::test]
+    async fn every_built_in_connector_checks_and_passes_its_recordings() {
+        assert!(!all().is_empty());
+        for e in all() {
+            let problems = e.manifest.check(&e.provider);
+            assert!(
+                problems.is_empty(),
+                "{}: {problems:?}",
+                e.manifest.connector.name
+            );
+            assert!(
+                !e.manifest.tests.is_empty(),
+                "{} has no recordings",
+                e.manifest.connector.name
+            );
+            let failures = recording::run(&e.manifest, &e.provider).await;
+            assert!(failures.is_empty(), "{failures:#?}");
+        }
+    }
+}

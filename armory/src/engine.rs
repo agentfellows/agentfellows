@@ -1,0 +1,411 @@
+//! The engine: runs any action a checked manifest describes.
+//!
+//! It fills the request from the input and the connection's settings,
+//! sends it through a `Transport`, follows the cursor, and cuts the answer
+//! to what the manifest keeps. The rules hold whatever a manifest says:
+//! requests go only to its hosts over HTTPS (plain HTTP only to a private
+//! address a person set), a key goes only where its provider says, and
+//! every value filled into a path is one encoded segment.
+
+use std::collections::BTreeMap;
+use std::net::IpAddr;
+
+use reqwest::Url;
+use serde_json::{Map, Value, json};
+
+use crate::input;
+use crate::manifest::{Action, Manifest, Method, Provider, SignIn};
+use crate::template::{self, Context};
+
+/// One request, ready but for the key.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call<'a> {
+    pub method: Method,
+    pub url: Url,
+    pub headers: &'a BTreeMap<String, String>,
+    pub json: Option<Value>,
+    /// Where the transport puts the key, and the key.
+    pub key: Key<'a>,
+    /// Hosts a redirect may lead to.
+    pub hosts: &'a [String],
+    pub max_bytes: usize,
+}
+
+/// A key and where it goes, from the provider.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Key<'a> {
+    Bearer(&'a str),
+    Header(&'a str, &'a str),
+    Query(&'a str, &'a str),
+}
+
+impl std::fmt::Debug for Key<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Key::Bearer(_) => f.write_str("Bearer(…)"),
+            Key::Header(h, _) => write!(f, "Header({h}, …)"),
+            Key::Query(q, _) => write!(f, "Query({q}, …)"),
+        }
+    }
+}
+
+/// What came back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reply {
+    pub status: u16,
+    pub body: Value,
+}
+
+/// Sends a call. The real one is `Http`; tests replay recordings.
+pub trait Transport: Sync {
+    fn send(&self, call: Call<'_>) -> impl Future<Output = Result<Reply, String>> + Send;
+}
+
+/// Runs actions through `T`.
+pub struct Engine<T> {
+    transport: T,
+}
+
+impl<T: Transport> Engine<T> {
+    pub fn new(transport: T) -> Engine<T> {
+        Engine { transport }
+    }
+
+    /// Does `action` of `m` with `input`, the connection's `settings` and
+    /// its `key`, borrowed for this call alone. Answers what the manifest
+    /// keeps; neither the answer nor an error holds the key.
+    pub async fn perform(
+        &self,
+        m: &Manifest,
+        provider: &Provider,
+        action: &str,
+        input: &Value,
+        settings: &Map<String, Value>,
+        key: &str,
+    ) -> Result<Value, String> {
+        let c = &m.connector;
+        let a = m
+            .action(action)
+            .ok_or_else(|| format!("{} has no action {action}", c.name))?;
+        input::check(&a.input, input)?;
+        let values = setting_values(m, settings)?;
+        let (base, hosts) = base_of(m, &values)?;
+        let key = match &provider.sign_in {
+            SignIn::Bearer => Key::Bearer(key),
+            SignIn::ApiKey { header } => Key::Header(header, key),
+            SignIn::QueryKey { parameter } => Key::Query(parameter, key),
+        };
+        let pages = a.paging.as_ref().map_or(1, |p| p.max_pages);
+        let mut cursor: Option<Value> = None;
+        let mut items = Vec::new();
+        let mut last = Value::Null;
+        for page in 1..=pages {
+            let cx = Context {
+                input,
+                settings: &values,
+                cursor: cursor.as_ref(),
+                answer: None,
+            };
+            let call = Call {
+                method: a.request.method,
+                url: url_of(&base, a, &cx)?,
+                headers: &c.headers,
+                json: a
+                    .request
+                    .json
+                    .as_ref()
+                    .map(|j| template::fill_json(j, &cx))
+                    .transpose()?,
+                key,
+                hosts: &hosts,
+                max_bytes: a.answer.max_bytes,
+            };
+            let reply = self.transport.send(call).await?;
+            let body = understood(m, reply)?;
+            if let Some(at) = &a.answer.items {
+                let list = body
+                    .pointer(at)
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| format!("{}: the answer has no list at {at}", c.name))?;
+                items.extend(list.iter().cloned());
+            }
+            let Some(p) = &a.paging else {
+                last = body;
+                break;
+            };
+            if body.pointer(&p.more) != Some(&Value::Bool(true)) {
+                last = body;
+                break;
+            }
+            if page == pages {
+                return Err(format!(
+                    "{}.{}: more than {pages} pages; ask for less",
+                    c.name, a.name
+                ));
+            }
+            cursor = body.pointer(&p.cursor).cloned();
+        }
+        answer_of(a, input, &values, items, &last)
+    }
+}
+
+/// The connection's settings as text, each part under `name.part`, with
+/// defaults, required ones present and parts well formed.
+fn setting_values(
+    m: &Manifest,
+    given: &Map<String, Value>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for s in &m.settings {
+        let value = given
+            .get(&s.name)
+            .and_then(Value::as_str)
+            .map(String::from)
+            .or_else(|| s.default.clone());
+        let Some(value) = value else {
+            if s.required {
+                return Err(format!(
+                    "{}'s {} is not set: a person sets it in the connection's settings",
+                    m.connector.name, s.name
+                ));
+            }
+            continue;
+        };
+        if !s.parts.is_empty() {
+            let pieces: Vec<&str> = value.split('/').collect();
+            let fine = pieces.len() == s.parts.len()
+                && pieces.iter().all(|p| {
+                    !p.is_empty()
+                        && p.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+                });
+            if !fine {
+                return Err(format!("{} is {}", s.name, s.parts.join("/")));
+            }
+            for (name, piece) in s.parts.iter().zip(pieces) {
+                out.insert(format!("{}.{name}", s.name), piece.to_string());
+            }
+        }
+        out.insert(s.name.clone(), value);
+    }
+    Ok(out)
+}
+
+/// The base every path joins, and the hosts a request may reach. A base a
+/// person set may be any host, and plain HTTP only on a private address.
+fn base_of(m: &Manifest, values: &BTreeMap<String, String>) -> Result<(Url, Vec<String>), String> {
+    let c = &m.connector;
+    let (text, by_person) = match c.base_setting.as_ref().and_then(|n| values.get(n)) {
+        Some(v) => (v.as_str(), true),
+        None => (c.base.as_str(), false),
+    };
+    let url = Url::parse(text.trim_end_matches('/'))
+        .map_err(|_| format!("{}'s address {text:?} is not an address", c.name))?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| format!("{}'s address has no host", c.name))?
+        .to_string();
+    let scheme_fine = match url.scheme() {
+        "https" => true,
+        "http" => by_person && private(&host),
+        _ => false,
+    };
+    if !scheme_fine {
+        return Err(format!(
+            "{}'s address {text:?} is not https (plain http only for a private address a person sets)",
+            c.name
+        ));
+    }
+    if !by_person && !c.hosts.contains(&host) {
+        return Err(format!("{}: {host} is not one of its hosts", c.name));
+    }
+    let mut hosts = c.hosts.clone();
+    if !hosts.contains(&host) {
+        hosts.push(host);
+    }
+    Ok((url, hosts))
+}
+
+/// This machine or a private network's address.
+pub(crate) fn private(host: &str) -> bool {
+    if host == "localhost" {
+        return true;
+    }
+    match host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+        Err(_) => false,
+    }
+}
+
+/// The request's address: the base, each path segment filled and encoded
+/// on its own, then the query.
+fn url_of(base: &Url, a: &Action, cx: &Context) -> Result<Url, String> {
+    let mut url = base.clone();
+    {
+        let mut segments = url
+            .path_segments_mut()
+            .map_err(|_| "the base cannot take a path".to_string())?;
+        segments.pop_if_empty();
+        for raw in a.request.path.trim_start_matches('/').split('/') {
+            let filled = template::fill_text(&template::parse(raw)?, cx)?;
+            if filled.is_empty() || filled == "." || filled == ".." {
+                return Err(format!("a path segment of {} is empty or relative", a.name));
+            }
+            segments.push(&filled);
+        }
+    }
+    let mut query = Vec::new();
+    for (name, t) in &a.request.query {
+        if let Some(v) = template::fill_str(t, cx)? {
+            let text = match v {
+                Value::String(s) => s,
+                other => other.to_string(),
+            };
+            query.push((name.clone(), text));
+        }
+    }
+    if !query.is_empty() {
+        url.query_pairs_mut().extend_pairs(query);
+    }
+    Ok(url)
+}
+
+/// The body of a reply the service says went well.
+fn understood(m: &Manifest, reply: Reply) -> Result<Value, String> {
+    let c = &m.connector;
+    let message = |at: &Option<String>| {
+        at.as_ref()
+            .and_then(|p| reply.body.pointer(p))
+            .and_then(Value::as_str)
+            .map(String::from)
+    };
+    if !(200..300).contains(&reply.status) {
+        let why = message(&c.errors.message).unwrap_or_else(|| "no message".into());
+        return Err(format!("{}: {}: {why}", c.name, reply.status));
+    }
+    if let Some(why) = message(&c.errors.in_body) {
+        return Err(format!("{}: {why}", c.name));
+    }
+    Ok(reply.body)
+}
+
+fn answer_of(
+    a: &Action,
+    input: &Value,
+    values: &BTreeMap<String, String>,
+    items: Vec<Value>,
+    last: &Value,
+) -> Result<Value, String> {
+    let cut = |v: &Value| -> Value {
+        if a.answer.keep.is_empty() {
+            return v.clone();
+        }
+        let mut out = Map::new();
+        for p in &a.answer.keep {
+            if let Some(found) = v.pointer(p) {
+                let name = p.rsplit('/').next().unwrap_or(p);
+                out.insert(name.to_string(), found.clone());
+            }
+        }
+        Value::Object(out)
+    };
+    if let Some(name) = &a.answer.list_as {
+        let list: Vec<Value> = items.iter().map(cut).collect();
+        return Ok(json!({ name: list }));
+    }
+    if let Some(j) = &a.answer.json {
+        let cx = Context {
+            input,
+            settings: values,
+            cursor: None,
+            answer: Some(last),
+        };
+        return template::fill_json(j, &cx);
+    }
+    Ok(cut(last))
+}
+
+/// The real transport, over HTTPS with reqwest. It puts the key on the
+/// request, follows a redirect only to the call's hosts, and reads at most
+/// the call's bytes.
+pub struct Http {
+    client: reqwest::Client,
+}
+
+impl Http {
+    pub fn new(user_agent: &str) -> Http {
+        Http {
+            client: reqwest::Client::builder()
+                .user_agent(user_agent)
+                .timeout(std::time::Duration::from_secs(20))
+                // Redirects are followed by hand, each checked.
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("an HTTP client"),
+        }
+    }
+}
+
+impl Transport for Http {
+    async fn send(&self, call: Call<'_>) -> Result<Reply, String> {
+        let mut url = call.url.clone();
+        for _ in 0..5 {
+            let mut target = url.clone();
+            if let Key::Query(name, key) = call.key {
+                target.query_pairs_mut().append_pair(name, key);
+            }
+            let method = reqwest::Method::from_bytes(call.method.as_str().as_bytes())
+                .expect("a known method");
+            let mut req = self.client.request(method, target);
+            for (name, value) in call.headers {
+                req = req.header(name, value);
+            }
+            req = match call.key {
+                Key::Bearer(key) => req.bearer_auth(key),
+                Key::Header(name, key) => req.header(name, key),
+                Key::Query(..) => req,
+            };
+            if let Some(body) = &call.json {
+                req = req.json(body);
+            }
+            // Errors leave the address out: a query key would be in it.
+            let mut resp = req.send().await.map_err(|e| e.without_url().to_string())?;
+            let status = resp.status();
+            if status.is_redirection() {
+                let next = resp
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|l| l.to_str().ok())
+                    .and_then(|l| url.join(l).ok())
+                    .ok_or("a redirect without a place")?;
+                let host = next.host_str().unwrap_or_default().to_string();
+                let same_scheme =
+                    next.scheme() == "https" || (next.scheme() == url.scheme() && private(&host));
+                if !call.hosts.contains(&host) || !same_scheme {
+                    return Err(format!(
+                        "redirected to {host}, which is not one of its hosts"
+                    ));
+                }
+                url = next;
+                continue;
+            }
+            let mut bytes = Vec::new();
+            while let Some(chunk) = resp
+                .chunk()
+                .await
+                .map_err(|e| e.without_url().to_string())?
+            {
+                if bytes.len() + chunk.len() > call.max_bytes {
+                    return Err(format!("the answer is over {} bytes", call.max_bytes));
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            return Ok(Reply {
+                status: status.as_u16(),
+                body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            });
+        }
+        Err("too many redirects".into())
+    }
+}

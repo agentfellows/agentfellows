@@ -1,0 +1,39 @@
+name: armory
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "armory/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/armory.yml
+  pull_request:
+    paths:
+      - "armory/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/armory.yml
+  # By hand too, from the Actions tab or `gh workflow run`.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: armory
+      - name: cargo fmt
+        run: cargo fmt --check -p agent-armory
+      - name: cargo clippy
+        run: cargo clippy -p agent-armory --all-targets -- -D warnings
+      - name: cargo test
+        run: cargo test -p agent-armory

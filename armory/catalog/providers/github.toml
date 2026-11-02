@@ -1,0 +1,5 @@
+# GitHub: a token, fine-grained or classic, sent as a bearer token.
+[provider]
+name = "github"
+title = "GitHub"
+kind = "bearer"
