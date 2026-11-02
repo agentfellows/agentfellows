@@ -75,6 +75,16 @@ async fn start_with_engines(brave: &str, deepseek: &str) -> Started {
 
 /// The same, with Anthropic's search at `anthropic` too.
 async fn start_with_search(brave: &str, deepseek: &str, anthropic: &str) -> Started {
+    start_full(brave, deepseek, anthropic, None).await
+}
+
+/// The same, with every OAuth 2 sign-in and Google Drive at `google`.
+async fn start_with_google(google: &str) -> Started {
+    let off = "http://127.0.0.1:9/";
+    start_full(off, off, off, Some(google)).await
+}
+
+async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option<&str>) -> Started {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -112,6 +122,10 @@ async fn start_with_search(brave: &str, deepseek: &str, anthropic: &str) -> Star
     .with_search_url(runtime::web::Engine::DeepSeek, deepseek)
     .with_search_url(runtime::web::Engine::Anthropic, anthropic)
     .reading_private_pages();
+    let broker = match google {
+        Some(g) => broker.with_oauth_at(g, "google_drive", g),
+        None => broker,
+    };
     let listener = agentfellows_server::broker::bind(&socket).unwrap();
     tokio::spawn(agentfellows_server::broker::serve(
         broker,
@@ -194,7 +208,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 139);
+    assert_eq!(operations, 141);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -4768,7 +4782,11 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .iter()
         .map(|c| c["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["web", "bluesky", "github", "models"], "{listed}");
+    assert_eq!(
+        names,
+        ["web", "bluesky", "github", "google_drive", "models"],
+        "{listed}"
+    );
     assert_eq!(
         listed["connections"][1]["tools"],
         json!(["bluesky.search", "bluesky.post"])
@@ -4857,7 +4875,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .json::<Value>()
         .await
         .unwrap();
-    let (company, founder) = (&listed["connections"][1], &listed["connections"][4]);
+    let (company, founder) = (&listed["connections"][1], &listed["connections"][5]);
     assert_eq!(
         company["secrets"],
         json!([{ "name": "bluesky_app_password", "set": false }])
@@ -7531,4 +7549,236 @@ async fn an_agent_may_be_made_to_ask_first() {
         0,
         "nothing is done before approval"
     );
+}
+
+/// A stand-in for Google: its token, revocation and Drive addresses,
+/// keeping what each was sent. A code is exchanged once its verifier
+/// matches the challenge the sign-in sent; the first access token runs
+/// out at once, so the first call refreshes it.
+async fn fake_google(
+    challenge: Arc<std::sync::Mutex<String>>,
+) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    use axum::extract::Form;
+    use axum::http::HeaderMap;
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (s1, s2, s3) = (seen.clone(), seen.clone(), seen.clone());
+    let app = axum::Router::new()
+        .route(
+            "/token",
+            axum::routing::post(move |Form(f): Form<std::collections::HashMap<String, String>>| {
+                let seen = s1.clone();
+                let challenge = challenge.clone();
+                async move {
+                    seen.lock().unwrap().push(format!("token {}", f["grant_type"]));
+                    let answer = match f["grant_type"].as_str() {
+                        "authorization_code" => {
+                            let made = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                                .encode(sha2::Sha256::digest(f["code_verifier"].as_bytes()));
+                            if f["code"] != "c1" || f["client_id"] != "app-1" || made != *challenge.lock().unwrap() {
+                                return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "invalid_grant" })));
+                            }
+                            json!({ "access_token": "at-1", "refresh_token": "rt-1", "expires_in": 1,
+                                    "scope": "https://www.googleapis.com/auth/drive.file" })
+                        }
+                        "refresh_token" if f["refresh_token"] == "rt-1" => {
+                            json!({ "access_token": "at-2", "expires_in": 3600 })
+                        }
+                        _ => return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "invalid_grant" }))),
+                    };
+                    (StatusCode::OK, axum::Json(answer))
+                }
+            }),
+        )
+        .route(
+            "/revoke",
+            axum::routing::post(move |Form(f): Form<std::collections::HashMap<String, String>>| {
+                let seen = s2.clone();
+                async move {
+                    seen.lock().unwrap().push(format!("revoke {}", f["token"]));
+                    StatusCode::OK
+                }
+            }),
+        )
+        .route(
+            "/drive/v3/files",
+            axum::routing::get(move |headers: HeaderMap| {
+                let seen = s3.clone();
+                async move {
+                    let bearer = headers.get("authorization").unwrap().to_str().unwrap().to_string();
+                    seen.lock().unwrap().push(format!("files {bearer}"));
+                    axum::Json(json!({ "files": [{ "id": "d1", "name": "Launch notes" }] }))
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, seen)
+}
+
+/// RFC 0013 step 3: a person signs the project in to Google Drive on
+/// Google's own page; the broker exchanges the code with the verifier only
+/// it holds, keeps the tokens, refreshes them when they run out, and
+/// revokes them when the person signs out. No answer or audit event holds
+/// a token.
+#[tokio::test]
+async fn a_person_signs_in_to_google_drive() {
+    let challenge = Arc::new(std::sync::Mutex::new(String::new()));
+    let (google, seen) = fake_google(challenge.clone()).await;
+    let s = start_with_google(&google).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+
+    // The registered app's id, then a sign-in: never a token given by hand.
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/google_drive/settings",
+        &session,
+        Some(json!({ "client_id": "app-1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, why) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/google_drive/secrets/google_tokens",
+        &session,
+        Some(json!({ "value": "made-up" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    let (status, _) = send(
+        reqwest::Method::POST,
+        "/v1/connections/google_drive/sign-in",
+        key,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
+    let (status, _) = send(
+        reqwest::Method::POST,
+        "/v1/connections/google_drive/sign-in",
+        &session,
+        Some(json!({ "return_to": "https://elsewhere.example/" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "back only to this machine");
+    let (status, started) = send(
+        reqwest::Method::POST,
+        "/v1/connections/google_drive/sign-in",
+        &session,
+        Some(json!({ "return_to": "http://localhost:7070/connectors/google" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let url = reqwest::Url::parse(started["url"].as_str().unwrap()).unwrap();
+    assert!(
+        url.as_str().starts_with(&format!("{google}/authorize?")),
+        "{url}"
+    );
+    let q: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
+    assert_eq!(q["client_id"], "app-1");
+    assert_eq!(q["scope"], "https://www.googleapis.com/auth/drive.file");
+    assert_eq!(q["access_type"], "offline");
+    assert_eq!(q["redirect_uri"], format!("{addr}/v1/oauth/callback"));
+    *challenge.lock().unwrap() = q["code_challenge"].clone();
+
+    // Google sends the person back. A state not begun here is refused; the
+    // right one is taken once, and the person goes back to the app.
+    let browser = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let back = |state: &str| {
+        browser
+            .get(format!("{addr}/v1/oauth/callback?state={state}&code=c1"))
+            .send()
+    };
+    let wrong = back("not-a-state").await.unwrap();
+    assert!(wrong.text().await.unwrap().contains("Not signed in"));
+    let done = back(&q["state"]).await.unwrap();
+    assert_eq!(done.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        done.headers()["location"],
+        "http://localhost:7070/connectors/google?signed_in=google_drive"
+    );
+    let again = back(&q["state"]).await.unwrap();
+    assert!(
+        again.text().await.unwrap().contains("Not signed in"),
+        "used once"
+    );
+    let (_, listed) = send(reqwest::Method::GET, "/v1/connections", key, None).await;
+    let drive = listed["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "google_drive")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        drive["secrets"][0],
+        json!({ "name": "google_tokens", "set": true })
+    );
+
+    // An application's call: the first token has run out, so the broker
+    // refreshes it first; the second call uses the new one as it is.
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/google_drive/application-actions",
+        &session,
+        Some(json!({ "actions": ["google_drive.files"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    for _ in 0..2 {
+        let (status, files) = send(
+            reqwest::Method::POST,
+            "/v1/connections/google_drive/calls",
+            key,
+            Some(json!({ "action": "google_drive.files", "input": {} })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{files}");
+        assert_eq!(files["files"][0]["name"], "Launch notes");
+    }
+
+    // Signing out revokes the tokens at Google and forgets them here.
+    let (status, _) = send(
+        reqwest::Method::DELETE,
+        "/v1/connections/google_drive/secrets/google_tokens",
+        &session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            "token authorization_code",
+            "token refresh_token",
+            "files Bearer at-2",
+            "files Bearer at-2",
+            "revoke rt-1",
+        ]
+    );
+    let (_, audit) = send(reqwest::Method::GET, "/v1/audit?limit=300", key, None).await;
+    let audit = audit.to_string();
+    assert!(audit.contains("signed_in"), "the sign-in is recorded");
+    for token in ["at-1", "at-2", "rt-1"] {
+        assert!(!audit.contains(token), "{token} in the audit chain");
+    }
 }

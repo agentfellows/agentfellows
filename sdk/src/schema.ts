@@ -2250,6 +2250,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/connections/{name}/sign-in": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Begin signing a connection in to its service
+     * @description A person's passkey session only, never an API key or a device's session (RFC 0013). For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The connection's registered app's id is its `client_id` setting.
+     */
+    post: operations["signInConnection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/oauth/callback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Where a service sends a person back after they approve
+     * @description No session: the person's browser arrives from the service's page. The broker matches `state` to a sign-in a person began within ten minutes, once, and exchanges `code` for tokens with the verifier only it holds, keeping them as the connection's first key. Recorded as `secret.set` with `signed_in`, by the person who began it. Answers a redirect to the sign-in's `return_to`, or a page saying it is done or why not.
+     */
+    get: operations["oauthCallback"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7556,6 +7596,74 @@ export interface operations {
         content?: never;
       };
       409: components["responses"]["Conflict"];
+    };
+  };
+  signInConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection, such as google_drive. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          /** @description Where the person goes once signed in, with `signed_in=<connection>` added: an address on this machine. */
+          return_to?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The service's page. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            url: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  oauthCallback: {
+    parameters: {
+      query?: {
+        state?: string;
+        code?: string;
+        /** @description Why the service did not sign the person in, such as access_denied. */
+        error?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page saying whether the person is signed in. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/html": string;
+        };
+      };
+      /** @description Signed in: back to the sign-in's return_to. */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
 }

@@ -113,7 +113,7 @@ pub struct Limits {
 
 /// Every built-in connector.
 pub fn all() -> Vec<Connector> {
-    vec![web(), bluesky(), github(), models()]
+    vec![web(), bluesky(), github(), google_drive(), models()]
 }
 
 /// GitHub: a repository's issues, read with their comments, and the
@@ -122,6 +122,12 @@ pub fn all() -> Vec<Connector> {
 /// application calls; an agent may be given the actions too.
 fn github() -> Connector {
     from_catalog("github")
+}
+
+/// Google Drive: documents an agent makes and works in, signed in to with
+/// OAuth 2 and reaching only files this app created (RFC 0013 step 3).
+fn google_drive() -> Connector {
+    from_catalog("google_drive")
 }
 
 /// The web: searching it through a model provider's own search or Brave's,

@@ -21,7 +21,9 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
-use runtime::broker::{Checked, Key, Perform, StoreStatus};
+use runtime::broker::{
+    Checked, Key, Perform, SignInFinish, SignInStart, SignInStarted, SignedIn, StoreStatus,
+};
 use runtime::secrets::SecretStore;
 use runtime::{bluesky, connectors, github, web};
 use serde::Deserialize;
@@ -60,7 +62,32 @@ pub struct Broker {
     http: reqwest::Client,
     /// Runs the actions of connectors written as data (RFC 0013).
     armory: agent_armory::Engine<agent_armory::Http>,
+    /// Sign-ins begun and not yet finished, by their state (RFC 0013).
+    sign_ins: Mutex<HashMap<String, Pending>>,
+    /// One refresh of a connection's tokens at a time.
+    refreshing: tokio::sync::Mutex<()>,
+    /// Stand-ins for tests: each OAuth 2 provider's token and revocation
+    /// addresses, and each connector's base.
+    oauth_at: Option<String>,
+    bases: HashMap<String, String>,
 }
+
+/// A sign-in begun: what proves the service's answer is for it, which
+/// never leaves the broker, and where it goes once done.
+struct Pending {
+    project_id: String,
+    connection: String,
+    connector: String,
+    verifier: String,
+    redirect: String,
+    return_to: Option<String>,
+    actor: Actor,
+    client_id: String,
+    began: std::time::Instant,
+}
+
+/// How long a person has to approve on the service's page.
+const SIGN_IN_MINUTES: u64 = 10;
 
 /// `web.search`'s arguments, as its manifest's schema has them.
 #[derive(Deserialize)]
@@ -162,6 +189,10 @@ impl Broker {
                 .build()
                 .expect("an HTTP client"),
             armory: agent_armory::Engine::new(agent_armory::Http::new(BROKER_AGENT)),
+            sign_ins: Mutex::new(HashMap::new()),
+            refreshing: tokio::sync::Mutex::new(()),
+            oauth_at: None,
+            bases: HashMap::new(),
         }
     }
 
@@ -192,6 +223,257 @@ impl Broker {
             web::Engine::DeepSeek => &self.deepseek,
             web::Engine::Anthropic => &self.anthropic,
         }
+    }
+
+    /// The same, signing in to every OAuth 2 provider at `url` (its token
+    /// address `{url}/token`, revocation `{url}/revoke`) and calling
+    /// `connector` at `base`: stand-ins in tests.
+    pub fn with_oauth_at(mut self, url: &str, connector: &str, base: &str) -> Broker {
+        self.oauth_at = Some(url.trim_end_matches('/').to_string());
+        self.bases.insert(connector.to_string(), base.to_string());
+        self.armory = agent_armory::Engine::new(agent_armory::Http::new(BROKER_AGENT))
+            .reaching_this_machine();
+        self
+    }
+
+    /// An OAuth 2 provider's addresses, or the test's stand-in's.
+    fn oauth_of(&self, p: &agent_armory::Provider) -> Option<agent_armory::manifest::OAuth2> {
+        let agent_armory::manifest::SignIn::OAuth2(o) = &p.sign_in else {
+            return None;
+        };
+        let mut o = o.clone();
+        if let Some(at) = &self.oauth_at {
+            o.authorize = format!("{at}/authorize");
+            o.token = format!("{at}/token");
+            o.revoke = Some(format!("{at}/revoke"));
+        }
+        Some(o)
+    }
+
+    /// A connector's manifest, with a test's stand-in base.
+    fn manifest_of(&self, e: &agent_armory::catalog::Entry) -> agent_armory::Manifest {
+        let mut m = e.manifest.clone();
+        if let Some(base) = self.bases.get(&m.connector.name) {
+            m.connector.base = base.clone();
+            for a in &mut m.actions {
+                if let Some(r) = &mut a.request {
+                    r.base = None;
+                }
+            }
+        }
+        m
+    }
+
+    /// The registered app's secret for a connection, when it has one: the
+    /// manifest's second key.
+    async fn client_secret(
+        &self,
+        project_id: &str,
+        connection: &str,
+        m: &agent_armory::Manifest,
+    ) -> Option<Secret> {
+        let name = m.connector.secrets.get(1)?;
+        let stored =
+            connectors::stored_secret_name(project_id, connection, &m.connector.name, name);
+        self.coffer.store().read(&stored).await.ok()
+    }
+
+    /// Begins a person's sign-in: the service's page, with a challenge
+    /// whose verifier the broker keeps.
+    pub async fn sign_in_start(&self, s: &SignInStart) -> Result<SignInStarted, String> {
+        let e = agent_armory::catalog::find(&s.connector)
+            .ok_or_else(|| format!("{} is not a connector", s.connector))?;
+        let o = self
+            .oauth_of(&e.provider)
+            .ok_or_else(|| format!("{} is not signed in to; it takes a key", s.connector))?;
+        let client_id = s
+            .settings
+            .get("client_id")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .ok_or(
+                "the registered app's id is not set: set client_id in the connection's settings",
+            )?
+            .to_string();
+        let secret = self
+            .client_secret(&s.project_id, &s.connection, &e.manifest)
+            .await;
+        let client = agent_armory::oauth::Client {
+            id: &client_id,
+            secret: secret.as_ref().map(Secret::expose),
+        };
+        let started =
+            agent_armory::oauth::start(&o, client, &e.manifest.connector.scopes, &s.redirect)?;
+        let mut pending = self.sign_ins.lock().expect("the sign-ins");
+        pending.retain(|_, p| p.began.elapsed().as_secs() < SIGN_IN_MINUTES * 60);
+        pending.insert(
+            started.state.clone(),
+            Pending {
+                project_id: s.project_id.clone(),
+                connection: s.connection.clone(),
+                connector: s.connector.clone(),
+                verifier: started.verifier,
+                redirect: s.redirect.clone(),
+                return_to: s.return_to.clone(),
+                actor: s.actor.clone(),
+                client_id,
+                began: std::time::Instant::now(),
+            },
+        );
+        Ok(SignInStarted {
+            url: started.url.to_string(),
+        })
+    }
+
+    /// Finishes a sign-in: the code for tokens, kept as the connection's
+    /// first key. A state not begun here, or begun too long ago, is
+    /// refused.
+    pub async fn sign_in_finish(&self, f: &SignInFinish) -> Result<SignedIn, String> {
+        let p = {
+            let mut pending = self.sign_ins.lock().expect("the sign-ins");
+            pending.remove(&f.state)
+        }
+        .filter(|p| p.began.elapsed().as_secs() < SIGN_IN_MINUTES * 60)
+        .ok_or("this sign-in is not one begun here, or took too long: begin it again")?;
+        let e = agent_armory::catalog::find(&p.connector)
+            .ok_or_else(|| format!("{} is not a connector", p.connector))?;
+        let o = self
+            .oauth_of(&e.provider)
+            .ok_or("not an OAuth 2 connector")?;
+        let secret = self
+            .client_secret(&p.project_id, &p.connection, &e.manifest)
+            .await;
+        let client = agent_armory::oauth::Client {
+            id: &p.client_id,
+            secret: secret.as_ref().map(Secret::expose),
+        };
+        let tokens = agent_armory::oauth::exchange(
+            &self.http,
+            &o,
+            client,
+            &f.code,
+            &p.verifier,
+            &p.redirect,
+        )
+        .await?;
+        let name = &e.manifest.connector.secrets[0];
+        let stored =
+            connectors::stored_secret_name(&p.project_id, &p.connection, &p.connector, name);
+        let value = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
+        self.coffer
+            .store()
+            .put(&stored, &Secret::new(value))
+            .await
+            .map_err(|e| format!("keeping the tokens: {e}"))?;
+        Ok(SignedIn {
+            project_id: p.project_id,
+            connection: p.connection,
+            secret: name.clone(),
+            actor: p.actor,
+            return_to: p.return_to,
+        })
+    }
+
+    /// Revokes a connection's tokens at its service and removes them.
+    pub async fn sign_out(
+        &self,
+        project_id: &str,
+        connection: &str,
+        connector: &str,
+    ) -> Result<(), String> {
+        let e = agent_armory::catalog::find(connector)
+            .ok_or_else(|| format!("{connector} is not a connector"))?;
+        let o = self
+            .oauth_of(&e.provider)
+            .ok_or("not an OAuth 2 connector")?;
+        let stored = connectors::stored_secret_name(
+            project_id,
+            connection,
+            connector,
+            &e.manifest.connector.secrets[0],
+        );
+        if let Ok(kept) = self.coffer.store().read(&stored).await
+            && let Ok(tokens) = serde_json::from_str::<agent_armory::oauth::Tokens>(kept.expose())
+        {
+            // Removed here even when the service cannot be reached; why is
+            // in the log.
+            if let Err(why) = agent_armory::oauth::revoke(&self.http, &o, &tokens).await {
+                eprintln!("fella-broker: revoking {connection}'s tokens: {why}");
+            }
+        }
+        match self.coffer.store().remove(&stored).await {
+            Ok(()) | Err(agent_coffer::Error::NotFound(_)) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// An OAuth 2 connection's action: its tokens redeemed on the grant,
+    /// refreshed when they are about to run out, the access token lent to
+    /// the engine for this call.
+    async fn perform_signed_in(
+        &self,
+        p: &Perform,
+        connection: &str,
+        connector: &connectors::Connector,
+        e: &agent_armory::catalog::Entry,
+        o: &agent_armory::manifest::OAuth2,
+        verb: &str,
+    ) -> Result<Value, String> {
+        let (name, _) = self
+            .key_name(&p.project_id, connection, connector, &p.tool)
+            .await?;
+        let kept = self
+            .redeem(&p.project_id, &p.holder, &p.tool, &name)
+            .await?;
+        let mut tokens: agent_armory::oauth::Tokens = serde_json::from_str(kept.expose())
+            .map_err(|_| format!("{connection}'s sign-in is unreadable: sign in again"))?;
+        let m = self.manifest_of(e);
+        if tokens.expiring(60) {
+            let _one = self.refreshing.lock().await;
+            // Another call may have refreshed them while this one waited.
+            if let Ok(now) = self.coffer.store().read(&name).await
+                && let Ok(t) = serde_json::from_str::<agent_armory::oauth::Tokens>(now.expose())
+            {
+                tokens = t;
+            }
+            if tokens.expiring(60) {
+                let client_id = p
+                    .settings
+                    .get("client_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let secret = self.client_secret(&p.project_id, connection, &m).await;
+                let client = agent_armory::oauth::Client {
+                    id: &client_id,
+                    secret: secret.as_ref().map(Secret::expose),
+                };
+                tokens = agent_armory::oauth::refresh(&self.http, o, client, &tokens)
+                    .await
+                    .map_err(|why| {
+                        format!("{connection} needs a person to sign in again ({why})")
+                    })?;
+                let value = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
+                self.coffer
+                    .store()
+                    .put(&name, &Secret::new(value))
+                    .await
+                    .map_err(|e| format!("keeping the refreshed tokens: {e}"))?;
+            }
+        }
+        let access = Secret::new(tokens.access_token.clone());
+        let answer = self
+            .armory
+            .perform(
+                &m,
+                &e.provider,
+                verb,
+                &p.arguments,
+                &p.settings,
+                access.expose(),
+            )
+            .await;
+        scrub(scrub(answer, &kept), &access)
     }
 
     /// The same, reading pages on this machine too: for tests, whose pages
@@ -520,12 +802,19 @@ impl Broker {
                 .name
                 .split_once('.')
                 .map_or(action.name, |(_, verb)| verb);
+            if let Some(o) = self.oauth_of(&e.provider) {
+                return self
+                    .perform_signed_in(p, &connection, &connector, e, &o, verb)
+                    .await;
+            }
+            let m = self.manifest_of(e);
+            let m = &m;
             let engine = &self.armory;
             return self
                 .with_key(p, &connection, &connector, |key| async move {
                     engine
                         .perform(
-                            &e.manifest,
+                            m,
                             &e.provider,
                             verb,
                             &p.arguments,
@@ -793,6 +1082,12 @@ impl Broker {
             .route("/v1/store/{name}", put(store_put).delete(store_remove))
             .route("/v1/check/{project}/{connector}", post(check_connector))
             .route("/v1/perform", post(perform))
+            .route("/v1/sign-in/start", post(sign_in_start))
+            .route("/v1/sign-in/finish", post(sign_in_finish))
+            .route(
+                "/v1/sign-out/{project}/{connection}/{connector}",
+                post(sign_out),
+            )
             .with_state(Arc::new(self))
     }
 }
@@ -845,6 +1140,27 @@ type Shared = State<Arc<Broker>>;
 
 async fn store_status(State(b): Shared) -> Json<StoreStatus> {
     Json(b.status().await)
+}
+
+async fn sign_in_start(
+    State(b): Shared,
+    Json(s): Json<SignInStart>,
+) -> Json<Result<SignInStarted, String>> {
+    Json(b.sign_in_start(&s).await)
+}
+
+async fn sign_in_finish(
+    State(b): Shared,
+    Json(f): Json<SignInFinish>,
+) -> Json<Result<SignedIn, String>> {
+    Json(b.sign_in_finish(&f).await)
+}
+
+async fn sign_out(
+    State(b): Shared,
+    UrlPath((project, connection, connector)): UrlPath<(String, String, String)>,
+) -> Json<Result<(), String>> {
+    Json(b.sign_out(&project, &connection, &connector).await)
 }
 
 async fn store_put(

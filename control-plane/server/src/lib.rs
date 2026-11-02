@@ -179,6 +179,11 @@ pub fn router(api: Api) -> Router {
         .route("/v1/health", get(health))
         .route("/v1/health/parts", get(health_parts))
         .route("/v1/openapi.json", get(openapi))
+        // Where a service sends a person back after they approve (RFC
+        // 0013): no session comes with them, and the broker matches the
+        // answer to a sign-in a person began.
+        .route("/v1/oauth/callback", get(oauth_callback))
+        .route("/v1/connections/{name}/sign-in", post(sign_in))
         .route("/v1/metrics", get(metrics))
         .route("/v1/project", get(project))
         .route("/v1/keys", get(list_keys).post(create_key))
@@ -2745,6 +2750,166 @@ struct NewSecret {
     value: String,
 }
 
+/// Whether a connector signs in with OAuth 2 rather than a key given.
+fn signs_in(connector: &str) -> bool {
+    agent_armory::catalog::find(connector).is_some_and(|e| {
+        matches!(
+            e.provider.sign_in,
+            agent_armory::manifest::SignIn::OAuth2(_)
+        )
+    })
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct SignInRequest {
+    /// Where the person goes once signed in: an address on this machine.
+    #[serde(default)]
+    return_to: Option<String>,
+}
+
+/// An address on this machine, the only kind a sign-in returns to, so the
+/// server never sends a person elsewhere.
+fn on_this_machine(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https")
+            && matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    })
+}
+
+/// Begins a person's sign-in to a connection's service (RFC 0013): the
+/// service's own page, to open in their browser. A person's alone.
+async fn sign_in(
+    State(api): State<Api>,
+    caller: Caller,
+    headers: HeaderMap,
+    matched: MatchedPath,
+    Path(name): Path<String>,
+    body: Option<Json<SignInRequest>>,
+) -> Answer {
+    let person = caller
+        .passkey_person("sign the project in to a service")
+        .map(|(p, _)| p)?;
+    let req = body.map(|Json(b)| b).unwrap_or_default();
+    if let Some(back) = &req.return_to
+        && !on_this_machine(back)
+    {
+        return Err(Error::Invalid("return_to is an address on this machine".into()).into());
+    }
+    let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
+    if !signs_in(c.name) {
+        return Err(Error::Invalid(format!("{} takes a key, not a sign-in", k.name)).into());
+    }
+    let settings = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::connectors::settings_of(&**conn, &person.project_id, &k.name, &c).await?
+    };
+    // The service sends the person back to this server, as the browser
+    // reaches it.
+    let host = headers
+        .get(axum::http::header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .ok_or(Error::Invalid("no Host header".into()))?;
+    let started = api
+        .broker
+        .sign_in_start(&runtime::broker::SignInStart {
+            project_id: person.project_id.clone(),
+            connection: k.name.clone(),
+            connector: c.name.to_string(),
+            settings,
+            redirect: format!("http://{host}/v1/oauth/callback"),
+            return_to: req.return_to,
+            actor: person.actor(),
+        })
+        .await
+        .map_err(broker_error)?;
+    Ok(Json(started).into_response())
+}
+
+#[derive(Deserialize)]
+struct Callback {
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+/// The service's answer to a sign-in: the code for tokens, kept by the
+/// broker, recorded as the connection's key set by the person who began
+/// it; then back to where they began, or a page saying it is done.
+async fn oauth_callback(State(api): State<Api>, Query(c): Query<Callback>) -> Response {
+    let page = |title: &str, words: &str| {
+        let html = format!(
+            "<!doctype html><meta charset=utf-8><title>{title}</title>\
+             <body style=\"font:16px system-ui;margin:3em\"><h1>{title}</h1><p>{words}</p></body>"
+        );
+        (
+            [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            html,
+        )
+            .into_response()
+    };
+    let Some(code) = c.code else {
+        let why = c.error.unwrap_or_else(|| "no code came back".into());
+        return page(
+            "Not signed in",
+            &format!("The service said: {}", escape(&why)),
+        );
+    };
+    let done = match api
+        .broker
+        .sign_in_finish(&runtime::broker::SignInFinish {
+            state: c.state,
+            code,
+        })
+        .await
+    {
+        Ok(done) => done,
+        Err(why) => return page("Not signed in", &escape(&why)),
+    };
+    let recorded = async {
+        let mut conn = api.pool.get().await?;
+        let tx = conn.transaction().await?;
+        audit::append(
+            &tx,
+            &done.project_id,
+            audit::Entry {
+                actor: done.actor.clone(),
+                action: "secret.set".into(),
+                target_kind: "secret".into(),
+                target_id: done.secret.clone(),
+                data: audit::data(&json!({
+                    "connection": done.connection, "signed_in": true,
+                })),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        Ok::<(), Error>(())
+    };
+    if let Err(e) = recorded.await {
+        return page("Signed in, not recorded", &escape(&e.to_string()));
+    }
+    match done.return_to {
+        Some(back) => {
+            let sep = if back.contains('?') { '&' } else { '?' };
+            axum::response::Redirect::to(&format!("{back}{sep}signed_in={}", done.connection))
+                .into_response()
+        }
+        None => page("Signed in", "You can close this tab."),
+    }
+}
+
+/// Text made safe to put in a page.
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 /// Gives the project a connection's key: a person's alone.
 async fn put_connector_secret(
     State(api): State<Api>,
@@ -2758,6 +2923,13 @@ async fn put_connector_secret(
         .map(|(p, _)| p)?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
+    if signs_in(c.name) && c.secrets.first() == Some(&secret.as_str()) {
+        return Err(Error::Invalid(format!(
+            "{secret} comes from signing in: POST /v1/connections/{}/sign-in",
+            k.name
+        ))
+        .into());
+    }
     let value = agent_coffer::Secret::new(req.value);
     api.broker
         .put(&stored, &value)
@@ -2778,7 +2950,15 @@ async fn remove_connector_secret(
         .map(|(p, _)| p)?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
-    api.broker.remove(&stored).await.map_err(broker_error)?;
+    if signs_in(c.name) && c.secrets.first() == Some(&secret.as_str()) {
+        // Signing out: the service forgets the tokens too.
+        api.broker
+            .sign_out(&person.project_id, &k.name, c.name)
+            .await
+            .map_err(broker_error)?;
+    } else {
+        api.broker.remove(&stored).await.map_err(broker_error)?;
+    }
     record_secret(&api, person, "secret.removed", &k, &secret, json!({})).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
