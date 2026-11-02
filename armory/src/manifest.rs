@@ -104,8 +104,8 @@ pub struct Header {
     /// The provider it signs in with, by name.
     pub provider: String,
     /// The keys it takes, by the names they are stored under. An OAuth 2
-    /// connector's first is its tokens, set only by signing in, and its
-    /// second, if any, the registered app's secret.
+    /// connector's one is its tokens, set only by signing in; the app it
+    /// signs in to is its provider's sign-in app.
     pub secrets: Vec<String>,
     /// The scopes an OAuth 2 connector asks for: the least its actions
     /// need.
@@ -381,24 +381,17 @@ impl Manifest {
             return problems;
         }
         let oauth = matches!(provider.sign_in, SignIn::OAuth2(_));
-        let keys = if oauth { 1..=2 } else { 1..=1 };
-        if !keys.contains(&c.secrets.len()) || c.one_key {
+        if c.secrets.len() != 1 || c.one_key {
             problems.push(if oauth {
-                "it takes its tokens, and the registered app's secret if it has one".into()
+                // The app signed in to is the provider's, set once for the
+                // deployment or the project, never a connection's.
+                "it takes one key, its tokens".into()
             } else {
                 "it takes one key, which its provider sends".into()
             });
         }
-        if oauth {
-            if c.scopes.is_empty() {
-                problems.push("an OAuth 2 connector asks for its scopes".into());
-            }
-            if self.setting("client_id").is_none_or(|s| !s.required) {
-                problems.push(
-                    "an OAuth 2 connector takes the registered app's id: a required setting client_id"
-                        .into(),
-                );
-            }
+        if oauth && c.scopes.is_empty() {
+            problems.push("an OAuth 2 connector asks for its scopes".into());
         }
         match base_host(&c.base) {
             Some(host) if c.hosts.contains(&host) => {}

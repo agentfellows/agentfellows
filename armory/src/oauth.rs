@@ -29,6 +29,10 @@ pub struct Tokens {
     /// The scopes the service granted, which may be fewer than asked.
     #[serde(default)]
     pub scope: Option<String>,
+    /// The registered app they were issued to, the only one that can
+    /// refresh them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
 }
 
 impl Tokens {
@@ -135,7 +139,7 @@ pub async fn exchange(
     if let Some(secret) = client.secret {
         form.push(("client_secret", secret));
     }
-    tokens(http, &provider.token, &form, None).await
+    tokens(http, &provider.token, &form, client.id, None).await
 }
 
 /// New tokens from the refresh token; the refresh token is kept when the
@@ -158,7 +162,7 @@ pub async fn refresh(
     if let Some(secret) = client.secret {
         form.push(("client_secret", secret));
     }
-    tokens(http, &provider.token, &form, Some(old)).await
+    tokens(http, &provider.token, &form, client.id, Some(old)).await
 }
 
 /// Asks the service to forget the tokens, where it has a way to.
@@ -184,6 +188,7 @@ async fn tokens(
     http: &reqwest::Client,
     url: &str,
     form: &[(&str, &str)],
+    client_id: &str,
     old: Option<&Tokens>,
 ) -> Result<Tokens, String> {
     let resp = http
@@ -215,6 +220,7 @@ async fn tokens(
             .or_else(|| old.and_then(|o| o.refresh_token.clone())),
         expires_at: body["expires_in"].as_u64().map(|s| now() + s),
         scope: body["scope"].as_str().map(String::from),
+        client_id: Some(client_id.to_string()),
     })
 }
 

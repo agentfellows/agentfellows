@@ -53,6 +53,25 @@ pub fn find(name: &str) -> Option<&'static Entry> {
     all().iter().find(|e| e.manifest.connector.name == name)
 }
 
+/// Every provider a person signs in to with OAuth 2, once each, in the
+/// catalogue's order: each needs an app registered with the service.
+pub fn signing_in() -> Vec<&'static Provider> {
+    let mut out: Vec<&'static Provider> = Vec::new();
+    for e in all() {
+        if matches!(e.provider.sign_in, crate::manifest::SignIn::OAuth2(_))
+            && !out.iter().any(|p| p.name == e.provider.name)
+        {
+            out.push(&e.provider);
+        }
+    }
+    out
+}
+
+/// The provider named `name`.
+pub fn provider(name: &str) -> Option<&'static Provider> {
+    all().iter().map(|e| &e.provider).find(|p| p.name == name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
