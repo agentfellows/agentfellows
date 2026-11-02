@@ -51,7 +51,7 @@ pub struct SignInStart {
     pub project_id: String,
     pub connection: String,
     pub connector: String,
-    /// The connection's settings, its registered app's id among them.
+    /// The connection's settings.
     #[serde(default)]
     pub settings: Map<String, Value>,
     /// The server's address the service sends the person back to.
@@ -61,6 +61,24 @@ pub struct SignInStart {
     pub return_to: Option<String>,
     /// Who began it, as the audit chain names them.
     pub actor: crate::audit::Actor,
+}
+
+/// An app registered with a provider that people sign in to: its id,
+/// which the provider's page names, and its secret, if it has one.
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SignInApp {
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: Option<String>,
+}
+
+impl std::fmt::Debug for SignInApp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignInApp")
+            .field("client_id", &self.client_id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The service's page to send the person to.
@@ -172,6 +190,19 @@ impl Client {
         // The broker's answer is a Result, which serde writes as
         // {"Ok": ...} or {"Err": "why"}.
         self.call::<Result<(), String>>(req).await?
+    }
+
+    /// Puts `value` under `name`, answering whether it was not already
+    /// there as it is.
+    pub async fn replace(&self, name: &str, value: &Secret) -> Result<bool, String> {
+        let key = Key {
+            value: value.expose().to_string(),
+        };
+        let req = self
+            .http
+            .put(format!("{BASE}/v1/store/{name}/replace"))
+            .json(&key);
+        self.call::<Result<bool, String>>(req).await?
     }
 
     pub async fn remove(&self, name: &str) -> Result<(), String> {

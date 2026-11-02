@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use agent_coffer::{Coffer, GrantRequest, MAX_TTL};
 use deadpool_postgres::Pool;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio_postgres::{GenericClient, Transaction};
 
@@ -603,6 +603,38 @@ pub fn parse_repo(repo: &str) -> Option<(&str, &str)> {
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
     };
     (plain(owner) && plain(name)).then_some((owner, name))
+}
+
+/// Whose registered app a provider's sign-in uses (RFC 0013): the
+/// project's own, set by a person, or else the application's, which the
+/// software built on this server ships and gives it at start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppSource {
+    Own,
+    Application,
+}
+
+impl AppSource {
+    /// In the order a sign-in looks for them: the project's own first.
+    pub const ALL: [AppSource; 2] = [AppSource::Own, AppSource::Application];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AppSource::Own => "own",
+            AppSource::Application => "application",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<AppSource> {
+        AppSource::ALL.into_iter().find(|a| a.as_str() == s)
+    }
+}
+
+/// A provider's sign-in app's name in the store. A connection's name has
+/// no hyphen, so no key of a connection is ever named this.
+pub fn sign_in_app_name(project_id: &str, provider: &str, source: AppSource) -> String {
+    format!("{project_id}-sign-in-app-{provider}-{}", source.as_str())
 }
 
 /// A project's key's name in the store: its id, the connection's name and

@@ -7336,7 +7336,7 @@
         ],
         "operationId": "signInConnection",
         "summary": "Begin signing a connection in to its service",
-        "description": "A person's passkey session only, never an API key or a device's session (RFC 0013). For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The connection's registered app's id is its `client_id` setting.",
+        "description": "A person's passkey session only, never an API key or a device's session (RFC 0013). For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).",
         "parameters": [
           {
             "name": "name",
@@ -7447,6 +7447,210 @@
           },
           "303": {
             "description": "Signed in: back to the sign-in's return_to."
+          }
+        }
+      }
+    },
+    "/v1/sign-in-apps": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "listSignInApps",
+        "summary": "List the providers people sign in to, and their apps",
+        "description": "Needs the scope `connectors:read`, or a person's session (RFC 0013). Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Answers which the project has, never a secret.",
+        "responses": {
+          "200": {
+            "description": "The providers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "apps",
+                    "store"
+                  ],
+                  "properties": {
+                    "apps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "provider",
+                          "title",
+                          "connectors",
+                          "own",
+                          "application",
+                          "using"
+                        ],
+                        "properties": {
+                          "provider": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "connectors": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "own": {
+                            "type": "boolean",
+                            "description": "The project has its own app."
+                          },
+                          "application": {
+                            "type": "boolean",
+                            "description": "The application gave its app."
+                          },
+                          "using": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "own",
+                              "application",
+                              null
+                            ],
+                            "description": "The app a sign-in uses: the project's own when it has one."
+                          }
+                        }
+                      }
+                    },
+                    "store": {
+                      "type": "object",
+                      "description": "The broker's store, as `/v1/connections` answers it."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
+    },
+    "/v1/sign-in-apps/{provider}/{source}": {
+      "put": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "setSignInApp",
+        "summary": "Set a provider's sign-in app",
+        "description": "The application's (`application`) needs the scope `connectors:write`, an API key's or a passkey session's; the project's own (`own`) a person's passkey session only. Kept by the broker. Recorded as `sign_in_app.set`, only when it changes, so an application may give its app at every start. Connections signed in with another app keep working until their tokens need refreshing, then ask a person to sign in again.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The provider, such as google."
+          },
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "own",
+                "application"
+              ]
+            },
+            "description": "`own`, the project's, or `application`, the application's."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "client_id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "client_id": {
+                    "type": "string",
+                    "description": "The registered app's id, as the provider's console shows it."
+                  },
+                  "client_secret": {
+                    "type": "string",
+                    "description": "Its secret, if it has one."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Set."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "removeSignInApp",
+        "summary": "Remove a provider's sign-in app",
+        "description": "Who may is as for setting it. Removing the project's own makes sign-ins use the application's again. Recorded as `sign_in_app.removed`.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The provider, such as google."
+          },
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "own",
+                "application"
+              ]
+            },
+            "description": "`own`, the project's, or `application`, the application's."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }

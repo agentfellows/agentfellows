@@ -2261,7 +2261,7 @@ export interface paths {
     put?: never;
     /**
      * Begin signing a connection in to its service
-     * @description A person's passkey session only, never an API key or a device's session (RFC 0013). For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The connection's registered app's id is its `client_id` setting.
+     * @description A person's passkey session only, never an API key or a device's session (RFC 0013). For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).
      */
     post: operations["signInConnection"];
     delete?: never;
@@ -2285,6 +2285,50 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/sign-in-apps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the providers people sign in to, and their apps
+     * @description Needs the scope `connectors:read`, or a person's session (RFC 0013). Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Answers which the project has, never a secret.
+     */
+    get: operations["listSignInApps"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/sign-in-apps/{provider}/{source}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set a provider's sign-in app
+     * @description The application's (`application`) needs the scope `connectors:write`, an API key's or a passkey session's; the project's own (`own`) a person's passkey session only. Kept by the broker. Recorded as `sign_in_app.set`, only when it changes, so an application may give its app at every start. Connections signed in with another app keep working until their tokens need refreshing, then ask a person to sign in again.
+     */
+    put: operations["setSignInApp"];
+    post?: never;
+    /**
+     * Remove a provider's sign-in app
+     * @description Who may is as for setting it. Removing the project's own makes sign-ins use the application's again. Recorded as `sign_in_app.removed`.
+     */
+    delete: operations["removeSignInApp"];
     options?: never;
     head?: never;
     patch?: never;
@@ -7664,6 +7708,106 @@ export interface operations {
         };
         content?: never;
       };
+    };
+  };
+  listSignInApps: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The providers. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            apps: {
+              provider: string;
+              title: string;
+              connectors: string[];
+              /** @description The project has its own app. */
+              own: boolean;
+              /** @description The application gave its app. */
+              application: boolean;
+              /**
+               * @description The app a sign-in uses: the project's own when it has one.
+               * @enum {string|null}
+               */
+              using: "own" | "application" | null;
+            }[];
+            /** @description The broker's store, as `/v1/connections` answers it. */
+            store: Record<string, never>;
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  setSignInApp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The provider, such as google. */
+        provider: string;
+        /** @description `own`, the project's, or `application`, the application's. */
+        source: "own" | "application";
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The registered app's id, as the provider's console shows it. */
+          client_id: string;
+          /** @description Its secret, if it has one. */
+          client_secret?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Set. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  removeSignInApp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The provider, such as google. */
+        provider: string;
+        /** @description `own`, the project's, or `application`, the application's. */
+        source: "own" | "application";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
 }
