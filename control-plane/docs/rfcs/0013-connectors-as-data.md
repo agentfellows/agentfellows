@@ -1,0 +1,220 @@
+# RFC 0013: Connectors as data
+
+**Status:** Proposed, 2026-11-02. Builds on [RFC 0002](0002-connectors-and-the-broker.md), [RFC 0009](0009-connections-application-calls-and-provider-keys.md), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) and [RFC 0012](0012-web-search-with-the-model-providers-key.md).
+
+## Summary
+
+Today a connector's manifest is Rust, and each of its actions is a Rust adapter compiled into `fella-broker`, so every new connector is a release. This RFC makes a connector a file. A manifest, checked against a schema, says how to sign in, which hosts it reaches, and what each action sends and keeps; one engine inside the broker runs any action so described. Sign-in is its own catalogue of **providers**, shared by every connector of the same service. A connector may instead be an **MCP server** the broker reaches for the project, or stay **native** Rust where data cannot express it. Every action carries a **level**, read, write or destructive, and the project's **policy** for it: allow, ask first, or off. Manifests come from a reviewed **catalogue**, from an **OpenAPI description**, or from a **description in words** that a model drafts; whichever way, a manifest is data and never runs before a person saves it.
+
+The rule that makes this safe is unchanged from RFC 0002: the broker is the only program that reads a key or a token, and an agent receives an action's outcome, never its key.
+
+## Why
+
+- **Adding a connector should not take a release.** The manifest is already data in spirit (RFC 0002 calls it so), but it is compiled; the adapters behind it are code for every service.
+- **Most services sign in with OAuth.** RFC 0002 and 0009 take pasted keys only. Google, Slack, Notion and Linear expect an authorization flow, tokens that expire, and refresh.
+- **Many tools already exist as MCP servers,** including aggregators that front hundreds of services. A project should be able to use one without its keys leaving the broker.
+- **An action's risk should be readable and settable.** `needs_approval` is one flag per action. A person needs to see what an action can do and choose, per action, whether it runs, waits for them, or is off.
+
+## How others do it
+
+The integration platforms that grew to thousands of services converged on the same shape, which this RFC follows:
+
+- **Declarative for the common case, code for the rest.** Make's custom apps and Airbyte's low-code connectors are files of requests and mappings; Zapier offers a visual builder beside a code CLI; Airbyte and n8n keep code for what files cannot say.
+- **Sign-in as its own catalogue.** Nango keeps each service's OAuth endpoints and quirks as data, apart from what is done once signed in, so many integrations of one service share one sign-in.
+- **Generation, reviewed.** Tools generated from OpenAPI descriptions are many and poorly described; those who ship them pick a few, rewrite the words and mark the risky ones. Drafts written by a model are tested before they ship.
+- **MCP as the way out.** Platforms now expose their actions as MCP servers, so any agent framework reaches them through the protocol rather than a library.
+
+They all run integrations in their own cloud and hold their customers' tokens. Here the tokens stay in the project's broker.
+
+## The design
+
+```mermaid
+flowchart TB
+    subgraph data["Data, checked against a schema"]
+        prov["providers/<br/>how to sign in: api key, bearer, OAuth 2"]
+        man["connectors/<br/>hosts, actions, levels, tests"]
+    end
+    subgraph server["fella-server"]
+        cat["Catalogue and connections"]
+        pol["Policy per action:<br/>allow, ask first, off"]
+        gw["Tool gateway"]
+    end
+    subgraph broker["fella-broker, the only reader of keys and tokens"]
+        signin["Sign-in: OAuth flow, refresh"]
+        http["HTTP engine"]
+        mcp["MCP client"]
+        native["Native adapters"]
+    end
+    store[("Secret store")]
+    prov --> cat
+    man --> cat
+    cat --> pol --> gw
+    gw -->|"perform, with the run's grant"| broker
+    signin --> store
+    http --> store
+    mcp --> store
+    http --> svc["The service's API"]
+    mcp --> msrv["A remote MCP server"]
+    native --> svc
+```
+
+### Providers: how to sign in
+
+A provider is one service's sign-in, written once and named by every connector of that service.
+
+```toml
+[provider.google]
+title = "Google"
+kind = "oauth2"
+authorize = "https://accounts.google.com/o/oauth2/v2/auth"
+token = "https://oauth2.googleapis.com/token"
+pkce = true
+refresh = true
+extra_authorize = { access_type = "offline", prompt = "consent" }
+
+[provider.brave]
+title = "Brave Search"
+kind = "api_key"
+header = "X-Subscription-Token"
+```
+
+Kinds: `api_key` (a header or query parameter), `bearer`, `basic`, and `oauth2` (authorization code with PKCE, refresh). The broker runs the OAuth flow itself: it makes the authorization address with a one-time state, receives the code at the server's callback, exchanges it, stores the access and refresh tokens as the connection's secrets, and refreshes them before they expire. The tokens are read by the broker alone, as keys are. A refresh that fails marks the connection as needing sign-in again and tells the project's people through its notices.
+
+**OAuth clients.** A service only completes a flow for a registered client. A provider says which of these it allows, in this order of preference:
+
+1. **A public client with PKCE and a loopback address,** where the service supports desktop clients (Google, Microsoft, GitHub's device flow). The client id ships in the provider entry; there is no secret to keep.
+2. **The project's own client,** registered by a person with the service and its id and secret given to the broker, as a key is. Always possible, if tedious.
+3. **A hosted relay** that holds a registered client's secret and returns the tokens to the project's broker. Not in this RFC: the tokens would pass through a third program.
+
+### Connectors: what an action does
+
+A connector names its provider, the scopes it asks for, the hosts it may reach, and its actions.
+
+```toml
+[connector]
+name = "linear"
+title = "Linear"
+provider = "linear"
+scopes = ["read", "write"]
+hosts = ["api.linear.app"]
+limits = { per_minute = 30, per_day = 2000 }
+
+[[action]]
+name = "issues"
+about = "List open issues in a team"
+description = "List the open issues of a Linear team, newest first. Use it before creating an issue, to avoid duplicates."
+level = "read"
+outside = true
+input = { type = "object", required = ["team"], properties = { team = { type = "string" }, limit = { type = "integer", maximum = 50 } } }
+request = { method = "POST", path = "/graphql", json = { query = "query($t:String!,$n:Int){ team(id:$t){ issues(first:$n, filter:{state:{type:{neq:\"completed\"}}}){ nodes { identifier title url } } } }", variables = { t = "{{input.team}}", n = "{{input.limit | 20}}" } } }
+answer = { items = "/data/team/issues/nodes", keep = ["identifier", "title", "url"] }
+
+[[action]]
+name = "create_issue"
+about = "Create an issue"
+description = "Create a Linear issue in a team with a title and a description in Markdown."
+level = "write"
+request = { method = "POST", path = "/graphql", json = { query = "mutation($i:IssueCreateInput!){ issueCreate(input:$i){ issue { identifier url } } }", variables = { i = { teamId = "{{input.team}}", title = "{{input.title}}", description = "{{input.body}}" } } } }
+answer = { keep = ["/data/issueCreate/issue"] }
+```
+
+The manifest's parts:
+
+| Part | What it says |
+|---|---|
+| `about`, `description` | words for people, words for the model (two texts, as tools already have) |
+| `level` | `read` looks only; `write` changes something; `destructive` deletes or cannot be undone |
+| `outside` | its answers carry text from strangers |
+| `input` | JSON Schema the gateway checks every call against |
+| `request` | method, a path under one of the hosts, query, headers that are not secrets, a JSON or form body; values are templates |
+| `answer` | where the list is, which fields to keep, the size kept; anything else is dropped |
+| `paging` | how to follow a cursor or a next link, and at most how many pages |
+| `errors` | which statuses mean "try later", "sign in again" or "refused", with the service's message kept |
+| `tests` | recorded requests and answers (below) |
+
+**Templates fill values; they do not compute.** A template is `{{input.x}}`, `{{setting.x}}` or a default with `|`. There are no loops, conditions or functions. A value that is one template whole keeps its input's type, a number staying a number; a template inside a longer string is text, escaped for where it lands. A path's templates are encoded as one path segment each, so an input cannot add a segment or a query. In the Linear example the GraphQL query itself is constant and the input only fills its variables, so an agent's input cannot change the query. An action that needs logic is native.
+
+**Rules the engine enforces whatever a manifest says:**
+
+1. A request goes only to a host the manifest lists, over HTTPS, and redirects are followed only to listed hosts.
+2. A key or a token is put only where its provider says, in the sign-in part of the request. No template can name a secret, so no manifest can send one in a path, a query or a body.
+3. A setting that changes where a request goes (an account's own server address) is set only by a person (RFC 0002's `sends_key`).
+4. An answer is cut to its kept fields and to a size limit before it leaves the broker, and marked as from outside when the action says so.
+5. Each call is a broker action with the run's grant, recorded as today.
+
+### MCP servers as connectors
+
+A connector may be a remote MCP server instead of actions written out:
+
+```toml
+[connector]
+name = "acme_tools"
+title = "Acme tools"
+kind = "mcp"
+url = "https://mcp.acme.example/mcp"
+provider = "acme"        # the server's OAuth, found from its metadata when it has one
+```
+
+When a person adds it, the broker signs in (MCP's own OAuth, with dynamic client registration where the server offers it), lists the server's tools, and the server proposes each as an action: its description for the model, a level from the tool's `readOnlyHint` and `destructiveHint` (destructive when it says nothing), `outside` true. A person reads the list and chooses which to keep and each one's policy before any agent may be given them. A call is the broker's `tools/call` on the server with the stored token. When the server's list changes, new tools wait off until a person keeps them, and a tool whose description changed waits until a person reads it again, so a server cannot change what an agent is told without a person seeing it.
+
+Only remote servers in this RFC. A server run as a local program would hold the token in its own process; whether the broker may start one, as it starts the model provider's service (RFC 0009), is a question below.
+
+### Native connectors
+
+A manifest with `kind = "native"` names a Rust adapter compiled into the broker. It keeps everything else: provider, level, policy, limits, words. Today's `web` (search relayed through a model provider), `bluesky` (its sessions and rich text) and the model providers stay native. `github` moves to the HTTP engine as the proof that the engine is enough.
+
+### Level and policy
+
+A level is what an action can do; a policy is what the project lets it do. Each action has a default policy from its level, which a person may change per connection and, more strictly, per agent:
+
+| Level | Default policy |
+|---|---|
+| `read` | allow |
+| `write` | allow, or ask first when the manifest says so (a public post) |
+| `destructive` | off |
+
+`ask first` is RFC 0011's approval, decided by a passkey or a session as that tool's setting says. An agent's own policy may only tighten its project's. The gateway checks the policy with the rest of a call; an action that is off is not in any agent's catalog.
+
+### Catalogue
+
+The catalogue is a folder of provider and connector files in this repository, each with a version and its content's hash. The server lists it at `GET /v1/catalog`; a person adds a connection from it, and the connection keeps the version and hash it was added at. An update to a manifest in the catalogue is shown as a change to accept, never applied by itself. A project may also hold its own manifests, made by import or by description; they are the project's data, listed beside the catalogue's.
+
+### From an OpenAPI description
+
+`POST /v1/catalog/import` takes an OpenAPI document and returns a draft: a provider from its security schemes, and one candidate action per operation with its schema, path and method, a level from the method (`GET` read, `DELETE` destructive, the rest write), and the description as written. A person, or an application on their behalf, picks a few, rewrites the words, checks each level, and saves. A model may help pick and word them; what it writes is the same draft, and nothing runs before it is saved.
+
+### From a description in words
+
+An application may give a model a person's description ("post to our Discord channel") and the service's documentation, and ask it for a draft manifest in this format. The server takes it as it takes any draft: checked against the schema and the rules above, and saved only by a person.
+
+### Tests by recording
+
+A manifest's `tests` are recorded pairs: an action's input, the request the engine must make (with the secret replaced by a marker), and an answer to give back with what the action must return. The schema check runs them with no network, so a manifest is tested where it is written, in the catalogue's CI, and when imported. A person can record a pair by calling an action once on their own connection; the secret is never written into it.
+
+## Where it lives
+
+A new folder of this repository, a library with its own crate: the schema, the template filler, the HTTP engine, the MCP client, the OpenAPI importer and the test runner. `fella-broker` links it to perform actions and to sign in; `fella-server` links it to check and list manifests and policies. The catalogue is a folder beside it. It is a library, not a framework embedded in agents: an agent framework reaches connectors through the server's MCP gateway, so the keys never enter its process.
+
+## Steps
+
+1. **The format and the HTTP engine.** The schema, templates, the engine and its rules, recorded tests; today's built-in manifests as files; `github` performed by the engine. Exit: the GitHub connector's tests pass with no GitHub adapter in the broker.
+2. **Levels and policy.** `level` on every action, the policy per connection and per agent, the gateway checking it, off actions out of the catalog. Exit: a destructive action is off until a person turns it on, and an agent's tighter policy holds.
+3. **Providers and OAuth.** The provider files, the flow, token storage and refresh, a connection needing sign-in again. Exit: a connection to one OAuth service is made, used by an agent, and keeps working past its first token's expiry.
+4. **MCP servers.** Remote servers with their OAuth, tools proposed with levels, kept by a person, changes held. Exit: an agent calls a kept tool of a remote MCP server; a new tool on it stays off.
+5. **The catalogue.** `GET /v1/catalog`, versions and hashes, accepting updates. Exit: a connection is added from the catalogue and an update to its manifest waits for a person.
+6. **OpenAPI import and drafts.** `POST /v1/catalog/import`, the project's own manifests. Exit: a service with an OpenAPI description becomes a working connection with three chosen actions and no code.
+
+## Not in this RFC
+
+- **Triggers:** a service telling the project something happened (a new issue, a message), to wake an agent. It needs incoming webhooks or polling and its own RFC.
+- **A hosted OAuth relay,** and anything that holds tokens outside the project's broker.
+- **Code in manifests,** in any language, including WASM. Native adapters stay the way to add logic.
+- **Local MCP servers,** until the question below is answered.
+
+## Open questions
+
+1. **The library's name and folder.** Recommended: `bridge/`, the crate `agent-bridge`.
+2. **The catalogue public from the start,** with the rest of this repository. Recommended: yes; manifests hold no secrets, and others writing connectors is how a catalogue grows.
+3. **OAuth clients.** Recommended: public clients with PKCE where a service allows them, and a project's own client always; a relay waits for its own RFC.
+4. **Local MCP servers.** Recommended: not yet; when they come, started by the broker as it starts a provider's service, in a sandbox.
+5. **The default for destructive actions.** Recommended: off, rather than ask first.
