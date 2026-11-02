@@ -14,7 +14,7 @@ use reqwest::Url;
 use serde_json::{Map, Value, json};
 
 use crate::input;
-use crate::manifest::{Action, Manifest, Method, Provider, SignIn};
+use crate::manifest::{Action, Manifest, Method, Provider, Request, SignIn};
 use crate::template::{self, Context};
 
 /// One request, ready but for the key.
@@ -87,6 +87,12 @@ impl<T: Transport> Engine<T> {
         let a = m
             .action(action)
             .ok_or_else(|| format!("{} has no action {action}", c.name))?;
+        let Some(request) = &a.request else {
+            return Err(format!(
+                "{}.{action} is native: its program runs it",
+                c.name
+            ));
+        };
         input::check(&a.input, input)?;
         let values = setting_values(m, settings)?;
         let (base, hosts) = base_of(m, &values)?;
@@ -94,6 +100,7 @@ impl<T: Transport> Engine<T> {
             SignIn::Bearer => Key::Bearer(key),
             SignIn::ApiKey { header } => Key::Header(header, key),
             SignIn::QueryKey { parameter } => Key::Query(parameter, key),
+            SignIn::Native => return Err(format!("{} is native: its program signs in", c.name)),
         };
         let pages = a.paging.as_ref().map_or(1, |p| p.max_pages);
         let mut cursor: Option<Value> = None;
@@ -107,11 +114,10 @@ impl<T: Transport> Engine<T> {
                 answer: None,
             };
             let call = Call {
-                method: a.request.method,
-                url: url_of(&base, a, &cx)?,
+                method: request.method,
+                url: url_of(&base, &a.name, request, &cx)?,
                 headers: &c.headers,
-                json: a
-                    .request
+                json: request
                     .json
                     .as_ref()
                     .map(|j| template::fill_json(j, &cx))
@@ -240,23 +246,23 @@ pub(crate) fn private(host: &str) -> bool {
 
 /// The request's address: the base, each path segment filled and encoded
 /// on its own, then the query.
-fn url_of(base: &Url, a: &Action, cx: &Context) -> Result<Url, String> {
+fn url_of(base: &Url, action: &str, request: &Request, cx: &Context) -> Result<Url, String> {
     let mut url = base.clone();
     {
         let mut segments = url
             .path_segments_mut()
             .map_err(|_| "the base cannot take a path".to_string())?;
         segments.pop_if_empty();
-        for raw in a.request.path.trim_start_matches('/').split('/') {
+        for raw in request.path.trim_start_matches('/').split('/') {
             let filled = template::fill_text(&template::parse(raw)?, cx)?;
             if filled.is_empty() || filled == "." || filled == ".." {
-                return Err(format!("a path segment of {} is empty or relative", a.name));
+                return Err(format!("a path segment of {action} is empty or relative"));
             }
             segments.push(&filled);
         }
     }
     let mut query = Vec::new();
-    for (name, t) in &a.request.query {
+    for (name, t) in &request.query {
         if let Some(v) = template::fill_str(t, cx)? {
             let text = match v {
                 Value::String(s) => s,

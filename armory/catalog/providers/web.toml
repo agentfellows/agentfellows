@@ -1,0 +1,6 @@
+# The web: searched through a model provider's own search or Brave's, each
+# with its own key, which the broker's program sends its own way.
+[provider]
+name = "web"
+title = "The web"
+kind = "native"

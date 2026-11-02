@@ -14,10 +14,20 @@ pub struct Entry {
 }
 
 /// The files, as (provider, connector).
-const FILES: &[(&str, &str)] = &[(
-    include_str!("../catalog/providers/github.toml"),
-    include_str!("../catalog/connectors/github.toml"),
-)];
+const FILES: &[(&str, &str)] = &[
+    (
+        include_str!("../catalog/providers/web.toml"),
+        include_str!("../catalog/connectors/web.toml"),
+    ),
+    (
+        include_str!("../catalog/providers/bluesky.toml"),
+        include_str!("../catalog/connectors/bluesky.toml"),
+    ),
+    (
+        include_str!("../catalog/providers/github.toml"),
+        include_str!("../catalog/connectors/github.toml"),
+    ),
+];
 
 /// Every built-in connector.
 pub fn all() -> &'static [Entry] {
@@ -54,8 +64,10 @@ mod tests {
                 "{}: {problems:?}",
                 e.manifest.connector.name
             );
+            // A native connector is tested by its program's own tests.
             assert!(
-                !e.manifest.tests.is_empty(),
+                e.manifest.connector.kind == crate::manifest::Kind::Native
+                    || !e.manifest.tests.is_empty(),
                 "{} has no recordings",
                 e.manifest.connector.name
             );

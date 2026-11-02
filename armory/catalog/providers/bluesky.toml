@@ -1,0 +1,6 @@
+# Bluesky: an account's handle and app password open a session, which the
+# broker's program keeps and shares between calls.
+[provider]
+name = "bluesky"
+title = "Bluesky"
+kind = "native"
