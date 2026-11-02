@@ -1,12 +1,14 @@
-//! A GitHub client for a repository whose issues are an application's
-//! work. It reads every issue with one GraphQL query, parent and "blocked by"
-//! included, and writes only what the sync decides: a status comment, and
-//! an issue closed or reopened. The token is a `Secret`, used only to set
-//! the Authorization header; errors never hold it.
+//! GitHub, where an application's work is a repository's issues. Reading
+//! and writing them are the `github` connector's actions, written as data
+//! in agent-armory's catalogue and run by the broker's engine (RFC 0013);
+//! here are what is not an action: checking a token against the
+//! repository, and reading an issue's node into an `Issue` where the sync
+//! runs. The token is a `Secret`, used only to set the Authorization
+//! header; errors never hold it.
 
 use agent_coffer::Secret;
 use chrono::{DateTime, Utc};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// The repository work is written in: its owner and name, the API's
 /// address (`https://api.github.com`, or a GitHub Enterprise server's),
@@ -34,22 +36,6 @@ pub struct Issue {
     pub parent: Option<i64>,
     pub blocked_by: Vec<i64>,
 }
-
-const QUERY: &str = "query($owner: String!, $name: String!, $after: String) {
-  repository(owner: $owner, name: $name) {
-    issues(first: 100, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number title body state stateReason updatedAt
-        author { login }
-        labels(first: 20) { nodes { name } }
-        parent { number }
-        blockedBy(first: 20) { nodes { number } }
-        comments(first: 100) { nodes { databaseId body author { login } } }
-      }
-    }
-  }
-}";
 
 /// The `User-Agent` GitHub requires on every request.
 const USER_AGENT: &str = "agentfellows-control-plane";
@@ -93,86 +79,6 @@ impl Repo {
         let url = format!("{}/repos/{}/{}", self.api_url, self.owner, self.name);
         let repo = self.send(token, self.http()?.get(url)).await?;
         Ok(repo["permissions"]["push"] == true)
-    }
-
-    /// Every issue in the repository, open and closed, oldest first, as
-    /// GitHub's nodes: a broker may read them, and `issue_from`
-    /// turns each into an `Issue` where the sync runs.
-    pub async fn issue_nodes(&self, token: &Secret) -> Result<Vec<Value>, String> {
-        let http = self.http()?;
-        let mut all = Vec::new();
-        let mut after: Option<String> = None;
-        loop {
-            let body = json!({
-                "query": QUERY,
-                "variables": { "owner": self.owner, "name": self.name, "after": after },
-            });
-            let answer = self
-                .send(
-                    token,
-                    http.post(format!("{}/graphql", self.api_url)).json(&body),
-                )
-                .await?;
-            if let Some(errors) = answer["errors"].as_array() {
-                let first = errors[0]["message"].as_str().unwrap_or("an error");
-                return Err(format!("github: {first}"));
-            }
-            let page = &answer["data"]["repository"]["issues"];
-            all.extend(page["nodes"].as_array().cloned().unwrap_or_default());
-            if page["pageInfo"]["hasNextPage"] != true {
-                break;
-            }
-            after = page["pageInfo"]["endCursor"].as_str().map(String::from);
-        }
-        Ok(all)
-    }
-
-    /// Posts a comment on an issue. Returns its id.
-    pub async fn comment(&self, token: &Secret, number: i64, body: &str) -> Result<i64, String> {
-        let url = format!(
-            "{}/repos/{}/{}/issues/{number}/comments",
-            self.api_url, self.owner, self.name
-        );
-        let answer = self
-            .send(token, self.http()?.post(url).json(&json!({ "body": body })))
-            .await?;
-        answer["id"]
-            .as_i64()
-            .ok_or_else(|| "github: a comment without an id".to_string())
-    }
-
-    /// Replaces the text of a comment the sync posted.
-    pub async fn edit_comment(&self, token: &Secret, id: i64, body: &str) -> Result<(), String> {
-        let url = format!(
-            "{}/repos/{}/{}/issues/comments/{id}",
-            self.api_url, self.owner, self.name
-        );
-        self.send(
-            token,
-            self.http()?.patch(url).json(&json!({ "body": body })),
-        )
-        .await?;
-        Ok(())
-    }
-
-    /// Closes an issue as `completed` or `not_planned`, or reopens it.
-    pub async fn set_state(
-        &self,
-        token: &Secret,
-        number: i64,
-        closed_as: Option<&str>,
-    ) -> Result<(), String> {
-        let url = format!(
-            "{}/repos/{}/{}/issues/{number}",
-            self.api_url, self.owner, self.name
-        );
-        let body = match closed_as {
-            Some(reason) => json!({ "state": "closed", "state_reason": reason }),
-            None => json!({ "state": "open" }),
-        };
-        self.send(token, self.http()?.patch(url).json(&body))
-            .await?;
-        Ok(())
     }
 }
 
