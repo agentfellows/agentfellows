@@ -1124,6 +1124,44 @@ pub struct SignInApps {
     pub using: Option<AppSource>,
 }
 
+/// An MCP server to add as a connection.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct NewMcpServer {
+    pub name: String,
+    pub url: String,
+    pub title: String,
+    pub category: String,
+    /// The name its sign-in page shows the application by.
+    pub client_name: String,
+}
+
+/// An MCP server of the project, and the tools it last listed.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct McpServer {
+    pub name: String,
+    pub url: String,
+    pub title: String,
+    pub category: String,
+    pub client_name: String,
+    pub signed_in: bool,
+    pub tools: Vec<McpTool>,
+}
+
+/// One of an MCP server's tools.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct McpTool {
+    /// The name agents are given it by: `<server>.<verb>`.
+    pub name: String,
+    /// The server's own name for it.
+    pub tool: String,
+    pub title: Option<String>,
+    pub description: String,
+    /// `read`, `write` or `destructive`.
+    pub level: String,
+    /// In the catalog, so agents given it may use it.
+    pub on: bool,
+}
+
 /// What came of trying a key against its service.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Checked {

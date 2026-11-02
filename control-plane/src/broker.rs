@@ -110,6 +110,34 @@ pub struct SignedIn {
     /// to, for the server to keep.
     #[serde(default)]
     pub settings: Map<String, Value>,
+    /// For an MCP server, the tools it listed once signed in.
+    #[serde(default)]
+    pub mcp_tools: Option<Vec<agent_armory::mcp::Tool>>,
+}
+
+/// A person's sign-in to an MCP server (RFC 0013 step 4): the broker finds
+/// how from the server, registers the application with it once as
+/// `client_name`, and answers its approval page.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct McpSignInStart {
+    pub project_id: String,
+    /// The connection's name.
+    pub server: String,
+    pub url: String,
+    pub client_name: String,
+    /// The server's address the service sends the person back to.
+    pub redirect: String,
+    #[serde(default)]
+    pub return_to: Option<String>,
+    pub actor: crate::audit::Actor,
+}
+
+/// An MCP server of a project, for the broker to list or forget.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct McpServer {
+    pub project_id: String,
+    pub server: String,
+    pub url: String,
 }
 
 /// Where the keys are kept and whether they can be read: names, never
@@ -256,6 +284,26 @@ impl Client {
         let req = self.http.post(format!(
             "{BASE}/v1/sign-out/{project_id}/{connection}/{connector}"
         ));
+        self.call::<Result<(), String>>(req).await?
+    }
+
+    /// Begins a person's sign-in to an MCP server.
+    pub async fn mcp_sign_in_start(&self, s: &McpSignInStart) -> Result<SignInStarted, String> {
+        let req = self.http.post(format!("{BASE}/v1/mcp/sign-in")).json(s);
+        self.call::<Result<SignInStarted, String>>(req).await?
+    }
+
+    /// The tools an MCP server lists now, with the project's sign-in.
+    pub async fn mcp_tools(&self, s: &McpServer) -> Result<Vec<agent_armory::mcp::Tool>, String> {
+        let req = self.http.post(format!("{BASE}/v1/mcp/tools")).json(s);
+        self.call::<Result<Vec<agent_armory::mcp::Tool>, String>>(req)
+            .await?
+    }
+
+    /// Revokes an MCP server's sign-in where it can, and forgets it and the
+    /// client registration.
+    pub async fn mcp_forget(&self, s: &McpServer) -> Result<(), String> {
+        let req = self.http.post(format!("{BASE}/v1/mcp/forget")).json(s);
         self.call::<Result<(), String>>(req).await?
     }
 

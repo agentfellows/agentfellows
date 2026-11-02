@@ -186,6 +186,16 @@ pub fn router(api: Api) -> Router {
         .route("/v1/connections/{name}/sign-in", post(sign_in))
         .route("/v1/sign-in-apps", get(list_sign_in_apps))
         .route(
+            "/v1/mcp-servers",
+            get(list_mcp_servers).post(add_mcp_server),
+        )
+        .route("/v1/mcp-servers/{name}", delete(remove_mcp_server))
+        .route("/v1/mcp-servers/{name}/sign-in", post(sign_in_mcp_server))
+        .route(
+            "/v1/mcp-servers/{name}/tools/refresh",
+            post(refresh_mcp_tools),
+        )
+        .route(
             "/v1/sign-in-apps/{provider}/{source}",
             put(set_sign_in_app).delete(remove_sign_in_app),
         )
@@ -1622,8 +1632,8 @@ async fn destructive_by_a_person<C: tokio_postgres::GenericClient>(
     if tool.kind != "connector" {
         return Ok(());
     }
-    let found = runtime::connectors::resolve(c, caller.project_id(), &tool.name).await?;
-    if found.is_some_and(|f| f.action.level == runtime::connectors::Level::Destructive) {
+    let found = runtime::connectors::described(c, caller.project_id(), &tool.name).await?;
+    if found.is_some_and(|f| f.level == runtime::connectors::Level::Destructive) {
         caller.person(&format!(
             "turn on {}, which deletes or cannot be undone",
             tool.name
@@ -2779,6 +2789,183 @@ fn signs_in(connector: &str) -> bool {
     })
 }
 
+// MCP servers as connections (RFC 0013 step 4): a person adds one by its
+// address and signs in on its own page; its tools are listed, each off
+// until a person adds it to the catalog as a connector's action is. The
+// broker keeps the sign-in and the server's client registration.
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewMcpServer {
+    name: String,
+    url: String,
+    title: String,
+    #[serde(default)]
+    category: String,
+    /// The name the server's sign-in page shows the application by.
+    client_name: String,
+}
+
+/// The project's MCP servers, each with whether it is signed in to and
+/// the tools it last listed, each saying whether it is on.
+async fn list_mcp_servers(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("connectors:read")?;
+    let names = api
+        .broker
+        .status()
+        .await
+        .map(|s| s.names)
+        .unwrap_or_default();
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let on: Vec<String> = runtime::agents::tools(&**conn, caller.project_id())
+        .await?
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    let mut out = Vec::new();
+    for s in runtime::mcp::servers(&**conn, caller.project_id()).await? {
+        let tools: Vec<Value> = runtime::mcp::tools(&**conn, caller.project_id(), &s.name)
+            .await?
+            .into_iter()
+            .map(|t| {
+                let is_on = on.contains(&t.name);
+                json!({ "name": t.name, "tool": t.tool, "title": t.title,
+                        "description": t.description, "level": t.level, "on": is_on })
+            })
+            .collect();
+        let signed_in = names.contains(&runtime::mcp::secret_name(
+            caller.project_id(),
+            &s.name,
+            runtime::mcp::TOKENS,
+        ));
+        out.push(
+            json!({ "name": s.name, "url": s.url, "title": s.title, "category": s.category,
+                         "client_name": s.client_name, "signed_in": signed_in, "tools": tools }),
+        );
+    }
+    Ok(Json(json!({ "servers": out })).into_response())
+}
+
+/// Adds an MCP server by its address: a passkey's person's alone.
+async fn add_mcp_server(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<NewMcpServer>,
+) -> Answer {
+    let person = caller.passkey_person("add an MCP server").map(|(p, _)| p)?;
+    let server = runtime::mcp::Server {
+        name: req.name,
+        url: req.url.trim().to_string(),
+        title: req.title.trim().to_string(),
+        category: req.category,
+        client_name: req.client_name.trim().to_string(),
+    };
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let added = runtime::mcp::add(&tx, &person.actor(), &person.project_id, &server).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(added)).into_response())
+}
+
+/// Removes an MCP server, its tools and its sign-in: a passkey's person's.
+async fn remove_mcp_server(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+) -> Answer {
+    let person = caller
+        .passkey_person("remove an MCP server")
+        .map(|(p, _)| p)?;
+    let s = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::mcp::server(&**conn, &person.project_id, &name).await?
+    };
+    api.broker
+        .mcp_forget(&runtime::broker::McpServer {
+            project_id: person.project_id.clone(),
+            server: s.name.clone(),
+            url: s.url.clone(),
+        })
+        .await
+        .map_err(broker_error)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    runtime::mcp::remove(&tx, &person.actor(), &person.project_id, &name).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Begins a person's sign-in to an MCP server, on its own page.
+async fn sign_in_mcp_server(
+    State(api): State<Api>,
+    caller: Caller,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    body: Option<Json<SignInRequest>>,
+) -> Answer {
+    let person = caller
+        .passkey_person("sign the project in to an MCP server")
+        .map(|(p, _)| p)?;
+    let req = body.map(|Json(b)| b).unwrap_or_default();
+    if let Some(back) = &req.return_to
+        && !on_this_machine(back)
+    {
+        return Err(Error::Invalid("return_to is an address on this machine".into()).into());
+    }
+    let s = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::mcp::server(&**conn, &person.project_id, &name).await?
+    };
+    let host = headers
+        .get(axum::http::header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .ok_or(Error::Invalid("no Host header".into()))?;
+    let started = api
+        .broker
+        .mcp_sign_in_start(&runtime::broker::McpSignInStart {
+            project_id: person.project_id.clone(),
+            server: s.name,
+            url: s.url,
+            client_name: s.client_name,
+            redirect: format!("http://{host}/v1/oauth/callback"),
+            return_to: req.return_to,
+            actor: person.actor(),
+        })
+        .await
+        .map_err(broker_error)?;
+    Ok(Json(started).into_response())
+}
+
+/// Lists an MCP server's tools again: a tool whose description changed,
+/// or that is gone, leaves the catalog until a person switches it on
+/// again. A person's.
+async fn refresh_mcp_tools(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+) -> Answer {
+    let person = caller.person("list an MCP server's tools again")?;
+    let s = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::mcp::server(&**conn, &person.project_id, &name).await?
+    };
+    let tools = api
+        .broker
+        .mcp_tools(&runtime::broker::McpServer {
+            project_id: person.project_id.clone(),
+            server: s.name.clone(),
+            url: s.url,
+        })
+        .await
+        .map_err(broker_error)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let off =
+        runtime::mcp::listed(&tx, &person.actor(), &person.project_id, &s.name, &tools).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(json!({ "tools": tools.len(), "switched_off": off })).into_response())
+}
+
 // Sign-in apps (RFC 0013): the app registered with each provider that
 // people sign in to. The application built on this server gives its own,
 // shipped with it; a project may set its own instead, which wins. Both are
@@ -3038,6 +3225,12 @@ async fn oauth_callback(State(api): State<Api>, Query(c): Query<Callback>) -> Re
     let recorded = async {
         let mut conn = api.pool.get().await?;
         let tx = conn.transaction().await?;
+        // An MCP server's tools, as it listed them once signed in: each
+        // off until a person switches it on.
+        if let Some(tools) = &done.mcp_tools {
+            runtime::mcp::listed(&tx, &done.actor, &done.project_id, &done.connection, tools)
+                .await?;
+        }
         // What the sign-in made, such as the folder its actions are kept
         // to, kept with the connection's other settings.
         if !done.settings.is_empty() {

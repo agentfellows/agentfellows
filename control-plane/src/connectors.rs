@@ -381,8 +381,10 @@ pub async fn add_connection(
     }
     crate::keys::project(tx, project_id).await?;
     // A connector's own name is its first connection's, so no other
-    // connection may take it.
-    if all().iter().any(|c| c.name == name) {
+    // connection may take it, nor an MCP server's.
+    if all().iter().any(|c| c.name == name)
+        || crate::mcp::server(tx, project_id, name).await.is_ok()
+    {
         return Err(Error::Exists(format!("a connection {name}")));
     }
     let added = tx
@@ -495,6 +497,83 @@ pub async fn resolve<C: GenericClient>(
         connection: conn.name,
         connector,
         action,
+    }))
+}
+
+/// A tool a connection gives, whether a connector's action or one of an
+/// MCP server's tools (RFC 0013 step 4), as the catalog and the broker's
+/// grants need it.
+#[derive(Clone, Debug)]
+pub struct Described {
+    pub connection: String,
+    /// What the model is told it does.
+    pub description: String,
+    pub input_schema: Value,
+    pub outside: bool,
+    pub needs_approval: bool,
+    pub uses_key: bool,
+    pub level: Level,
+    /// The keys a call borrows, by their names in the store.
+    pub secrets: Vec<String>,
+}
+
+/// The connection's tool `tool` in a project: a connector's action, or an
+/// MCP server's tool.
+pub async fn described<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    tool: &str,
+) -> Result<Option<Described>, Error> {
+    if let Some(r) = resolve(c, project_id, tool).await? {
+        let description = if r.connection == r.connector.name {
+            r.action.description.to_string()
+        } else {
+            format!(
+                "{} This is the project's {} connection.",
+                r.action.description, r.connection
+            )
+        };
+        return Ok(Some(Described {
+            secrets: r
+                .connector
+                .secrets
+                .iter()
+                .map(|s| stored_secret_name(project_id, &r.connection, r.connector.name, s))
+                .collect(),
+            connection: r.connection,
+            description,
+            input_schema: r.action.input_schema,
+            outside: r.action.outside,
+            needs_approval: r.action.needs_approval,
+            uses_key: r.action.uses_key,
+            level: r.action.level,
+        }));
+    }
+    Ok(crate::mcp::resolve(c, project_id, tool).await?.map(|m| {
+        let schema = if m.tool.input_schema["type"] == "object" {
+            m.tool.input_schema
+        } else {
+            json!({ "type": "object" })
+        };
+        Described {
+            description: format!(
+                "{} (A tool of the project's {} MCP server.)",
+                m.tool.description.trim(),
+                m.server.title
+            ),
+            secrets: vec![crate::mcp::secret_name(
+                project_id,
+                &m.server.name,
+                crate::mcp::TOKENS,
+            )],
+            connection: m.server.name,
+            input_schema: schema,
+            // A server's answers are a stranger's words.
+            outside: true,
+            needs_approval: false,
+            uses_key: true,
+            level: m.tool.level,
+        }
     }))
 }
 
@@ -904,20 +983,14 @@ async fn grant(
 ) -> Result<Vec<String>, Error> {
     let found = {
         let conn = pool.get().await?;
-        resolve(&**conn, project_id, tool).await?
+        described(&**conn, project_id, tool).await?
     };
-    let Some(Resolved {
-        connection,
-        connector,
-        ..
-    }) = found
-    else {
+    let Some(found) = found else {
         return Err(Error::Invalid(format!("{tool} is not a connector action")));
     };
     let coffer = coffer(pool);
     let mut ids = Vec::new();
-    for secret in connector.secrets {
-        let name = stored_secret_name(project_id, &connection, connector.name, secret);
+    for name in found.secrets {
         let made = coffer
             .grant(&GrantRequest {
                 secret: &name,
@@ -947,9 +1020,9 @@ pub async fn grant_run(
     for t in tools.iter().filter(|t| t.kind == "connector") {
         let uses_key = {
             let conn = pool.get().await?;
-            resolve(&**conn, project_id, &t.name)
+            described(&**conn, project_id, &t.name)
                 .await?
-                .is_some_and(|r| r.action.uses_key)
+                .is_some_and(|d| d.uses_key)
         };
         if uses_key {
             grant(pool, project_id, &holder, &t.name, ttl).await?;

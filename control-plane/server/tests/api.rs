@@ -121,7 +121,8 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
     .with_search_url(runtime::web::Engine::Brave, brave)
     .with_search_url(runtime::web::Engine::DeepSeek, deepseek)
     .with_search_url(runtime::web::Engine::Anthropic, anthropic)
-    .reading_private_pages();
+    .reading_private_pages()
+    .with_mcp_on_this_machine();
     let broker = match google {
         Some(g) => broker.with_oauth_at(g, "google_drive", g),
         None => broker,
@@ -193,6 +194,7 @@ async fn every_operation_in_the_description_answers() {
                     .replace("{name}", "web")
                     .replace("{secret}", "brave_search_api_key")
                     .replace("{record}", "1")
+                    .replace("/v1/mcp-servers/{name}", "/v1/mcp-servers/linear")
                     .replace("{provider}", "google")
                     .replace("{source}", "own")
             );
@@ -210,7 +212,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 144);
+    assert_eq!(operations, 149);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -7918,4 +7920,296 @@ async fn a_person_signs_in_to_google_drive() {
     for token in ["at-1", "at-2", "rt-1", "s-1"] {
         assert!(!audit.contains(token), "{token} in the audit chain");
     }
+}
+
+/// A stand-in MCP server with its own sign-in: its metadata, a client
+/// registration, a token address that checks the PKCE verifier and the
+/// resource, and two tools, one that reads and one that deletes. The first
+/// access token runs out at once, so the first call refreshes it.
+async fn fake_mcp(
+    challenge: Arc<std::sync::Mutex<String>>,
+) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    use axum::extract::Form;
+    use axum::http::{HeaderMap, header};
+    use axum::response::IntoResponse;
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (b1, b2, b3) = (base.clone(), base.clone(), base.clone());
+    let (s1, s2) = (seen.clone(), seen.clone());
+    let app = axum::Router::new()
+        .route(
+            "/mcp",
+            axum::routing::post(move |headers: HeaderMap, axum::Json(m): axum::Json<Value>| {
+                let (base, seen) = (b1.clone(), s1.clone());
+                async move {
+                    let bearer = headers
+                        .get(header::AUTHORIZATION)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_string();
+                    if bearer != "Bearer at-2" && bearer != "Bearer at-1" {
+                        let how = format!("Bearer resource_metadata=\"{base}/.well-known/oauth-protected-resource/mcp\"");
+                        return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, how)]).into_response();
+                    }
+                    let id = m["id"].clone();
+                    let reply = |r: Value| axum::Json(json!({ "jsonrpc": "2.0", "id": id, "result": r })).into_response();
+                    match m["method"].as_str().unwrap_or_default() {
+                        "initialize" => reply(json!({ "protocolVersion": "2025-06-18", "capabilities": {} })),
+                        "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
+                        "tools/list" => reply(json!({ "tools": [
+                            { "name": "list_issues", "title": "List issues", "description": "Lists the team's issues.",
+                              "inputSchema": { "type": "object" }, "annotations": { "readOnlyHint": true } },
+                            { "name": "delete-issue", "description": "Deletes an issue.",
+                              "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } } } },
+                        ] })),
+                        "tools/call" => {
+                            seen.lock().unwrap().push(format!("call {} {bearer}", m["params"]["name"].as_str().unwrap()));
+                            reply(json!({ "content": [{ "type": "text", "text": "ENG-1 Crossing the river" }] }))
+                        }
+                        _ => StatusCode::BAD_REQUEST.into_response(),
+                    }
+                }
+            }),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource/mcp",
+            axum::routing::get(move || {
+                let base = b2.clone();
+                async move {
+                    axum::Json(json!({ "resource": format!("{base}/mcp"), "authorization_servers": [base],
+                                       "scopes_supported": ["read"] }))
+                }
+            }),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            axum::routing::get(move || {
+                let base = b3.clone();
+                async move {
+                    axum::Json(json!({
+                        "issuer": base, "authorization_endpoint": format!("{base}/authorize"),
+                        "token_endpoint": format!("{base}/token"), "registration_endpoint": format!("{base}/register"),
+                        "code_challenge_methods_supported": ["S256"],
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/register",
+            axum::routing::post(|axum::Json(r): axum::Json<Value>| async move {
+                assert_eq!(r["client_name"], "Desk");
+                (StatusCode::CREATED, axum::Json(json!({ "client_id": "dyn-1" })))
+            }),
+        )
+        .route(
+            "/token",
+            axum::routing::post(move |Form(f): Form<std::collections::HashMap<String, String>>| {
+                let (seen, challenge) = (s2.clone(), challenge.clone());
+                async move {
+                    seen.lock().unwrap().push(format!("token {}", f["grant_type"]));
+                    let fine_resource = f.get("resource").is_some_and(|r| r.ends_with("/mcp"));
+                    let answer = match f["grant_type"].as_str() {
+                        "authorization_code" => {
+                            let made = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                                .encode(sha2::Sha256::digest(f["code_verifier"].as_bytes()));
+                            if f["client_id"] != "dyn-1" || !fine_resource || made != *challenge.lock().unwrap() {
+                                return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "invalid_grant" })));
+                            }
+                            json!({ "access_token": "at-1", "refresh_token": "rt-1", "expires_in": 1 })
+                        }
+                        "refresh_token" if f["refresh_token"] == "rt-1" && fine_resource => {
+                            json!({ "access_token": "at-2", "expires_in": 3600 })
+                        }
+                        _ => return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "invalid_grant" }))),
+                    };
+                    (StatusCode::OK, axum::Json(answer))
+                }
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (base, seen)
+}
+
+/// RFC 0013 step 4: a person adds an MCP server by its address and signs
+/// in on its own page; the broker registers the application with it,
+/// keeps the tokens and lists its tools, each off. Switched on, a tool is
+/// an agent's like a connector's action; one that deletes only by a
+/// person. The agent's call goes through the broker, which refreshes the
+/// tokens; no answer holds one.
+#[tokio::test]
+async fn an_agent_uses_an_mcp_servers_tools() {
+    let challenge = Arc::new(std::sync::Mutex::new(String::new()));
+    let (server, seen) = fake_mcp(challenge.clone()).await;
+    let fake = common::Fake::start().await;
+    let st = start_with_google(&server).await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+    let new = json!({ "name": "linear", "url": format!("{server}/mcp"), "title": "Linear",
+                      "category": "work", "client_name": "Desk" });
+    let (status, _) = send(Method::POST, "/v1/mcp-servers", key, Some(new.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
+    let (status, added) = send(Method::POST, "/v1/mcp-servers", &session, Some(new.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    let (status, _) = send(Method::POST, "/v1/mcp-servers", &session, Some(new)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "one connection per name");
+
+    let (status, started) = send(
+        Method::POST,
+        "/v1/mcp-servers/linear/sign-in",
+        &session,
+        Some(json!({ "return_to": "http://localhost:7070/connectors/linear" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let url = reqwest::Url::parse(started["url"].as_str().unwrap()).unwrap();
+    assert!(
+        url.as_str().starts_with(&format!("{server}/authorize?")),
+        "{url}"
+    );
+    let q: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
+    assert_eq!(q["client_id"], "dyn-1");
+    assert_eq!(q["resource"], format!("{server}/mcp"));
+    *challenge.lock().unwrap() = q["code_challenge"].clone();
+    let browser = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let done = browser
+        .get(format!(
+            "{addr}/v1/oauth/callback?state={}&code=c1",
+            q["state"]
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        done.status(),
+        StatusCode::SEE_OTHER,
+        "{:?}",
+        done.text().await
+    );
+
+    let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
+    let linear = &listed["servers"][0];
+    assert_eq!(linear["signed_in"], true, "{listed}");
+    assert_eq!(
+        linear["tools"],
+        json!([
+            { "name": "linear.delete_issue", "tool": "delete-issue", "title": null,
+              "description": "Deletes an issue.", "level": "destructive", "on": false },
+            { "name": "linear.list_issues", "tool": "list_issues", "title": "List issues",
+              "description": "Lists the team's issues.", "level": "read", "on": false },
+        ])
+    );
+
+    // On only when switched on; one that deletes only by a person.
+    let (status, _) = send(
+        Method::POST,
+        "/v1/tools",
+        key,
+        Some(json!({ "name": "linear.delete_issue", "kind": "connector" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, tool) = send(
+        Method::POST,
+        "/v1/tools",
+        key,
+        Some(json!({ "name": "linear.list_issues", "kind": "connector" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tool}");
+    assert_eq!(
+        tool["outside"], true,
+        "a server's answers are a stranger's words"
+    );
+    assert!(
+        tool["description"]
+            .as_str()
+            .unwrap()
+            .starts_with("Lists the team's issues.")
+    );
+
+    // An agent given it calls it through the gateway and the broker.
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let profile = send(Method::GET, &format!("/v1/agents/{agent}"), key, None)
+        .await
+        .1["settings"]["profile_id"]
+        .clone();
+    let (status, _) = send(
+        Method::PUT,
+        &format!("/v1/agents/{agent}/settings"),
+        key,
+        Some(
+            json!({ "instructions": "Triage.", "profile_id": profile, "model": "qwen2.5:7b",
+                     "daily_budget_usd": 5.0, "tools": ["linear.list_issues"] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let run = ask_run(addr, key, &agent, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session_id);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let (_, found) = mcp(
+        url,
+        token,
+        session_id,
+        "tools/call",
+        json!({ "name": "linear.list_issues", "arguments": {} }),
+    )
+    .await;
+    assert_eq!(
+        found["result"]["structuredContent"],
+        json!({ "text": "ENG-1 Crossing the river" }),
+        "{found}"
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            "token authorization_code",
+            "token refresh_token",
+            "call list_issues Bearer at-2"
+        ]
+    );
+
+    // Removed, its tools leave the catalog and the broker forgets it.
+    let (status, _) = send(Method::DELETE, "/v1/mcp-servers/linear", &session, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, tools) = send(Method::GET, "/v1/tools", key, None).await;
+    assert!(!tools.to_string().contains("linear."), "{tools}");
+    let stored = std::fs::read_to_string(&st.secrets).unwrap_or_default();
+    assert!(!stored.contains("mcp_tokens"), "{stored}");
+    let (_, audit) = send(Method::GET, "/v1/audit?limit=300", key, None).await;
+    let audit = audit.to_string();
+    for t in ["at-1", "at-2", "rt-1"] {
+        assert!(!audit.contains(t), "{t} in the audit chain");
+    }
+    assert!(
+        audit.contains("mcp.added")
+            && audit.contains("mcp.listed")
+            && audit.contains("mcp.removed")
+    );
 }

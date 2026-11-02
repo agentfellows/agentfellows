@@ -2334,6 +2334,90 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/mcp-servers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the project's MCP servers
+     * @description Needs the scope `connectors:read`, or a person's session (RFC 0013 step 4). Each MCP server added as a connection, whether it is signed in to, and the tools it last listed, each saying whether it is on. A tool is switched on by adding it to the catalog (`POST /v1/tools`, kind `connector`, its `name`), as a connector's action is; one that deletes only by a person's session.
+     */
+    get: operations["listMcpServers"];
+    put?: never;
+    /**
+     * Add an MCP server as a connection
+     * @description A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next.
+     */
+    post: operations["addMcpServer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/mcp-servers/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove an MCP server
+     * @description A person's passkey session only. Its tools leave the catalog, the broker revokes its sign-in where the server lets it and forgets it and the client registration. Recorded as `mcp.removed`.
+     */
+    delete: operations["removeMcpServer"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/mcp-servers/{name}/sign-in": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Begin signing in to an MCP server
+     * @description A person's passkey session only. The broker finds how from the server (its protected resource's and authorization server's metadata), registers the application with it once as `client_name`, and answers its approval page, with PKCE and the server as the token's resource. The server sends the person back to `/v1/oauth/callback`, which keeps the tokens and the tools the server lists, each off.
+     */
+    post: operations["signInMcpServer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/mcp-servers/{name}/tools/refresh": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * List an MCP server's tools again
+     * @description A person's session only. A tool whose description, schema or level changed, or that the server no longer lists, leaves the catalog until a person switches it on again, so a server never changes what an agent is told unread. Recorded as `mcp.listed`.
+     */
+    post: operations["refreshMcpTools"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7812,6 +7896,176 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listMcpServers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The servers. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            servers: {
+              name: string;
+              url: string;
+              title: string;
+              category: string;
+              client_name: string;
+              signed_in: boolean;
+              tools: {
+                /** @description The name agents are given it by: `<server>.<verb>`. */
+                name: string;
+                /** @description The server's own name for it. */
+                tool: string;
+                title: string | null;
+                description: string;
+                /**
+                 * @description From its annotations: read when read-only, otherwise destructive unless it says it is not.
+                 * @enum {string}
+                 */
+                level: "read" | "write" | "destructive";
+                /** @description It is in the tool catalog, so agents given it may use it. */
+                on: boolean;
+              }[];
+            }[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  addMcpServer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The connection's name: its tools are `<name>.<verb>`. */
+          name: string;
+          /** @description The server's address, https. */
+          url: string;
+          title: string;
+          /** @description What kind of service it is, such as `work`. */
+          category?: string;
+          /** @description The name the server's sign-in page shows the application by. */
+          client_name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Added. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  removeMcpServer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection's name, such as linear. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  signInMcpServer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection's name, such as linear. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          /** @description Where the person goes once signed in: an address on this machine. */
+          return_to?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The server's approval page. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            url: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  refreshMcpTools: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection's name, such as linear. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description How many it lists, and which left the catalog. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            tools: number;
+            switched_off: string[];
+          };
+        };
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];

@@ -7654,6 +7654,342 @@
           }
         }
       }
+    },
+    "/v1/mcp-servers": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "listMcpServers",
+        "summary": "List the project's MCP servers",
+        "description": "Needs the scope `connectors:read`, or a person's session (RFC 0013 step 4). Each MCP server added as a connection, whether it is signed in to, and the tools it last listed, each saying whether it is on. A tool is switched on by adding it to the catalog (`POST /v1/tools`, kind `connector`, its `name`), as a connector's action is; one that deletes only by a person's session.",
+        "responses": {
+          "200": {
+            "description": "The servers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "servers"
+                  ],
+                  "properties": {
+                    "servers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "url",
+                          "title",
+                          "category",
+                          "client_name",
+                          "signed_in",
+                          "tools"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "client_name": {
+                            "type": "string"
+                          },
+                          "signed_in": {
+                            "type": "boolean"
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "name",
+                                "tool",
+                                "title",
+                                "description",
+                                "level",
+                                "on"
+                              ],
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "description": "The name agents are given it by: `<server>.<verb>`."
+                                },
+                                "tool": {
+                                  "type": "string",
+                                  "description": "The server's own name for it."
+                                },
+                                "title": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "level": {
+                                  "type": "string",
+                                  "enum": [
+                                    "read",
+                                    "write",
+                                    "destructive"
+                                  ],
+                                  "description": "From its annotations: read when read-only, otherwise destructive unless it says it is not."
+                                },
+                                "on": {
+                                  "type": "boolean",
+                                  "description": "It is in the tool catalog, so agents given it may use it."
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "addMcpServer",
+        "summary": "Add an MCP server as a connection",
+        "description": "A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "url",
+                  "title",
+                  "client_name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The connection's name: its tools are `<name>.<verb>`."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "The server's address, https."
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "type": "string",
+                    "description": "What kind of service it is, such as `work`."
+                  },
+                  "client_name": {
+                    "type": "string",
+                    "description": "The name the server's sign-in page shows the application by."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Added."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/v1/mcp-servers/{name}": {
+      "delete": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "removeMcpServer",
+        "summary": "Remove an MCP server",
+        "description": "A person's passkey session only. Its tools leave the catalog, the broker revokes its sign-in where the server lets it and forgets it and the client registration. Recorded as `mcp.removed`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection's name, such as linear."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/mcp-servers/{name}/sign-in": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "signInMcpServer",
+        "summary": "Begin signing in to an MCP server",
+        "description": "A person's passkey session only. The broker finds how from the server (its protected resource's and authorization server's metadata), registers the application with it once as `client_name`, and answers its approval page, with PKCE and the server as the token's resource. The server sends the person back to `/v1/oauth/callback`, which keeps the tokens and the tools the server lists, each off.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection's name, such as linear."
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "return_to": {
+                    "type": "string",
+                    "description": "Where the person goes once signed in: an address on this machine."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The server's approval page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "url"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/mcp-servers/{name}/tools/refresh": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "refreshMcpTools",
+        "summary": "List an MCP server's tools again",
+        "description": "A person's session only. A tool whose description, schema or level changed, or that the server no longer lists, leaves the catalog until a person switches it on again, so a server never changes what an agent is told unread. Recorded as `mcp.listed`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection's name, such as linear."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many it lists, and which left the catalog.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tools",
+                    "switched_off"
+                  ],
+                  "properties": {
+                    "tools": {
+                      "type": "integer"
+                    },
+                    "switched_off": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
