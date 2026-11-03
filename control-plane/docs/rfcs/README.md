@@ -18,3 +18,4 @@ Designs still being decided. Once decided, the decisions move into ADRs.
 | [0012](0012-web-search-with-the-model-providers-key.md) | Web search with the model provider's key: DeepSeek's or Anthropic's own search before Brave's, and a setting, `engine`, to choose | Accepted, built |
 | [0013](0013-connectors-as-data.md) | Connectors as data: a manifest file per connector run by one engine in the broker, sign-in as a catalogue of providers with OAuth, MCP servers as connectors, a level and a policy per action, a catalogue, OpenAPI import, tests by recording | Accepted |
 | [0014](0014-conversations.md) | Conversations: a run continuing a thread is given its recent exchanges verbatim before its task, memory keeping to notes; summaries and core notes later | Accepted |
+| [0015](0015-runs-as-ag-ui-events.md) | Runs as AG-UI events: lifecycle, the gateway's tool calls, the harness's text and proposals, keyed, from what the server holds | Accepted |

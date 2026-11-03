@@ -501,6 +501,12 @@ pub async fn step(
 
 /// The harness's final reply, from its stream-json output.
 pub fn answer(harness: &str, out: &[u8]) -> String {
+    texts(harness, out).join("\n\n")
+}
+
+/// Each text the harness wrote for people, in order, from its
+/// stream-json output: what a run's AG-UI text messages carry (RFC 0015).
+pub fn texts(harness: &str, out: &[u8]) -> Vec<String> {
     let mut texts: Vec<String> = Vec::new();
     for line in String::from_utf8_lossy(out).lines() {
         let Ok(e) = serde_json::from_str::<Value>(line) else {
@@ -535,7 +541,7 @@ pub fn answer(harness: &str, out: &[u8]) -> String {
             _ => {}
         }
     }
-    texts.join("\n\n")
+    texts
 }
 
 #[cfg(test)]
