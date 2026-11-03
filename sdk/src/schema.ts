@@ -2438,6 +2438,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/connections/{name}/limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A connection's limits on calls
+     * @description How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together (RFC 0016). A call past either is refused, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.
+     */
+    get: operations["getConnectionLimits"];
+    /**
+     * Set a connection's limits on calls
+     * @description A person's passkey session only: the limits keep a looping run from hammering a service, so loosening them is a person's. Each from 1 to 100000, a run's at most a day's. Recorded as `connection.limits_set`.
+     */
+    put: operations["setConnectionLimits"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3523,6 +3547,7 @@ export interface components {
         /** @description Its answers are text from strangers. */
         outside: boolean;
       }[];
+      sign_in_lapsed: components["schemas"]["SignInLapsed"];
     };
     SessionInfo: {
       /** Format: uuid */
@@ -3542,6 +3567,20 @@ export interface components {
       expires_at: string;
       /** @description Whether it is the session that asked. */
       current: boolean;
+    };
+    /** @description Its sign-in stopped working: what the service or the broker said, and since when (RFC 0016). Null while it works; cleared by a call that works or a person signing in again. */
+    SignInLapsed: {
+      why: string;
+      /** Format: date-time */
+      since: string;
+    } | null;
+    ConnectionLimits: {
+      /** @description How many calls of the connection one run may make. */
+      per_run: number;
+      /** @description How many calls the project's runs and applications may make in a day. */
+      per_day: number;
+      /** @description A person set them; otherwise the defaults hold, 50 a run and 500 a day. */
+      set: boolean;
     };
   };
   responses: {
@@ -7769,6 +7808,8 @@ export interface operations {
         "application/json": {
           /** @description Where the person goes once signed in, with `signed_in=<connection>` added: an address on this machine. */
           return_to?: string;
+          /** @description The person chooses a place as they sign in, on the service's own page, where the connector has a way to (its manifest's pick), such as a Google Drive folder they already have in Google's picker. The place chosen becomes the connection's setting, in place of the one made at sign-in (RFC 0016). */
+          pick?: boolean;
         };
       };
     };
@@ -7960,6 +8001,7 @@ export interface operations {
                 /** @description It is in the tool catalog, so agents given it may use it. */
                 on: boolean;
               }[];
+              sign_in_lapsed: components["schemas"]["SignInLapsed"];
             }[];
           };
         };
@@ -8123,6 +8165,66 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getConnectionLimits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection or MCP server, such as linear. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The limits as they stand. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionLimits"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  setConnectionLimits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection or MCP server, such as linear. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          per_run: number;
+          per_day: number;
+        };
+      };
+    };
+    responses: {
+      /** @description The limits as they stand. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionLimits"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
     };
   };
