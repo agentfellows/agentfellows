@@ -7359,6 +7359,10 @@
                   "return_to": {
                     "type": "string",
                     "description": "Where the person goes once signed in, with `signed_in=<connection>` added: an address on this machine."
+                  },
+                  "pick": {
+                    "type": "boolean",
+                    "description": "The person chooses a place as they sign in, on the service's own page, where the connector has a way to (its manifest's pick), such as a Google Drive folder they already have in Google's picker. The place chosen becomes the connection's setting, in place of the one made at sign-in (RFC 0016)."
                   }
                 }
               }
@@ -7685,7 +7689,8 @@
                           "category",
                           "client_name",
                           "signed_in",
-                          "tools"
+                          "tools",
+                          "sign_in_lapsed"
                         ],
                         "properties": {
                           "name": {
@@ -7751,6 +7756,9 @@
                                 }
                               }
                             }
+                          },
+                          "sign_in_lapsed": {
+                            "$ref": "#/components/schemas/SignInLapsed"
                           }
                         }
                       }
@@ -8069,6 +8077,118 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/connections/{name}/limits": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "getConnectionLimits",
+        "summary": "A connection's limits on calls",
+        "description": "How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together (RFC 0016). A call past either is refused, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection or MCP server, such as linear."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The limits as they stand.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionLimits"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "setConnectionLimits",
+        "summary": "Set a connection's limits on calls",
+        "description": "A person's passkey session only: the limits keep a looping run from hammering a service, so loosening them is a person's. Each from 1 to 100000, a run's at most a day's. Recorded as `connection.limits_set`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection or MCP server, such as linear."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "per_run",
+                  "per_day"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "per_run": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  },
+                  "per_day": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The limits as they stand.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionLimits"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -11396,7 +11516,8 @@
           "settings",
           "application_actions",
           "actions",
-          "category"
+          "category",
+          "sign_in_lapsed"
         ],
         "properties": {
           "name": {
@@ -11536,6 +11657,9 @@
                 }
               }
             }
+          },
+          "sign_in_lapsed": {
+            "$ref": "#/components/schemas/SignInLapsed"
           }
         }
       },
@@ -11588,6 +11712,52 @@
           "current": {
             "type": "boolean",
             "description": "Whether it is the session that asked."
+          }
+        }
+      },
+      "SignInLapsed": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "why",
+          "since"
+        ],
+        "description": "Its sign-in stopped working: what the service or the broker said, and since when (RFC 0016). Null while it works; cleared by a call that works or a person signing in again.",
+        "properties": {
+          "why": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ConnectionLimits": {
+        "type": "object",
+        "required": [
+          "per_run",
+          "per_day",
+          "set"
+        ],
+        "properties": {
+          "per_run": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "How many calls of the connection one run may make."
+          },
+          "per_day": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "How many calls the project's runs and applications may make in a day."
+          },
+          "set": {
+            "type": "boolean",
+            "description": "A person set them; otherwise the defaults hold, 50 a run and 500 a day."
           }
         }
       }

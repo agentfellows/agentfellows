@@ -212,7 +212,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 150);
+    assert_eq!(operations, 152);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -7643,7 +7643,12 @@ async fn fake_google(
                     async move {
                         let bearer = headers.get("authorization").unwrap().to_str().unwrap().to_string();
                         seen.lock().unwrap().push(format!("files {bearer} {}", q["q"]));
-                        axum::Json(json!({ "files": [{ "id": "d1", "name": "Launch notes" }] }))
+                        // A folder whose listing Google refuses the token for, as
+                        // when a person takes the app's access away.
+                        if q["q"].contains("fold-401") {
+                            return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": { "code": 401, "message": "Invalid Credentials" } })));
+                        }
+                        (StatusCode::OK, axum::Json(json!({ "files": [{ "id": "d1", "name": "Launch notes" }] })))
                     }
                 },
             )
@@ -7922,6 +7927,186 @@ async fn a_person_signs_in_to_google_drive() {
     }
 }
 
+/// RFC 0016: a person chooses a Drive folder they have in Google's picker
+/// as they sign in, and it becomes the connection's folder, none made. A
+/// sign-in the service refuses is recorded, told to the project's people
+/// once and listed, until a person signs in again. A connection's day's
+/// limit refuses the call past it.
+#[tokio::test]
+async fn a_connections_upkeep() {
+    let challenge = Arc::new(std::sync::Mutex::new(String::new()));
+    let (google, seen) = fake_google(challenge.clone()).await;
+    let s = start_with_google(&google).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/sign-in-apps/google/application",
+        key,
+        Some(json!({ "client_id": "app-1", "client_secret": "s-1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let browser = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    // Signs in choosing `folder` in the picker: answers the page's query.
+    let sign_in = |folder: &'static str| {
+        let (challenge, browser, session) = (challenge.clone(), browser.clone(), session.clone());
+        async move {
+            let (status, started) = send(
+                reqwest::Method::POST,
+                "/v1/connections/google_drive/sign-in",
+                &session,
+                Some(json!({ "pick": true })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{started}");
+            let url = reqwest::Url::parse(started["url"].as_str().unwrap()).unwrap();
+            let q: std::collections::HashMap<String, String> =
+                url.query_pairs().into_owned().collect();
+            *challenge.lock().unwrap() = q["code_challenge"].clone();
+            let done = browser
+                .get(format!(
+                    "{addr}/v1/oauth/callback?state={}&code=c1&picked_file_ids={folder},other",
+                    q["state"]
+                ))
+                .send()
+                .await
+                .unwrap();
+            let page = done.text().await.unwrap();
+            assert!(page.contains("Signed in"), "{folder}: {page}");
+            q
+        }
+    };
+    let q = sign_in("fold-401").await;
+    assert_eq!(q["trigger_onepick"], "true");
+    assert_eq!(q["allow_folder_selection"], "true");
+    assert_eq!(q["mimetypes"], "application/vnd.google-apps.folder");
+    let folder_of = |listed: &Value| {
+        listed["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "google_drive")
+            .unwrap()
+            .clone()
+    };
+    let (_, listed) = send(reqwest::Method::GET, "/v1/connections", key, None).await;
+    let drive = folder_of(&listed);
+    assert!(
+        drive["settings"]
+            .to_string()
+            .contains("\"value\":\"fold-401\""),
+        "the folder chosen: {drive}"
+    );
+    assert_eq!(drive["sign_in_lapsed"], Value::Null);
+    assert!(
+        !seen.lock().unwrap().iter().any(|l| l.starts_with("make")),
+        "no folder made when one is chosen"
+    );
+
+    // Google refuses the token: the call says to sign in again, and the
+    // lapse is listed and told of, once.
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/google_drive/application-actions",
+        &session,
+        Some(json!({ "actions": ["google_drive.files"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let call = || {
+        send(
+            reqwest::Method::POST,
+            "/v1/connections/google_drive/calls",
+            key,
+            Some(json!({ "action": "google_drive.files", "input": {} })),
+        )
+    };
+    for _ in 0..2 {
+        let (status, why) = call().await;
+        assert!(!status.is_success());
+        assert!(why.to_string().contains("sign in again"), "{why}");
+    }
+    let (_, listed) = send(reqwest::Method::GET, "/v1/connections", key, None).await;
+    let lapsed = folder_of(&listed)["sign_in_lapsed"].clone();
+    assert!(lapsed["why"].as_str().unwrap().contains("401"), "{lapsed}");
+    let (_, notices) = send(reqwest::Method::GET, "/v1/notices", &session, None).await;
+    let told = notices
+        .to_string()
+        .matches("Google Drive needs you to sign in again")
+        .count();
+    assert_eq!(told, 1, "told once: {notices}");
+
+    // Signing in again, with another folder, clears it, and calls work.
+    sign_in("fold-9").await;
+    let (_, listed) = send(reqwest::Method::GET, "/v1/connections", key, None).await;
+    assert_eq!(folder_of(&listed)["sign_in_lapsed"], Value::Null);
+    let (status, files) = call().await;
+    assert_eq!(status, StatusCode::OK, "{files}");
+
+    // A day's limit: the defaults until a person sets them, a person's
+    // alone, and the call past it refused.
+    let (status, limits) = send(
+        reqwest::Method::GET,
+        "/v1/connections/google_drive/limits",
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        limits,
+        json!({ "per_run": 50, "per_day": 500, "set": false })
+    );
+    let set = json!({ "per_run": 1, "per_day": 2 });
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/google_drive/limits",
+        key,
+        Some(set.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's alone");
+    let (status, why) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/google_drive/limits",
+        &session,
+        Some(json!({ "per_run": 5, "per_day": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    let (status, limits) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/google_drive/limits",
+        &session,
+        Some(set),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{limits}");
+    assert_eq!(limits["set"], true);
+    // Two calls today already: the first refused one and the one that
+    // worked count as the application's calls.
+    let (status, why) = call().await;
+    assert!(!status.is_success());
+    assert!(why.to_string().contains("2 calls a day"), "{why}");
+}
+
 /// A stand-in MCP server with its own sign-in: its metadata, a client
 /// registration, a token address that checks the PKCE verifier and the
 /// resource, and two tools, one that reads and one that deletes. The first
@@ -8193,6 +8378,42 @@ async fn an_agent_uses_an_mcp_servers_tools() {
             "token refresh_token",
             "call list_issues Bearer at-2"
         ]
+    );
+
+    // RFC 0016: a run's limit on the server's calls, a person's to set.
+    // The call past it is refused, the server never asked, and the
+    // project's people are told once.
+    let (status, limits) = send(
+        Method::PUT,
+        "/v1/connections/linear/limits",
+        &session,
+        Some(json!({ "per_run": 1, "per_day": 10 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{limits}");
+    for _ in 0..2 {
+        let (_, refused) = mcp(
+            url,
+            token,
+            session_id,
+            "tools/call",
+            json!({ "name": "linear.list_issues", "arguments": {} }),
+        )
+        .await;
+        assert!(
+            refused.to_string().contains("1 calls in one run"),
+            "{refused}"
+        );
+    }
+    assert_eq!(seen.lock().unwrap().len(), 3, "the server is not asked");
+    let (_, notices) = send(Method::GET, "/v1/notices", &session, None).await;
+    assert_eq!(
+        notices
+            .to_string()
+            .matches("A run made its 1 calls of")
+            .count(),
+        1,
+        "{notices}"
     );
 
     // Removed, its tools leave the catalog and the broker forgets it.

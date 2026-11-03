@@ -90,6 +90,8 @@ struct Pending {
     settings: Map<String, Value>,
     /// For an MCP server: its address and how it is signed in to.
     mcp: Option<McpPending>,
+    /// The person chooses a place as they sign in (RFC 0016).
+    pick: bool,
     began: std::time::Instant,
 }
 
@@ -358,8 +360,26 @@ impl Broker {
             id: &app.client_id,
             secret: app.client_secret.as_deref(),
         };
-        let started =
-            agent_armory::oauth::start(&o, client, &e.manifest.connector.scopes, &s.redirect)?;
+        // A pick adds its own parameters to the approval page, such as
+        // Google's picker choosing a folder.
+        let pick = if s.pick {
+            let p = e.manifest.connector.pick.as_ref().ok_or_else(|| {
+                format!(
+                    "{} has no way to choose a place as it signs in",
+                    s.connector
+                )
+            })?;
+            p.query.clone()
+        } else {
+            Default::default()
+        };
+        let started = agent_armory::oauth::start_with(
+            &o,
+            client,
+            &e.manifest.connector.scopes,
+            &s.redirect,
+            &pick,
+        )?;
         let mut pending = self.sign_ins.lock().expect("the sign-ins");
         pending.retain(|_, p| p.began.elapsed().as_secs() < SIGN_IN_MINUTES * 60);
         pending.insert(
@@ -375,6 +395,7 @@ impl Broker {
                 client_id: app.client_id.clone(),
                 settings: s.settings.clone(),
                 mcp: None,
+                pick: s.pick,
                 began: std::time::Instant::now(),
             },
         );
@@ -428,20 +449,38 @@ impl Broker {
             .put(&stored, &Secret::new(value))
             .await
             .map_err(|e| format!("keeping the tokens: {e}"))?;
-        // What the connector makes once signed in, such as its folder.
-        let m = self.manifest_of(e);
-        let access = Secret::new(tokens.access_token.clone());
-        let made = self
-            .armory
-            .after_sign_in(&m, &e.provider, &p.settings, access.expose())
-            .await;
-        let made = scrub(made.map(|m| json!(m)), &access)
-            .map_err(|why| format!("signed in, but {why}"))?;
         let mut settings = Map::new();
-        if let Some([Value::String(name), Value::String(value)]) =
-            made.as_array().map(Vec::as_slice)
-        {
-            settings.insert(name.clone(), Value::String(value.clone()));
+        if p.pick {
+            // The place the person chose, in place of one made for them:
+            // the first the service sent back (RFC 0016).
+            let pick = e
+                .manifest
+                .connector
+                .pick
+                .as_ref()
+                .ok_or("this connector no longer chooses a place")?;
+            let chosen = f
+                .returned
+                .get(&pick.returned)
+                .map(String::as_str)
+                .and_then(|ids| ids.split(',').map(str::trim).find(|id| !id.is_empty()))
+                .ok_or("signed in, but nothing was chosen: choose again")?;
+            settings.insert(pick.setting.clone(), Value::String(chosen.to_string()));
+        } else {
+            // What the connector makes once signed in, such as its folder.
+            let m = self.manifest_of(e);
+            let access = Secret::new(tokens.access_token.clone());
+            let made = self
+                .armory
+                .after_sign_in(&m, &e.provider, &p.settings, access.expose())
+                .await;
+            let made = scrub(made.map(|m| json!(m)), &access)
+                .map_err(|why| format!("signed in, but {why}"))?;
+            if let Some([Value::String(name), Value::String(value)]) =
+                made.as_array().map(Vec::as_slice)
+            {
+                settings.insert(name.clone(), Value::String(value.clone()));
+            }
         }
         Ok(SignedIn {
             project_id: p.project_id,
@@ -509,6 +548,7 @@ impl Broker {
                 actor: s.actor.clone(),
                 client_id: client.client_id,
                 settings: Map::new(),
+                pick: false,
                 mcp: Some(McpPending {
                     url: s.url.clone(),
                     oauth: found.oauth,
@@ -779,7 +819,16 @@ impl Broker {
                 &p.settings,
                 access.expose(),
             )
-            .await;
+            .await
+            // The service refused a token that had not run out: revoked,
+            // or the person's access taken away (RFC 0016).
+            .map_err(|why| {
+                if why.contains(": 401:") {
+                    format!("{why}; {connection} needs a person to sign in again")
+                } else {
+                    why
+                }
+            });
         scrub(scrub(answer, &kept), &access)
     }
 

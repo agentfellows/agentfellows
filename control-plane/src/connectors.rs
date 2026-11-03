@@ -913,6 +913,10 @@ pub async fn call(
         if let Some(why) = over_limits(&**conn, project_id, &tool).await? {
             return Err(CallError::OverLimit(why));
         }
+        // The project's own day's limit on the connection (RFC 0016).
+        if let Some(o) = crate::upkeep::over(&**conn, project_id, None, &conn_name).await? {
+            return Err(CallError::OverLimit(o.why(connector.title)));
+        }
     }
     let holder = format!("{}:{}", actor.kind, actor.id);
     let grants = if manifest.uses_key {
@@ -947,13 +951,16 @@ pub async fn call(
             actor: actor.clone(),
             action: "connector.called".into(),
             target_kind: "connection".into(),
-            target_id: conn_name,
+            target_id: conn_name.clone(),
             data: audit::data(&json!({ "action": manifest.name, "ok": done.is_ok() })),
         },
     )
     .await
     .map_err(CallError::from)?;
     tx.commit().await.map_err(Error::from)?;
+    crate::upkeep::after_call(pool, project_id, &conn_name, connector.title, &done)
+        .await
+        .map_err(CallError::from)?;
     done.map_err(CallError::Failed)
 }
 

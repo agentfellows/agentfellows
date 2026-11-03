@@ -353,6 +353,43 @@ pub async fn call(
             } else {
                 None
             };
+            // The project's own limits on the connection (RFC 0016), an
+            // MCP server's too, told of once when reached.
+            let over = match over {
+                Some(why) => Some(why),
+                None if tool.kind == "connector" => {
+                    let connection = crate::upkeep::connection_of(name);
+                    let (reached, title) = {
+                        let conn = pool.get().await?;
+                        (
+                            crate::upkeep::over(
+                                &**conn,
+                                &run.project_id,
+                                Some(&run.id),
+                                connection,
+                            )
+                            .await?,
+                            crate::upkeep::title_of(&**conn, &run.project_id, connection).await,
+                        )
+                    };
+                    match reached {
+                        Some(o) => {
+                            crate::upkeep::tell_over(
+                                pool,
+                                &run.project_id,
+                                Some(&run.id),
+                                connection,
+                                &title,
+                                &o,
+                            )
+                            .await?;
+                            Some(o.why(&title))
+                        }
+                        None => None,
+                    }
+                }
+                None => None,
+            };
             match over {
                 // Kept as refused by the limits, so the guardrails see it.
                 Some(why) => Answer {
@@ -445,7 +482,16 @@ async fn done(
                 arguments: arguments.clone(),
                 settings,
             };
-            return Ok(broker.perform(&p).await);
+            let answer = broker.perform(&p).await;
+            // A sign-in that stopped working is told of; one that works
+            // again is cleared (RFC 0016).
+            let connection = crate::upkeep::connection_of(&tool.name);
+            let title = {
+                let conn = pool.get().await?;
+                crate::upkeep::title_of(&**conn, &run.project_id, connection).await
+            };
+            crate::upkeep::after_call(pool, &run.project_id, connection, &title, &answer).await?;
+            return Ok(answer);
         }
         other => {
             return Ok(Err(format!(
