@@ -1,8 +1,9 @@
 # Google Drive: documents an agent makes and works in. The scope drive.file
-# reaches only files this app created, never the rest of the account's
-# Drive. Within that, every action is kept to one folder: made at sign-in,
-# or one a person chose. A document outside it is refused before Google is
-# asked to touch it.
+# reaches only files this app created or a person chose in Google's
+# picker, never the rest of the account's Drive. Within that, every action
+# is kept to one folder: made at sign-in, or one a person chose in the
+# picker. A document outside it is refused before Google is asked to touch
+# it.
 
 [connector]
 name = "google_drive"
@@ -22,6 +23,13 @@ message = "/error/message"
 setting = "folder"
 from = "/id"
 request = { method = "POST", path = "/drive/v3/files", query = { fields = "id" }, json = { name = "{{setting.folder_name}}", mimeType = "application/vnd.google-apps.folder" } }
+
+# Or a folder the person already has, chosen in Google's picker as they
+# sign in: drive.file then reaches that folder too.
+[connector.pick]
+setting = "folder"
+returned = "picked_file_ids"
+query = { trigger_onepick = "true", allow_folder_selection = "true", mimetypes = "application/vnd.google-apps.folder" }
 
 [[setting]]
 name = "folder"

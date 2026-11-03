@@ -6,6 +6,7 @@
 //! person's browser sees the service's page and a one-time code, which is
 //! useless without the verifier this program keeps.
 
+use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
@@ -91,6 +92,18 @@ pub fn start(
     scopes: &[String],
     redirect: &str,
 ) -> Result<Started, String> {
+    start_with(provider, client, scopes, redirect, &BTreeMap::new())
+}
+
+/// The same, with `extra` parameters on the approval page, such as a
+/// connector's pick asking the service to let the person choose a place.
+pub fn start_with(
+    provider: &OAuth2,
+    client: Client,
+    scopes: &[String],
+    redirect: &str,
+    extra: &BTreeMap<String, String>,
+) -> Result<Started, String> {
     let verifier = random()?;
     let state = random()?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -114,6 +127,9 @@ pub fn start(
         }
         if let Some(r) = &provider.resource {
             q.append_pair("resource", r);
+        }
+        for (k, v) in extra {
+            q.append_pair(k, v);
         }
     }
     Ok(Started {
