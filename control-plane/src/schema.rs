@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 25;
+pub const SCHEMA_VERSION: i32 = 26;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25,
+    V22, V23, V24, V25, V26,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -712,6 +712,32 @@ CREATE TABLE IF NOT EXISTS agent_runtime.mcp_tools (
     PRIMARY KEY (project_id, server, verb),
     FOREIGN KEY (project_id, server) REFERENCES agent_runtime.mcp_servers (project_id, name)
         ON DELETE CASCADE
+);
+"#;
+
+/// Version 26: a connection's upkeep (RFC 0016): a sign-in that stopped
+/// working, kept until the connection works again, and the project's own
+/// limits on a connection's calls, a run's and a day's.
+const V26: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.sign_ins_lapsed (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    connection text NOT NULL,
+    why        text NOT NULL,
+    since      timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, connection)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.connection_limits (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    connection text NOT NULL,
+    per_run    integer NOT NULL CHECK (per_run > 0),
+    per_day    integer NOT NULL CHECK (per_day > 0),
+    set_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, connection)
+);
+-- A limit reached is told of once a run or a day: the notices' keys.
+CREATE TABLE IF NOT EXISTS agent_runtime.connection_limits_told (
+    key     text PRIMARY KEY,
+    told_at timestamptz NOT NULL DEFAULT now()
 );
 "#;
 

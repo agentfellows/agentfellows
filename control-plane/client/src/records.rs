@@ -1053,6 +1053,28 @@ pub struct Connection {
     /// Its actions as tools, each with what it can do.
     #[serde(default)]
     pub actions: Vec<ConnectionAction>,
+    /// Its sign-in stopped working, until a person signs in again
+    /// (RFC 0016).
+    #[serde(default)]
+    pub sign_in_lapsed: Option<SignInLapsed>,
+}
+
+/// A sign-in that stopped working: what the service or the broker said,
+/// and since when.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct SignInLapsed {
+    pub why: String,
+    pub since: String,
+}
+
+/// A connection's limits on calls (RFC 0016): one run's, and a day's for
+/// the whole project; `set` once a person set them.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ConnectionLimits {
+    pub per_run: i32,
+    pub per_day: i32,
+    #[serde(default)]
+    pub set: bool,
 }
 
 /// One action of a connection, as a tool (RFC 0013).
@@ -1145,6 +1167,9 @@ pub struct McpServer {
     pub client_name: String,
     pub signed_in: bool,
     pub tools: Vec<McpTool>,
+    /// Its sign-in stopped working (RFC 0016).
+    #[serde(default)]
+    pub sign_in_lapsed: Option<SignInLapsed>,
 }
 
 /// One of an MCP server's tools.

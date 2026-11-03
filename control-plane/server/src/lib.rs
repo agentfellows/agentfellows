@@ -341,6 +341,10 @@ pub fn router(api: Api) -> Router {
         )
         .route("/v1/connections/{name}", delete(remove_connection))
         .route(
+            "/v1/connections/{name}/limits",
+            get(connection_limits).put(set_connection_limits),
+        )
+        .route(
             "/v1/connections/{name}/application-actions",
             put(set_application_actions),
         )
@@ -2475,6 +2479,7 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
     let names = status.as_ref().map(|s| s.names.clone()).ok();
     let conn = api.pool.get().await.map_err(Error::from)?;
     let mut out: Vec<Value> = Vec::new();
+    let lapsed = runtime::upkeep::lapsed(&**conn, caller.project_id()).await?;
     for k in runtime::connectors::connections(&**conn, caller.project_id()).await? {
         let c = runtime::connectors::find(&k.connector)?;
         let tools: Vec<String> = c
@@ -2500,6 +2505,7 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             "application_actions": runtime::connectors::application_actions(
                 &**conn, caller.project_id(), &k.name,
             ).await?,
+            "sign_in_lapsed": lapsed_of(&lapsed, &k.name),
         }));
     }
     Ok(Json(json!({ "connections": out, "store": store_state(&status) })).into_response())
@@ -2824,6 +2830,7 @@ async fn list_mcp_servers(State(api): State<Api>, caller: Caller) -> Answer {
         .map(|t| t.name)
         .collect();
     let mut out = Vec::new();
+    let lapsed = runtime::upkeep::lapsed(&**conn, caller.project_id()).await?;
     for s in runtime::mcp::servers(&**conn, caller.project_id()).await? {
         let tools: Vec<Value> = runtime::mcp::tools(&**conn, caller.project_id(), &s.name)
             .await?
@@ -2841,10 +2848,87 @@ async fn list_mcp_servers(State(api): State<Api>, caller: Caller) -> Answer {
         ));
         out.push(
             json!({ "name": s.name, "url": s.url, "title": s.title, "category": s.category,
-                         "client_name": s.client_name, "signed_in": signed_in, "tools": tools }),
+                         "client_name": s.client_name, "signed_in": signed_in, "tools": tools,
+                         "sign_in_lapsed": lapsed_of(&lapsed, &s.name) }),
         );
     }
     Ok(Json(json!({ "servers": out })).into_response())
+}
+
+/// A connection's lapsed sign-in, if it has one: why and since when
+/// (RFC 0016).
+fn lapsed_of(lapsed: &[runtime::upkeep::Lapsed], connection: &str) -> Value {
+    lapsed.iter().find(|l| l.connection == connection).map_or(
+        Value::Null,
+        |l| json!({ "why": l.why, "since": runtime::gojson::time(&l.since) }),
+    )
+}
+
+/// A connection's limits on calls (RFC 0016): a run's and a day's.
+async fn connection_limits(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+) -> Answer {
+    caller.needs("connectors:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    known_connection(&**conn, caller.project_id(), &name).await?;
+    let limits = runtime::upkeep::limits(&**conn, caller.project_id(), &name).await?;
+    Ok(Json(limits).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewLimits {
+    per_run: i32,
+    per_day: i32,
+}
+
+/// A person sets a connection's limits: they keep a looping run from
+/// hammering a service, so loosening them is a person's alone.
+async fn set_connection_limits(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(l): Json<NewLimits>,
+) -> Answer {
+    let person = caller
+        .passkey_person("set a connection's limits")
+        .map(|(p, _)| p)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    known_connection(&**conn, &person.project_id, &name).await?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let limits = runtime::upkeep::set_limits(
+        &tx,
+        &person.actor(),
+        &person.project_id,
+        &name,
+        l.per_run,
+        l.per_day,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(limits).into_response())
+}
+
+/// Whether `name` is one of the project's connections or MCP servers.
+async fn known_connection<C: tokio_postgres::GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<(), Error> {
+    if runtime::connectors::connection(c, project_id, name)
+        .await
+        .is_ok()
+    {
+        return Ok(());
+    }
+    let mcp = runtime::mcp::servers(c, project_id).await?;
+    if mcp.iter().any(|s| s.name == name) {
+        Ok(())
+    } else {
+        Err(Error::NotFound(format!("a connection {name}")))
+    }
 }
 
 /// Adds an MCP server by its address: a passkey's person's alone.
@@ -3120,6 +3204,10 @@ struct SignInRequest {
     /// Where the person goes once signed in: an address on this machine.
     #[serde(default)]
     return_to: Option<String>,
+    /// Choose a place as they sign in, such as a Drive folder they have
+    /// (RFC 0016), where the connector has a way to.
+    #[serde(default)]
+    pick: bool,
 }
 
 /// An address on this machine, the only kind a sign-in returns to, so the
@@ -3174,6 +3262,7 @@ async fn sign_in(
             redirect: format!("http://{host}/v1/oauth/callback"),
             return_to: req.return_to,
             actor: person.actor(),
+            pick: req.pick,
         })
         .await
         .map_err(broker_error)?;
@@ -3188,6 +3277,9 @@ struct Callback {
     code: Option<String>,
     #[serde(default)]
     error: Option<String>,
+    /// Every other parameter, such as what a sign-in that picks chose.
+    #[serde(flatten)]
+    returned: std::collections::BTreeMap<String, String>,
 }
 
 /// The service's answer to a sign-in: the code for tokens, kept by the
@@ -3217,6 +3309,7 @@ async fn oauth_callback(State(api): State<Api>, Query(c): Query<Callback>) -> Re
         .sign_in_finish(&runtime::broker::SignInFinish {
             state: c.state,
             code,
+            returned: c.returned,
         })
         .await
     {
@@ -3250,6 +3343,8 @@ async fn oauth_callback(State(api): State<Api>, Query(c): Query<Callback>) -> Re
             )
             .await?;
         }
+        // Signed in again: a lapse and its notice end (RFC 0016).
+        runtime::upkeep::clear(&tx, &done.project_id, &done.connection).await?;
         audit::append(
             &tx,
             &done.project_id,

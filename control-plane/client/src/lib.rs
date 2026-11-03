@@ -90,6 +90,8 @@ pub const OPERATIONS: &[&str] = &[
     "replaceTool",
     "removeTool",
     "signInConnection",
+    "getConnectionLimits",
+    "setConnectionLimits",
     "runAgUi",
     "listMcpServers",
     "addMcpServer",
@@ -1415,10 +1417,24 @@ impl Client {
         connection: &str,
         return_to: Option<&str>,
     ) -> Result<String, Error> {
-        let body = match return_to {
+        self.sign_in_picking(connection, return_to, false).await
+    }
+
+    /// The same, the person choosing a place as they sign in when `pick`,
+    /// such as a Google Drive folder they already have (RFC 0016).
+    pub async fn sign_in_picking(
+        &self,
+        connection: &str,
+        return_to: Option<&str>,
+        pick: bool,
+    ) -> Result<String, Error> {
+        let mut body = match return_to {
             Some(r) => json!({ "return_to": r }),
             None => json!({}),
         };
+        if pick {
+            body["pick"] = json!(true);
+        }
         let answer: Value = self
             .with_body(
                 Method::POST,
@@ -1521,6 +1537,26 @@ impl Client {
     /// then the ones added.
     pub async fn connections(&self) -> Result<Connections, Error> {
         self.get("/v1/connections").await
+    }
+
+    /// A connection's limits on calls, an MCP server's too (RFC 0016).
+    pub async fn connection_limits(&self, name: &str) -> Result<ConnectionLimits, Error> {
+        self.get(&format!("/v1/connections/{name}/limits")).await
+    }
+
+    /// Sets a connection's limits. Needs a person's passkey session.
+    pub async fn set_connection_limits(
+        &self,
+        name: &str,
+        per_run: i32,
+        per_day: i32,
+    ) -> Result<ConnectionLimits, Error> {
+        self.with_body(
+            Method::PUT,
+            &format!("/v1/connections/{name}/limits"),
+            &json!({ "per_run": per_run, "per_day": per_day }),
+        )
+        .await
     }
 
     /// Sets up `connector` again under `name`, such as a second Bluesky

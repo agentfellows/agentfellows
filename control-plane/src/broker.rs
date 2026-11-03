@@ -61,6 +61,11 @@ pub struct SignInStart {
     pub return_to: Option<String>,
     /// Who began it, as the audit chain names them.
     pub actor: crate::audit::Actor,
+    /// The person chooses a place as they sign in, where the connector
+    /// has a way to (its manifest's pick, RFC 0016), such as a Drive
+    /// folder they already have.
+    #[serde(default)]
+    pub pick: bool,
 }
 
 /// An app registered with a provider that people sign in to: its id,
@@ -92,6 +97,10 @@ pub struct SignInStarted {
 pub struct SignInFinish {
     pub state: String,
     pub code: String,
+    /// The other parameters the service sent the person back with, such as
+    /// what they chose for a sign-in that picks (RFC 0016).
+    #[serde(default)]
+    pub returned: std::collections::BTreeMap<String, String>,
 }
 
 /// A sign-in done: the tokens are in the store, under the connection.

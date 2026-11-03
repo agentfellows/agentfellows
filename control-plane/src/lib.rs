@@ -59,6 +59,7 @@ pub mod sessions;
 pub mod shift_hook;
 pub mod tiers;
 pub mod time;
+pub mod upkeep;
 pub mod wake_settings;
 pub mod wakes;
 pub mod web;
