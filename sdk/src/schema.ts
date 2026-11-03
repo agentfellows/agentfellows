@@ -2418,6 +2418,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/runs/{id}/ag-ui": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A run as AG-UI events
+     * @description Needs the scope `runs:read`, or a person's session (RFC 0015). The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once answered, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the answer waits up to `wait` seconds for more.
+     */
+    get: operations["runAgUi"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -8069,6 +8089,40 @@ export interface operations {
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  runAgUi: {
+    parameters: {
+      query?: {
+        known?: number;
+        wait?: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The events so far. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            events: {
+              key: string;
+              /** @description An AG-UI event: `type` and its fields. */
+              event: Record<string, never>;
+            }[];
+            ended: boolean;
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
       404: components["responses"]["NotFound"];
     };
   };

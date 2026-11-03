@@ -90,6 +90,7 @@ pub const OPERATIONS: &[&str] = &[
     "replaceTool",
     "removeTool",
     "signInConnection",
+    "runAgUi",
     "listMcpServers",
     "addMcpServer",
     "removeMcpServer",
@@ -1426,6 +1427,14 @@ impl Client {
             )
             .await?;
         field(answer, "url")
+    }
+
+    /// A run as AG-UI events (RFC 0015): the events so far, each under its
+    /// key, and whether the run has ended; waits up to `wait` seconds for
+    /// more than `known`.
+    pub async fn run_ag_ui(&self, id: &str, known: usize, wait: u64) -> Result<Value, Error> {
+        self.get(&format!("/v1/runs/{id}/ag-ui?known={known}&wait={wait}"))
+            .await
     }
 
     // MCP servers (RFC 0013 step 4): a server added by its address, signed

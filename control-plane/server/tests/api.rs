@@ -212,7 +212,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 149);
+    assert_eq!(operations, 150);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -8212,4 +8212,142 @@ async fn an_agent_uses_an_mcp_servers_tools() {
             && audit.contains("mcp.listed")
             && audit.contains("mcp.removed")
     );
+}
+
+/// RFC 0015: a run as AG-UI events. A run that calls a tool shows the
+/// call, its arguments and the gateway's result, and stopped it ends in
+/// an error event; a run that finishes shows its text and its end. Each
+/// event keeps its key, and asked with how many it knows, the answer waits
+/// for more.
+#[tokio::test]
+async fn a_run_reads_as_ag_ui_events() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let added = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "memory_recall", "kind": "library" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), StatusCode::CREATED);
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(key)
+        .json(
+            &json!({ "instructions": "Draft posts.", "profile_id": profile, "model": "qwen2.5:7b",
+                       "daily_budget_usd": 5.0, "tools": ["memory_recall"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    let ag_ui = |run: String, known: usize| async move {
+        http()
+            .get(format!("{addr}/v1/runs/{run}/ag-ui?known={known}&wait=2"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()
+    };
+    let types = |v: &Value| -> Vec<String> {
+        v["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["event"]["type"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    // A run that calls a tool, then is stopped.
+    let run = ask_run(addr, key, &agent, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session_id);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    // The stand-in's output is the same text for every session.
+    let text = [
+        "TEXT_MESSAGE_START",
+        "TEXT_MESSAGE_CONTENT",
+        "TEXT_MESSAGE_END",
+    ];
+    let first = ag_ui(run.clone(), 0).await;
+    assert_eq!(types(&first)[..1], ["RUN_STARTED"], "{first}");
+    assert_eq!(types(&first)[1..], text, "{first}");
+    assert_eq!(first["ended"], false);
+    mcp(
+        url,
+        token,
+        session_id,
+        "tools/call",
+        json!({ "name": "memory_recall", "arguments": { "query": "launch" } }),
+    )
+    .await;
+    let after = ag_ui(run.clone(), 4).await;
+    assert_eq!(
+        types(&after)[..5],
+        [
+            "RUN_STARTED",
+            "TOOL_CALL_START",
+            "TOOL_CALL_ARGS",
+            "TOOL_CALL_END",
+            "TOOL_CALL_RESULT"
+        ],
+        "{after}"
+    );
+    let events = after["events"].as_array().unwrap();
+    assert_eq!(events[1]["event"]["toolCallName"], "memory_recall");
+    assert_eq!(events[2]["event"]["delta"], r#"{"query":"launch"}"#);
+    assert_eq!(
+        first["events"][0]["key"], events[0]["key"],
+        "keys never change"
+    );
+    http()
+        .post(format!("{addr}/v1/runs/{run}/stop"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap();
+    wait_run(addr, key, &run, |r| r["status"] == "ended").await;
+    let stopped = ag_ui(run, 8).await;
+    assert_eq!(stopped["ended"], true);
+    let last = stopped["events"].as_array().unwrap().last().unwrap()["event"].clone();
+    assert_eq!(last["type"], "RUN_ERROR", "{stopped}");
+
+    // A run that finishes: its text, then its end.
+    let done = ask_run(addr, key, &agent, "Draft a post.").await;
+    wait_run(addr, key, &done, |r| r["status"] == "ended").await;
+    let ended = ag_ui(done, 0).await;
+    assert_eq!(
+        types(&ended),
+        [
+            "RUN_STARTED",
+            "TEXT_MESSAGE_START",
+            "TEXT_MESSAGE_CONTENT",
+            "TEXT_MESSAGE_END",
+            "CUSTOM",
+            "RUN_FINISHED"
+        ],
+        "{ended}"
+    );
+    assert_eq!(ended["events"][2]["event"]["delta"], "Here is the draft.");
 }

@@ -251,6 +251,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}/prompt", get(run_prompt))
         .route("/v1/runs/{id}/events", get(run_events))
         .route("/v1/runs/{id}/output", get(run_output))
+        .route("/v1/runs/{id}/ag-ui", get(run_ag_ui))
         .route("/v1/imports/runs", post(import_run))
         .route("/v1/imports/memory", post(import_memory))
         .route("/v1/holds", get(list_holds).post(set_hold))
@@ -4061,6 +4062,50 @@ async fn run_events(
 }
 
 /// What a run's harness printed, as plain text.
+#[derive(Deserialize)]
+struct AgUiQuery {
+    /// How many of the run's events the client has: the answer waits
+    /// until there are more, or the run ends, or `wait` runs out.
+    #[serde(default)]
+    known: usize,
+    /// Seconds to wait for a new event, up to 30.
+    #[serde(default)]
+    wait: Option<u64>,
+}
+
+/// A run as AG-UI events (RFC 0015): the list so far, each under a key
+/// that never changes, and whether the run has ended. Asked with how many
+/// the client has, it waits for more.
+async fn run_ag_ui(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Query(q): Query<AgUiQuery>,
+) -> Answer {
+    caller.needs("runs:read")?;
+    let until =
+        std::time::Instant::now() + std::time::Duration::from_secs(q.wait.unwrap_or(0).min(30));
+    loop {
+        let run = {
+            let conn = api.pool.get().await.map_err(Error::from)?;
+            runs::get(&**conn, caller.project_id(), &id).await?
+        };
+        // The harness's text; a session that cannot be read yet has none.
+        let output = runtime::sessions::output(&api.pool, &api.keys, &run)
+            .await
+            .unwrap_or_default();
+        let events = {
+            let conn = api.pool.get().await.map_err(Error::from)?;
+            runtime::agui::events(&**conn, &run, &output).await?
+        };
+        let ended = run.status == "ended";
+        if ended || events.len() > q.known || std::time::Instant::now() >= until {
+            return Ok(Json(json!({ "events": events, "ended": ended })).into_response());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+    }
+}
+
 async fn run_output(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     caller.needs("runs:read")?;
     let run = {
