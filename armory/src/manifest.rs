@@ -141,7 +141,35 @@ pub struct Header {
     /// connector: such as making the folder its actions are kept to.
     #[serde(default)]
     pub after_sign_in: Option<AfterSignIn>,
+    /// A sign-in that also chooses a place at the service, on the
+    /// service's own page, such as Google's picker choosing a folder: the
+    /// place chosen is kept as a setting, in place of the one
+    /// `after_sign_in` makes.
+    #[serde(default)]
+    pub pick: Option<Pick>,
 }
+
+/// How a sign-in chooses a place (RFC 0016 in the control plane): the
+/// approval page's extra query, and the parameter the service sends the
+/// person back with, whose first value fills the setting.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Pick {
+    pub setting: String,
+    pub query: BTreeMap<String, String>,
+    pub returned: String,
+}
+
+/// The approval page's own parameters, which a pick never sets.
+const OAUTH_PARAMETERS: &[&str] = &[
+    "response_type",
+    "client_id",
+    "redirect_uri",
+    "scope",
+    "state",
+    "code_challenge",
+    "code_challenge_method",
+];
 
 /// A request made once a person signs in, while the setting it fills is
 /// not set yet, its answer kept as that setting: a place of the
@@ -490,6 +518,25 @@ impl Manifest {
             let at = |what: &str| format!("after sign-in: {what}");
             self.check_request(&after.request, &scope, &at, &mut problems);
             check_pointer(&after.from, "after sign-in's value", &mut problems);
+        }
+        if let Some(pick) = &c.pick {
+            if !oauth {
+                problems.push("only an OAuth 2 connector chooses a place at sign-in".into());
+            }
+            if self.setting(&pick.setting).is_none() {
+                problems.push(format!(
+                    "the pick fills {}, which is not a setting",
+                    pick.setting
+                ));
+            }
+            if pick.returned.is_empty() {
+                problems.push("the pick names the parameter it comes back in".into());
+            }
+            for k in pick.query.keys() {
+                if OAUTH_PARAMETERS.contains(&k.as_str()) {
+                    problems.push(format!("the pick may not set {k}, the sign-in's own"));
+                }
+            }
         }
         for header in c.headers.keys() {
             let lower = header.to_ascii_lowercase();
