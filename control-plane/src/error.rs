@@ -30,7 +30,12 @@ impl fmt::Display for Error {
             Error::Forbidden(why) => write!(f, "forbidden: {why}"),
             Error::Schema(why) => write!(f, "schema: {why}"),
             Error::Pool(e) => write!(f, "connection pool: {e}"),
-            Error::Database(e) => write!(f, "database: {e}"),
+            // tokio-postgres shows a server's error as only "db error";
+            // the server's own words say what went wrong.
+            Error::Database(e) => match e.as_db_error() {
+                Some(db) => write!(f, "database: {}", db.message()),
+                None => write!(f, "database: {e}"),
+            },
         }
     }
 }
