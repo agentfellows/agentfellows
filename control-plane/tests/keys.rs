@@ -273,6 +273,23 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
     )
     .await
     .expect("the server role changes a provider profile");
+    // A connection's upkeep (RFC 0016): a sign-in lapses and is signed in
+    // again, a person sets its limits, a limit reached is told of once.
+    let p = &project.id;
+    app.batch_execute(&format!(
+        "INSERT INTO agent_runtime.sign_ins_lapsed (project_id, connection, why)
+             VALUES ('{p}', 'drive', 'expired') ON CONFLICT DO NOTHING;
+         DELETE FROM agent_runtime.sign_ins_lapsed WHERE project_id = '{p}';
+         INSERT INTO agent_runtime.connection_limits (project_id, connection, per_run, per_day)
+             VALUES ('{p}', 'drive', 5, 50);
+         INSERT INTO agent_runtime.connection_limits (project_id, connection, per_run, per_day)
+             VALUES ('{p}', 'drive', 6, 60) ON CONFLICT (project_id, connection)
+             DO UPDATE SET per_run = 6, per_day = 60, set_at = now();
+         INSERT INTO agent_runtime.connection_limits_told (key)
+             VALUES ('drive:run') ON CONFLICT DO NOTHING"
+    ))
+    .await
+    .expect("the server role keeps a connection's upkeep");
     for sql in [
         "DELETE FROM agent_runtime.api_keys",
         "UPDATE agent_runtime.audit_events SET action = 'x'",
