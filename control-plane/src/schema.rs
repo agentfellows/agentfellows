@@ -932,6 +932,9 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT ON agent_runtime.recovery_codes TO {role};
          GRANT UPDATE (used_at) ON agent_runtime.recovery_codes TO {role};
          GRANT INSERT, DELETE ON agent_runtime.mcp_servers TO {role};
-         GRANT INSERT, UPDATE, DELETE ON agent_runtime.mcp_tools TO {role};"
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.mcp_tools TO {role};
+         GRANT INSERT, DELETE ON agent_runtime.sign_ins_lapsed TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.connection_limits TO {role};
+         GRANT INSERT ON agent_runtime.connection_limits_told TO {role};"
     )
 }
