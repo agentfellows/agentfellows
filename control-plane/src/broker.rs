@@ -104,6 +104,14 @@ pub struct SignInFinish {
 }
 
 /// A sign-in done: the tokens are in the store, under the connection.
+/// What to make for a connection, with its settings (RFC 0017).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Make {
+    pub project_id: String,
+    pub connection: String,
+    pub settings: Map<String, Value>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SignedIn {
     pub project_id: String,
@@ -280,6 +288,13 @@ impl Client {
     pub async fn sign_in_finish(&self, f: &SignInFinish) -> Result<SignedIn, String> {
         let req = self.http.post(format!("{BASE}/v1/sign-in/finish")).json(f);
         self.call::<Result<SignedIn, String>>(req).await?
+    }
+
+    /// Makes what a connection's connector makes once signed in, such as a
+    /// Drive folder, with the sign-in it uses (RFC 0017).
+    pub async fn make(&self, m: &Make) -> Result<Map<String, Value>, String> {
+        let req = self.http.post(format!("{BASE}/v1/make")).json(m);
+        self.call::<Result<Map<String, Value>, String>>(req).await?
     }
 
     /// Revokes a connection's tokens at its service, where it has a way to,

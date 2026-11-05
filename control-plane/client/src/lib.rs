@@ -1569,6 +1569,28 @@ impl Client {
         self.send_empty(req).await
     }
 
+    /// Adds a connection that uses the keys of `keys_from`, a connection of
+    /// the same connector, such as a second Drive folder on the first's
+    /// sign-in (RFC 0017). Its settings and tools are its own.
+    pub async fn add_connection_using(
+        &self,
+        connector: &str,
+        name: &str,
+        keys_from: &str,
+    ) -> Result<(), Error> {
+        let req = self
+            .request(Method::POST, "/v1/connections")
+            .json(&json!({ "connector": connector, "name": name, "keys_from": keys_from }));
+        self.send_empty(req).await
+    }
+
+    /// Makes what a connection's connector makes once signed in, such as
+    /// its Drive folder, with the sign-in it uses (RFC 0017).
+    pub async fn make_connection(&self, name: &str) -> Result<Made, Error> {
+        self.send(self.request(Method::POST, &format!("/v1/connections/{name}/make")))
+            .await
+    }
+
     /// Removes an added connection with its keys and its tools.
     pub async fn remove_connection(&self, name: &str) -> Result<(), Error> {
         self.send_empty(self.request(Method::DELETE, &format!("/v1/connections/{name}")))

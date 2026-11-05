@@ -1057,6 +1057,19 @@ pub struct Connection {
     /// (RFC 0016).
     #[serde(default)]
     pub sign_in_lapsed: Option<SignInLapsed>,
+    /// The connection whose keys it uses, such as the first Drive folder's
+    /// sign-in for a second folder (RFC 0017); `None` when its own.
+    #[serde(default)]
+    pub keys_from: Option<String>,
+}
+
+/// What making a connection's place made (RFC 0017): the settings made,
+/// none when it had them, and all its settings now.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Made {
+    pub connection: String,
+    pub made: std::collections::BTreeMap<String, String>,
+    pub settings: std::collections::BTreeMap<String, String>,
 }
 
 /// A sign-in that stopped working: what the service or the broker said,

@@ -7656,8 +7656,13 @@ async fn fake_google(
                 let seen = s4.clone();
                 async move {
                     let bearer = headers.get("authorization").unwrap().to_str().unwrap().to_string();
-                    seen.lock().unwrap().push(format!("make {bearer} {}", made["name"].as_str().unwrap()));
-                    axum::Json(json!({ "id": "fold-1" }))
+                    let name = made["name"].as_str().unwrap();
+                    // Where it is put, unless the top of the Drive.
+                    let parent = made["parents"][0].as_str().unwrap_or("root");
+                    let within = if parent == "root" { String::new() } else { format!(" in {parent}") };
+                    seen.lock().unwrap().push(format!("make {bearer} {name}{within}"));
+                    let id = if name == "Agents" { "fold-1".to_string() } else { format!("fold-{}", name.to_lowercase()) };
+                    axum::Json(json!({ "id": id }))
                 }
             }),
         );
@@ -8105,6 +8110,197 @@ async fn a_connections_upkeep() {
     let (status, why) = call().await;
     assert!(!status.is_success());
     assert!(why.to_string().contains("2 calls a day"), "{why}");
+}
+
+/// RFC 0017: a second Drive folder signs in with the first's sign-in. It
+/// is made inside the first folder without signing in again, its calls
+/// use the first's tokens and its own folder, and its keys are changed
+/// only where they are kept.
+#[tokio::test]
+async fn a_folder_signed_in_with_another() {
+    let challenge = Arc::new(std::sync::Mutex::new(String::new()));
+    let (google, seen) = fake_google(challenge.clone()).await;
+    let s = start_with_google(&google).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/sign-in-apps/google/application",
+        key,
+        Some(json!({ "client_id": "app-1", "client_secret": "s-1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // The first folder, made at sign-in.
+    let (status, started) = send(
+        reqwest::Method::POST,
+        "/v1/connections/google_drive/sign-in",
+        &session,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let url = reqwest::Url::parse(started["url"].as_str().unwrap()).unwrap();
+    let q: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
+    *challenge.lock().unwrap() = q["code_challenge"].clone();
+    let page = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .get(format!(
+            "{addr}/v1/oauth/callback?state={}&code=c1",
+            q["state"]
+        ))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(page.contains("Signed in"), "{page}");
+
+    // A second folder on the first's sign-in: a person's alone, of the
+    // same connector, and never on a connection that borrows itself.
+    let add = |name: &str, from: &str| {
+        send(
+            reqwest::Method::POST,
+            "/v1/connections",
+            &session,
+            Some(json!({ "connector": "google_drive", "name": name, "keys_from": from })),
+        )
+    };
+    let (status, why) = add("marketing_drive", "bluesky").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "another connector: {why}");
+    let (status, why) = add("marketing_drive", "nowhere").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "no such connection: {why}");
+    let (status, added) = add("marketing_drive", "google_drive").await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    assert_eq!(added["keys_from"], "google_drive");
+    let (status, why) = add("sales_drive", "marketing_drive").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "one step only: {why}");
+
+    // Its folder is made inside the first, with the first's tokens,
+    // refreshed as they ran out; making it again makes nothing.
+    let (status, why) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/marketing_drive/settings",
+        &session,
+        Some(json!({ "folder_name": "Marketing", "parent": "fold-1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    let make = || {
+        send(
+            reqwest::Method::POST,
+            "/v1/connections/marketing_drive/make",
+            &session,
+            None,
+        )
+    };
+    let (status, _) = send(
+        reqwest::Method::POST,
+        "/v1/connections/marketing_drive/make",
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's alone");
+    let (status, made) = make().await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(made["made"], json!({ "folder": "fold-marketing" }));
+    assert!(
+        seen.lock()
+            .unwrap()
+            .contains(&"make Bearer at-2 Marketing in fold-1".to_string()),
+        "{:?}",
+        seen.lock().unwrap()
+    );
+    let (status, again) = make().await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["made"], json!({}));
+
+    // Listed with where its keys are, set because the first's are.
+    let (_, listed) = send(reqwest::Method::GET, "/v1/connections", key, None).await;
+    let marketing = listed["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "marketing_drive")
+        .unwrap()
+        .clone();
+    assert_eq!(marketing["keys_from"], "google_drive");
+    assert_eq!(marketing["secrets"][0]["set"], true, "{marketing}");
+
+    // Its calls use the first's tokens in its own folder.
+    let (status, why) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/marketing_drive/application-actions",
+        &session,
+        Some(json!({ "actions": ["google_drive.files"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    let (status, files) = send(
+        reqwest::Method::POST,
+        "/v1/connections/marketing_drive/calls",
+        key,
+        Some(json!({ "action": "google_drive.files", "input": {} })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{files}");
+    assert!(
+        seen.lock().unwrap().contains(
+            &"files Bearer at-2 'fold-marketing' in parents and trashed = false".to_string()
+        ),
+        "{:?}",
+        seen.lock().unwrap()
+    );
+
+    // Its keys are the first's: neither set nor removed through it.
+    let (status, why) = send(
+        reqwest::Method::DELETE,
+        "/v1/connections/marketing_drive/secrets/google_tokens",
+        &session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+
+    // Removing it leaves the first's sign-in.
+    let (status, _) = send(
+        reqwest::Method::DELETE,
+        "/v1/connections/marketing_drive",
+        &session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, listed) = send(reqwest::Method::GET, "/v1/connections", key, None).await;
+    let drive = listed["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "google_drive")
+        .unwrap()
+        .clone();
+    assert_eq!(drive["secrets"][0]["set"], true, "{drive}");
+    assert!(
+        !seen.lock().unwrap().iter().any(|l| l.starts_with("revoke")),
+        "never signed out"
+    );
 }
 
 /// A stand-in MCP server with its own sign-in: its metadata, a client

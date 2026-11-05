@@ -273,6 +273,27 @@ pub fn action(name: &str) -> Option<(Connector, Action)> {
 pub struct Connection {
     pub name: String,
     pub connector: String,
+    /// The connection whose keys this one uses, of the same connector, such
+    /// as a second Drive folder signed in with the first's sign-in (RFC
+    /// 0017); `None` when its keys are its own.
+    pub keys_from: Option<String>,
+}
+
+impl Connection {
+    /// A connector's own connection, which always exists.
+    fn own(connector: &str) -> Connection {
+        Connection {
+            name: connector.into(),
+            connector: connector.into(),
+            keys_from: None,
+        }
+    }
+
+    /// The connection its keys are kept under: the one it uses the keys
+    /// of, or its own.
+    pub fn keys(&self) -> &str {
+        self.keys_from.as_deref().unwrap_or(&self.name)
+    }
 }
 
 /// Whether `name` can name a connection: lower-case letters, digits and
@@ -289,6 +310,8 @@ pub fn valid_connection_name(name: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct Resolved {
     pub connection: String,
+    /// The connection its keys are kept under ([`Connection::keys`]).
+    pub keys: String,
     pub connector: Connector,
     /// The manifest's action: its name is the connector's, such as
     /// `bluesky.post`, whatever the connection is called.
@@ -307,16 +330,10 @@ pub async fn connections<C: GenericClient>(
     c: &C,
     project_id: &str,
 ) -> Result<Vec<Connection>, Error> {
-    let mut out: Vec<Connection> = all()
-        .into_iter()
-        .map(|k| Connection {
-            name: k.name.into(),
-            connector: k.name.into(),
-        })
-        .collect();
+    let mut out: Vec<Connection> = all().into_iter().map(|k| Connection::own(k.name)).collect();
     let rows = c
         .query(
-            "SELECT name, connector FROM agent_runtime.connections
+            "SELECT name, connector, keys_from FROM agent_runtime.connections
              WHERE project_id::text = $1 ORDER BY created_at, name",
             &[&project_id],
         )
@@ -324,6 +341,7 @@ pub async fn connections<C: GenericClient>(
     out.extend(rows.iter().map(|r| Connection {
         name: r.get(0),
         connector: r.get(1),
+        keys_from: r.get(2),
     }));
     Ok(out)
 }
@@ -335,28 +353,23 @@ pub async fn connection<C: GenericClient>(
     name: &str,
 ) -> Result<(Connection, Connector), Error> {
     if let Ok(k) = find(name) {
-        return Ok((
-            Connection {
-                name: name.into(),
-                connector: k.name.into(),
-            },
-            k,
-        ));
+        return Ok((Connection::own(k.name), k));
     }
-    let connector: Option<String> = c
+    let row = c
         .query_opt(
-            "SELECT connector FROM agent_runtime.connections
+            "SELECT connector, keys_from FROM agent_runtime.connections
              WHERE project_id::text = $1 AND name = $2",
             &[&project_id, &name],
         )
         .await?
-        .map(|r| r.get(0));
-    let connector = connector.ok_or_else(|| Error::NotFound(format!("a connection {name}")))?;
+        .ok_or_else(|| Error::NotFound(format!("a connection {name}")))?;
+    let connector: String = row.get(0);
     let k = find(&connector)?;
     Ok((
         Connection {
             name: name.into(),
             connector,
+            keys_from: row.get(1),
         },
         k,
     ))
@@ -365,12 +378,16 @@ pub async fn connection<C: GenericClient>(
 /// Adds a connection of `connector` called `name`, recorded as
 /// `connection.added`. A connector's own name is its first connection's,
 /// which exists already.
+///
+/// With `keys_from`, it uses that connection's keys: one of the same
+/// connector whose keys are its own. Its settings and tools stay its own.
 pub async fn add_connection(
     tx: &Transaction<'_>,
     actor: &Actor,
     project_id: &str,
     connector: &str,
     name: &str,
+    keys_from: Option<&str>,
 ) -> Result<Connection, Error> {
     let k = find(connector)?;
     if !valid_connection_name(name) {
@@ -387,11 +404,33 @@ pub async fn add_connection(
     {
         return Err(Error::Exists(format!("a connection {name}")));
     }
+    if let Some(from) = keys_from {
+        let (lender, _) = match connection(tx, project_id, from).await {
+            Ok(found) => found,
+            Err(Error::NotFound(_)) => {
+                return Err(Error::Invalid(format!(
+                    "{name} would use the keys of {from}, which is not a connection"
+                )));
+            }
+            Err(e) => return Err(e),
+        };
+        if lender.connector != k.name {
+            return Err(Error::Invalid(format!(
+                "{from} is a {} connection, not {}: a connection uses the keys of its own connector's",
+                lender.connector, k.title
+            )));
+        }
+        if let Some(further) = &lender.keys_from {
+            return Err(Error::Invalid(format!(
+                "{from} uses the keys of {further}: use {further}'s"
+            )));
+        }
+    }
     let added = tx
         .execute(
-            "INSERT INTO agent_runtime.connections (project_id, name, connector)
-             VALUES ($1::text::uuid, $2, $3) ON CONFLICT DO NOTHING",
-            &[&project_id, &name, &k.name],
+            "INSERT INTO agent_runtime.connections (project_id, name, connector, keys_from)
+             VALUES ($1::text::uuid, $2, $3, $4) ON CONFLICT DO NOTHING",
+            &[&project_id, &name, &k.name, &keys_from],
         )
         .await?;
     if added == 0 {
@@ -405,14 +444,31 @@ pub async fn add_connection(
             action: "connection.added".into(),
             target_kind: "connection".into(),
             target_id: name.into(),
-            data: audit::data(&json!({ "connector": k.name })),
+            data: audit::data(&json!({ "connector": k.name, "keys_from": keys_from })),
         },
     )
     .await?;
     Ok(Connection {
         name: name.into(),
         connector: k.name.into(),
+        keys_from: keys_from.map(String::from),
     })
+}
+
+/// The connections that use the keys of `name`, by name.
+pub async fn borrowers<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Vec<String>, Error> {
+    let rows = c
+        .query(
+            "SELECT name FROM agent_runtime.connections
+             WHERE project_id::text = $1 AND keys_from = $2 ORDER BY name",
+            &[&project_id, &name],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| r.get(0)).collect())
 }
 
 /// Removes an added connection with its settings and its tools in the
@@ -428,6 +484,13 @@ pub async fn remove_connection(
     if find(name).is_ok() {
         return Err(Error::Invalid(format!(
             "{name} is the connector's own connection and stays; remove its keys instead"
+        )));
+    }
+    let using = borrowers(tx, project_id, name).await?;
+    if !using.is_empty() {
+        return Err(Error::Invalid(format!(
+            "{} use the keys of {name}: remove them first",
+            using.join(", ")
         )));
     }
     let gone = tx
@@ -494,6 +557,7 @@ pub async fn resolve<C: GenericClient>(
         return Ok(None);
     };
     Ok(Some(Resolved {
+        keys: conn.keys().to_string(),
         connection: conn.name,
         connector,
         action,
@@ -538,7 +602,7 @@ pub async fn described<C: GenericClient>(
                 .connector
                 .secrets
                 .iter()
-                .map(|s| stored_secret_name(project_id, &r.connection, r.connector.name, s))
+                .map(|s| stored_secret_name(project_id, &r.keys, r.connector.name, s))
                 .collect(),
             connection: r.connection,
             description,
