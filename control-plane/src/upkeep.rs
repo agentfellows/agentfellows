@@ -24,7 +24,7 @@ use tokio_postgres::GenericClient;
 
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
-use crate::notices;
+use crate::{connectors, notices};
 
 /// The words every answer a person must sign in again for ends with: the
 /// broker's, when it cannot refresh or read a sign-in, and when the
@@ -83,6 +83,20 @@ fn sign_in_key(project_id: &str, connection: &str) -> String {
     format!("sign_in:{project_id}:{connection}")
 }
 
+/// The connection whose sign-in `connection` uses: the one it takes its
+/// keys from, or itself, an MCP server's included.
+pub async fn sign_in_holder<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    connection: &str,
+) -> Result<String, Error> {
+    match connectors::connection(c, project_id, connection).await {
+        Ok((k, _)) => Ok(k.keys().to_string()),
+        Err(Error::NotFound(_)) => Ok(connection.to_string()),
+        Err(e) => Err(e),
+    }
+}
+
 /// A connection whose sign-in stopped working: why, and since when.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Lapsed {
@@ -126,6 +140,10 @@ pub async fn after_call(
 ) -> Result<(), Error> {
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
+    // A sign-in shared by several connections lapses once, on the one
+    // that holds it (RFC 0017).
+    let holder = sign_in_holder(&*tx, project_id, connection).await?;
+    let connection = holder.as_str();
     match answer {
         Err(why) if needs_sign_in(why) => {
             let new = tx
@@ -176,6 +194,8 @@ pub async fn clear(
     project_id: &str,
     connection: &str,
 ) -> Result<(), Error> {
+    let holder = sign_in_holder(tx, project_id, connection).await?;
+    let connection = holder.as_str();
     let gone = tx
         .execute(
             "DELETE FROM agent_runtime.sign_ins_lapsed

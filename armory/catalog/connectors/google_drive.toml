@@ -22,7 +22,7 @@ message = "/error/message"
 [connector.after_sign_in]
 setting = "folder"
 from = "/id"
-request = { method = "POST", path = "/drive/v3/files", query = { fields = "id" }, json = { name = "{{setting.folder_name}}", mimeType = "application/vnd.google-apps.folder" } }
+request = { method = "POST", path = "/drive/v3/files", query = { fields = "id" }, json = { name = "{{setting.folder_name}}", mimeType = "application/vnd.google-apps.folder", parents = ["{{setting.parent}}"] } }
 
 # Or a folder the person already has, chosen in Google's picker as they
 # sign in: drive.file then reaches that folder too.
@@ -41,6 +41,11 @@ guards = true
 name = "folder_name"
 description = "What the folder made at sign-in is called."
 default = "Agents"
+
+[[setting]]
+name = "parent"
+description = "The id of the folder the made folder is put in: the top of the Drive, root, or a folder made or chosen before, such as one a company keeps its departments' folders in."
+default = "root"
 
 [[action]]
 name = "files"

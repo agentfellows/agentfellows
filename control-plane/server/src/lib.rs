@@ -184,6 +184,7 @@ pub fn router(api: Api) -> Router {
         // answer to a sign-in a person began.
         .route("/v1/oauth/callback", get(oauth_callback))
         .route("/v1/connections/{name}/sign-in", post(sign_in))
+        .route("/v1/connections/{name}/make", post(make_connection))
         .route("/v1/sign-in-apps", get(list_sign_in_apps))
         .route(
             "/v1/mcp-servers",
@@ -2499,13 +2500,13 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             .collect();
         out.push(json!({
             "name": k.name, "connector": c.name, "title": c.title, "category": c.category, "tools": tools,
-            "actions": actions,
-            "secrets": secret_states(caller.project_id(), &k.name, &c, &names),
+            "actions": actions, "keys_from": k.keys_from,
+            "secrets": secret_states(caller.project_id(), k.keys(), &c, &names),
             "settings": setting_states(&conn, caller.project_id(), &k.name, &c).await?,
             "application_actions": runtime::connectors::application_actions(
                 &**conn, caller.project_id(), &k.name,
             ).await?,
-            "sign_in_lapsed": lapsed_of(&lapsed, &k.name),
+            "sign_in_lapsed": lapsed_of(&lapsed, k.keys()),
         }));
     }
     Ok(Json(json!({ "connections": out, "store": store_state(&status) })).into_response())
@@ -2516,6 +2517,9 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
 struct NewConnection {
     connector: String,
     name: String,
+    /// The connection whose keys it uses, of the same connector (RFC 0017).
+    #[serde(default)]
+    keys_from: Option<String>,
 }
 
 /// Sets up a connector again under a name of its own: a person's alone.
@@ -2533,6 +2537,7 @@ async fn add_connection(
         &person.project_id,
         &req.connector,
         &req.name,
+        req.keys_from.as_deref(),
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;
@@ -2561,7 +2566,13 @@ async fn remove_connection(
     }
     // The keys first: a connection that is gone must leave none behind.
     let names = api.broker.status().await.map_err(broker_error)?.names;
-    for secret in &c.secrets {
+    // Keys it only used are another connection's, and stay (RFC 0017).
+    let own = if k.keys_from.is_some() {
+        &[][..]
+    } else {
+        &c.secrets[..]
+    };
+    for secret in own {
         // A model provider's key is the project's, shared with other
         // connectors: it stays.
         if runtime::connectors::key_connection(&name, c.name, secret) != name {
@@ -2675,6 +2686,7 @@ async fn named_connection(
         let k = runtime::connectors::Connection {
             name: name.into(),
             connector: c.name.into(),
+            keys_from: None,
         };
         return Ok((k, c));
     }
@@ -2741,8 +2753,23 @@ fn connection_secret(
         return Err(Error::NotFound(format!("{} has no key {secret}", k.name)));
     }
     Ok(runtime::connectors::stored_secret_name(
-        project_id, &k.name, c.name, secret,
+        project_id,
+        k.keys(),
+        c.name,
+        secret,
     ))
+}
+
+/// Refuses to change a key a connection only uses: it is another
+/// connection's, set or removed there (RFC 0017).
+fn own_keys(k: &runtime::connectors::Connection) -> Result<(), Error> {
+    match &k.keys_from {
+        Some(from) => Err(Error::Invalid(format!(
+            "{} uses the keys of {from}: set or remove them on {from}",
+            k.name
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// The broker's refusal, as the request's.
@@ -3219,6 +3246,69 @@ fn on_this_machine(url: &str) -> bool {
     })
 }
 
+/// Makes what a connection's connector makes once signed in, such as its
+/// Drive folder, with the sign-in it uses and without signing in again
+/// (RFC 0017): for a connection that takes another's keys, made after it
+/// is added. What is made is kept with its settings. A person's alone.
+async fn make_connection(
+    State(api): State<Api>,
+    caller: Caller,
+    matched: MatchedPath,
+    Path(name): Path<String>,
+) -> Answer {
+    let person = caller
+        .passkey_person("make what a connection needs")
+        .map(|(p, _)| p)?;
+    let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
+    if !signs_in(c.name) {
+        return Err(Error::Invalid(format!("{} takes a key, not a sign-in", k.name)).into());
+    }
+    let settings = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::connectors::settings_of(&**conn, &person.project_id, &k.name, &c).await?
+    };
+    let made = api
+        .broker
+        .make(&runtime::broker::Make {
+            project_id: person.project_id.clone(),
+            connection: k.name.clone(),
+            settings: settings.clone(),
+        })
+        .await
+        .map_err(broker_error)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let all = if made.is_empty() {
+        settings
+    } else {
+        let mut all = settings;
+        all.extend(made.clone());
+        runtime::connectors::set_settings(
+            &tx,
+            &person.actor(),
+            &person.project_id,
+            &k.name,
+            &c,
+            &all,
+        )
+        .await?
+    };
+    audit::append(
+        &tx,
+        &person.project_id,
+        audit::Entry {
+            actor: person.actor(),
+            action: "connection.made".into(),
+            target_kind: "connection".into(),
+            target_id: k.name.clone(),
+            data: audit::data(&json!({ "made": made, "keys_from": k.keys_from })),
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(json!({ "connection": k.name, "made": made, "settings": all })).into_response())
+}
+
 /// Begins a person's sign-in to a connection's service (RFC 0013): the
 /// service's own page, to open in their browser. A person's alone.
 async fn sign_in(
@@ -3395,6 +3485,7 @@ async fn put_connector_secret(
         .passkey_person("give the project a key")
         .map(|(p, _)| p)?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
+    own_keys(&k)?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
     if signs_in(c.name) && c.secrets.first() == Some(&secret.as_str()) {
         return Err(Error::Invalid(format!(
@@ -3422,6 +3513,7 @@ async fn remove_connector_secret(
         .passkey_person("remove the project's key")
         .map(|(p, _)| p)?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
+    own_keys(&k)?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
     if signs_in(c.name) && c.secrets.first() == Some(&secret.as_str()) {
         // Signing out: the service forgets the tokens too.

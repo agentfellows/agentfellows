@@ -22,7 +22,7 @@ use axum::{Json, Router};
 use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{
-    Checked, Key, McpServer, McpSignInStart, Perform, SignInApp, SignInFinish, SignInStart,
+    Checked, Key, Make, McpServer, McpSignInStart, Perform, SignInApp, SignInFinish, SignInStart,
     SignInStarted, SignedIn, StoreStatus,
 };
 use runtime::secrets::SecretStore;
@@ -441,8 +441,16 @@ impl Broker {
         )
         .await?;
         let name = &e.manifest.connector.secrets[0];
-        let stored =
-            connectors::stored_secret_name(&p.project_id, &p.connection, &p.connector, name);
+        // Signing in from a connection that uses another's keys renews that
+        // one's sign-in, the same account; what was chosen stays its own
+        // (RFC 0017).
+        let holder = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            runtime::upkeep::sign_in_holder(&**conn, &p.project_id, &p.connection)
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        let stored = connectors::stored_secret_name(&p.project_id, &holder, &p.connector, name);
         let value = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
         self.coffer
             .store()
@@ -752,39 +760,29 @@ impl Broker {
         }
     }
 
-    /// An OAuth 2 connection's action: its tokens redeemed on the grant,
-    /// refreshed when they are about to run out, the access token lent to
-    /// the engine for this call.
-    async fn perform_signed_in(
+    /// `tokens`, kept in the store as `name`, refreshed first when they are
+    /// about to run out, one refresh at a time.
+    async fn fresh(
         &self,
-        p: &Perform,
+        project_id: &str,
         connection: &str,
-        connector: &connectors::Connector,
+        name: &str,
+        mut tokens: agent_armory::oauth::Tokens,
         e: &agent_armory::catalog::Entry,
         o: &agent_armory::manifest::OAuth2,
-        verb: &str,
-    ) -> Result<Value, String> {
-        let (name, _) = self
-            .key_name(&p.project_id, connection, connector, &p.tool)
-            .await?;
-        let kept = self
-            .redeem(&p.project_id, &p.holder, &p.tool, &name)
-            .await?;
-        let mut tokens: agent_armory::oauth::Tokens = serde_json::from_str(kept.expose())
-            .map_err(|_| format!("{connection}'s sign-in is unreadable: sign in again"))?;
-        let m = self.manifest_of(e);
+    ) -> Result<agent_armory::oauth::Tokens, String> {
         if tokens.expiring(60) {
             let _one = self.refreshing.lock().await;
             // Another call may have refreshed them while this one waited.
-            if let Ok(now) = self.coffer.store().read(&name).await
+            if let Ok(now) = self.coffer.store().read(name).await
                 && let Ok(t) = serde_json::from_str::<agent_armory::oauth::Tokens>(now.expose())
             {
                 tokens = t;
             }
             if tokens.expiring(60) {
                 let app = match &tokens.client_id {
-                    Some(id) => self.app_with_id(&p.project_id, &e.provider.name, id).await,
-                    None => self.sign_in_app(&p.project_id, &e.provider.name).await.ok(),
+                    Some(id) => self.app_with_id(project_id, &e.provider.name, id).await,
+                    None => self.sign_in_app(project_id, &e.provider.name).await.ok(),
                 }
                 .ok_or_else(|| {
                     format!(
@@ -803,11 +801,82 @@ impl Broker {
                 let value = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
                 self.coffer
                     .store()
-                    .put(&name, &Secret::new(value))
+                    .put(name, &Secret::new(value))
                     .await
                     .map_err(|e| format!("keeping the refreshed tokens: {e}"))?;
             }
         }
+        Ok(tokens)
+    }
+
+    /// Makes what a connection's connector makes once signed in, such as a
+    /// Drive folder, with the sign-in it uses, without signing in again
+    /// (RFC 0017). Answers the settings made; none when it has them already.
+    pub async fn make(&self, m: &Make) -> Result<Map<String, Value>, String> {
+        let (k, c) = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            connectors::connection(&**conn, &m.project_id, &m.connection)
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        let e = agent_armory::catalog::find(c.name)
+            .ok_or_else(|| format!("{} is not a connector", c.name))?;
+        let o = self
+            .oauth_of(&e.provider)
+            .ok_or_else(|| format!("{} does not sign in", c.title))?;
+        let name = connectors::stored_secret_name(&m.project_id, k.keys(), c.name, c.secrets[0]);
+        let kept = match self.coffer.store().read(&name).await {
+            Ok(v) => v,
+            Err(agent_coffer::Error::NotFound(_)) => {
+                return Err(format!("{} is not signed in yet: sign in first", k.keys()));
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        let tokens: agent_armory::oauth::Tokens = serde_json::from_str(kept.expose())
+            .map_err(|_| format!("{}'s sign-in is unreadable: sign in again", k.keys()))?;
+        let tokens = self
+            .fresh(&m.project_id, k.keys(), &name, tokens, e, &o)
+            .await?;
+        let manifest = self.manifest_of(e);
+        let access = Secret::new(tokens.access_token.clone());
+        let made = self
+            .armory
+            .after_sign_in(&manifest, &e.provider, &m.settings, access.expose())
+            .await;
+        let made = scrub(scrub(made.map(|m| json!(m)), &kept), &access)?;
+        let mut settings = Map::new();
+        if let Some([Value::String(name), Value::String(value)]) =
+            made.as_array().map(Vec::as_slice)
+        {
+            settings.insert(name.clone(), Value::String(value.clone()));
+        }
+        Ok(settings)
+    }
+
+    /// An OAuth 2 connection's action: its tokens redeemed on the grant,
+    /// refreshed when they are about to run out, the access token lent to
+    /// the engine for this call.
+    async fn perform_signed_in(
+        &self,
+        p: &Perform,
+        connection: &str,
+        connector: &connectors::Connector,
+        e: &agent_armory::catalog::Entry,
+        o: &agent_armory::manifest::OAuth2,
+        verb: &str,
+    ) -> Result<Value, String> {
+        let (name, _) = self
+            .key_name(&p.project_id, connection, connector, &p.tool)
+            .await?;
+        let kept = self
+            .redeem(&p.project_id, &p.holder, &p.tool, &name)
+            .await?;
+        let tokens: agent_armory::oauth::Tokens = serde_json::from_str(kept.expose())
+            .map_err(|_| format!("{connection}'s sign-in is unreadable: sign in again"))?;
+        let tokens = self
+            .fresh(&p.project_id, connection, &name, tokens, e, o)
+            .await?;
+        let m = self.manifest_of(e);
         let access = Secret::new(tokens.access_token.clone());
         let answer = self
             .armory
@@ -1158,10 +1227,13 @@ impl Broker {
                 None => Err(format!("{} is not a connector action", p.tool)),
             };
         };
+        // The connection only names the tool; the keys are those of the
+        // connection it takes them from, or its own (RFC 0017).
         let connectors::Resolved {
-            connection,
+            keys,
             connector,
             action,
+            ..
         } = found;
         if let Some(e) = agent_armory::catalog::find(connector.name)
             && e.manifest.connector.kind == agent_armory::manifest::Kind::Http
@@ -1173,14 +1245,14 @@ impl Broker {
                 .map_or(action.name, |(_, verb)| verb);
             if let Some(o) = self.oauth_of(&e.provider) {
                 return self
-                    .perform_signed_in(p, &connection, &connector, e, &o, verb)
+                    .perform_signed_in(p, &keys, &connector, e, &o, verb)
                     .await;
             }
             let m = self.manifest_of(e);
             let m = &m;
             let engine = &self.armory;
             return self
-                .with_key(p, &connection, &connector, |key| async move {
+                .with_key(p, &keys, &connector, |key| async move {
                     engine
                         .perform(
                             m,
@@ -1199,7 +1271,7 @@ impl Broker {
             "web.search" => {
                 let s: Search = serde_json::from_value(p.arguments.clone())
                     .map_err(|e| format!("{}: {e}", args("web.search")))?;
-                self.search(p, &connection, &connector, s).await
+                self.search(p, &keys, &connector, s).await
             }
             "web.fetch" => {
                 let f: Fetch = serde_json::from_value(p.arguments.clone())
@@ -1216,7 +1288,7 @@ impl Broker {
                 }
                 let account = self.account(&p.settings)?;
                 let (secret, _) = self
-                    .key_name(&p.project_id, &connection, &connector, &p.tool)
+                    .key_name(&p.project_id, &keys, &connector, &p.tool)
                     .await?;
                 let key = self
                     .redeem(&p.project_id, &p.holder, &p.tool, &secret)
@@ -1248,7 +1320,7 @@ impl Broker {
                     None => None,
                 };
                 let (secret, _) = self
-                    .key_name(&p.project_id, &connection, &connector, &p.tool)
+                    .key_name(&p.project_id, &keys, &connector, &p.tool)
                     .await?;
                 let key = self
                     .redeem(&p.project_id, &p.holder, &p.tool, &secret)
@@ -1341,7 +1413,7 @@ impl Broker {
         secret: &str,
         settings: &Map<String, Value>,
     ) -> Result<Checked, String> {
-        let (_, c) = {
+        let (k, c) = {
             let conn = self.pool.get().await.map_err(|e| e.to_string())?;
             connectors::connection(&**conn, project_id, connection)
                 .await
@@ -1352,7 +1424,7 @@ impl Broker {
             .iter()
             .find(|s| **s == secret)
             .ok_or_else(|| format!("{} has no key {secret}", c.title))?;
-        let secret = connectors::stored_secret_name(project_id, connection, c.name, plain);
+        let secret = connectors::stored_secret_name(project_id, k.keys(), c.name, plain);
         let key = match self.coffer.store().read(&secret).await {
             Ok(v) => v,
             Err(agent_coffer::Error::NotFound(_)) => {
@@ -1454,6 +1526,7 @@ impl Broker {
             .route("/v1/perform", post(perform))
             .route("/v1/sign-in/start", post(sign_in_start))
             .route("/v1/sign-in/finish", post(sign_in_finish))
+            .route("/v1/make", post(make))
             .route("/v1/mcp/sign-in", post(mcp_sign_in_start))
             .route("/v1/mcp/tools", post(mcp_tools))
             .route("/v1/mcp/forget", post(mcp_forget))
@@ -1527,6 +1600,10 @@ async fn sign_in_finish(
     Json(f): Json<SignInFinish>,
 ) -> Json<Result<SignedIn, String>> {
     Json(b.sign_in_finish(&f).await)
+}
+
+async fn make(State(b): Shared, Json(m): Json<Make>) -> Json<Result<Map<String, Value>, String>> {
+    Json(b.make(&m).await)
 }
 
 async fn mcp_sign_in_start(

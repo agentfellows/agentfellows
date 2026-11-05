@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 26;
+pub const SCHEMA_VERSION: i32 = 27;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26,
+    V22, V23, V24, V25, V26, V27,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -739,6 +739,13 @@ CREATE TABLE IF NOT EXISTS agent_runtime.connection_limits_told (
     key     text PRIMARY KEY,
     told_at timestamptz NOT NULL DEFAULT now()
 );
+"#;
+
+/// Version 27: a connection that uses the keys of another connection of
+/// its connector, such as a second Google Drive folder signed in with the
+/// first's sign-in (RFC 0017). Its settings and tools stay its own.
+const V27: &str = r#"
+ALTER TABLE agent_runtime.connections ADD COLUMN IF NOT EXISTS keys_from text;
 "#;
 
 /// The statements that create the schema, the table recording its version,
