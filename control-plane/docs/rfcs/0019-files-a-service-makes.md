@@ -1,6 +1,6 @@
 # RFC 0019: Files a service makes
 
-**Status:** Accepted, 2026-11-06. Step 1 built.
+**Status:** Accepted, 2026-11-06. Steps 1 and 2 built.
 
 ## Summary
 
@@ -36,7 +36,7 @@ A manifest with a file action must have a setting `save_to`, which keeps actions
 
 Step 1: `save_to` names an MCP program connection (RFC 0018) that may change exactly one folder, such as a folder run by `fella-fs`. The broker writes each file into that folder itself, through `agent-fs`'s local backend, which keeps every path inside the folder, links included. It writes nothing anywhere else: the folder is one a person already gave, to change, to that connection. Files are named `<connection>/<date>-<time>-<n>.<extension>`, so nothing is replaced. An action whose `save_to` is unset, or names a connection that is not such a folder, is refused before its request is sent, so nothing is paid for and lost.
 
-Step 2: `save_to` may name a Google Drive folder connection (RFC 0016, 0017), the file uploaded into it. Switching a connection from a folder on the machine to a Drive folder is then changing that one setting.
+Step 2: `save_to` may name a signed-in connection whose manifest says how it takes a file (`[connector.saves]`), such as a Google Drive folder connection (RFC 0016, 0017): the file is uploaded into its folder with that connection's own key, as Drive's `multipart/related` upload, named `<connection>-<date>-<time>-<n>.<extension>`, and the agent is answered the saved file's id and address too. The upload needs the folder setting set (`needs`), so a folder left unset never means the top of the Drive. A connection not signed in is refused before the request is sent, as an unset `save_to` is. Switching a connection from a folder on the machine to a Drive folder is changing that one setting.
 
 The agent is answered:
 
