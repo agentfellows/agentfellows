@@ -1183,6 +1183,61 @@ pub struct McpServer {
     /// Its sign-in stopped working (RFC 0016).
     #[serde(default)]
     pub sign_in_lapsed: Option<SignInLapsed>,
+    /// When it is a program on this machine (RFC 0018).
+    #[serde(default)]
+    pub program: Option<McpProgram>,
+}
+
+/// An MCP server that is a program on this machine (RFC 0018): the names
+/// of its environment, never their values.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct McpProgram {
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub env: Vec<String>,
+    #[serde(default)]
+    pub read: Vec<String>,
+    #[serde(default)]
+    pub change: Vec<String>,
+    #[serde(default)]
+    pub network: bool,
+}
+
+/// A program to add as an MCP server: its environment's values may be
+/// keys, so it is never printed.
+#[derive(Clone, Serialize, PartialEq)]
+pub struct NewMcpProgram {
+    pub name: String,
+    pub title: String,
+    pub category: String,
+    pub command: Vec<String>,
+    pub env: std::collections::BTreeMap<String, String>,
+    pub read: Vec<String>,
+    pub change: Vec<String>,
+    pub network: bool,
+}
+
+impl std::fmt::Debug for NewMcpProgram {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewMcpProgram")
+            .field("name", &self.name)
+            .field("command", &self.command)
+            .field("env", &self.env.keys().collect::<Vec<_>>())
+            .field("read", &self.read)
+            .field("change", &self.change)
+            .field("network", &self.network)
+            .finish()
+    }
+}
+
+/// A program added: how many tools it listed, or why it could not.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct McpProgramAdded {
+    pub name: String,
+    pub title: String,
+    pub program: McpProgram,
+    pub tools: i64,
+    pub tools_error: Option<String>,
 }
 
 /// One of an MCP server's tools.

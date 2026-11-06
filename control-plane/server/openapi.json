@@ -7759,6 +7759,58 @@
                           },
                           "sign_in_lapsed": {
                             "$ref": "#/components/schemas/SignInLapsed"
+                          },
+                          "program": {
+                            "oneOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "command",
+                                  "env",
+                                  "read",
+                                  "change",
+                                  "network"
+                                ],
+                                "properties": {
+                                  "command": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "The command and its arguments."
+                                  },
+                                  "env": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "The names of its environment variables; their values are the broker's keys."
+                                  },
+                                  "read": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Folders it may read."
+                                  },
+                                  "change": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Folders it may read and change."
+                                  },
+                                  "network": {
+                                    "type": "boolean",
+                                    "description": "Whether it may reach the internet; never this machine."
+                                  }
+                                }
+                              }
+                            ],
+                            "description": "When the server is a program on this machine (RFC 0018); `null` for one at an address."
                           }
                         }
                       }
@@ -7821,6 +7873,169 @@
         "responses": {
           "201": {
             "description": "Added."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/v1/mcp-programs": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "addMcpProgram",
+        "summary": "Add a program on this machine as an MCP server",
+        "description": "A person's passkey session only (RFC 0018). Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "title",
+                  "command"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The connection's name: its tools are `<name>.<verb>`."
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "type": "string",
+                    "description": "What kind of service it is, such as `documents`."
+                  },
+                  "command": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The command and its arguments, such as `npx`, `-y`, `@modelcontextprotocol/server-filesystem@2.2.0`, `/Users/me/Brand`."
+                  },
+                  "env": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Environment variables by name; values may be keys."
+                  },
+                  "read": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Folders it may read, full paths."
+                  },
+                  "change": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Folders it may read and change, full paths."
+                  },
+                  "network": {
+                    "type": "boolean",
+                    "description": "Whether it may reach the internet; off by default."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Added, with how many tools it listed, or why they could not be listed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "title",
+                    "program",
+                    "tools",
+                    "tools_error"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "program": {
+                      "type": "object",
+                      "required": [
+                        "command",
+                        "env",
+                        "read",
+                        "change",
+                        "network"
+                      ],
+                      "properties": {
+                        "command": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The command and its arguments."
+                        },
+                        "env": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The names of its environment variables; their values are the broker's keys."
+                        },
+                        "read": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Folders it may read."
+                        },
+                        "change": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Folders it may read and change."
+                        },
+                        "network": {
+                          "type": "boolean",
+                          "description": "Whether it may reach the internet; never this machine."
+                        }
+                      }
+                    },
+                    "tools": {
+                      "type": "integer"
+                    },
+                    "tools_error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/Invalid"

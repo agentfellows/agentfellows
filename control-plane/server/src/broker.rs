@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use agent_coffer::{Coffer, Secret, Store};
@@ -69,10 +69,77 @@ pub struct Broker {
     refreshing: tokio::sync::Mutex<()>,
     /// Reaches MCP servers (RFC 0013 step 4).
     mcp: agent_armory::mcp::Mcp,
+    /// Where programs run and what they may never reach (RFC 0018).
+    places: Places,
+    /// Each run's copy of a program, by project, server and holder, each
+    /// started at its first call.
+    programs: Mutex<HashMap<(String, String, String), Copy>>,
     /// Stand-ins for tests: each OAuth 2 provider's token and revocation
     /// addresses, and each connector's base.
     oauth_at: Option<String>,
     bases: HashMap<String, String>,
+}
+
+/// A run's copy of a program: none until its first call starts it.
+type Copy = Arc<tokio::sync::Mutex<Option<agent_armory::program::Running>>>;
+
+/// Where the programs the broker starts run (RFC 0018).
+#[derive(Clone, Debug)]
+pub struct Places {
+    /// The user's home, denied to a program but for its folders.
+    pub user_home: PathBuf,
+    /// Each program's own home is a folder of this, by project and server.
+    pub programs: PathBuf,
+    /// Paths no program may reach, even in a folder it was given: the
+    /// broker's socket and keys, and what `FELLA_PROGRAMS_NEVER` adds.
+    pub never: Vec<PathBuf>,
+    /// The `PATH` a program's command is looked for on.
+    pub search: String,
+    /// How often copies whose runs ended are looked for.
+    pub sweep: std::time::Duration,
+}
+
+impl Places {
+    /// From the broker's environment: `HOME`, `FELLA_PROGRAMS_DIR`
+    /// (default `~/.local/share/fella/programs`), `FELLA_PROGRAMS_NEVER`
+    /// (paths separated by `:`), the socket's folder, the secrets file,
+    /// `~/.fella` and `~/.config/fella`.
+    pub fn from_env() -> Places {
+        let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
+        let var = |n: &str| std::env::var(n).ok().filter(|v| !v.trim().is_empty());
+        let programs = var("FELLA_PROGRAMS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share/fella/programs"));
+        let mut never = vec![home.join(".fella"), home.join(".config/fella")];
+        if let Ok(socket) = runtime::broker::default_socket()
+            && let Some(dir) = socket.parent()
+        {
+            never.push(dir.to_path_buf());
+        }
+        if let Some(f) = var("FELLA_SECRETS_FILE") {
+            never.push(f.into());
+        }
+        if let Some(more) = var("FELLA_PROGRAMS_NEVER") {
+            never.extend(std::env::split_paths(&more));
+        }
+        Places {
+            user_home: home,
+            programs,
+            never,
+            search: var("PATH")
+                .unwrap_or_else(|| "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin".into()),
+            sweep: std::time::Duration::from_secs(15),
+        }
+    }
+
+    /// Where `server` of `project_id` runs.
+    fn confine(&self, project_id: &str, server: &str) -> agent_armory::program::Confine {
+        agent_armory::program::Confine {
+            user_home: self.user_home.clone(),
+            home: self.programs.join(project_id).join(server),
+            never: self.never.clone(),
+        }
+    }
 }
 
 /// A sign-in begun: what proves the service's answer is for it, which
@@ -218,6 +285,8 @@ impl Broker {
             sign_ins: Mutex::new(HashMap::new()),
             refreshing: tokio::sync::Mutex::new(()),
             mcp: agent_armory::mcp::Mcp::new(BROKER_AGENT).expect("an MCP client"),
+            places: Places::from_env(),
+            programs: Mutex::new(HashMap::new()),
             oauth_at: None,
             bases: HashMap::new(),
         }
@@ -260,6 +329,12 @@ impl Broker {
         self.bases.insert(connector.to_string(), base.to_string());
         self.armory = agent_armory::Engine::new(agent_armory::Http::new(BROKER_AGENT))
             .reaching_this_machine();
+        self
+    }
+
+    /// The same, running programs in `places`: a test's.
+    pub fn with_places(mut self, places: Places) -> Broker {
+        self.places = places;
         self
     }
 
@@ -668,6 +743,29 @@ impl Broker {
     /// The tools an MCP server lists now, with the project's sign-in: what
     /// a person asks for, so no grant.
     pub async fn mcp_tools(&self, s: &McpServer) -> Result<Vec<agent_armory::mcp::Tool>, String> {
+        let program = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            runtime::mcp::program(&**conn, &s.project_id, &s.server)
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        if let Some(program) = program {
+            // A copy of its own, stopped once its tools are listed.
+            let values = self
+                .program_values(&s.project_id, &s.server, &program)
+                .await?;
+            let mut r = agent_armory::program::Running::start(
+                &program.with_values(values.clone()),
+                &self.places.confine(&s.project_id, &s.server),
+                &self.places.search,
+            )
+            .await
+            .map_err(|why| scrub_text(why, &values))?;
+            let tools = r.tools().await;
+            r.stop().await;
+            return scrub_all(tools.map(|t| json!(t)), &values)
+                .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+        }
         let name = runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::TOKENS);
         let kept = self
             .coffer
@@ -693,10 +791,28 @@ impl Broker {
         {
             eprintln!("fella-broker: revoking {}'s sign-in: {why}", s.server);
         }
-        for name in [
+        // A program's copies stop, and its keys go with it.
+        let running: Vec<(String, String, String)> = self
+            .programs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .filter(|k| k.0 == s.project_id && k.1 == s.server)
+            .cloned()
+            .collect();
+        for key in running {
+            self.stop_copy(&key).await;
+        }
+        let prefix = runtime::mcp::secret_name(&s.project_id, &s.server, "env_");
+        let mut names = vec![
             tokens,
             runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::CLIENT),
-        ] {
+            runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::PROGRAM),
+        ];
+        if let Ok(all) = self.coffer.store().names().await {
+            names.extend(all.into_iter().filter(|n| n.starts_with(&prefix)));
+        }
+        for name in names {
             match self.coffer.store().remove(&name).await {
                 Ok(()) | Err(agent_coffer::Error::NotFound(_)) => {}
                 Err(e) => return Err(e.to_string()),
@@ -709,6 +825,9 @@ impl Broker {
     /// refreshed when about to run out, the call made with the access
     /// token, which no answer carries back.
     async fn perform_mcp(&self, p: &Perform, m: runtime::mcp::Resolved) -> Result<Value, String> {
+        if let Some(program) = &m.program {
+            return self.perform_program(p, &m, program).await;
+        }
         let name = runtime::mcp::secret_name(&p.project_id, &m.server.name, runtime::mcp::TOKENS);
         let kept = self
             .redeem(&p.project_id, &p.holder, &p.tool, &name)
@@ -725,6 +844,158 @@ impl Broker {
             .call(&m.server.url, access.expose(), &m.tool.tool, &p.arguments)
             .await;
         scrub(scrub(answer, &kept), &access)
+    }
+
+    /// One of a program's tools (RFC 0018), on a grant: the run's copy of
+    /// the program, started with its environment's keys at the run's
+    /// first call, answers it. No answer carries a key back.
+    async fn perform_program(
+        &self,
+        p: &Perform,
+        m: &runtime::mcp::Resolved,
+        program: &runtime::mcp::Program,
+    ) -> Result<Value, String> {
+        let server = &m.server.name;
+        let secret = |s: &str| runtime::mcp::secret_name(&p.project_id, server, s);
+        // The grant to call it, though the program never sees this key.
+        self.redeem(
+            &p.project_id,
+            &p.holder,
+            &p.tool,
+            &secret(runtime::mcp::PROGRAM),
+        )
+        .await?;
+        let mut values = std::collections::BTreeMap::new();
+        for v in &program.env {
+            let kept = self
+                .redeem(
+                    &p.project_id,
+                    &p.holder,
+                    &p.tool,
+                    &secret(&runtime::mcp::Program::secret(v)),
+                )
+                .await?;
+            values.insert(v.clone(), kept.expose().to_string());
+        }
+        let key = (p.project_id.clone(), server.clone(), p.holder.clone());
+        let copy = self
+            .programs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(key.clone())
+            .or_default()
+            .clone();
+        let mut running = copy.lock().await;
+        if running.is_none() {
+            let started = agent_armory::program::Running::start(
+                &program.with_values(values.clone()),
+                &self.places.confine(&p.project_id, server),
+                &self.places.search,
+            )
+            .await;
+            match started {
+                Ok(r) => *running = Some(r),
+                Err(why) => {
+                    drop(running);
+                    self.forget_copy(&key);
+                    return scrub_all(Err(why), &values);
+                }
+            }
+        }
+        let answer = match running.as_mut() {
+            Some(r) => r.call(&m.tool.tool, &p.arguments).await,
+            None => Err("the program is not running".into()),
+        };
+        // A program that stopped is started again at the next call.
+        if let Err(why) = &answer
+            && why.starts_with("the program stopped")
+        {
+            *running = None;
+        }
+        scrub_all(answer, &values)
+    }
+
+    fn forget_copy(&self, key: &(String, String, String)) {
+        self.programs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
+    }
+
+    /// Stops each run's copy of a program whose run holds no live grant
+    /// any more: it ended, or was stopped. Answers how many stopped.
+    pub async fn sweep_programs(&self) -> usize {
+        let keys: Vec<(String, String, String)> = self
+            .programs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .cloned()
+            .collect();
+        let mut stopped = 0;
+        for key in keys {
+            let live = match self.pool.get().await {
+                Ok(conn) => conn
+                    .query_one(
+                        "SELECT EXISTS (SELECT 1 FROM agent_coffer.grants
+                         WHERE holder = $1 AND revoked_at IS NULL AND expires_at > now())",
+                        &[&key.2],
+                    )
+                    .await
+                    .map(|r| r.get::<_, bool>(0))
+                    .unwrap_or(true),
+                Err(_) => true,
+            };
+            if !live {
+                self.stop_copy(&key).await;
+                stopped += 1;
+            }
+        }
+        stopped
+    }
+
+    async fn stop_copy(&self, key: &(String, String, String)) {
+        let copy = self
+            .programs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
+        if let Some(copy) = copy
+            && let Some(r) = copy.lock().await.take()
+        {
+            r.stop().await;
+        }
+    }
+
+    /// How many copies of programs run now.
+    pub fn programs_running(&self) -> usize {
+        self.programs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
+    }
+
+    /// A program's environment, read from the store for a person's own
+    /// request, such as listing its tools.
+    async fn program_values(
+        &self,
+        project_id: &str,
+        server: &str,
+        program: &runtime::mcp::Program,
+    ) -> Result<std::collections::BTreeMap<String, String>, String> {
+        let mut values = std::collections::BTreeMap::new();
+        for v in &program.env {
+            let name =
+                runtime::mcp::secret_name(project_id, server, &runtime::mcp::Program::secret(v));
+            let kept = self
+                .coffer
+                .store()
+                .read(&name)
+                .await
+                .map_err(|_| format!("{v} has no value"))?;
+            values.insert(v.clone(), kept.expose().to_string());
+        }
+        Ok(values)
     }
 
     /// Revokes a connection's tokens at its service and removes them.
@@ -1534,7 +1805,26 @@ impl Broker {
                 "/v1/sign-out/{project}/{connection}/{connector}",
                 post(sign_out),
             )
-            .with_state(Arc::new(self))
+            .with_state(self.sweeping())
+    }
+
+    /// The broker, shared, with a task that stops each run's copy of a
+    /// program once its run ends (RFC 0018), until the broker is dropped.
+    fn sweeping(self) -> Arc<Broker> {
+        let sweep = self.places.sweep;
+        let shared = Arc::new(self);
+        let weak = Arc::downgrade(&shared);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                let mut every = tokio::time::interval(sweep);
+                loop {
+                    every.tick().await;
+                    let Some(b) = weak.upgrade() else { return };
+                    b.sweep_programs().await;
+                }
+            });
+        }
+        shared
     }
 }
 
@@ -1564,6 +1854,24 @@ fn actor() -> Actor {
 
 /// Takes any trace of the key out of an answer, or its error: a service
 /// that echoes what it was sent cannot pass the key on.
+/// [`scrub`] for each of a program's values.
+fn scrub_all(
+    mut answer: Result<Value, String>,
+    values: &std::collections::BTreeMap<String, String>,
+) -> Result<Value, String> {
+    for v in values.values() {
+        answer = scrub(answer, &Secret::new(v.clone()));
+    }
+    answer
+}
+
+fn scrub_text(why: String, values: &std::collections::BTreeMap<String, String>) -> String {
+    values
+        .values()
+        .filter(|v| !v.is_empty())
+        .fold(why, |w, v| w.replace(v.as_str(), "[key removed]"))
+}
+
 fn scrub(answer: Result<Value, String>, key: &Secret) -> Result<Value, String> {
     let k = key.expose();
     if k.is_empty() {
