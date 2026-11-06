@@ -66,6 +66,7 @@ async fn a_program_reaches_only_what_it_was_given() {
             ("write_file", Level::Write),
             ("connect", Level::Destructive),
             ("environment", Level::Read),
+            ("pid", Level::Read),
         ]
     );
 

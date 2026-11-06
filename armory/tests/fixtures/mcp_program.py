@@ -13,6 +13,7 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}},
     {"name": "connect", "description": "Connects to a Unix socket or a TCP port."},
     {"name": "environment", "annotations": {"readOnlyHint": True}},
+    {"name": "pid", "annotations": {"readOnlyHint": True}},
 ]
 
 
@@ -34,6 +35,8 @@ def run(name, args):
         return "connected"
     if name == "environment":
         return json.dumps(sorted(os.environ))
+    if name == "pid":
+        return str(os.getpid())
     raise ValueError("no such tool")
 
 
