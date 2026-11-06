@@ -36,8 +36,13 @@ pub enum SignIn {
     /// sent as a bearer token.
     #[serde(rename = "oauth2")]
     OAuth2(OAuth2),
-    /// The key in a header of the provider's naming.
-    ApiKey { header: String },
+    /// The key in a header of the provider's naming, after a fixed
+    /// `prefix` when the service wants one, as `Authorization: Key <key>`.
+    ApiKey {
+        header: String,
+        #[serde(default)]
+        prefix: String,
+    },
     /// The key as a query parameter, for services that take nothing else.
     QueryKey { parameter: String },
 }
@@ -301,6 +306,46 @@ pub struct Action {
     /// Guardrails passed before its request, in order.
     #[serde(default, rename = "check")]
     pub checks: Vec<Check>,
+    /// Its answer is a file, or files, saved where the connection's
+    /// `save_to` says (RFC 0019).
+    #[serde(default)]
+    pub file: Option<FileAnswer>,
+    /// How long it may wait for the service, beyond the usual 20 seconds,
+    /// for a service that makes something: at most 300.
+    #[serde(default)]
+    pub timeout_secs: Option<u64>,
+}
+
+/// The most a file may be, whatever a manifest says.
+pub const MAX_FILE_BYTES: usize = 64 << 20;
+
+/// Where an action's file is in what the service answered (RFC 0019).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FileAnswer {
+    pub from: FileFrom,
+    /// The file's type, for `body`: such as `audio/mpeg`. A data URI says
+    /// its own.
+    #[serde(default, rename = "type")]
+    pub content_type: Option<String>,
+    /// For `data_uri`: a JSON pointer to a list of items, or one item.
+    #[serde(default)]
+    pub at: Option<String>,
+    /// For `data_uri`: the field of each item holding the data URI, taken
+    /// out of the answer once read.
+    #[serde(default)]
+    pub field: Option<String>,
+    /// The most bytes read: the file, or for `data_uri` the whole answer.
+    pub max_bytes: usize,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FileFrom {
+    /// The whole answer is the file.
+    Body,
+    /// Items in a JSON answer hold files as `data:<type>;base64,<bytes>`.
+    DataUri,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -425,6 +470,9 @@ pub struct Exchange {
     pub status: u16,
     #[serde(default)]
     pub answer: Value,
+    /// An answer that is a file, its bytes in base64 (RFC 0019).
+    #[serde(default)]
+    pub answer_base64: Option<String>,
 }
 
 impl Manifest {
@@ -698,6 +746,14 @@ impl Manifest {
         for k in &a.answer.keep {
             check_pointer(k, &at("a kept field"), problems);
         }
+        if let Some(t) = a.timeout_secs
+            && !(1..=300).contains(&t)
+        {
+            problems.push(at("it waits 1 to 300 seconds"));
+        }
+        if let Some(f) = &a.file {
+            self.check_file(a, f, &at, problems);
+        }
         if let Some(json) = &a.answer.json {
             if !a.answer.keep.is_empty() || a.answer.items.is_some() {
                 problems.push(at("an answer is built or cut, not both"));
@@ -711,6 +767,57 @@ impl Manifest {
             strings_in(json, &mut texts);
             for text in texts {
                 check_templates(text, &answer_scope, &at, problems);
+            }
+        }
+    }
+
+    /// A file action's rules (RFC 0019): a place to save it that only a
+    /// person sets, a type for a whole answer, and a bound.
+    fn check_file(
+        &self,
+        a: &Action,
+        f: &FileAnswer,
+        at: &dyn Fn(&str) -> String,
+        problems: &mut Vec<String>,
+    ) {
+        match self.setting("save_to") {
+            Some(s) if s.guards => {}
+            _ => problems.push(at(
+                "an action that answers files needs a setting save_to that guards",
+            )),
+        }
+        if f.max_bytes == 0 || f.max_bytes > MAX_FILE_BYTES {
+            problems.push(at(&format!("a file is 1 to {MAX_FILE_BYTES} bytes")));
+        }
+        if a.paging.is_some() {
+            problems.push(at("an action that answers files reads one page"));
+        }
+        match f.from {
+            FileFrom::Body => {
+                if f.content_type.as_deref().is_none_or(|t| !t.contains('/')) {
+                    problems.push(at("a whole answer that is a file names its type"));
+                }
+                if f.at.is_some() || f.field.is_some() {
+                    problems.push(at("a whole answer that is a file has no place in it"));
+                }
+                if a.answer.items.is_some() || !a.answer.keep.is_empty() {
+                    problems.push(at("a whole answer that is a file has nothing else to keep"));
+                }
+            }
+            FileFrom::DataUri => {
+                match &f.at {
+                    Some(p) => check_pointer(p, &at("its files' place"), problems),
+                    None => problems.push(at("data URIs are found at a place: at")),
+                }
+                if f.field
+                    .as_deref()
+                    .is_none_or(|n| n.is_empty() || n.contains('/'))
+                {
+                    problems.push(at("data URIs are in a field of each item, by its name"));
+                }
+                if f.content_type.is_some() {
+                    problems.push(at("a data URI names its own type"));
+                }
             }
         }
     }

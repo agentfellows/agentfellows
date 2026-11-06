@@ -269,3 +269,113 @@ request = { method = "POST", path = "/x", json = {} }"#,
         "{problems:?}"
     );
 }
+
+#[tokio::test]
+async fn a_key_may_follow_the_providers_prefix() {
+    let (addr, seen) = server(None).await;
+    let engine = Engine::new(Http::new("armory-test"));
+    let fal = provider("kind = \"api_key\"\nheader = \"Authorization\"\nprefix = \"Key \"");
+    engine
+        .perform(
+            &manifest(""),
+            &fal,
+            "get",
+            &json!({ "id": "1" }),
+            &settings(&addr),
+            KEY,
+        )
+        .await
+        .unwrap();
+    let got = seen.lock().unwrap()[0].clone();
+    assert_eq!(got["authorization"], format!("Key {KEY}"), "{got}");
+}
+
+/// An action whose whole answer is a file (RFC 0019), saved by a setting.
+const SPEAK: &str = r#"
+[[setting]]
+name = "save_to"
+description = "Where files go."
+guards = true
+
+[[action]]
+name = "speak"
+about = "Speak"
+description = "Speaks."
+level = "write"
+input = { type = "object", properties = { id = { type = "string" } }, required = ["id"] }
+request = { method = "POST", path = "/speak/{{input.id}}", json = {} }
+timeout_secs = 60
+file = { from = "body", type = "audio/mpeg", max_bytes = 1000 }
+"#;
+
+#[tokio::test]
+async fn a_file_is_answered_as_bytes_and_only_to_who_saves_it() {
+    let (addr, _) = server(None).await;
+    let engine = Engine::new(Http::new("armory-test"));
+    let bearer = provider("kind = \"bearer\"");
+    let m = manifest(SPEAK);
+    assert_eq!(m.check(&bearer), Vec::<String>::new());
+    let refused = engine
+        .perform(
+            &m,
+            &bearer,
+            "speak",
+            &json!({ "id": "1" }),
+            &settings(&addr),
+            KEY,
+        )
+        .await
+        .unwrap_err();
+    assert!(refused.contains("need a place to be saved"), "{refused}");
+    let done = engine
+        .perform_with_files(
+            &m,
+            &bearer,
+            "speak",
+            &json!({ "id": "1" }),
+            &settings(&addr),
+            KEY,
+        )
+        .await
+        .unwrap();
+    assert_eq!(done.answer, json!({}));
+    assert_eq!(done.files.len(), 1);
+    assert_eq!(done.files[0].content_type, "audio/mpeg");
+    // The stand-in's answer, kept byte for byte, not read as JSON.
+    assert_eq!(done.files[0].bytes, br#"{"ok":true}"#);
+}
+
+#[test]
+fn a_file_action_is_saved_by_a_person_and_bounded() {
+    let bearer = provider("kind = \"bearer\"");
+    let without_place = SPEAK.replace("name = \"save_to\"", "name = \"other\"");
+    let problems = manifest(&without_place).check(&bearer);
+    assert!(
+        problems.iter().any(|p| p.contains("save_to that guards")),
+        "{problems:?}"
+    );
+    for (from, to, words) in [
+        (
+            "max_bytes = 1000",
+            "max_bytes = 900000000",
+            "a file is 1 to",
+        ),
+        (
+            "timeout_secs = 60",
+            "timeout_secs = 900",
+            "1 to 300 seconds",
+        ),
+        ("type = \"audio/mpeg\", ", "", "names its type"),
+        (
+            "from = \"body\", type = \"audio/mpeg\"",
+            "from = \"data_uri\", at = \"/images\"",
+            "by its name",
+        ),
+    ] {
+        let problems = manifest(&SPEAK.replace(from, to)).check(&bearer);
+        assert!(
+            problems.iter().any(|p| p.contains(words)),
+            "{words}: {problems:?}"
+        );
+    }
+}

@@ -14,7 +14,9 @@ use reqwest::Url;
 use serde_json::{Map, Value, json};
 
 use crate::input;
-use crate::manifest::{Action, Check, Manifest, Method, Provider, Request, SignIn};
+use crate::manifest::{
+    Action, Check, FileAnswer, FileFrom, Manifest, Method, Provider, Request, SignIn,
+};
 use crate::template::{self, Context};
 
 /// One request, ready but for the key.
@@ -29,13 +31,18 @@ pub struct Call<'a> {
     /// Hosts a redirect may lead to.
     pub hosts: &'a [String],
     pub max_bytes: usize,
+    /// A successful answer is kept as bytes, a file (RFC 0019).
+    pub raw: bool,
+    /// Longer than the transport's usual wait.
+    pub timeout: Option<std::time::Duration>,
 }
 
 /// A key and where it goes, from the provider.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Key<'a> {
     Bearer(&'a str),
-    Header(&'a str, &'a str),
+    /// A header's name, a fixed prefix (often empty) and the key.
+    Header(&'a str, &'a str, &'a str),
     Query(&'a str, &'a str),
 }
 
@@ -43,7 +50,7 @@ impl std::fmt::Debug for Key<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Key::Bearer(_) => f.write_str("Bearer(…)"),
-            Key::Header(h, _) => write!(f, "Header({h}, …)"),
+            Key::Header(h, prefix, _) => write!(f, "Header({h}, {prefix}…)"),
             Key::Query(q, _) => write!(f, "Query({q}, …)"),
         }
     }
@@ -54,6 +61,30 @@ impl std::fmt::Debug for Key<'_> {
 pub struct Reply {
     pub status: u16,
     pub body: Value,
+    /// For a raw call that succeeded: the answer's bytes, `body` null.
+    pub bytes: Option<Vec<u8>>,
+}
+
+/// A file an action answered (RFC 0019), for its caller to save.
+#[derive(Clone, PartialEq)]
+pub struct File {
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+// By hand: a file's bytes are never printed.
+impl std::fmt::Debug for File {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "File({}, {} bytes)", self.content_type, self.bytes.len())
+    }
+}
+
+/// What an action did: its answer, and the files it made, if it makes
+/// any.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Done {
+    pub answer: Value,
+    pub files: Vec<File>,
 }
 
 /// Sends a call. The real one is `Http`; tests replay recordings.
@@ -96,6 +127,28 @@ impl<T: Transport> Engine<T> {
         settings: &Map<String, Value>,
         key: &str,
     ) -> Result<Value, String> {
+        if m.action(action).is_some_and(|a| a.file.is_some()) {
+            return Err(format!(
+                "{}.{action} answers files, which need a place to be saved",
+                m.connector.name
+            ));
+        }
+        self.perform_with_files(m, provider, action, input, settings, key)
+            .await
+            .map(|done| done.answer)
+    }
+
+    /// The same, for any action: an action that answers files (RFC 0019)
+    /// gives them back beside its answer, for the caller to save.
+    pub async fn perform_with_files(
+        &self,
+        m: &Manifest,
+        provider: &Provider,
+        action: &str,
+        input: &Value,
+        settings: &Map<String, Value>,
+        key: &str,
+    ) -> Result<Done, String> {
         let c = &m.connector;
         let a = m
             .action(action)
@@ -145,9 +198,23 @@ impl<T: Transport> Engine<T> {
                     .transpose()?,
                 key,
                 hosts: &hosts,
-                max_bytes: a.answer.max_bytes,
+                max_bytes: a.file.as_ref().map_or(a.answer.max_bytes, |f| f.max_bytes),
+                raw: a.file.as_ref().is_some_and(|f| f.from == FileFrom::Body),
+                timeout: a.timeout_secs.map(std::time::Duration::from_secs),
             };
             let reply = self.transport.send(call).await?;
+            if let (Some(f), Some(bytes)) = (&a.file, &reply.bytes)
+                && (200..300).contains(&reply.status)
+            {
+                let content_type = f.content_type.clone().unwrap_or_default();
+                return Ok(Done {
+                    answer: json!({}),
+                    files: vec![File {
+                        content_type,
+                        bytes: bytes.clone(),
+                    }],
+                });
+            }
             let body = understood(m, reply)?;
             if let Some(at) = &a.answer.items {
                 let list = body
@@ -172,7 +239,13 @@ impl<T: Transport> Engine<T> {
             }
             cursor = body.pointer(&p.cursor).cloned();
         }
-        answer_of(a, input, &values, items, &last)
+        let files = match &a.file {
+            Some(f) if f.from == FileFrom::DataUri => take_data_uris(m, a, f, &mut last)?,
+            Some(_) => return Err(format!("{}.{action}: the service answered no file", c.name)),
+            None => Vec::new(),
+        };
+        let answer = answer_of(a, input, &values, items, &last)?;
+        Ok(Done { answer, files })
     }
 }
 
@@ -210,6 +283,8 @@ impl<T: Transport> Engine<T> {
             key,
             hosts,
             max_bytes: crate::manifest::default_max_bytes(),
+            raw: false,
+            timeout: None,
         };
         let body = self
             .transport
@@ -264,6 +339,8 @@ impl<T: Transport> Engine<T> {
             key,
             hosts: &hosts,
             max_bytes: crate::manifest::default_max_bytes(),
+            raw: false,
+            timeout: None,
         };
         let body = understood(m, self.transport.send(call).await?)?;
         let value = body
@@ -285,7 +362,7 @@ fn key_of<'a>(m: &Manifest, provider: &'a Provider, key: &'a str) -> Result<Key<
     Ok(match &provider.sign_in {
         // The access token, which the program holding it keeps fresh.
         SignIn::Bearer | SignIn::OAuth2(_) => Key::Bearer(key),
-        SignIn::ApiKey { header } => Key::Header(header, key),
+        SignIn::ApiKey { header, prefix } => Key::Header(header, prefix, key),
         SignIn::QueryKey { parameter } => Key::Query(parameter, key),
         SignIn::Native => {
             return Err(format!(
@@ -450,6 +527,58 @@ fn understood(m: &Manifest, reply: Reply) -> Result<Value, String> {
     Ok(reply.body)
 }
 
+/// Takes the files out of an answer whose items hold data URIs, leaving
+/// the rest of each item (RFC 0019).
+fn take_data_uris(
+    m: &Manifest,
+    a: &Action,
+    f: &FileAnswer,
+    last: &mut Value,
+) -> Result<Vec<File>, String> {
+    let name = || format!("{}.{}", m.connector.name, a.name);
+    let at = f.at.as_deref().unwrap_or_default();
+    let field = f.field.as_deref().unwrap_or_default();
+    let place = last
+        .pointer_mut(at)
+        .ok_or_else(|| format!("{}: the answer has no files at {at}", name()))?;
+    let items: Vec<&mut Value> = match place {
+        Value::Array(list) => list.iter_mut().collect(),
+        one => vec![one],
+    };
+    let mut files = Vec::new();
+    for item in items {
+        let Some(uri) = item.as_object_mut().and_then(|o| o.remove(field)) else {
+            continue;
+        };
+        let uri = uri.as_str().unwrap_or_default();
+        files.push(
+            data_uri(uri, f.max_bytes)
+                .ok_or_else(|| format!("{}: a file is not a data URI", name()))?,
+        );
+    }
+    if files.is_empty() {
+        return Err(format!("{}: the service answered no file", name()));
+    }
+    Ok(files)
+}
+
+/// `data:<type>;base64,<bytes>`, as a file at most `max` bytes.
+fn data_uri(uri: &str, max: usize) -> Option<File> {
+    use base64::Engine as _;
+    let (head, data) = uri.strip_prefix("data:")?.split_once(',')?;
+    let content_type = head.strip_suffix(";base64")?;
+    if !content_type.contains('/') || data.len() / 4 * 3 > max + 3 {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    (bytes.len() <= max).then(|| File {
+        content_type: content_type.to_string(),
+        bytes,
+    })
+}
+
 fn answer_of(
     a: &Action,
     input: &Value,
@@ -523,11 +652,14 @@ impl Transport for Http {
             }
             req = match call.key {
                 Key::Bearer(key) => req.bearer_auth(key),
-                Key::Header(name, key) => req.header(name, key),
+                Key::Header(name, prefix, key) => req.header(name, format!("{prefix}{key}")),
                 Key::Query(..) => req,
             };
             if let Some(body) = &call.json {
                 req = req.json(body);
+            }
+            if let Some(t) = call.timeout {
+                req = req.timeout(t);
             }
             // Errors leave the address out: a query key would be in it.
             let mut resp = req.send().await.map_err(|e| e.without_url().to_string())?;
@@ -561,6 +693,13 @@ impl Transport for Http {
                 }
                 bytes.extend_from_slice(&chunk);
             }
+            if call.raw && status.is_success() {
+                return Ok(Reply {
+                    status: status.as_u16(),
+                    body: Value::Null,
+                    bytes: Some(bytes),
+                });
+            }
             // JSON when it is JSON; a document exported as text is text.
             let body = match serde_json::from_slice(&bytes) {
                 Ok(json) => json,
@@ -570,6 +709,7 @@ impl Transport for Http {
             return Ok(Reply {
                 status: status.as_u16(),
                 body,
+                bytes: None,
             });
         }
         Err("too many redirects".into())

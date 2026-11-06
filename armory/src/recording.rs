@@ -6,6 +6,8 @@
 
 use std::sync::Mutex;
 
+use base64::Engine as _;
+
 use serde_json::{Map, Value};
 
 use crate::engine::{Call, Engine, Reply, Transport};
@@ -55,9 +57,18 @@ impl Transport for Replay<'_> {
                 shown(recorded.2)
             ));
         }
+        let bytes = match &e.answer_base64 {
+            Some(b) => Some(
+                base64::engine::general_purpose::STANDARD
+                    .decode(b)
+                    .map_err(|_| format!("request {}'s recorded file is not base64", at + 1))?,
+            ),
+            None => None,
+        };
         Ok(Reply {
             status: e.status,
             body: e.answer.clone(),
+            bytes: bytes.filter(|_| call.raw),
         })
     }
 }
@@ -103,9 +114,25 @@ async fn one(m: &Manifest, provider: &Provider, t: &Recording) -> Result<(), Str
         .iter()
         .map(|(k, v)| (k.clone(), Value::String(v.clone())))
         .collect();
+    // A file is expected as what the broker would say of it, its type and
+    // size, beside the answer.
     let got = engine
-        .perform(m, provider, &t.action, &t.input, &settings, TEST_KEY)
-        .await;
+        .perform_with_files(m, provider, &t.action, &t.input, &settings, TEST_KEY)
+        .await
+        .map(|done| {
+            let mut answer = done.answer;
+            if !done.files.is_empty()
+                && let Value::Object(o) = &mut answer
+            {
+                let files: Vec<Value> = done
+                    .files
+                    .iter()
+                    .map(|f| serde_json::json!({ "type": f.content_type, "bytes": f.bytes.len() }))
+                    .collect();
+                o.insert("files".into(), Value::Array(files));
+            }
+            answer
+        });
     let expected_error = t.expect.get("error").and_then(Value::as_str);
     match (got, expected_error) {
         (Ok(answer), None) if answer == t.expect => Ok(()),
