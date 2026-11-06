@@ -22,8 +22,8 @@ use axum::{Json, Router};
 use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{
-    Checked, Key, Make, McpServer, McpSignInStart, Perform, SignInApp, SignInFinish, SignInStart,
-    SignInStarted, SignedIn, StoreStatus,
+    ChangesSince, Checked, Key, Make, McpServer, McpSignInStart, Perform, SignInApp, SignInFinish,
+    SignInStart, SignInStarted, SignedIn, StoreStatus,
 };
 use runtime::secrets::SecretStore;
 use runtime::{bluesky, connectors, github, web};
@@ -329,6 +329,12 @@ impl Broker {
         self.bases.insert(connector.to_string(), base.to_string());
         self.armory = agent_armory::Engine::new(agent_armory::Http::new(BROKER_AGENT))
             .reaching_this_machine();
+        self
+    }
+
+    /// The same, calling `connector` at `base`: a test's stand-in.
+    pub fn with_base(mut self, connector: &str, base: &str) -> Broker {
+        self.bases.insert(connector.to_string(), base.to_string());
         self
     }
 
@@ -1124,6 +1130,34 @@ impl Broker {
         Ok(settings)
     }
 
+    /// What changed in a connection's place since `since` (RFC 0020): a
+    /// person's or the server's own question, never an agent's, so no
+    /// grant is redeemed. Without a token it only begins.
+    pub async fn changes(&self, c: &ChangesSince) -> Result<Value, String> {
+        let found = self
+            .signed_in(&c.project_id, &c.connection, |m| {
+                m.connector.changes.is_some()
+            })
+            .await
+            .map_err(|why| {
+                why.unwrap_or_else(|| format!("{} does not list its changes", c.connection))
+            })?;
+        let (settings, kept, key) = self.access(&c.project_id, &c.connection, &found).await?;
+        let m = self.manifest_of(found.0);
+        let changed = self
+            .armory
+            .changes(
+                &m,
+                &found.0.provider,
+                &settings,
+                key.expose(),
+                c.since.as_deref(),
+            )
+            .await
+            .map(|ch| json!({ "changes": ch.changes, "token": ch.token }));
+        scrub(scrub(changed, &kept), &key)
+    }
+
     /// An OAuth 2 connection's action: its tokens redeemed on the grant,
     /// refreshed when they are about to run out, the access token lent to
     /// the engine for this call.
@@ -1609,11 +1643,9 @@ impl Broker {
         }
     }
 
-    /// Redeems the grant for the connection's key, runs `act` with it, and
-    /// takes any trace of the key out of what comes back.
-    /// An action that answers files (RFC 0019): the folder they go to is
-    /// found first, so nothing is paid for and lost, then the files are
-    /// saved there and the agent told where.
+    /// An action that answers files (RFC 0019): where they go is found
+    /// first, so nothing is paid for and lost, then the files are saved
+    /// there and the agent told where.
     async fn perform_saving(
         &self,
         p: &Perform,
@@ -1622,10 +1654,10 @@ impl Broker {
         e: &agent_armory::catalog::Entry,
         verb: &str,
     ) -> Result<Value, String> {
-        let (save_to, folder) = self.save_folder(p).await?;
+        let (save_to, place) = self.save_place(p).await?;
         let connection = p.tool.split_once('.').map_or(p.tool.as_str(), |(c, _)| c);
         let m = self.manifest_of(e);
-        let (m, engine) = (&m, &self.armory);
+        let (m, engine, place, save_to) = (&m, &self.armory, &place, save_to.as_str());
         self.with_key(p, keys, connector, |key| async move {
             let done = engine
                 .perform_with_files(
@@ -1637,7 +1669,15 @@ impl Broker {
                     key.expose(),
                 )
                 .await?;
-            let saved = save_files(&folder, &save_to, connection, &done.files).await?;
+            let saved = match place {
+                SaveTo::Folder(folder) => {
+                    save_files(folder, save_to, connection, &done.files).await?
+                }
+                SaveTo::Connection => {
+                    self.save_into(&p.project_id, save_to, connection, &done.files)
+                        .await?
+                }
+            };
             let mut answer = match done.answer {
                 Value::Object(o) => o,
                 _ => Map::new(),
@@ -1648,10 +1688,12 @@ impl Broker {
         .await
     }
 
-    /// The folder files are saved into: the one folder the program
-    /// connection the setting `save_to` names may change, never one that
-    /// holds, or is in, a path no program may reach.
-    async fn save_folder(&self, p: &Perform) -> Result<(String, PathBuf), String> {
+    /// Where an action's files go, found before its request is sent so
+    /// nothing is paid for and lost: the one folder the program connection
+    /// `save_to` names may change, never one that holds, or is in, a path
+    /// no program may reach; or a signed-in connection that takes files,
+    /// such as a Drive folder (RFC 0019 step 2).
+    async fn save_place(&self, p: &Perform) -> Result<(String, SaveTo), String> {
         let name = p
             .settings
             .get("save_to")
@@ -1666,10 +1708,13 @@ impl Broker {
             runtime::mcp::program(&**conn, &p.project_id, name)
                 .await
                 .map_err(|e| e.to_string())?
-        }
-        .ok_or_else(|| {
-            format!("save_to names {name}, which is not a folder connection of this project")
-        })?;
+        };
+        let Some(program) = program else {
+            self.signed_in(&p.project_id, name, |m| m.connector.saves.is_some())
+                .await
+                .map_err(|why| why.unwrap_or_else(|| not_a_place(name)))?;
+            return Ok((name.to_string(), SaveTo::Connection));
+        };
         let [folder] = program.change.as_slice() else {
             return Err(format!(
                 "{name} may change {} folders: files are saved into a connection that may change exactly one",
@@ -1686,9 +1731,134 @@ impl Broker {
                 ));
             }
         }
-        Ok((name.to_string(), folder))
+        Ok((name.to_string(), SaveTo::Folder(folder)))
     }
 
+    /// The connection `name`, if its connector's manifest is `fit` and
+    /// it is signed in: its connector's entry, the connection, and where
+    /// its key is kept. `Err(None)` when it is not such a connection.
+    async fn signed_in(
+        &self,
+        project_id: &str,
+        name: &str,
+        fit: impl Fn(&agent_armory::Manifest) -> bool,
+    ) -> Result<
+        (
+            &'static agent_armory::catalog::Entry,
+            connectors::Connection,
+            connectors::Connector,
+            String,
+        ),
+        Option<String>,
+    > {
+        let (k, c) = {
+            let conn = self.pool.get().await.map_err(|e| Some(e.to_string()))?;
+            connectors::connection(&**conn, project_id, name)
+                .await
+                .map_err(|_| None)?
+        };
+        let e = agent_armory::catalog::find(c.name)
+            .filter(|e| fit(&e.manifest))
+            .ok_or(None)?;
+        let secret = connectors::stored_secret_name(project_id, k.keys(), c.name, c.secrets[0]);
+        match self.coffer.store().read(&secret).await {
+            Ok(_) => Ok((e, k, c, secret)),
+            Err(agent_coffer::Error::NotFound(_)) => Err(Some(format!(
+                "{name} is not signed in: a person signs it in first"
+            ))),
+            Err(e) => Err(Some(e.to_string())),
+        }
+    }
+
+    /// A signed-in connection's settings, its kept key and the key to
+    /// send: an OAuth 2 connection's access token, refreshed when it is
+    /// about to run out.
+    async fn access(
+        &self,
+        project_id: &str,
+        name: &str,
+        found: &(
+            &'static agent_armory::catalog::Entry,
+            connectors::Connection,
+            connectors::Connector,
+            String,
+        ),
+    ) -> Result<(Map<String, Value>, Secret, Secret), String> {
+        let (e, k, c, secret) = found;
+        let settings = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            connectors::settings_of(&**conn, project_id, name, c)
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        let kept = self
+            .coffer
+            .store()
+            .read(secret)
+            .await
+            .map_err(|e| e.to_string())?;
+        let key = match self.oauth_of(&e.provider) {
+            Some(o) => {
+                let tokens: agent_armory::oauth::Tokens = serde_json::from_str(kept.expose())
+                    .map_err(|_| format!("{name}'s sign-in is unreadable: sign in again"))?;
+                let tokens = self
+                    .fresh(project_id, k.keys(), secret, tokens, e, &o)
+                    .await?;
+                Secret::new(tokens.access_token)
+            }
+            None => Secret::new(kept.expose().to_string()),
+        };
+        Ok((settings, kept, key))
+    }
+
+    /// Saves `files` into the connection `save_to`, each under a new name
+    /// beginning with the connection that made it:
+    /// `fal-2026-11-06-201455-1.png`. Answers each one's name, size, type
+    /// and what the service answered of it, such as its address.
+    async fn save_into(
+        &self,
+        project_id: &str,
+        save_to: &str,
+        made_by: &str,
+        files: &[agent_armory::engine::File],
+    ) -> Result<Vec<Value>, String> {
+        let found = self
+            .signed_in(project_id, save_to, |m| m.connector.saves.is_some())
+            .await
+            .map_err(|why| why.unwrap_or_else(|| not_a_place(save_to)))?;
+        let (settings, kept, key) = self.access(project_id, save_to, &found).await?;
+        let e = found.0;
+        let m = self.manifest_of(e);
+        let stamp = chrono::Utc::now().format("%Y-%m-%d-%H%M%S");
+        let mut saved = Vec::new();
+        for (n, f) in files.iter().enumerate() {
+            let name = format!("{made_by}-{stamp}-{}.{}", n + 1, extension(&f.content_type));
+            let answer = self
+                .armory
+                .save(&m, &e.provider, &settings, key.expose(), &name, f)
+                .await
+                .map_err(|why| format!("saving {name} in {save_to}: {why}"));
+            let answer = scrub(scrub(answer, &kept), &key)?;
+            let mut one = json!({
+                "path": name,
+                "bytes": f.bytes.len(),
+                "type": f.content_type,
+                "saved_to": save_to,
+            });
+            if let (Some(one), Value::Object(said)) = (one.as_object_mut(), answer) {
+                for (k, v) in said {
+                    if k != "name" {
+                        one.insert(k, v);
+                    }
+                }
+            }
+            saved.push(one);
+        }
+        Ok(saved)
+    }
+
+    /// Redeems the grant for the connection's key, runs `act` with it, and
+    /// takes any trace of the key out of what comes back.
     async fn with_key<F, Fut>(
         &self,
         p: &Perform,
@@ -1879,6 +2049,7 @@ impl Broker {
             .route("/v1/sign-in/start", post(sign_in_start))
             .route("/v1/sign-in/finish", post(sign_in_finish))
             .route("/v1/make", post(make))
+            .route("/v1/changes", post(changes))
             .route("/v1/mcp/sign-in", post(mcp_sign_in_start))
             .route("/v1/mcp/tools", post(mcp_tools))
             .route("/v1/mcp/forget", post(mcp_forget))
@@ -1995,6 +2166,10 @@ async fn make(State(b): Shared, Json(m): Json<Make>) -> Json<Result<Map<String, 
     Json(b.make(&m).await)
 }
 
+async fn changes(State(b): Shared, Json(c): Json<ChangesSince>) -> Json<Result<Value, String>> {
+    Json(b.changes(&c).await)
+}
+
 async fn mcp_sign_in_start(
     State(b): Shared,
     Json(s): Json<McpSignInStart>,
@@ -2089,6 +2264,21 @@ async fn check_connector(
         b.check(&project, &connector, &req.secret, &req.settings)
             .await,
     )
+}
+
+/// Why `save_to` names no place files can be saved.
+fn not_a_place(name: &str) -> String {
+    format!(
+        "save_to names {name}, which is not a folder connection of this project or one that takes files"
+    )
+}
+
+/// Where an action's files are saved.
+enum SaveTo {
+    /// A folder on this machine.
+    Folder(PathBuf),
+    /// A signed-in connection that takes files.
+    Connection,
 }
 
 /// Saves `files` into `folder`, in a folder named for the connection, each
