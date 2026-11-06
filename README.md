@@ -7,6 +7,7 @@ Open-source infrastructure for building agent systems: the parts every applicati
 | [`shift/`](shift/) | agent-shift | Durable shifts for AI agents: events turned into agent runs, on your Postgres. |
 | [`post/`](post/) | agent-post | A durable mailbox for AI agents: addresses, inboxes, and messages that are never lost. |
 | [`coffer/`](coffer/) | agent-coffer | Credentials for AI agents that never hold them: every use a short grant, redeemed outside the agent. |
+| [`fs/`](fs/) | agent-fs | Files for agents: one set of MCP file tools over any place files are kept, a folder first; the program `fella-fs`. |
 | [`guard/`](guard/) | agent-guard | Deterministic guardrails for agents' tool calls: rules as data, checked against the run's own history. |
 | [`herald/`](herald/) | agent-herald | Notices from agent systems to the people they work for, told once and never lost. |
 | [`lore/`](lore/) | agent-lore | Memory for agents: short records kept between runs, labelled by the trusted side, recalled by search. |
@@ -25,6 +26,7 @@ One Cargo workspace for every product. Name the product's crate:
 
 ```sh
 cargo build -p fella
+cargo test -p agent-fs
 cargo test -p agent-guard
 ```
 
