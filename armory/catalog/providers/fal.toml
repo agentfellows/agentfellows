@@ -1,0 +1,7 @@
+# fal.ai: a key, sent as `Authorization: Key <key>`.
+[provider]
+name = "fal"
+title = "fal.ai"
+kind = "api_key"
+header = "Authorization"
+prefix = "Key "

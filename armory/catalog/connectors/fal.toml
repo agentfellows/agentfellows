@@ -1,0 +1,71 @@
+# fal.ai: images made from a prompt by a model a person chooses. Asked with
+# sync_mode, so the pictures come inline and fal keeps no history of them;
+# they are saved into the folder the connection's save_to names (RFC 0019).
+# Video, which fal answers from a queue minutes later, is not here yet.
+
+[connector]
+name = "fal"
+title = "fal.ai"
+category = "media"
+provider = "fal"
+secrets = ["fal_api_key"]
+hosts = ["fal.run"]
+base = "https://fal.run"
+# Each image is paid for; these keep a loop cheap.
+limits = { per_minute = 10, per_day = 200 }
+
+[connector.errors]
+message = "/detail"
+
+[[setting]]
+name = "save_to"
+description = "The folder connection images are saved into, such as a folder on this machine that may be changed."
+guards = true
+
+[[setting]]
+name = "image_model"
+description = "The model that makes images, as fal names it: owner/app/endpoint, such as fal-ai/flux/schnell (fast) or fal-ai/flux/dev."
+default = "fal-ai/flux/schnell"
+parts = ["owner", "app", "endpoint"]
+# It chooses which of fal's models is paid for, so only a person sets it.
+guards = true
+
+[[action]]
+name = "image"
+about = "Make an image"
+description = "Makes images from a prompt with the connection's model and saves them as files. Answers each file's `path` in the folder it was saved to, its size and type, and each image's `width` and `height`, and the `seed`, which makes the same image again with the same prompt."
+level = "write"
+input = { type = "object", properties = { prompt = { type = "string", maxLength = 4000, description = "What the image shows." }, image_size = { type = "string", enum = ["square_hd", "square", "portrait_4_3", "portrait_16_9", "landscape_4_3", "landscape_16_9"], description = "Its shape; landscape_4_3 when not given." }, num_images = { type = "integer", minimum = 1, maximum = 4, description = "How many, 1 to 4; 1 when not given." }, seed = { type = "integer", description = "A seed, to make an image again." } }, required = ["prompt"], additionalProperties = false }
+request = { method = "POST", path = "/{{setting.image_model.owner}}/{{setting.image_model.app}}/{{setting.image_model.endpoint}}", json = { prompt = "{{input.prompt}}", image_size = "{{input.image_size}}", num_images = "{{input.num_images}}", seed = "{{input.seed}}", sync_mode = true } }
+timeout_secs = 180
+file = { from = "data_uri", at = "/images", field = "url", max_bytes = 50331648 }
+answer = { keep = ["/images", "/seed"] }
+
+# Recordings: what the engine must send, and what each action answers.
+
+[[test]]
+action = "image"
+settings = { save_to = "media" }
+input = { prompt = "A lighthouse at dawn", image_size = "square" }
+[[test.exchange]]
+method = "POST"
+url = "https://fal.run/fal-ai/flux/schnell"
+json = { prompt = "A lighthouse at dawn", image_size = "square", sync_mode = true }
+status = 200
+answer = { images = [{ url = "data:image/png;base64,iVBORw0KGgo=", width = 1024, height = 1024, content_type = "image/png" }], seed = 42, has_nsfw_concepts = [false], prompt = "A lighthouse at dawn" }
+[test.expect]
+images = [{ width = 1024, height = 1024, content_type = "image/png" }]
+seed = 42
+files = [{ type = "image/png", bytes = 8 }]
+
+[[test]]
+action = "image"
+settings = { image_model = "fal-ai/flux/dev" }
+input = { prompt = "A lighthouse" }
+[[test.exchange]]
+method = "POST"
+url = "https://fal.run/fal-ai/flux/dev"
+status = 401
+answer = { detail = "Invalid API key" }
+[test.expect]
+error = "fal: 401: Invalid API key"

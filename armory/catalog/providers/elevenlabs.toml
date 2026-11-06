@@ -1,0 +1,6 @@
+# ElevenLabs: an API key, sent in its own header.
+[provider]
+name = "elevenlabs"
+title = "ElevenLabs"
+kind = "api_key"
+header = "xi-api-key"

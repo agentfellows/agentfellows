@@ -1,0 +1,101 @@
+# ElevenLabs: speech in a voice, from text. What it speaks is audio, saved
+# into the folder the connection's save_to names (RFC 0019), never given to
+# a model.
+
+[connector]
+name = "elevenlabs"
+title = "ElevenLabs"
+category = "media"
+provider = "elevenlabs"
+secrets = ["elevenlabs_api_key"]
+hosts = ["api.elevenlabs.io"]
+base = "https://api.elevenlabs.io"
+# Each speech spends the account's characters; these keep a loop cheap.
+limits = { per_minute = 10, per_day = 200 }
+
+[connector.errors]
+message = "/detail/message"
+
+[[setting]]
+name = "save_to"
+description = "The folder connection speech is saved into, such as a folder on this machine that may be changed."
+guards = true
+
+[[action]]
+name = "voices"
+about = "List voices"
+description = "Lists the account's voices, and searches them by name. Answers each voice's `voice_id`, `name`, `category`, `description` and `labels`, such as accent and gender. Speak with a voice by its `voice_id`."
+level = "read"
+input = { type = "object", properties = { search = { type = "string", description = "Words in the voice's name or description." } }, additionalProperties = false }
+request = { method = "GET", path = "/v2/voices", query = { search = "{{input.search}}", page_size = "50" } }
+answer = { items = "/voices", as = "voices", keep = ["/voice_id", "/name", "/category", "/description", "/labels"] }
+
+[[action]]
+name = "speak"
+about = "Speak text in a voice"
+description = "Speaks text in a voice and saves the speech as an MP3 file. Answers the file's `path` in the folder it was saved to, its size and type. It spends the account's characters, one per character of text."
+level = "write"
+input = { type = "object", properties = { voice_id = { type = "string", description = "The voice, as voices answered it." }, text = { type = "string", maxLength = 5000, description = "What to say, up to 5000 characters." }, model_id = { type = "string", description = "The model; eleven_multilingual_v2 when not given." } }, required = ["voice_id", "text"], additionalProperties = false }
+request = { method = "POST", path = "/v1/text-to-speech/{{input.voice_id}}", query = { output_format = "mp3_44100_128" }, json = { text = "{{input.text}}", model_id = "{{input.model_id | default(eleven_multilingual_v2)}}" } }
+timeout_secs = 120
+file = { from = "body", type = "audio/mpeg", max_bytes = 20971520 }
+
+[[action]]
+name = "usage"
+about = "Read the account's usage"
+description = "Reads how many characters the account has used this period, its limit and when it resets (`next_character_count_reset_unix`, seconds since 1970)."
+level = "read"
+input = { type = "object", properties = {}, additionalProperties = false }
+request = { method = "GET", path = "/v1/user/subscription" }
+answer = { keep = ["/tier", "/character_count", "/character_limit", "/next_character_count_reset_unix"] }
+
+# Recordings: what the engine must send, and what each action answers.
+
+[[test]]
+action = "voices"
+input = { search = "Rachel" }
+[[test.exchange]]
+method = "GET"
+url = "https://api.elevenlabs.io/v2/voices?page_size=50&search=Rachel"
+status = 200
+answer = { voices = [{ voice_id = "21m00Tcm4TlvDq8ikWAM", name = "Rachel", category = "premade", description = "Calm", labels = { accent = "american" }, preview_url = "https://example.com/p.mp3" }], has_more = false }
+[test.expect]
+voices = [{ voice_id = "21m00Tcm4TlvDq8ikWAM", name = "Rachel", category = "premade", description = "Calm", labels = { accent = "american" } }]
+
+[[test]]
+action = "speak"
+settings = { save_to = "media" }
+input = { voice_id = "21m00Tcm4TlvDq8ikWAM", text = "Hello." }
+[[test.exchange]]
+method = "POST"
+url = "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM?output_format=mp3_44100_128"
+json = { text = "Hello.", model_id = "eleven_multilingual_v2" }
+status = 200
+answer_base64 = "SUQz"
+[test.expect]
+files = [{ type = "audio/mpeg", bytes = 3 }]
+
+[[test]]
+action = "speak"
+input = { voice_id = "nobody", text = "Hello." }
+[[test.exchange]]
+method = "POST"
+url = "https://api.elevenlabs.io/v1/text-to-speech/nobody?output_format=mp3_44100_128"
+status = 404
+answer = { detail = { status = "voice_not_found", message = "A voice with the voice_id nobody was not found." } }
+[test.expect]
+error = "elevenlabs: 404: A voice with the voice_id nobody was not found."
+
+[[test]]
+action = "usage"
+input = {}
+[[test.exchange]]
+method = "GET"
+url = "https://api.elevenlabs.io/v1/user/subscription"
+status = 200
+answer = { tier = "starter", character_count = 1200, character_limit = 30000, next_character_count_reset_unix = 1765000000, can_extend_character_limit = false }
+[test.expect]
+tier = "starter"
+character_count = 1200
+character_limit = 30000
+next_character_count_reset_unix = 1765000000
