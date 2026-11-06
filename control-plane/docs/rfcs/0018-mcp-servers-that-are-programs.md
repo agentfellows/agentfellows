@@ -1,6 +1,6 @@
 # RFC 0018: MCP servers that are programs
 
-**Status:** Accepted, 2026-11-06, being built.
+**Status:** Accepted, 2026-11-06, built.
 
 ## Summary
 
@@ -39,5 +39,5 @@ The program's tools are listed and proposed as a remote server's are (RFC 0013):
 ## Exit criteria
 
 1. **The transport and the sandbox.** `agent_armory::program` starts a program under its profile, initializes it, lists its tools and calls one. Exit: a test program reads a folder it was given and not the one beside it, nor a file named never to be reached inside a given folder; writes only where it may; cannot reach a Unix socket or a port on this machine, with the network off or on; has only the environment given; and the published files server runs through `npx` (a test run by hand). Built.
-2. **The broker runs a run's copy.** Exit: a run's call to a kept tool of a program is answered; its copy stops when the run ends.
-3. **The server keeps programs.** A program is a connection of its project with its command, folders, network and environment, changes waiting, audit events for adding, changing and removing it. Exit: a command without an exact version is refused; a changed command waits for a person.
+2. **The broker runs a run's copy.** Exit: a run's call to a kept tool of a program is answered; its copy stops when the run ends. Built: `Broker::perform_program` redeems the run's grant for the program's own key, `mcp_program`, a random value the program never sees, so a call needs a live grant even with no environment, and for each of its environment's keys; it starts the run's copy at its first call, in `FELLA_PROGRAMS_DIR` (default `~/.local/share/fella/programs`), the same copy answering every call after; every value is scrubbed from each answer. A sweep every 15 seconds stops each copy whose run holds no live grant, so Stop and a run's end both stop it. `~/.fella`, `~/.config/fella`, the socket's folder, the secrets file and the paths in `FELLA_PROGRAMS_NEVER` are never reached.
+3. **The server keeps programs.** A program is a connection of its project with its command, folders, network and environment, audit events for adding and removing it. Exit: a command without an exact version is refused. Built: `POST /v1/mcp-programs`, a passkey's person's, schema version 28's `mcp_programs`, `mcp.program_added` with the command, folders, network and the environment's names; `GET /v1/mcp-servers` shows each program; removing it stops its copies and forgets its keys. Changing a program in place is later: it is removed and added again, its tools proposed off again.
