@@ -1514,6 +1514,9 @@ impl Broker {
                 .name
                 .split_once('.')
                 .map_or(action.name, |(_, verb)| verb);
+            if e.manifest.action(verb).is_some_and(|a| a.file.is_some()) {
+                return self.perform_saving(p, &keys, &connector, e, verb).await;
+            }
             if let Some(o) = self.oauth_of(&e.provider) {
                 return self
                     .perform_signed_in(p, &keys, &connector, e, &o, verb)
@@ -1608,6 +1611,84 @@ impl Broker {
 
     /// Redeems the grant for the connection's key, runs `act` with it, and
     /// takes any trace of the key out of what comes back.
+    /// An action that answers files (RFC 0019): the folder they go to is
+    /// found first, so nothing is paid for and lost, then the files are
+    /// saved there and the agent told where.
+    async fn perform_saving(
+        &self,
+        p: &Perform,
+        keys: &str,
+        connector: &connectors::Connector,
+        e: &agent_armory::catalog::Entry,
+        verb: &str,
+    ) -> Result<Value, String> {
+        let (save_to, folder) = self.save_folder(p).await?;
+        let connection = p.tool.split_once('.').map_or(p.tool.as_str(), |(c, _)| c);
+        let m = self.manifest_of(e);
+        let (m, engine) = (&m, &self.armory);
+        self.with_key(p, keys, connector, |key| async move {
+            let done = engine
+                .perform_with_files(
+                    m,
+                    &e.provider,
+                    verb,
+                    &p.arguments,
+                    &p.settings,
+                    key.expose(),
+                )
+                .await?;
+            let saved = save_files(&folder, &save_to, connection, &done.files).await?;
+            let mut answer = match done.answer {
+                Value::Object(o) => o,
+                _ => Map::new(),
+            };
+            answer.insert("files".into(), Value::Array(saved));
+            Ok(Value::Object(answer))
+        })
+        .await
+    }
+
+    /// The folder files are saved into: the one folder the program
+    /// connection the setting `save_to` names may change, never one that
+    /// holds, or is in, a path no program may reach.
+    async fn save_folder(&self, p: &Perform) -> Result<(String, PathBuf), String> {
+        let name = p
+            .settings
+            .get("save_to")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .ok_or(
+                "this connection saves files and has no folder to save them in: a person sets its save_to",
+            )?;
+        let program = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            runtime::mcp::program(&**conn, &p.project_id, name)
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        .ok_or_else(|| {
+            format!("save_to names {name}, which is not a folder connection of this project")
+        })?;
+        let [folder] = program.change.as_slice() else {
+            return Err(format!(
+                "{name} may change {} folders: files are saved into a connection that may change exactly one",
+                program.change.len()
+            ));
+        };
+        let folder = std::fs::canonicalize(folder)
+            .map_err(|_| format!("{name}'s folder {folder} is not there"))?;
+        for never in &self.places.never {
+            let never = std::fs::canonicalize(never).unwrap_or_else(|_| never.clone());
+            if folder.starts_with(&never) || never.starts_with(&folder) {
+                return Err(format!(
+                    "{name}'s folder reaches a place no program may: files are not saved there"
+                ));
+            }
+        }
+        Ok((name.to_string(), folder))
+    }
+
     async fn with_key<F, Fut>(
         &self,
         p: &Perform,
@@ -2010,6 +2091,58 @@ async fn check_connector(
     )
 }
 
+/// Saves `files` into `folder`, in a folder named for the connection, each
+/// under a new name, never replacing one: `fal/2026-11-06-201455-1.png`.
+/// Answers each one's path, size and type.
+async fn save_files(
+    folder: &Path,
+    save_to: &str,
+    connection: &str,
+    files: &[agent_armory::engine::File],
+) -> Result<Vec<Value>, String> {
+    use agent_fs::{Backend, Error, Local, Rel};
+    let place = Local::new(folder)?;
+    let dir = Rel::parse(connection)?;
+    place.make_folder(&dir).await.map_err(|e| e.to_string())?;
+    let stamp = chrono::Utc::now().format("%Y-%m-%d-%H%M%S");
+    let mut saved = Vec::new();
+    // Numbered on from the last file, past any a call in the same second
+    // saved: a file paid for is never lost to a name taken.
+    let mut n = 0;
+    for f in files {
+        let path = loop {
+            n += 1;
+            let path = dir.child(&format!("{stamp}-{n}.{}", extension(&f.content_type)))?;
+            match place.write(&path, &f.bytes, false).await {
+                Ok(()) => break path,
+                Err(Error::Exists(_)) if n < 1000 => continue,
+                Err(e) => return Err(format!("saving {path} in {save_to}: {e}")),
+            }
+        };
+        saved.push(json!({
+            "path": path.to_string(),
+            "bytes": f.bytes.len(),
+            "type": f.content_type,
+            "saved_to": save_to,
+        }));
+    }
+    Ok(saved)
+}
+
+/// A file's extension from its type: `mp3` for `audio/mpeg`.
+fn extension(content_type: &str) -> &str {
+    match content_type {
+        "audio/mpeg" => "mp3",
+        "image/jpeg" => "jpg",
+        "image/svg+xml" => "svg",
+        t => t
+            .split_once('/')
+            .map(|(_, sub)| sub)
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or("bin"),
+    }
+}
+
 async fn perform(State(b): Shared, Json(p): Json<Perform>) -> Json<Result<Value, String>> {
     Json(b.perform(&p).await)
 }
@@ -2106,5 +2239,46 @@ mod tests {
                 .contains("auto, deepseek, anthropic or brave")
         );
         assert_eq!(engine_of("anthropic_api_key"), Some(web::Engine::Anthropic));
+    }
+
+    #[tokio::test]
+    async fn files_are_saved_in_the_folder_under_new_names() {
+        let folder = std::env::temp_dir().join(format!("saved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |t: &str, b: &[u8]| agent_armory::engine::File {
+            content_type: t.into(),
+            bytes: b.to_vec(),
+        };
+        let files = [file("image/png", b"one"), file("image/png", b"two!")];
+        let saved = save_files(&folder, "media", "fal", &files).await.unwrap();
+        assert_eq!(saved.len(), 2);
+        for (s, f) in saved.iter().zip(&files) {
+            let path = s["path"].as_str().unwrap();
+            assert!(path.starts_with("fal/") && path.ends_with(".png"), "{s}");
+            assert_eq!(s["bytes"], f.bytes.len());
+            assert_eq!(s["saved_to"], "media");
+            assert_eq!(std::fs::read(folder.join(path)).unwrap(), f.bytes);
+        }
+        let again = save_files(&folder, "media", "fal", &files).await.unwrap();
+        assert!(
+            again.iter().all(|a| !saved.contains(a)),
+            "new names, nothing replaced"
+        );
+        assert!(
+            save_files(&folder, "media", "../out", &files)
+                .await
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_files_type_gives_its_extension() {
+        assert_eq!(extension("audio/mpeg"), "mp3");
+        assert_eq!(extension("image/jpeg"), "jpg");
+        assert_eq!(extension("image/png"), "png");
+        assert_eq!(extension("image/x.weird+thing"), "bin");
+        assert_eq!(extension("nonsense"), "bin");
     }
 }

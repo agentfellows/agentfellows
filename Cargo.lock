@@ -176,6 +176,7 @@ version = "0.0.0"
 dependencies = [
  "agent-armory",
  "agent-coffer",
+ "agent-fs",
  "agent-herald",
  "agent-lore",
  "agent-shift",
