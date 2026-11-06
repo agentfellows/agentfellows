@@ -118,35 +118,23 @@ pub struct Limits {
     pub per_day: i64,
 }
 
-/// Every built-in connector.
+/// Every built-in connector: each of agent-armory's catalogue, in its
+/// order (the web, Bluesky, GitHub, Google Drive, ElevenLabs, fal.ai...),
+/// so a connector added there is one here, and the model providers.
 pub fn all() -> Vec<Connector> {
-    vec![web(), bluesky(), github(), google_drive(), models()]
-}
-
-/// GitHub: a repository's issues, read with their comments, and the
-/// comments and states an application writes. Built for an application
-/// keeping a repository's issues in step with its own records, through
-/// application calls; an agent may be given the actions too.
-fn github() -> Connector {
-    from_catalog("github")
-}
-
-/// Google Drive: documents an agent makes and works in, signed in to with
-/// OAuth 2 and reaching only files this app created (RFC 0013 step 3).
-fn google_drive() -> Connector {
-    from_catalog("google_drive")
+    let mut all: Vec<Connector> = agent_armory::catalog::all()
+        .iter()
+        .map(|e| from_catalog(e.manifest.connector.name.as_str()))
+        .collect();
+    all.push(models());
+    all
 }
 
 /// The web: searching it through a model provider's own search or Brave's,
 /// and reading a public page. Native: the broker's own code runs it.
+#[cfg(test)]
 fn web() -> Connector {
     from_catalog("web")
-}
-
-/// Bluesky: searching public posts, and posting from the project's account,
-/// always after a person approves. Native: the broker's own code runs it.
-fn bluesky() -> Connector {
-    from_catalog("bluesky")
 }
 
 #[cfg(test)]

@@ -4795,7 +4795,15 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .collect();
     assert_eq!(
         names,
-        ["web", "bluesky", "github", "google_drive", "models"],
+        [
+            "web",
+            "bluesky",
+            "github",
+            "google_drive",
+            "elevenlabs",
+            "fal",
+            "models"
+        ],
         "{listed}"
     );
     assert_eq!(
@@ -4886,7 +4894,16 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .json::<Value>()
         .await
         .unwrap();
-    let (company, founder) = (&listed["connections"][1], &listed["connections"][5]);
+    let named = |n: &str| {
+        listed["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == n)
+            .unwrap()
+            .clone()
+    };
+    let (company, founder) = (named("bluesky"), named("founder_bluesky"));
     assert_eq!(
         company["secrets"],
         json!([{ "name": "bluesky_app_password", "set": false }])
