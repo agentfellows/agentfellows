@@ -7,7 +7,7 @@ An agent that may act on GitHub, Linear or Notion should never hold their keys, 
 | Part | What it is |
 |---|---|
 | A **provider** | how a service is signed in to: a bearer token, a key in a header or the query, or OAuth 2 with PKCE, whose tokens the program linking this keeps and refreshes |
-| A **connector** | its hosts, its settings, and each action: words for people and for the model, a level (read, write, destructive), the input's schema, the request, paging and the answer kept; the settings an action `needs`, and its `check`s, guardrails passed before its request; and what it makes `after_sign_in`, such as a folder |
+| A **connector** | its hosts, its settings, and each action: words for people and for the model, a level (read, write, destructive), the input's schema, the request, paging and the answer kept; the settings an action `needs`, and its `check`s, guardrails passed before its request; and what it makes `after_sign_in`, such as a folder; how a file another connection made is saved into it (`saves`, RFC 0019 step 2), and how what changed at the service since a token is listed (`changes`, RFC 0020) |
 | The **engine** | fills the request from the input and settings, sends it, follows the cursor, cuts the answer |
 | **Recordings** | each manifest's tests: the request the engine must make and the answer to give it, run with no network |
 | The **catalogue** | the built-in providers and connectors in [`catalog/`](catalog/), compiled in |

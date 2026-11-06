@@ -31,6 +31,27 @@ setting = "folder"
 returned = "picked_file_ids"
 query = { trigger_onepick = "true", allow_folder_selection = "true", mimetypes = "application/vnd.google-apps.folder" }
 
+# A file another connection made, such as speech or an image, saved into
+# the folder (RFC 0019 step 2): Drive's upload, the metadata and the bytes
+# in one request.
+[connector.saves]
+request = { method = "POST", path = "/upload/drive/v3/files", query = { uploadType = "multipart", fields = "id,name,webViewLink" }, json = { name = "{{input.name}}", mimeType = "{{input.type}}", parents = ["{{setting.folder}}"] } }
+keep = ["/id", "/name", "/webViewLink"]
+needs = ["folder"]
+
+# What changed in the Drive since a token, for keeping a copy of the
+# folder's files up to date (RFC 0020): one call, empty when nothing did.
+# drive.file lists only files this app may reach.
+[connector.changes]
+start = { method = "GET", path = "/drive/v3/changes/startPageToken" }
+start_token = "/startPageToken"
+list = { method = "GET", path = "/drive/v3/changes", query = { pageToken = "{{input.token}}", pageSize = "100", spaces = "drive", fields = "nextPageToken,newStartPageToken,changes(fileId,removed,file(name,mimeType,parents,modifiedTime,trashed,lastModifyingUser(me)))" } }
+items = "/changes"
+next = "/nextPageToken"
+done = "/newStartPageToken"
+keep = { id = "/fileId", removed = "/removed", name = "/file/name", type = "/file/mimeType", parents = "/file/parents", changed = "/file/modifiedTime", trashed = "/file/trashed", by_me = "/file/lastModifyingUser/me" }
+max_pages = 20
+
 [[setting]]
 name = "folder"
 description = "The id of the Drive folder its documents are kept in: made at sign-in, or one a person chose."

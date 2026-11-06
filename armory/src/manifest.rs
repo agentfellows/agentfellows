@@ -152,6 +152,55 @@ pub struct Header {
     /// `after_sign_in` makes.
     #[serde(default)]
     pub pick: Option<Pick>,
+    /// How a file another connection made is saved into this one (RFC
+    /// 0019 step 2), such as an upload into a Drive folder.
+    #[serde(default)]
+    pub saves: Option<Saves>,
+    /// How what changed at the service since a token is listed (RFC
+    /// 0020), so a copy of its files is brought up to date without
+    /// reading them all.
+    #[serde(default)]
+    pub changes: Option<Changes>,
+}
+
+/// Saving a file into the connection: one request whose body is the
+/// request's JSON, the file's metadata, followed by the file's bytes, as
+/// `multipart/related` (Google's uploads). `{{input.name}}` and
+/// `{{input.type}}` are the file's name and type.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Saves {
+    pub request: Request,
+    /// The settings it needs set, or nothing is sent: a folder left unset
+    /// must not mean the top of the account.
+    pub needs: Vec<String>,
+    /// What the saved file is answered with, as JSON pointers into the
+    /// service's answer, each kept under its last segment: its id, its
+    /// address.
+    #[serde(default)]
+    pub keep: Vec<String>,
+}
+
+/// Listing what changed since a token. `start` answers the token to begin
+/// from; `list` is asked with `{{input.token}}` and answers the changes,
+/// then either the next page's token or the token to keep for next time.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Changes {
+    pub start: Request,
+    /// A JSON pointer to the token in `start`'s answer.
+    pub start_token: String,
+    pub list: Request,
+    /// A JSON pointer to the list of changes in each page.
+    pub items: String,
+    /// A JSON pointer to the next page's token, when there is one.
+    pub next: String,
+    /// A JSON pointer to the token to keep, on the last page.
+    pub done: String,
+    /// What is kept of each change: a name and a JSON pointer in it.
+    pub keep: BTreeMap<String, String>,
+    /// The most pages read in one listing: more means starting again.
+    pub max_pages: u32,
 }
 
 /// How a sign-in chooses a place (RFC 0016 in the control plane): the
@@ -566,6 +615,64 @@ impl Manifest {
             let at = |what: &str| format!("after sign-in: {what}");
             self.check_request(&after.request, &scope, &at, &mut problems);
             check_pointer(&after.from, "after sign-in's value", &mut problems);
+        }
+        if let Some(saves) = &c.saves {
+            let file: BTreeSet<String> = ["name", "type"].map(String::from).into();
+            let scope = Scope {
+                input: &file,
+                manifest: self,
+                page: false,
+                answer: false,
+            };
+            let at = |what: &str| format!("saving a file: {what}");
+            self.check_request(&saves.request, &scope, &at, &mut problems);
+            if saves.request.method == Method::Get || saves.request.json.is_none() {
+                problems.push(at("it sends the file's metadata as JSON, not with GET"));
+            }
+            for p in &saves.keep {
+                check_pointer(p, "a kept field of a saved file", &mut problems);
+            }
+            for n in &saves.needs {
+                if self.setting(n).is_none() {
+                    problems.push(at(&format!("it needs {n}, which is not a setting")));
+                }
+            }
+        }
+        if let Some(ch) = &c.changes {
+            let none = BTreeSet::new();
+            let token: BTreeSet<String> = ["token".to_string()].into();
+            let (start, list) = (
+                Scope {
+                    input: &none,
+                    manifest: self,
+                    page: false,
+                    answer: false,
+                },
+                Scope {
+                    input: &token,
+                    manifest: self,
+                    page: false,
+                    answer: false,
+                },
+            );
+            let at = |what: &str| format!("listing changes: {what}");
+            self.check_request(&ch.start, &start, &at, &mut problems);
+            self.check_request(&ch.list, &list, &at, &mut problems);
+            if ch.start.method != Method::Get || ch.list.method != Method::Get {
+                problems.push(at("it only reads: GET"));
+            }
+            for p in [&ch.start_token, &ch.items, &ch.next, &ch.done] {
+                check_pointer(p, "a pointer of listing changes", &mut problems);
+            }
+            for (name, p) in &ch.keep {
+                if !valid_name(name) {
+                    problems.push(at(&format!("{name:?} is not a name to keep a field under")));
+                }
+                check_pointer(p, "a kept field of a change", &mut problems);
+            }
+            if !(1..=100).contains(&ch.max_pages) {
+                problems.push(at("it reads 1 to 100 pages"));
+            }
         }
         if let Some(pick) = &c.pick {
             if !oauth {
