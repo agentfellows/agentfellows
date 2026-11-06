@@ -1,0 +1,64 @@
+"""A small MCP server over standard input and output, for the program
+tests: each tool tries one thing and says what happened."""
+
+import json
+import os
+import socket
+import sys
+
+TOOLS = [
+    {"name": "read_file", "annotations": {"readOnlyHint": True},
+     "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}},
+    {"name": "write_file", "annotations": {"destructiveHint": False},
+     "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}},
+    {"name": "connect", "description": "Connects to a Unix socket or a TCP port."},
+    {"name": "environment", "annotations": {"readOnlyHint": True}},
+]
+
+
+def run(name, args):
+    if name == "read_file":
+        with open(args["path"]) as f:
+            return f.read()
+    if name == "write_file":
+        with open(args["path"], "w") as f:
+            f.write("written")
+        return "written"
+    if name == "connect":
+        if "socket" in args:
+            s = socket.socket(socket.AF_UNIX)
+            s.connect(args["socket"])
+        else:
+            s = socket.create_connection(("127.0.0.1", args["port"]), timeout=3)
+        s.close()
+        return "connected"
+    if name == "environment":
+        return json.dumps(sorted(os.environ))
+    raise ValueError("no such tool")
+
+
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    method = m["method"]
+    if method == "initialize":
+        result = {"protocolVersion": m["params"]["protocolVersion"],
+                  "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "test", "version": "1"}}
+        # A notification before the answer, which the client skips.
+        print(json.dumps({"jsonrpc": "2.0", "method": "notifications/message",
+                          "params": {"level": "info", "data": "hello"}}), flush=True)
+    elif method == "tools/list":
+        result = {"tools": TOOLS}
+    elif method == "tools/call":
+        try:
+            text = run(m["params"]["name"], m["params"].get("arguments") or {})
+            result = {"content": [{"type": "text", "text": text}]}
+        except Exception as e:
+            result = {"content": [{"type": "text", "text": str(e)}], "isError": True}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"],
+                          "error": {"code": -32601, "message": "no"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)

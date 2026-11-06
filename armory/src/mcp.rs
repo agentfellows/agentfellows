@@ -280,20 +280,7 @@ impl Mcp {
                 json!({ "name": name, "arguments": arguments }),
             )
             .await?;
-        let text: Vec<&str> = result["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|c| c["type"] == "text")
-            .filter_map(|c| c["text"].as_str())
-            .collect();
-        if result["isError"] == true {
-            return Err(format!("{name}: {}", text.join("\n")));
-        }
-        match result.get("structuredContent") {
-            Some(v) if !v.is_null() => Ok(v.clone()),
-            _ => Ok(json!({ "text": text.join("\n") })),
-        }
+        answer_of(name, &result)
     }
 
     /// A session with `server`: initialized, its id kept for the requests
@@ -412,7 +399,7 @@ impl Session {
     }
 }
 
-fn initialize(id: u64) -> Value {
+pub(crate) fn initialize(id: u64) -> Value {
     json!({
         "jsonrpc": "2.0", "id": id, "method": "initialize",
         "params": {
@@ -445,8 +432,27 @@ fn well_known(url: &Url, name: &str) -> Result<Url, String> {
     Ok(out)
 }
 
+/// A `tools/call` result: its structured answer, or its text as
+/// `{ "text": ... }`; a tool's error is an error.
+pub(crate) fn answer_of(name: &str, result: &Value) -> Result<Value, String> {
+    let text: Vec<&str> = result["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["type"] == "text")
+        .filter_map(|c| c["text"].as_str())
+        .collect();
+    if result["isError"] == true {
+        return Err(format!("{name}: {}", text.join("\n")));
+    }
+    match result.get("structuredContent") {
+        Some(v) if !v.is_null() => Ok(v.clone()),
+        _ => Ok(json!({ "text": text.join("\n") })),
+    }
+}
+
 /// A tool as the server lists it.
-fn tool_of(t: &Value) -> Result<Tool, String> {
+pub(crate) fn tool_of(t: &Value) -> Result<Tool, String> {
     let name = t["name"]
         .as_str()
         .filter(|n| !n.is_empty() && n.len() <= 128)
