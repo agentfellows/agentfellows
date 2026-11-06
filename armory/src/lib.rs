@@ -13,6 +13,7 @@ pub mod input;
 pub mod manifest;
 pub mod mcp;
 pub mod oauth;
+pub mod program;
 pub mod recording;
 pub mod template;
 

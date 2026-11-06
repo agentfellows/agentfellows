@@ -21,6 +21,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 sha2 = "0.10"
 getrandom = "0.3"
 base64 = "0.22"
+# MCP servers that are programs (RFC 0018): started, spoken to over their
+# input and output, and stopped.
+tokio = { version = "1", features = ["process", "io-util", "time", "rt"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
