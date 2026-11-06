@@ -1,0 +1,42 @@
+# RFC 0001: Files for agents
+
+- **Status:** Accepted, 2026-11-06; step 1 being built
+- **Created:** 2026-11-06
+- **Component:** `fs/src/` (crate `agent-fs`, program `fella-fs`)
+- **Related:** the control plane's RFC 0018 (MCP servers that are programs), RFC 0013 (connectors as data)
+
+## Summary
+
+Agents often need files: a folder of brand assets to read, a folder of drafts to write into, later a bucket of exports. Today that means running someone else's files MCP server, usually through Node, beside a broker that holds every key. `fella-fs` is an MCP server of this repository, one Rust program with no runtime to install: the same file tools over any place files are kept. The first place is a folder on the machine; S3 and the stores that speak S3 are next.
+
+## Two layers
+
+1. **The tools agents see,** the same wherever the files are: list a folder, read a file, file info, search, and for a connection that may change files, create, replace and edit a file, make a folder and move. Each tool says what it can do in MCP's annotations: reading tools are `readOnlyHint`; creating a file or a folder is a write; replacing, editing and moving a file can lose what was there, so they are `destructiveHint`, and an application that asks a person before such calls can.
+2. **Where the files are,** a backend behind one trait, `Backend`: list, read, info, write, make a folder, rename. The tools are written once over it. A backend for a folder on the machine, `Local`, is the first. Search is done by the tools over list and read, so a backend need not know how.
+
+## Paths
+
+A tool takes a path inside its place, such as `drafts/post.md`, never an absolute one. `Rel` refuses an empty path part, `.` and `..`, a NUL and a path from `/`, so no tool can name anything outside its place. `Local` also resolves each path it touches, links included, and refuses one that ends outside its folder, so a link inside the folder pointing elsewhere reaches nothing.
+
+## Limits
+
+A file read is at most 1 MiB, and only text is read: a file that is not UTF-8 is described, not returned. A folder lists at most 1,000 entries. Search reads at most 2,000 files and answers at most 50 matches. A write is at most 1 MiB. Each limit is said in the tool's answer when reached, so the agent knows the list is not all.
+
+## Running
+
+`fella-fs [--change] <folder>` serves MCP over standard input and output, one JSON message a line. Without `--change`, the writing tools are not listed and are refused if called. It is meant to run as a program of the control plane (RFC 0018), under its sandbox, which closes everything but the folder and the network: the program's own checks and the sandbox are two walls, either enough on its own.
+
+## S3, next
+
+A backend for S3 and the stores that speak it (R2, B2, MinIO): a bucket and a prefix as the place, list and get and put as the backend's calls. Its key is the broker's, given to the program in its environment as any program's are (RFC 0018). The sandbox cannot keep a program to one host, so the program keeps itself to its endpoint. It is its own step, with its own exit.
+
+## Not in this
+
+- Deleting a file: no tool deletes. A file can be moved, which a person may be asked about.
+- Binary files: read as a description, never as bytes. Images for models are later.
+- A command-line interface over files in the style of a shell, as the AgentVFS specification proposes: to be read and weighed once this exists.
+
+## Exit criteria
+
+1. **The local folder.** `agent-fs` with `Rel`, `Backend`, `Local`, the tools and the MCP server; `fella-fs` the program. Exit: tests that a path outside the folder is refused, by `..` and by a link; that without `--change` no writing tool is listed or done; that each tool answers as described with its limits; and, on macOS, that `fella-fs` runs as a program under the control plane's sandbox and reads its folder.
+2. **S3.** Exit: the same tools over a bucket, tested against a stand-in S3.
