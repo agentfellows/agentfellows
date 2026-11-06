@@ -9,6 +9,7 @@ members = [
     "control-plane/server",
     "control-plane/client",
     "fella",
+    "fs",
     "guard",
     "herald",
     "lore",

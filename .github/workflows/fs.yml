@@ -1,0 +1,41 @@
+name: fs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "fs/**"
+      - "armory/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/fs.yml
+  pull_request:
+    paths:
+      - "fs/**"
+      - "armory/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/fs.yml
+  # By hand too, from the Actions tab or `gh workflow run`.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fs
+      - name: cargo fmt
+        run: cargo fmt --check -p agent-fs
+      - name: cargo clippy
+        run: cargo clippy -p agent-fs --all-targets -- -D warnings
+      - name: cargo test
+        run: cargo test -p agent-fs
