@@ -131,7 +131,10 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
         sweep: std::time::Duration::from_millis(200),
     });
     let broker = match google {
-        Some(g) => broker.with_oauth_at(g, "google_drive", g),
+        // fal.ai's images are made at the same stand-in, to be saved in Drive.
+        Some(g) => broker
+            .with_oauth_at(g, "google_drive", g)
+            .with_base("fal", g),
         None => broker,
     };
     let listener = agentfellows_server::broker::bind(&socket).unwrap();
@@ -7620,7 +7623,13 @@ async fn fake_google(
     use base64::Engine as _;
     use sha2::Digest as _;
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let (s1, s2, s3, s4) = (seen.clone(), seen.clone(), seen.clone(), seen.clone());
+    let (s1, s2, s3, s4, s5) = (
+        seen.clone(),
+        seen.clone(),
+        seen.clone(),
+        seen.clone(),
+        seen.clone(),
+    );
     let app = axum::Router::new()
         .route(
             "/token",
@@ -7689,6 +7698,57 @@ async fn fake_google(
                     axum::Json(json!({ "id": id }))
                 }
             }),
+        )
+        .route(
+            "/fal-ai/flux/schnell",
+            // An image made inline, as sync_mode asks: "PNG", as a data URI.
+            axum::routing::post(|| async {
+                axum::Json(json!({ "images": [{ "url": "data:image/png;base64,UE5H",
+                    "width": 1024, "height": 768 }], "seed": 7 }))
+            }),
+        )
+        .route(
+            "/upload/drive/v3/files",
+            axum::routing::post(move |headers: HeaderMap, body: axum::body::Bytes| {
+                let seen = s5.clone();
+                async move {
+                    let bearer = headers.get("authorization").unwrap().to_str().unwrap().to_string();
+                    let text = String::from_utf8_lossy(&body).to_string();
+                    // The metadata part, then the file's.
+                    let meta: Value = text
+                        .split("\r\n\r\n")
+                        .nth(1)
+                        .and_then(|m| m.split("\r\n--").next())
+                        .and_then(|m| serde_json::from_str(m).ok())
+                        .unwrap();
+                    let file = text.split("\r\n\r\n").nth(2).unwrap().split("\r\n--").next().unwrap().to_string();
+                    seen.lock().unwrap().push(format!(
+                        "upload {bearer} {} in {} {} {file}",
+                        meta["name"].as_str().unwrap(),
+                        meta["parents"][0].as_str().unwrap(),
+                        meta["mimeType"].as_str().unwrap()
+                    ));
+                    axum::Json(json!({ "id": "up-1", "name": meta["name"],
+                        "webViewLink": "https://drive.example/up-1" }))
+                }
+            }),
+        )
+        .route(
+            "/drive/v3/changes/startPageToken",
+            axum::routing::get(|| async { axum::Json(json!({ "startPageToken": "t1" })) }),
+        )
+        .route(
+            "/drive/v3/changes",
+            axum::routing::get(
+                |axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>| async move {
+                    axum::Json(match q["pageToken"].as_str() {
+                        "t1" => json!({ "changes": [{ "fileId": "up-1", "removed": false,
+                            "file": { "name": "pricing.md", "parents": ["fold-1"] } }],
+                            "newStartPageToken": "t2" }),
+                        _ => json!({ "changes": [], "newStartPageToken": "t2" }),
+                    })
+                },
+            ),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = format!("http://{}", listener.local_addr().unwrap());
@@ -8970,4 +9030,162 @@ async fn an_agent_uses_a_programs_tools() {
     let audit = audit.to_string();
     assert!(!audit.contains("s3cret-value"));
     assert!(audit.contains("mcp.program_added") && audit.contains("mcp.removed"));
+}
+
+/// RFC 0019 step 2: fal.ai's image saved into a Google Drive folder that
+/// `save_to` names: refused before anything is made while there is no
+/// place, then uploaded into the Drive connection's folder with its own
+/// token, the agent answered the file's name and address. RFC 0020: what
+/// changed in the Drive is asked of the broker from a token.
+#[tokio::test]
+async fn files_are_saved_into_a_drive_folder() {
+    let challenge = Arc::new(std::sync::Mutex::new(String::new()));
+    let (google, seen) = fake_google(challenge.clone()).await;
+    let s = start_with_google(&google).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/v1/sign-in-apps/google/application",
+        key,
+        Some(json!({ "client_id": "app-1", "client_secret": "s-1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // fal.ai, its key given, its image action the application's to call.
+    let (status, why) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/fal/secrets/fal_api_key",
+        &session,
+        Some(json!({ "value": "fal-key-1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{why}");
+    let (status, why) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/fal/application-actions",
+        &session,
+        Some(json!({ "actions": ["fal.image"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    let image = || {
+        send(
+            reqwest::Method::POST,
+            "/v1/connections/fal/calls",
+            key,
+            Some(json!({ "action": "fal.image", "input": { "prompt": "a lighthouse" } })),
+        )
+    };
+
+    // No place yet, then a Drive not signed in: refused, nothing made.
+    let (status, why) = image().await;
+    assert!(!status.is_success());
+    assert!(
+        why.to_string().contains("no folder to save them in"),
+        "{why}"
+    );
+    let (status, why) = send(
+        reqwest::Method::PUT,
+        "/v1/connections/fal/settings",
+        &session,
+        Some(json!({ "save_to": "google_drive" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    let (status, why) = image().await;
+    assert!(!status.is_success());
+    assert!(why.to_string().contains("not signed in"), "{why}");
+
+    // Signed in, which makes its folder: the image goes into it.
+    let (status, started) = send(
+        reqwest::Method::POST,
+        "/v1/connections/google_drive/sign-in",
+        &session,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let url = reqwest::Url::parse(started["url"].as_str().unwrap()).unwrap();
+    let q: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
+    *challenge.lock().unwrap() = q["code_challenge"].clone();
+    let page = http()
+        .get(format!(
+            "{addr}/v1/oauth/callback?state={}&code=c1",
+            q["state"]
+        ))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(page.contains("Signed in"), "{page}");
+    let (status, made) = image().await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let file = &made["files"][0];
+    let name = file["path"].as_str().unwrap();
+    assert!(
+        name.starts_with("fal-") && name.ends_with("-1.png"),
+        "{made}"
+    );
+    assert_eq!(file["saved_to"], "google_drive");
+    assert_eq!(file["type"], "image/png");
+    assert_eq!(file["bytes"], 3);
+    assert_eq!(file["id"], "up-1");
+    assert_eq!(file["webViewLink"], "https://drive.example/up-1");
+    assert_eq!(made["seed"], 7);
+    assert!(!made.to_string().contains("base64"), "no data URI: {made}");
+    let seen_now = seen.lock().unwrap().clone();
+    assert!(
+        seen_now.contains(&format!(
+            "upload Bearer at-2 {name} in fold-1 image/png PNG"
+        )),
+        "{seen_now:?}"
+    );
+
+    // What changed in the Drive, asked of the broker: a token to begin,
+    // then the change, then nothing.
+    let (_, me) = send(reqwest::Method::GET, "/v1/project", key, None).await;
+    let project = me["id"].as_str().expect("the project's id").to_string();
+    let ask = |since: Option<&'static str>| {
+        let c = runtime::broker::ChangesSince {
+            project_id: project.clone(),
+            connection: "google_drive".into(),
+            since: since.map(String::from),
+        };
+        let broker = runtime::broker::Client::new(&s.socket).unwrap();
+        async move { broker.changes(&c).await }
+    };
+    let begun = ask(None).await.unwrap();
+    assert_eq!(begun, json!({ "changes": [], "token": "t1" }));
+    let changed = ask(Some("t1")).await.unwrap();
+    assert_eq!(changed["token"], "t2");
+    assert_eq!(changed["changes"][0]["name"], "pricing.md");
+    let quiet = ask(Some("t2")).await.unwrap();
+    assert_eq!(quiet, json!({ "changes": [], "token": "t2" }));
+    let not = runtime::broker::Client::new(&s.socket)
+        .unwrap()
+        .changes(&runtime::broker::ChangesSince {
+            project_id: project.clone(),
+            connection: "fal".into(),
+            since: None,
+        })
+        .await
+        .unwrap_err();
+    assert!(not.contains("does not list its changes"), "{not}");
 }
