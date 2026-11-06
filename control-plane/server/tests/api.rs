@@ -122,7 +122,14 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
     .with_search_url(runtime::web::Engine::DeepSeek, deepseek)
     .with_search_url(runtime::web::Engine::Anthropic, anthropic)
     .reading_private_pages()
-    .with_mcp_on_this_machine();
+    .with_mcp_on_this_machine()
+    .with_places(agentfellows_server::broker::Places {
+        user_home: dir.join("user"),
+        programs: dir.join("programs"),
+        never: vec![socket.clone(), secrets.clone()],
+        search: "/usr/bin".into(),
+        sweep: std::time::Duration::from_millis(200),
+    });
     let broker = match google {
         Some(g) => broker.with_oauth_at(g, "google_drive", g),
         None => broker,
@@ -212,7 +219,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 152);
+    assert_eq!(operations, 153);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -8767,4 +8774,183 @@ async fn a_run_reads_as_ag_ui_events() {
         "{ended}"
     );
     assert_eq!(ended["events"][2]["event"]["delta"], "Here is the draft.");
+}
+
+/// RFC 0018: a program on this machine as an MCP server. A person adds it
+/// with its command, environment and folders; a package without an exact
+/// version is refused; its tools are listed from a copy started in its
+/// sandbox, each off until switched on. An agent's run calls a kept tool
+/// through the broker, which starts the run's own copy; no answer holds
+/// the environment's key; the copy stops once the run is stopped.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn an_agent_uses_a_programs_tools() {
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+    // The user's home the broker's programs see, with a folder to give.
+    let user = st.socket.parent().unwrap().join("user");
+    std::fs::create_dir_all(user.join("Brand")).unwrap();
+    std::fs::create_dir_all(user.join("Private")).unwrap();
+    std::fs::write(user.join("Brand/logo.txt"), "the logo").unwrap();
+    std::fs::write(user.join("Brand/token.txt"), "s3cret-value").unwrap();
+    std::fs::write(user.join("Private/diary.txt"), "kept").unwrap();
+    let user = std::fs::canonicalize(&user).unwrap();
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../armory/tests/fixtures/mcp_program.py");
+    let script = std::fs::canonicalize(script).unwrap();
+
+    let loose = json!({ "name": "brand_files", "title": "Brand files",
+                        "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem"] });
+    let (status, refused) = send(Method::POST, "/v1/mcp-programs", &session, Some(loose)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(refused.to_string().contains("exact version"), "{refused}");
+    let new = json!({ "name": "brand_files", "title": "Brand files", "category": "documents",
+                      "command": ["python3", script],
+                      "env": { "SERVICE_TOKEN": "s3cret-value" },
+                      "read": [user.join("Brand")] });
+    let (status, _) = send(Method::POST, "/v1/mcp-programs", key, Some(new.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
+    let (status, added) = send(Method::POST, "/v1/mcp-programs", &session, Some(new)).await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    assert_eq!(added["tools"], 5, "{added}");
+    assert!(!added.to_string().contains("s3cret-value"), "{added}");
+
+    let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
+    let program = &listed["servers"][0];
+    assert_eq!(program["signed_in"], true, "{listed}");
+    assert_eq!(program["program"]["env"], json!(["SERVICE_TOKEN"]));
+    assert!(!listed.to_string().contains("s3cret-value"), "{listed}");
+    assert!(
+        program["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["on"] == false),
+        "{listed}"
+    );
+
+    for tool in ["brand_files.read_file", "brand_files.pid"] {
+        let (status, made) = send(
+            Method::POST,
+            "/v1/tools",
+            key,
+            Some(json!({ "name": tool, "kind": "connector" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let profile = send(Method::GET, &format!("/v1/agents/{agent}"), key, None)
+        .await
+        .1["settings"]["profile_id"]
+        .clone();
+    let (status, _) = send(
+        Method::PUT,
+        &format!("/v1/agents/{agent}/settings"),
+        key,
+        Some(
+            json!({ "instructions": "Read.", "profile_id": profile, "model": "qwen2.5:7b",
+                     "daily_budget_usd": 5.0,
+                     "tools": ["brand_files.read_file", "brand_files.pid"] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let run = ask_run(addr, key, &agent, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session_id);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let call = |name: &str, path: std::path::PathBuf| {
+        mcp(
+            url,
+            token,
+            session_id,
+            "tools/call",
+            json!({ "name": name, "arguments": { "path": path } }),
+        )
+    };
+    let (_, read) = call("brand_files.read_file", user.join("Brand/logo.txt")).await;
+    assert_eq!(
+        read["result"]["structuredContent"],
+        json!({ "text": "the logo" }),
+        "{read}"
+    );
+    let (_, kept) = call("brand_files.read_file", user.join("Private/diary.txt")).await;
+    assert!(kept.to_string().contains("not permitted"), "{kept}");
+    let (_, scrubbed) = call("brand_files.read_file", user.join("Brand/token.txt")).await;
+    assert!(
+        !scrubbed.to_string().contains("s3cret-value")
+            && scrubbed.to_string().contains("[key removed]"),
+        "{scrubbed}"
+    );
+    // One copy for the run, the same process each call.
+    let pid = |v: &Value| {
+        v["result"]["structuredContent"]["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (_, first) = call("brand_files.pid", user.clone()).await;
+    let (_, second) = call("brand_files.pid", user.clone()).await;
+    assert_eq!(pid(&first), pid(&second));
+    let alive = |pid: &str| {
+        std::process::Command::new("/bin/kill")
+            .args(["-0", pid])
+            .status()
+            .unwrap()
+            .success()
+    };
+    let pid = pid(&first);
+    assert!(alive(&pid));
+
+    let (status, _) = send(Method::POST, &format!("/v1/runs/{run}/stop"), key, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let mut stopped = false;
+    for _ in 0..100 {
+        if !alive(&pid) {
+            stopped = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(stopped, "the run's copy stops with its run");
+
+    let (status, _) = send(
+        Method::DELETE,
+        "/v1/mcp-servers/brand_files",
+        &session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let stored = std::fs::read_to_string(&st.secrets).unwrap_or_default();
+    assert!(
+        !stored.contains("brand_files"),
+        "its keys are forgotten: {stored}"
+    );
+    let (_, audit) = send(Method::GET, "/v1/audit?limit=300", key, None).await;
+    let audit = audit.to_string();
+    assert!(!audit.contains("s3cret-value"));
+    assert!(audit.contains("mcp.program_added") && audit.contains("mcp.removed"));
 }

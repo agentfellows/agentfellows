@@ -625,11 +625,19 @@ pub async fn described<C: GenericClient>(
                 m.tool.description.trim(),
                 m.server.title
             ),
-            secrets: vec![crate::mcp::secret_name(
-                project_id,
-                &m.server.name,
-                crate::mcp::TOKENS,
-            )],
+            // A program's keys are its environment's; a server's, its
+            // sign-in's tokens.
+            secrets: match &m.program {
+                Some(p) => std::iter::once(crate::mcp::PROGRAM.to_string())
+                    .chain(p.env.iter().map(|v| crate::mcp::Program::secret(v)))
+                    .map(|secret| crate::mcp::secret_name(project_id, &m.server.name, &secret))
+                    .collect(),
+                None => vec![crate::mcp::secret_name(
+                    project_id,
+                    &m.server.name,
+                    crate::mcp::TOKENS,
+                )],
+            },
             connection: m.server.name,
             input_schema: schema,
             // A server's answers are a stranger's words.

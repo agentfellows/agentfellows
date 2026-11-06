@@ -191,6 +191,7 @@ pub fn router(api: Api) -> Router {
             get(list_mcp_servers).post(add_mcp_server),
         )
         .route("/v1/mcp-servers/{name}", delete(remove_mcp_server))
+        .route("/v1/mcp-programs", post(add_mcp_program))
         .route("/v1/mcp-servers/{name}/sign-in", post(sign_in_mcp_server))
         .route(
             "/v1/mcp-servers/{name}/tools/refresh",
@@ -2840,6 +2841,105 @@ struct NewMcpServer {
     client_name: String,
 }
 
+/// A program on this machine to add as an MCP server (RFC 0018).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewMcpProgram {
+    name: String,
+    title: String,
+    #[serde(default)]
+    category: String,
+    command: Vec<String>,
+    /// Its environment, by name, with values that may be keys: they go to
+    /// the broker and are never answered.
+    #[serde(default)]
+    env: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    read: Vec<String>,
+    #[serde(default)]
+    change: Vec<String>,
+    #[serde(default)]
+    network: bool,
+}
+
+/// Adds a program on this machine as an MCP server, a passkey's person's
+/// alone: its environment's values go to the broker, it is started once
+/// in its sandbox to list its tools, each off until a person switches it
+/// on. A program whose tools cannot be listed stays, with why.
+async fn add_mcp_program(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<NewMcpProgram>,
+) -> Answer {
+    let person = caller
+        .passkey_person("add a program as an MCP server")
+        .map(|(p, _)| p)?;
+    let project = person.project_id.clone();
+    let program = runtime::mcp::Program {
+        command: req.command,
+        env: req.env.keys().cloned().collect(),
+        read: req.read,
+        change: req.change,
+        network: req.network,
+    };
+    let added = {
+        let mut conn = api.pool.get().await.map_err(Error::from)?;
+        let tx = conn.transaction().await.map_err(Error::from)?;
+        let added = runtime::mcp::add_program(
+            &tx,
+            &person.actor(),
+            &project,
+            &req.name,
+            &req.title,
+            &req.category,
+            &program,
+        )
+        .await?;
+        tx.commit().await.map_err(Error::from)?;
+        added
+    };
+    let mut marker = [0u8; 32];
+    getrandom::fill(&mut marker).map_err(|e| Error::Invalid(format!("no randomness: {e}")))?;
+    let marker: String = marker.iter().map(|b| format!("{b:02x}")).collect();
+    let secret = |s: &str| runtime::mcp::secret_name(&project, &added.name, s);
+    let mut keys = vec![(secret(runtime::mcp::PROGRAM), marker)];
+    for (name, value) in req.env {
+        keys.push((secret(&runtime::mcp::Program::secret(&name)), value));
+    }
+    for (name, value) in keys {
+        api.broker
+            .put(&name, &agent_coffer::Secret::new(value))
+            .await
+            .map_err(broker_error)?;
+    }
+    let listed = api
+        .broker
+        .mcp_tools(&runtime::broker::McpServer {
+            project_id: project.clone(),
+            server: added.name.clone(),
+            url: added.url.clone(),
+        })
+        .await;
+    let (tools, why) = match listed {
+        Ok(tools) => {
+            let mut conn = api.pool.get().await.map_err(Error::from)?;
+            let tx = conn.transaction().await.map_err(Error::from)?;
+            runtime::mcp::listed(&tx, &person.actor(), &project, &added.name, &tools).await?;
+            tx.commit().await.map_err(Error::from)?;
+            (tools.len(), None)
+        }
+        Err(why) => (0, Some(why)),
+    };
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            json!({ "name": added.name, "title": added.title, "program": program,
+                     "tools": tools, "tools_error": why }),
+        ),
+    )
+        .into_response())
+}
+
 /// The project's MCP servers, each with whether it is signed in to and
 /// the tools it last listed, each saying whether it is on.
 async fn list_mcp_servers(State(api): State<Api>, caller: Caller) -> Answer {
@@ -2868,15 +2968,22 @@ async fn list_mcp_servers(State(api): State<Api>, caller: Caller) -> Answer {
                         "description": t.description, "level": t.level, "on": is_on })
             })
             .collect();
+        // A program has no sign-in: its key stands for one.
+        let program = runtime::mcp::program(&**conn, caller.project_id(), &s.name).await?;
+        let key = if program.is_some() {
+            runtime::mcp::PROGRAM
+        } else {
+            runtime::mcp::TOKENS
+        };
         let signed_in = names.contains(&runtime::mcp::secret_name(
             caller.project_id(),
             &s.name,
-            runtime::mcp::TOKENS,
+            key,
         ));
         out.push(
             json!({ "name": s.name, "url": s.url, "title": s.title, "category": s.category,
                          "client_name": s.client_name, "signed_in": signed_in, "tools": tools,
-                         "sign_in_lapsed": lapsed_of(&lapsed, &s.name) }),
+                         "sign_in_lapsed": lapsed_of(&lapsed, &s.name), "program": program }),
         );
     }
     Ok(Json(json!({ "servers": out })).into_response())

@@ -2358,6 +2358,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/mcp-programs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add a program on this machine as an MCP server
+     * @description A person's passkey session only (RFC 0018). Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`.
+     */
+    post: operations["addMcpProgram"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/mcp-servers/{name}": {
     parameters: {
       query?: never;
@@ -8002,6 +8022,19 @@ export interface operations {
                 on: boolean;
               }[];
               sign_in_lapsed: components["schemas"]["SignInLapsed"];
+              /** @description When the server is a program on this machine (RFC 0018); `null` for one at an address. */
+              program?: null | {
+                /** @description The command and its arguments. */
+                command: string[];
+                /** @description The names of its environment variables; their values are the broker's keys. */
+                env: string[];
+                /** @description Folders it may read. */
+                read: string[];
+                /** @description Folders it may read and change. */
+                change: string[];
+                /** @description Whether it may reach the internet; never this machine. */
+                network: boolean;
+              };
             }[];
           };
         };
@@ -8038,6 +8071,69 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  addMcpProgram: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The connection's name: its tools are `<name>.<verb>`. */
+          name: string;
+          title: string;
+          /** @description What kind of service it is, such as `documents`. */
+          category?: string;
+          /** @description The command and its arguments, such as `npx`, `-y`, `@modelcontextprotocol/server-filesystem@2.2.0`, `/Users/me/Brand`. */
+          command: string[];
+          /** @description Environment variables by name; values may be keys. */
+          env?: {
+            [key: string]: string;
+          };
+          /** @description Folders it may read, full paths. */
+          read?: string[];
+          /** @description Folders it may read and change, full paths. */
+          change?: string[];
+          /** @description Whether it may reach the internet; off by default. */
+          network?: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Added, with how many tools it listed, or why they could not be listed. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            name: string;
+            title: string;
+            program: {
+              /** @description The command and its arguments. */
+              command: string[];
+              /** @description The names of its environment variables; their values are the broker's keys. */
+              env: string[];
+              /** @description Folders it may read. */
+              read: string[];
+              /** @description Folders it may read and change. */
+              change: string[];
+              /** @description Whether it may reach the internet; never this machine. */
+              network: boolean;
+            };
+            tools: number;
+            tools_error: string | null;
+          };
+        };
       };
       400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];

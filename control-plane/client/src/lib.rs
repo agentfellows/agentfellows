@@ -95,6 +95,7 @@ pub const OPERATIONS: &[&str] = &[
     "runAgUi",
     "listMcpServers",
     "addMcpServer",
+    "addMcpProgram",
     "removeMcpServer",
     "signInMcpServer",
     "refreshMcpTools",
@@ -1467,6 +1468,13 @@ impl Client {
             .with_body(Method::POST, "/v1/mcp-servers", server)
             .await?;
         Ok(())
+    }
+
+    /// Adds a program on this machine as an MCP server (RFC 0018). Needs a
+    /// person's passkey session.
+    pub async fn add_mcp_program(&self, program: &NewMcpProgram) -> Result<McpProgramAdded, Error> {
+        self.with_body(Method::POST, "/v1/mcp-programs", program)
+            .await
     }
 
     pub async fn remove_mcp_server(&self, name: &str) -> Result<(), Error> {

@@ -22,6 +22,11 @@ use crate::connectors::{self, Level};
 /// The key the sign-in's tokens are stored under, after the connection.
 pub const TOKENS: &str = "mcp_tokens";
 
+/// The key a program's server has in place of a sign-in (RFC 0018): a
+/// random value the program never sees, so a call of its tools needs a
+/// live grant as every connection's does.
+pub const PROGRAM: &str = "mcp_program";
+
 /// The key the server's client registration is stored under.
 pub const CLIENT: &str = "mcp_client";
 
@@ -57,6 +62,57 @@ pub struct McpTool {
 pub struct Resolved {
     pub server: Server,
     pub tool: McpTool,
+    /// When the server is a program on this machine (RFC 0018).
+    pub program: Option<Program>,
+}
+
+/// An MCP server that is a program on this machine (RFC 0018), as a person
+/// added it: the values of its environment are keys, kept by the broker,
+/// so only their names are here.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
+pub struct Program {
+    /// The command and its arguments.
+    pub command: Vec<String>,
+    /// The names of its environment variables, such as `GITHUB_TOKEN`.
+    #[serde(default)]
+    pub env: Vec<String>,
+    /// Folders it may read.
+    #[serde(default)]
+    pub read: Vec<String>,
+    /// Folders it may read and change.
+    #[serde(default)]
+    pub change: Vec<String>,
+    /// Whether it may reach the internet; off unless a person says.
+    #[serde(default)]
+    pub network: bool,
+}
+
+impl Program {
+    /// The program as agent-armory runs it, with `values` for its
+    /// environment.
+    pub fn with_values(
+        &self,
+        values: std::collections::BTreeMap<String, String>,
+    ) -> agent_armory::program::Program {
+        agent_armory::program::Program {
+            command: self.command.clone(),
+            env: values,
+            read: self.read.iter().map(Into::into).collect(),
+            change: self.change.iter().map(Into::into).collect(),
+            network: self.network,
+        }
+    }
+
+    /// The key an environment variable's value is stored under, after the
+    /// connection, such as `env_GITHUB_TOKEN`.
+    pub fn secret(variable: &str) -> String {
+        format!("env_{variable}")
+    }
+}
+
+/// The address a program's server is recorded with, as it has none.
+pub fn program_url(name: &str) -> String {
+    format!("program:{name}")
 }
 
 /// The name of a server's key in the store.
@@ -111,7 +167,10 @@ pub async fn add(
                 .into(),
         ));
     }
-    if !s.url.starts_with("https://") && !s.url.starts_with("http://") {
+    if !s.url.starts_with("https://")
+        && !s.url.starts_with("http://")
+        && s.url != program_url(&s.name)
+    {
         return Err(Error::Invalid(
             "an MCP server's url is an https address".into(),
         ));
@@ -154,6 +213,87 @@ pub async fn add(
     )
     .await?;
     Ok(s.clone())
+}
+
+/// Adds a program on this machine as the MCP server `name` (RFC 0018),
+/// recorded as `mcp.program_added` with its command, folders, network and
+/// the names of its environment, never their values. Refused when the
+/// program could not be run as given, such as a package without an exact
+/// version.
+pub async fn add_program(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+    title: &str,
+    category: &str,
+    p: &Program,
+) -> Result<Server, Error> {
+    let values = p.env.iter().map(|n| (n.clone(), String::new())).collect();
+    agent_armory::program::check(&p.with_values(values)).map_err(Error::Invalid)?;
+    let server = add(
+        tx,
+        actor,
+        project_id,
+        &Server {
+            name: name.into(),
+            url: program_url(name),
+            title: title.trim().into(),
+            category: category.into(),
+            client_name: title.trim().into(),
+        },
+    )
+    .await?;
+    tx.execute(
+        "INSERT INTO agent_runtime.mcp_programs (project_id, server, command, env, read, change, network)
+         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7)",
+        &[
+            &project_id,
+            &name,
+            &json!(p.command),
+            &p.env,
+            &p.read,
+            &p.change,
+            &p.network,
+        ],
+    )
+    .await?;
+    record(
+        tx,
+        actor,
+        project_id,
+        "mcp.program_added",
+        name,
+        json!({ "command": p.command, "env": p.env, "read": p.read,
+                "change": p.change, "network": p.network }),
+    )
+    .await?;
+    Ok(server)
+}
+
+/// The program MCP server `name` is, or `None` for a server at an address.
+pub async fn program<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Option<Program>, Error> {
+    let row = c
+        .query_opt(
+            "SELECT command, env, read, change, network FROM agent_runtime.mcp_programs
+             WHERE project_id::text = $1 AND server = $2",
+            &[&project_id, &name],
+        )
+        .await?;
+    Ok(row.map(|r| {
+        let command: Value = r.get(0);
+        Program {
+            command: serde_json::from_value(command).unwrap_or_default(),
+            env: r.get(1),
+            read: r.get(2),
+            change: r.get(3),
+            network: r.get(4),
+        }
+    }))
 }
 
 /// The project's MCP servers, by when they were added.
@@ -330,8 +470,10 @@ pub async fn resolve<C: GenericClient>(
             &[&project_id, &server_name, &verb],
         )
         .await?;
-    Ok(row.map(|r| Resolved {
+    let Some(r) = row else { return Ok(None) };
+    Ok(Some(Resolved {
         tool: tool_of(server_name, &r),
+        program: program(c, project_id, server_name).await?,
         server,
     }))
 }

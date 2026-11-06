@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 27;
+pub const SCHEMA_VERSION: i32 = 28;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26, V27,
+    V22, V23, V24, V25, V26, V27, V28,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -748,6 +748,24 @@ const V27: &str = r#"
 ALTER TABLE agent_runtime.connections ADD COLUMN IF NOT EXISTS keys_from text;
 "#;
 
+/// Version 28: MCP servers that are programs on this machine (RFC 0018):
+/// the command a person gave, the names of its environment, whose values
+/// are the broker's keys, its folders, and whether it may use the network.
+const V28: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.mcp_programs (
+    project_id uuid NOT NULL,
+    server     text NOT NULL,
+    command    jsonb NOT NULL,
+    env        text[] NOT NULL DEFAULT '{}',
+    read       text[] NOT NULL DEFAULT '{}',
+    change     text[] NOT NULL DEFAULT '{}',
+    network    boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (project_id, server),
+    FOREIGN KEY (project_id, server) REFERENCES agent_runtime.mcp_servers (project_id, name)
+        ON DELETE CASCADE
+);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -940,6 +958,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT UPDATE (used_at) ON agent_runtime.recovery_codes TO {role};
          GRANT INSERT, DELETE ON agent_runtime.mcp_servers TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.mcp_tools TO {role};
+         GRANT INSERT, DELETE ON agent_runtime.mcp_programs TO {role};
          GRANT INSERT, DELETE ON agent_runtime.sign_ins_lapsed TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.connection_limits TO {role};
          GRANT INSERT ON agent_runtime.connection_limits_told TO {role};"
