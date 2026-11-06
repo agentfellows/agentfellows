@@ -35,6 +35,28 @@ pub struct Call<'a> {
     pub raw: bool,
     /// Longer than the transport's usual wait.
     pub timeout: Option<std::time::Duration>,
+    /// A file sent after `json`, the two as `multipart/related` (RFC 0019
+    /// step 2).
+    pub media: Option<Media<'a>>,
+}
+
+/// A file's type and bytes, sent with a call.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Media<'a> {
+    pub content_type: &'a str,
+    pub bytes: &'a [u8],
+}
+
+// By hand: a file's bytes are never printed.
+impl std::fmt::Debug for Media<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Media({}, {} bytes)",
+            self.content_type,
+            self.bytes.len()
+        )
+    }
 }
 
 /// A key and where it goes, from the provider.
@@ -201,6 +223,7 @@ impl<T: Transport> Engine<T> {
                 max_bytes: a.file.as_ref().map_or(a.answer.max_bytes, |f| f.max_bytes),
                 raw: a.file.as_ref().is_some_and(|f| f.from == FileFrom::Body),
                 timeout: a.timeout_secs.map(std::time::Duration::from_secs),
+                media: None,
             };
             let reply = self.transport.send(call).await?;
             if let (Some(f), Some(bytes)) = (&a.file, &reply.bytes)
@@ -285,6 +308,7 @@ impl<T: Transport> Engine<T> {
             max_bytes: crate::manifest::default_max_bytes(),
             raw: false,
             timeout: None,
+            media: None,
         };
         let body = self
             .transport
@@ -341,6 +365,7 @@ impl<T: Transport> Engine<T> {
             max_bytes: crate::manifest::default_max_bytes(),
             raw: false,
             timeout: None,
+            media: None,
         };
         let body = understood(m, self.transport.send(call).await?)?;
         let value = body
@@ -355,6 +380,205 @@ impl<T: Transport> Engine<T> {
             })?;
         Ok(Some((after.setting.clone(), value.to_string())))
     }
+
+    /// Saves `file`, named `name`, into the connection as its `saves`
+    /// says (RFC 0019 step 2). Answers what the manifest keeps of the
+    /// saved file, such as its id and address.
+    pub async fn save(
+        &self,
+        m: &Manifest,
+        provider: &Provider,
+        settings: &Map<String, Value>,
+        key: &str,
+        name: &str,
+        file: &File,
+    ) -> Result<Value, String> {
+        let c = &m.connector;
+        let saves = c
+            .saves
+            .as_ref()
+            .ok_or_else(|| format!("{} does not take files", c.name))?;
+        if file.bytes.len() > crate::manifest::MAX_FILE_BYTES {
+            return Err(format!(
+                "a file is at most {} bytes",
+                crate::manifest::MAX_FILE_BYTES
+            ));
+        }
+        let values = setting_values(m, settings)?;
+        if let Some(n) = saves.needs.iter().find(|n| !values.contains_key(*n)) {
+            return Err(format!(
+                "{} saves files only with its {n} set, and it is not",
+                c.name
+            ));
+        }
+        let (base, hosts) = base_of(m, &values, self.private)?;
+        let key = key_of(m, provider, key)?;
+        let base = own_base(m, "saving a file", &saves.request, base)?;
+        let input = json!({ "name": name, "type": file.content_type });
+        let cx = Context {
+            input: &input,
+            settings: &values,
+            cursor: None,
+            answer: None,
+        };
+        let call = Call {
+            method: saves.request.method,
+            url: url_of(&base, "saving a file", &saves.request, &cx)?,
+            headers: &c.headers,
+            json: saves
+                .request
+                .json
+                .as_ref()
+                .map(|j| template::fill_json(j, &cx))
+                .transpose()?,
+            key,
+            hosts: &hosts,
+            max_bytes: crate::manifest::default_max_bytes(),
+            raw: false,
+            // An upload of many megabytes takes longer than a call.
+            timeout: Some(std::time::Duration::from_secs(300)),
+            media: Some(Media {
+                content_type: &file.content_type,
+                bytes: &file.bytes,
+            }),
+        };
+        let body = understood(m, self.transport.send(call).await?)?;
+        let mut kept = Map::new();
+        for p in &saves.keep {
+            let name = p.rsplit('/').next().unwrap_or(p);
+            kept.insert(
+                name.to_string(),
+                body.pointer(p).cloned().unwrap_or(Value::Null),
+            );
+        }
+        Ok(Value::Object(kept))
+    }
+
+    /// What changed at the service since `since` (RFC 0020): each change
+    /// as the manifest keeps it, and the token to ask with next time.
+    /// Without a token it only begins: no changes, and the first token.
+    pub async fn changes(
+        &self,
+        m: &Manifest,
+        provider: &Provider,
+        settings: &Map<String, Value>,
+        key: &str,
+        since: Option<&str>,
+    ) -> Result<Changed, String> {
+        let c = &m.connector;
+        let ch = c
+            .changes
+            .as_ref()
+            .ok_or_else(|| format!("{} does not list its changes", c.name))?;
+        let values = setting_values(m, settings)?;
+        let (connector_base, hosts) = base_of(m, &values, self.private)?;
+        let key = key_of(m, provider, key)?;
+        let token_at = |body: &Value, at: &str| {
+            body.pointer(at)
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+                .map(String::from)
+        };
+        let Some(since) = since else {
+            let body = self
+                .ask_changes(m, &connector_base, &hosts, key, &values, &ch.start, None)
+                .await?;
+            let token = token_at(&body, &ch.start_token)
+                .ok_or_else(|| format!("{}: no token to begin from", c.name))?;
+            return Ok(Changed {
+                changes: Vec::new(),
+                token,
+            });
+        };
+        let mut token = since.to_string();
+        let mut changes = Vec::new();
+        for _ in 0..ch.max_pages {
+            let body = self
+                .ask_changes(
+                    m,
+                    &connector_base,
+                    &hosts,
+                    key,
+                    &values,
+                    &ch.list,
+                    Some(&token),
+                )
+                .await?;
+            let items = body
+                .pointer(&ch.items)
+                .and_then(Value::as_array)
+                .ok_or_else(|| format!("{}: the changes are not a list", c.name))?;
+            for item in items {
+                let mut kept = Map::new();
+                for (name, p) in &ch.keep {
+                    kept.insert(
+                        name.clone(),
+                        item.pointer(p).cloned().unwrap_or(Value::Null),
+                    );
+                }
+                changes.push(kept);
+            }
+            if let Some(next) = token_at(&body, &ch.next) {
+                token = next;
+                continue;
+            }
+            let kept = token_at(&body, &ch.done)
+                .ok_or_else(|| format!("{}: the last page gives no token to keep", c.name))?;
+            return Ok(Changed {
+                changes,
+                token: kept,
+            });
+        }
+        Err(format!(
+            "{}: more than {} pages of changes; begin again",
+            c.name, ch.max_pages
+        ))
+    }
+
+    /// One request of listing changes, with `token` as `{{input.token}}`.
+    #[allow(clippy::too_many_arguments)]
+    async fn ask_changes(
+        &self,
+        m: &Manifest,
+        base: &Url,
+        hosts: &[String],
+        key: Key<'_>,
+        values: &BTreeMap<String, String>,
+        request: &Request,
+        token: Option<&str>,
+    ) -> Result<Value, String> {
+        let input = match token {
+            Some(t) => json!({ "token": t }),
+            None => Value::Null,
+        };
+        let base = own_base(m, "listing changes", request, base.clone())?;
+        let cx = Context {
+            input: &input,
+            settings: values,
+            cursor: None,
+            answer: None,
+        };
+        let call = Call {
+            method: request.method,
+            url: url_of(&base, "listing changes", request, &cx)?,
+            headers: &m.connector.headers,
+            json: None,
+            key,
+            hosts,
+            max_bytes: crate::manifest::default_max_bytes(),
+            raw: false,
+            timeout: None,
+            media: None,
+        };
+        understood(m, self.transport.send(call).await?)
+    }
+}
+
+/// What changed since a token, and the token for next time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Changed {
+    pub changes: Vec<Map<String, Value>>,
+    pub token: String,
 }
 
 /// Where the provider puts the key.
@@ -615,6 +839,32 @@ fn answer_of(
     Ok(cut(last))
 }
 
+/// A file's metadata and its bytes as one `multipart/related` body, with a
+/// boundary found in neither.
+pub fn multipart_related(meta: &Value, media: Media<'_>) -> (String, Vec<u8>) {
+    let meta = meta.to_string();
+    let mut n: u64 = 0;
+    let boundary = loop {
+        let b = format!("agentfellows-part-{n:016x}");
+        let found = |hay: &[u8]| hay.windows(b.len()).any(|w| w == b.as_bytes());
+        if !found(meta.as_bytes()) && !found(media.bytes) {
+            break b;
+        }
+        n += 1;
+    };
+    let mut body = Vec::with_capacity(media.bytes.len() + meta.len() + 256);
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: {}\r\n\r\n",
+            media.content_type
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(media.bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (boundary, body)
+}
+
 /// The real transport, over HTTPS with reqwest. It puts the key on the
 /// request, follows a redirect only to the call's hosts, and reads at most
 /// the call's bytes.
@@ -655,9 +905,19 @@ impl Transport for Http {
                 Key::Header(name, prefix, key) => req.header(name, format!("{prefix}{key}")),
                 Key::Query(..) => req,
             };
-            if let Some(body) = &call.json {
-                req = req.json(body);
-            }
+            req = match (&call.json, call.media) {
+                (Some(meta), Some(media)) => {
+                    let (boundary, body) = multipart_related(meta, media);
+                    req.header(
+                        reqwest::header::CONTENT_TYPE,
+                        format!("multipart/related; boundary={boundary}"),
+                    )
+                    .body(body)
+                }
+                (Some(body), None) => req.json(body),
+                (None, Some(_)) => return Err("a file is sent with its metadata".into()),
+                (None, None) => req,
+            };
             if let Some(t) = call.timeout {
                 req = req.timeout(t);
             }

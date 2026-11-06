@@ -379,3 +379,213 @@ fn a_file_action_is_saved_by_a_person_and_bounded() {
         );
     }
 }
+
+/// Google Drive's manifest from the catalogue, its base a stand-in here.
+fn drive_at(addr: &str) -> (Manifest, Provider) {
+    let e = agent_armory::catalog::find("google_drive").unwrap();
+    let mut m = e.manifest.clone();
+    m.connector.base = addr.to_string();
+    (m, e.provider.clone())
+}
+
+/// A stand-in for Drive's uploads and changes, keeping each upload's
+/// content type and body.
+async fn drive() -> (String, Arc<Mutex<Vec<(String, Vec<u8>)>>>) {
+    use axum::extract::Query;
+    use axum::routing::{get, post};
+    use std::collections::HashMap;
+    let uploads = Arc::new(Mutex::new(Vec::new()));
+    let kept = uploads.clone();
+    let app = axum::Router::new()
+        .route(
+            "/upload/drive/v3/files",
+            post(
+                move |Query(q): Query<HashMap<String, String>>,
+                      headers: HeaderMap,
+                      body: axum::body::Bytes| {
+                    let kept = kept.clone();
+                    async move {
+                        assert_eq!(q["uploadType"], "multipart");
+                        assert_eq!(headers["authorization"], format!("Bearer {KEY}"));
+                        let t = headers["content-type"].to_str().unwrap().to_string();
+                        kept.lock().unwrap().push((t, body.to_vec()));
+                        axum::Json(json!({ "id": "f1", "name": "fal-1.png",
+                            "webViewLink": "https://drive.example/f1", "kind": "drive#file" }))
+                    }
+                },
+            ),
+        )
+        .route(
+            "/drive/v3/changes/startPageToken",
+            get(|| async { axum::Json(json!({ "startPageToken": "t1" })) }),
+        )
+        .route(
+            "/drive/v3/changes",
+            get(|Query(q): Query<HashMap<String, String>>| async move {
+                let change = |id: &str, name: &str| {
+                    json!({ "fileId": id, "removed": false, "file": { "name": name,
+                        "mimeType": "text/markdown", "parents": ["fold-1"],
+                        "modifiedTime": "2026-11-06T20:00:00Z", "trashed": false,
+                        "lastModifyingUser": { "me": true } } })
+                };
+                axum::Json(match q["pageToken"].as_str() {
+                    "t1" => {
+                        json!({ "changes": [change("a", "pricing.md")], "nextPageToken": "p2" })
+                    }
+                    "p2" => json!({ "changes": [change("b", "brand.md"),
+                        { "fileId": "c", "removed": true }], "newStartPageToken": "t2" }),
+                    "t2" => json!({ "changes": [], "newStartPageToken": "t2" }),
+                    _ => json!({ "changes": [], "nextPageToken": q["pageToken"] }),
+                })
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, uploads)
+}
+
+/// RFC 0019 step 2: a file is saved into a Drive folder as Drive's
+/// multipart upload, its metadata naming the folder, its bytes as they
+/// were; the agent is answered the saved file's id, name and address.
+#[tokio::test]
+async fn a_file_is_saved_into_a_drive_folder() {
+    let (addr, uploads) = drive().await;
+    let (m, google) = drive_at(&addr);
+    let engine = Engine::new(Http::new("armory-test")).reaching_this_machine();
+    let folder = Map::from_iter([("folder".to_string(), json!("fold-1"))]);
+    let file = agent_armory::engine::File {
+        content_type: "image/png".into(),
+        bytes: b"\x89PNG not really".to_vec(),
+    };
+    let saved = engine
+        .save(&m, &google, &folder, KEY, "fal-1.png", &file)
+        .await
+        .unwrap();
+    assert_eq!(
+        saved,
+        json!({ "id": "f1", "name": "fal-1.png", "webViewLink": "https://drive.example/f1" })
+    );
+    let (content_type, body) = uploads.lock().unwrap()[0].clone();
+    let boundary = content_type
+        .strip_prefix("multipart/related; boundary=")
+        .unwrap();
+    let text = String::from_utf8_lossy(&body);
+    assert!(text.starts_with(&format!("--{boundary}\r\n")), "{text}");
+    assert!(
+        text.contains(r#"{"mimeType":"image/png","name":"fal-1.png","parents":["fold-1"]}"#),
+        "{text}"
+    );
+    assert!(
+        text.contains("Content-Type: image/png\r\n\r\n\u{FFFD}PNG not really\r\n"),
+        "{text}"
+    );
+    assert!(text.ends_with(&format!("--{boundary}--\r\n")), "{text}");
+
+    // Without a folder nothing is sent.
+    let none = engine
+        .save(&m, &google, &Map::new(), KEY, "fal-2.png", &file)
+        .await;
+    assert!(none.unwrap_err().contains("folder set"));
+    assert_eq!(uploads.lock().unwrap().len(), 1);
+}
+
+/// A boundary is never in what it separates.
+#[test]
+fn a_boundary_is_found_in_neither_part() {
+    use agent_armory::engine::{Media, multipart_related};
+    let taken = b"--agentfellows-part-0000000000000000 inside";
+    let (boundary, _) = multipart_related(
+        &json!({ "name": "a" }),
+        Media {
+            content_type: "text/plain",
+            bytes: taken,
+        },
+    );
+    assert_eq!(boundary, "agentfellows-part-0000000000000001");
+}
+
+/// RFC 0020: changes are listed from a token, across pages, each kept as
+/// the manifest says, with the token for next time; asked again with it,
+/// nothing changed is one empty answer.
+#[tokio::test]
+async fn changes_are_listed_since_a_token() {
+    let (addr, _) = drive().await;
+    let (m, google) = drive_at(&addr);
+    let engine = Engine::new(Http::new("armory-test")).reaching_this_machine();
+    let begun = engine
+        .changes(&m, &google, &Map::new(), KEY, None)
+        .await
+        .unwrap();
+    assert_eq!(begun.token, "t1");
+    assert!(begun.changes.is_empty());
+    let changed = engine
+        .changes(&m, &google, &Map::new(), KEY, Some(&begun.token))
+        .await
+        .unwrap();
+    assert_eq!(changed.token, "t2");
+    let names: Vec<&Value> = changed.changes.iter().map(|c| &c["name"]).collect();
+    assert_eq!(
+        names,
+        [&json!("pricing.md"), &json!("brand.md"), &Value::Null]
+    );
+    assert_eq!(changed.changes[0]["parents"], json!(["fold-1"]));
+    assert_eq!(changed.changes[0]["by_me"], json!(true));
+    assert_eq!(changed.changes[2]["removed"], json!(true));
+    let quiet = engine
+        .changes(&m, &google, &Map::new(), KEY, Some("t2"))
+        .await
+        .unwrap();
+    assert_eq!((quiet.changes.len(), quiet.token.as_str()), (0, "t2"));
+    // A listing that never ends is refused, not followed for ever.
+    let endless = engine
+        .changes(&m, &google, &Map::new(), KEY, Some("loop"))
+        .await
+        .unwrap_err();
+    assert!(endless.contains("more than 20 pages"), "{endless}");
+}
+
+/// What a manifest may say about saving and changes.
+#[test]
+fn saving_and_changes_are_checked() {
+    let google = agent_armory::catalog::find("google_drive")
+        .unwrap()
+        .provider
+        .clone();
+    let base = agent_armory::catalog::find("google_drive")
+        .unwrap()
+        .manifest
+        .clone();
+    let mut m = base.clone();
+    m.connector.saves.as_mut().unwrap().request.json = None;
+    assert!(
+        m.check(&google)
+            .iter()
+            .any(|p| p.contains("metadata as JSON")),
+        "{:?}",
+        m.check(&google)
+    );
+    let mut m = base.clone();
+    m.connector.saves.as_mut().unwrap().request.path = "/upload/{{input.size}}".into();
+    assert!(
+        !m.check(&google).is_empty(),
+        "only the file's name and type"
+    );
+    let mut m = base.clone();
+    m.connector.changes.as_mut().unwrap().list.method = agent_armory::manifest::Method::Post;
+    assert!(
+        m.check(&google).iter().any(|p| p.contains("only reads")),
+        "{:?}",
+        m.check(&google)
+    );
+    let mut m = base.clone();
+    m.connector.saves.as_mut().unwrap().needs = vec!["place".into()];
+    assert!(m.check(&google).iter().any(|p| p.contains("needs place")));
+    let mut m = base;
+    m.connector.changes.as_mut().unwrap().max_pages = 0;
+    assert!(
+        m.check(&google)
+            .iter()
+            .any(|p| p.contains("1 to 100 pages"))
+    );
+}
