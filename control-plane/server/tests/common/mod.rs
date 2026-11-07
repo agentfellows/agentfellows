@@ -215,7 +215,11 @@ async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Va
         } else if task.contains("please-crash") {
             f.reply(&sid);
             f.end(&sid, "aborted");
-        } else if task.contains("hang") {
+        } else if task
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w == "hang")
+        {
+            // The word, so "exchanges" in a task does not hang it.
             f.reply(&sid);
             loop {
                 tokio::time::sleep(Duration::from_millis(5)).await;

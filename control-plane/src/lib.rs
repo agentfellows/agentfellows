@@ -32,6 +32,7 @@ pub mod broker;
 pub mod budgets;
 pub mod connectors;
 pub mod conversation;
+pub mod core_notes;
 mod error;
 pub mod escalations;
 pub mod events;

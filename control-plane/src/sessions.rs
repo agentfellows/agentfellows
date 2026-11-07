@@ -83,12 +83,16 @@ pub fn manifest(run: &Run, settings: &agents::Settings, tools: Option<&ToolServi
 /// client of its own, so it calls them with agent-workspace's `aw-tool`.
 pub fn prompt(
     settings: &agents::Settings,
+    notes: &str,
     memory: &str,
     conversation: &str,
     task: &str,
     tools: bool,
 ) -> String {
     let mut p = settings.instructions.clone();
+    if !notes.is_empty() {
+        p.push_str(&format!("\n\n{}", notes.trim_end()));
+    }
     if !memory.is_empty() {
         p.push_str(&format!("\n\n{}", memory.trim_end()));
     }
@@ -278,17 +282,18 @@ pub async fn start(
     };
     // The conversation it continues, given as one (RFC 0014); like memory,
     // it never stops a run.
+    let summary_run = conversation::is_summary(run);
     let exchanges = {
         let conn = pool.get().await?;
         match conversation::of(&**conn, run).await {
             Ok(c) => c,
             Err(e) => {
                 eprintln!("fella-server: the conversation of run {}: {e}", run.id);
-                Vec::new()
+                conversation::Conversation::default()
             }
         }
     };
-    if exchanges.iter().any(|e| e.outside) {
+    if exchanges.outside() {
         // An answer that drew on outside content taints what the run
         // writes, as an untrusted note in its pack does.
         let conn = pool.get().await?;
@@ -299,20 +304,42 @@ pub async fn start(
         .await?;
     }
     // Memory never stops a run: a pack that cannot be built is left out.
-    let memory = match memory::pack(pool, run, exchanges.is_empty()).await {
+    // A summary run is given its task alone.
+    let memory = if summary_run {
+        Ok(String::new())
+    } else {
+        memory::pack(pool, run, exchanges.is_empty()).await
+    };
+    let memory = match memory {
         Ok(text) => text,
         Err(e) => {
             eprintln!("fella-server: memory: the pack of run {}: {e}", run.id);
             String::new()
         }
     };
-    let prompt = prompt(
-        &agent.settings,
-        &memory,
-        &conversation::text(&exchanges),
-        &run.task,
-        tools.is_some(),
-    );
+    // The agent's core notes, given to every run but a summary run's
+    // (RFC 0014 step 3).
+    let notes = if summary_run {
+        String::new()
+    } else {
+        let conn = pool.get().await?;
+        crate::core_notes::of(&**conn, &run.project_id, &run.agent_id)
+            .await
+            .map(|n| crate::core_notes::text(&n.text))
+            .unwrap_or_default()
+    };
+    let prompt = if summary_run {
+        run.task.clone()
+    } else {
+        prompt(
+            &agent.settings,
+            &notes,
+            &memory,
+            &conversation::text(&exchanges),
+            &run.task,
+            tools.is_some(),
+        )
+    };
     // Kept before the session is made, so a run with a session always has
     // its prompt; a start repeated after a crash keeps the first, which is
     // what the session made then was given.
