@@ -1,6 +1,6 @@
 # RFC 0001: A first release
 
-- **Status:** Proposed
+- **Status:** Accepted, 2026-11-07: private for now, the SDK kept private too, every other question as recommended
 - **Date:** 2026-11-07
 
 ## Summary
@@ -49,7 +49,7 @@ A feature list does not make a release. A stranger must be able to install it, t
 1. **An install that needs no other application.** `fella init` makes a new project on this machine: the database, the server's and the broker's settings, a key, and a person's first passkey; `fella up` runs it. A quickstart takes a stranger from nothing to one agent answering one task, through the SDK.
 2. **A stable `/v1`.** `openapi.json` is the contract: from the first release, a change only adds, and anything taken away is marked deprecated for a release first. Errors keep their codes.
 3. **Versions.** Each product its own semantic version from 0.1.0, as its README says, with a changelog; a release of the platform is a tag naming the versions it carries. Schemas already follow ADR 0001.
-4. **A release that builds itself.** A tag builds `fella`, `fella-server`, `fella-broker` and `fella-fs` for macOS on Apple silicon and Linux on x86-64 and arm64, with checksums, and publishes the SDK. Every product's CI passes, with its own test database started by CI, as agent-coffer's and agent-herald's need.
+4. **A release that builds itself.** A tag builds `fella`, `fella-server`, `fella-broker` and `fella-fs` for macOS on Apple silicon and Linux on x86-64 and arm64, with checksums, and attaches the SDK's package file; it is published to npm only once the repository is public. Every product's CI passes, with its own test database started by CI, as agent-coffer's and agent-herald's need.
 5. **Security.** `SECURITY.md` with how to report; a written threat model of the broker, the gateway, grants, proposals and program sandboxes; a review of each against it before the first tag.
 6. **Words for strangers.** Each product's README says what it is, how to use it alone, and what it does not do; a docs site from them; Apache 2.0 throughout, with a `NOTICE`.
 7. **Nothing private.** The names check already refuses a tracked file that names a private project; the history is checked once, before the repository is made public.
@@ -80,9 +80,9 @@ Each step is done when its exit criterion is met.
 
 ## Open questions
 
-1. **Public or private?** Recommended: make it ready and release it privately first, as a tag the first application installs from; go public when the maintainer says.
+1. **Public or private?** Decided: private for now, a tag the first application installs from; public when the maintainer says.
 2. **agent-post:** decided, 1, into the server (control-plane RFC 0021).
-3. **The features in the first release:** the list above. Recommended: yes.
-4. **Linux in the first release,** the server and broker without agent-workspace's Apple sandbox, Docker only. Recommended: yes, as the server is where most people will run it.
-5. **The SDK on npm** as `@agentfellows/sdk` from 0.1.0. Recommended: yes, with the release.
-6. **One version or one per product:** recommended, one per product, and a platform release naming them.
+3. **The features in the first release:** decided, the list above.
+4. **Linux in the first release,** the server and broker with Docker sandboxes: decided, yes.
+5. **The SDK:** decided, kept private to test: a package file (`pnpm pack`) attached to the private release and installed from it; on npm only when the repository goes public.
+6. **Versions:** decided, one per product, and a platform release naming them.
