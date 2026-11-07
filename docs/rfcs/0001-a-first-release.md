@@ -40,6 +40,8 @@ Three ways:
 
 Recommended: 1, if the first application wants group threads; otherwise 2, so the work is not lost and it is not presented as part of a platform that does not run it.
 
+**Decided on 2026-11-07: 1.** agent-post becomes a library inside the server, its own server kept over it for anyone using it alone. How agents talk under control, who may ask whom, how an agent knows whom to ask and what one may pass on, is control-plane RFC 0021.
+
 ## What ready means
 
 A feature list does not make a release. A stranger must be able to install it, trust it and build on it:
@@ -59,7 +61,7 @@ A feature list does not make a release. A stranger must be able to install it, t
 - Conversations that outgrow their budget, summarised (control-plane RFC 0014 step 2), and an agent's core notes (step 3).
 - A waiting approval as AG-UI's interrupt (RFC 0015 step 2), so any client can ask a person in the run's own stream.
 - The knowledge store in Google Drive, and ended conversations saved to it (RFC 0020 steps 3 and 4).
-- agent-post, by the decision above.
+- Agents talking to each other through agent-post inside the server (control-plane RFC 0021).
 - agent-shift's M4 and 0.1.0.
 - The install and the quickstart.
 
@@ -79,7 +81,7 @@ Each step is done when its exit criterion is met.
 ## Open questions
 
 1. **Public or private?** Recommended: make it ready and release it privately first, as a tag the first application installs from; go public when the maintainer says.
-2. **agent-post:** 1, 2 or 3 above. Recommended: 1 with rooms, if group threads are wanted.
+2. **agent-post:** decided, 1, into the server (control-plane RFC 0021).
 3. **The features in the first release:** the list above. Recommended: yes.
 4. **Linux in the first release,** the server and broker without agent-workspace's Apple sandbox, Docker only. Recommended: yes, as the server is where most people will run it.
 5. **The SDK on npm** as `@agentfellows/sdk` from 0.1.0. Recommended: yes, with the release.
