@@ -246,6 +246,15 @@ pub fn router(api: Api) -> Router {
         .route("/v1/agents/{id}/settings", put(revise_agent))
         .route("/v1/agents/{id}/revisions", get(agent_revisions))
         .route("/v1/agents/{id}/restore", post(restore_agent))
+        .route(
+            "/v1/agents/{id}/knowledge-areas",
+            get(agent_knowledge_areas).put(set_agent_knowledge_areas),
+        )
+        .route(
+            "/v1/knowledge",
+            get(knowledge_store).put(set_knowledge_place),
+        )
+        .route("/v1/knowledge/rebuild", post(rebuild_knowledge))
         .route("/v1/runs", get(list_runs).post(request_run))
         .route("/v1/runs/{id}", get(get_run))
         .route("/v1/runs/{id}/stop", post(stop_run))
@@ -2627,6 +2636,84 @@ async fn set_application_actions(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(json!({ "actions": list })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KnowledgePlaceReq {
+    place: String,
+}
+
+/// The project's knowledge store (RFC 0020): its folder connection, how
+/// many files and passages are indexed, and when the folder was last asked.
+async fn knowledge_store(State(api): State<Api>, caller: Caller) -> Answer {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let store = runtime::knowledge::store(&**conn, caller.project_id()).await?;
+    Ok(Json(store).into_response())
+}
+
+/// Keeps the store in a folder connection: a person's, with a passkey.
+async fn set_knowledge_place(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<KnowledgePlaceReq>,
+) -> Answer {
+    let person = caller
+        .passkey_person("choose where the knowledge store is kept")
+        .map(|(p, _)| p)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let store =
+        runtime::knowledge::set_place(&tx, &person.actor(), &person.project_id, &req.place).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(store).into_response())
+}
+
+/// Forgets the index, built again from the files at the next use.
+async fn rebuild_knowledge(State(api): State<Api>, caller: Caller) -> Answer {
+    let person = caller.person("rebuild the knowledge index")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    runtime::knowledge::rebuild(&tx, &person.actor(), &person.project_id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The areas of the knowledge store an agent was given.
+async fn agent_knowledge_areas(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Answer {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let areas = runtime::knowledge::areas(&**conn, caller.project_id(), &id).await?;
+    Ok(Json(json!({ "areas": areas })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KnowledgeAreasReq {
+    areas: Vec<runtime::knowledge::Area>,
+}
+
+/// Gives an agent exactly these areas: a person's, with a passkey, as
+/// what an agent may read and change is the person's to say.
+async fn set_agent_knowledge_areas(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<KnowledgeAreasReq>,
+) -> Answer {
+    let person = caller
+        .passkey_person("give an agent parts of the knowledge store")
+        .map(|(p, _)| p)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let areas =
+        runtime::knowledge::set_areas(&tx, &person.actor(), &person.project_id, &id, &req.areas)
+            .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(json!({ "areas": areas })).into_response())
 }
 
 #[derive(Deserialize)]

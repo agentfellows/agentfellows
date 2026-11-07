@@ -42,6 +42,7 @@ pub mod guardrails;
 pub mod idempotency;
 pub mod imports;
 pub mod keys;
+pub mod knowledge;
 pub mod ledger;
 pub mod library;
 pub mod mcp;

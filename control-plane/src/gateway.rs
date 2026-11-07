@@ -457,7 +457,7 @@ async fn done(
     match tool.kind.as_str() {
         "webhook" => {}
         "library" => {
-            return crate::library::call(pool, run, &tool.name, arguments).await;
+            return crate::library::call(pool, broker, run, &tool.name, arguments).await;
         }
         "connector" => {
             let settings = {

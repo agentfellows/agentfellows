@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 28;
+pub const SCHEMA_VERSION: i32 = 29;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26, V27, V28,
+    V22, V23, V24, V25, V26, V27, V28, V29,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -766,6 +766,48 @@ CREATE TABLE IF NOT EXISTS agent_runtime.mcp_programs (
 );
 "#;
 
+/// Version 29: a project's knowledge (RFC 0020): where its folder is, the
+/// files indexed and their passages, searched by their words, and the
+/// areas each agent was given.
+const V29: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.knowledge (
+    project_id uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    place      text NOT NULL,
+    checked_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.knowledge_files (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    path       text NOT NULL,
+    size       bigint NOT NULL,
+    modified   bigint NOT NULL,
+    trust      text NOT NULL CHECK (trust IN ('trusted', 'outside')),
+    indexed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, path)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.knowledge_passages (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id uuid NOT NULL,
+    path       text NOT NULL,
+    heading    text NOT NULL,
+    body       text NOT NULL,
+    words      tsvector GENERATED ALWAYS AS
+                   (to_tsvector('english', heading || ' ' || body)) STORED,
+    FOREIGN KEY (project_id, path) REFERENCES agent_runtime.knowledge_files (project_id, path)
+        ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS knowledge_passages_words
+    ON agent_runtime.knowledge_passages USING gin (words);
+CREATE INDEX IF NOT EXISTS knowledge_passages_file
+    ON agent_runtime.knowledge_passages (project_id, path);
+CREATE TABLE IF NOT EXISTS agent_runtime.knowledge_areas (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    agent_id   uuid NOT NULL,
+    area       text NOT NULL,
+    change     boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (project_id, agent_id, area)
+);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -961,6 +1003,9 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, DELETE ON agent_runtime.mcp_programs TO {role};
          GRANT INSERT, DELETE ON agent_runtime.sign_ins_lapsed TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.connection_limits TO {role};
-         GRANT INSERT ON agent_runtime.connection_limits_told TO {role};"
+         GRANT INSERT ON agent_runtime.connection_limits_told TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.knowledge TO {role};
+         GRANT INSERT, DELETE ON agent_runtime.knowledge_files, agent_runtime.knowledge_passages,
+             agent_runtime.knowledge_areas TO {role};"
     )
 }

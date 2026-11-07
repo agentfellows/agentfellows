@@ -9189,3 +9189,265 @@ async fn files_are_saved_into_a_drive_folder() {
         .unwrap_err();
     assert!(not.contains("does not list its changes"), "{not}");
 }
+
+/// RFC 0020 step 2: the knowledge store over a folder on this machine. A
+/// person keeps it in a folder connection and gives an agent areas; the
+/// agent's run searches, reads, lists and saves within them only; the
+/// folder is asked what changed when the store is used, at most once a
+/// minute; a file saved is found at once, its version before kept.
+#[tokio::test]
+async fn an_agent_uses_the_knowledge_store() {
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    // The folder, with what the company knows.
+    let folder = st.socket.parent().unwrap().join("user/Knowledge");
+    for (path, text) in [
+        (
+            "company/pricing.md",
+            "# Pricing\nTwo plans.\n\n## Refunds\nRefunds within 30 days, no questions.\n",
+        ),
+        ("research/acme.md", "# Acme\nAcme charges per seat.\n"),
+        (
+            "finance/q3.md",
+            "# Q3\nRevenue grew in the third quarter.\n",
+        ),
+        ("company/logo.png", "not text"),
+    ] {
+        let p = folder.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let (_, me) = send(Method::GET, "/v1/project", key, None).await;
+    let project = me["id"].as_str().unwrap().to_string();
+    {
+        let pool = pool(&st.url).unwrap();
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        runtime::mcp::add_program(
+            &tx,
+            &Actor::owner(),
+            &project,
+            "kb",
+            "Knowledge",
+            "documents",
+            &runtime::mcp::Program {
+                command: vec!["fella-fs".into()],
+                env: Vec::new(),
+                read: Vec::new(),
+                change: vec![folder.to_string_lossy().into()],
+                network: false,
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    // An agent with the tools, whose run stays open to be called through.
+    let tools = [
+        "knowledge_search",
+        "knowledge_read",
+        "knowledge_list",
+        "knowledge_save",
+    ];
+    for t in tools {
+        let (status, _) = send(
+            Method::POST,
+            "/v1/tools",
+            key,
+            Some(json!({ "name": t, "kind": "library" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let profile = send(Method::GET, &format!("/v1/agents/{agent}"), key, None)
+        .await
+        .1["settings"]["profile_id"]
+        .clone();
+    let (status, why) = send(
+        Method::PUT,
+        &format!("/v1/agents/{agent}/settings"),
+        key,
+        Some(
+            json!({ "instructions": "Research.", "profile_id": profile, "model": "qwen2.5:7b",
+                     "daily_budget_usd": 5.0, "tools": tools }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    let run = ask_run(addr, key, &agent, "Look things up; hang on.").await;
+    let run = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = run["session_id"].as_str().unwrap().to_string();
+    let manifest = fake.manifest(&session_id);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let call = |name: &str, arguments: Value| {
+        let params = json!({ "name": name, "arguments": arguments });
+        let (url, token, session_id) = (url.clone(), token.clone(), session_id.clone());
+        async move {
+            let r = mcp(&url, &token, &session_id, "tools/call", params).await.1["result"].clone();
+            (
+                r["isError"] == true,
+                r["structuredContent"].clone(),
+                r.to_string(),
+            )
+        }
+    };
+
+    // No area yet, then no store yet.
+    let (refused, _, said) = call("knowledge_search", json!({ "query": "refunds" })).await;
+    assert!(
+        refused && said.contains("no part of the knowledge store"),
+        "{said}"
+    );
+    let areas = json!({ "areas": [{ "area": "company" }, { "area": "research", "change": true }] });
+    let path = format!("/v1/agents/{agent}/knowledge-areas");
+    let (status, _) = send(Method::PUT, &path, key, Some(areas.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
+    let (status, set) = send(Method::PUT, &path, &session, Some(areas)).await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    let (_, listed) = send(Method::GET, &path, key, None).await;
+    assert_eq!(
+        listed["areas"],
+        json!([{ "area": "company", "change": false }, { "area": "research", "change": true }])
+    );
+    let (refused, _, said) = call("knowledge_search", json!({ "query": "refunds" })).await;
+    assert!(refused && said.contains("no knowledge store yet"), "{said}");
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/knowledge",
+        key,
+        Some(json!({ "place": "kb" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, store) = send(
+        Method::PUT,
+        "/v1/knowledge",
+        &session,
+        Some(json!({ "place": "kb" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{store}");
+    assert_eq!(store["files"], 0);
+
+    // The first search indexes the folder's text files, then answers from
+    // the areas given, with the file and heading.
+    let (refused, found, said) = call("knowledge_search", json!({ "query": "refunds" })).await;
+    assert!(!refused, "{said}");
+    assert_eq!(found["updated"], 3, "three text files: {found}");
+    assert_eq!(found["passages"][0]["path"], "company/pricing.md");
+    assert_eq!(found["passages"][0]["heading"], "Pricing › Refunds");
+    assert_eq!(found["passages"][0]["trust"], "trusted");
+    let (_, found, _) = call("knowledge_search", json!({ "query": "revenue quarter" })).await;
+    assert_eq!(
+        found["passages"],
+        json!([]),
+        "finance is not given: {found}"
+    );
+    assert_eq!(found["updated"], 0, "asked less than a minute ago");
+    let (refused, _, said) = call("knowledge_read", json!({ "path": "finance/q3.md" })).await;
+    assert!(
+        refused && said.contains("not in an area you may read"),
+        "{said}"
+    );
+    let (_, read, _) = call("knowledge_read", json!({ "path": "company/pricing.md" })).await;
+    assert!(read["text"].as_str().unwrap().contains("30 days"), "{read}");
+    let (_, files, _) = call("knowledge_list", json!({})).await;
+    let paths: Vec<&str> = files["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths.len(), 2, "{files}");
+    assert!(paths.contains(&"company/pricing.md") && paths.contains(&"research/acme.md"));
+
+    // Saving: only where it may change; found at once; a version kept.
+    let (refused, _, said) = call(
+        "knowledge_save",
+        json!({ "path": "company/prices.md", "text": "# Prices\nCheaper." }),
+    )
+    .await;
+    assert!(
+        refused && said.contains("not in an area you may change"),
+        "{said}"
+    );
+    let note = json!({ "path": "research/beta.md", "text": "# Beta\nBeta charges per gigabyte." });
+    let (refused, saved, said) = call("knowledge_save", note.clone()).await;
+    assert!(!refused, "{said}");
+    assert_eq!(saved["trust"], "trusted");
+    let on_disk = std::fs::read_to_string(folder.join("research/beta.md")).unwrap();
+    assert!(
+        on_disk.starts_with(&format!("---\nwritten_by: {agent}\n")),
+        "{on_disk}"
+    );
+    let (_, found, _) = call("knowledge_search", json!({ "query": "gigabyte" })).await;
+    assert_eq!(found["passages"][0]["path"], "research/beta.md", "{found}");
+    call("knowledge_save", note).await;
+    let versions = std::fs::read_dir(folder.join(".versions/research"))
+        .unwrap()
+        .count();
+    assert_eq!(versions, 1, "the version before is kept");
+
+    // A file changed by hand is found by its new words once the folder is
+    // asked again, after a minute.
+    std::fs::write(
+        folder.join("company/pricing.md"),
+        "# Pricing\nThree plans now, with a lifetime licence.\n",
+    )
+    .unwrap();
+    let (_, found, _) = call("knowledge_search", json!({ "query": "lifetime licence" })).await;
+    assert_eq!(found["passages"], json!([]), "not before a minute: {found}");
+    {
+        let pool = pool(&st.url).unwrap();
+        let conn = pool.get().await.unwrap();
+        conn.execute(
+            "UPDATE agent_runtime.knowledge SET checked_at = now() - interval '2 minutes'",
+            &[],
+        )
+        .await
+        .unwrap();
+    }
+    let (_, found, _) = call("knowledge_search", json!({ "query": "lifetime licence" })).await;
+    assert_eq!(
+        found["passages"][0]["path"], "company/pricing.md",
+        "{found}"
+    );
+    assert_eq!(found["updated"], 1, "{found}");
+
+    let (_, store) = send(Method::GET, "/v1/knowledge", key, None).await;
+    assert_eq!(store["place"], "kb");
+    assert_eq!(store["files"], 4, "{store}");
+    let (_, audit) = send(Method::GET, "/v1/audit?limit=300", key, None).await;
+    let audit = audit.to_string();
+    for action in [
+        "knowledge.place_set",
+        "knowledge.areas_set",
+        "knowledge.saved",
+    ] {
+        assert!(audit.contains(action), "{action}");
+    }
+}

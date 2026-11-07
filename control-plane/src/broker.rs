@@ -112,6 +112,48 @@ pub struct Make {
     pub settings: Map<String, Value>,
 }
 
+/// A project's knowledge folder (RFC 0020): the folder connection that
+/// holds it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KnowledgePlace {
+    pub project_id: String,
+    pub place: String,
+}
+
+/// A file in a knowledge folder, as a scan finds it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KnownFile {
+    pub path: String,
+    pub size: u64,
+    pub modified: u64,
+}
+
+/// Files of a knowledge folder to read, each at most a mebibyte.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KnowledgeRead {
+    pub project_id: String,
+    pub place: String,
+    pub paths: Vec<String>,
+}
+
+/// A file read: its text, or why it could not be.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KnowledgeText {
+    pub path: String,
+    pub text: Option<String>,
+    pub why: Option<String>,
+}
+
+/// A Markdown file to write into a knowledge folder; one already there is
+/// kept under `.versions/` first.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KnowledgeWrite {
+    pub project_id: String,
+    pub place: String,
+    pub path: String,
+    pub text: String,
+}
+
 /// What changed in a connection's place since a token (RFC 0020); without
 /// one, the token to begin from.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -305,6 +347,26 @@ impl Client {
     pub async fn make(&self, m: &Make) -> Result<Map<String, Value>, String> {
         let req = self.http.post(format!("{BASE}/v1/make")).json(m);
         self.call::<Result<Map<String, Value>, String>>(req).await?
+    }
+
+    /// Every Markdown and text file of a knowledge folder, with its size
+    /// and when it last changed.
+    pub async fn knowledge_scan(&self, k: &KnowledgePlace) -> Result<Vec<KnownFile>, String> {
+        let req = self.http.post(format!("{BASE}/v1/knowledge/scan")).json(k);
+        self.call::<Result<Vec<KnownFile>, String>>(req).await?
+    }
+
+    /// The text of files of a knowledge folder.
+    pub async fn knowledge_read(&self, k: &KnowledgeRead) -> Result<Vec<KnowledgeText>, String> {
+        let req = self.http.post(format!("{BASE}/v1/knowledge/read")).json(k);
+        self.call::<Result<Vec<KnowledgeText>, String>>(req).await?
+    }
+
+    /// Writes a Markdown file into a knowledge folder, answering it as a
+    /// scan would.
+    pub async fn knowledge_write(&self, k: &KnowledgeWrite) -> Result<KnownFile, String> {
+        let req = self.http.post(format!("{BASE}/v1/knowledge/write")).json(k);
+        self.call::<Result<KnownFile, String>>(req).await?
     }
 
     /// What changed in a connection's place since a token: `changes`, each
