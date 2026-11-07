@@ -1,6 +1,6 @@
 # RFC 0021: Agents talking to each other
 
-**Status:** Proposed, 2026-11-07. Builds on [RFC 0001](0001-server-and-api.md) (the organisation, the gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations), [RFC 0020](0020-a-projects-knowledge.md) (knowledge and its areas), agent-post's RFCs 0001 to 0008, agent-shift's RFC 0001 and agent-lore's RFC 0001, and the repository's RFC 0001, which decided that agent-post becomes part of this server.
+**Status:** Accepted, 2026-11-07, every open question as recommended. Builds on [RFC 0001](0001-server-and-api.md) (the organisation, the gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations), [RFC 0020](0020-a-projects-knowledge.md) (knowledge and its areas), agent-post's RFCs 0001 to 0008, agent-shift's RFC 0001 and agent-lore's RFC 0001, and the repository's RFC 0001, which decided that agent-post becomes part of this server.
 
 ## Summary
 

@@ -4,4 +4,4 @@ Proposals that span every product. A product's own RFCs are in its folder's `doc
 
 | # | Proposal | Status |
 |---|---|---|
-| [0001](0001-a-first-release.md) | A first release: where each product stands, what is left, what ready means beyond features, agent-post's place, and the order to a first tag | Proposed |
+| [0001](0001-a-first-release.md) | A first release: where each product stands, what is left, what ready means beyond features, agent-post's place, and the order to a first tag | Accepted |
