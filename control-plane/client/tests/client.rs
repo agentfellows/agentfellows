@@ -618,11 +618,15 @@ async fn every_method_reads_its_answer() {
         .await
         .unwrap();
     assert_eq!(set["handle"], "ada.bsky.social");
+    // Found by name: the catalogue's connectors come first, in its order.
     let connections = fella.connections().await.unwrap().connections;
-    assert_eq!(connections[5].name, "founder_bluesky");
-    assert_eq!(connections[5].connector, "bluesky");
+    let founder = connections
+        .iter()
+        .find(|c| c.name == "founder_bluesky")
+        .unwrap();
+    assert_eq!(founder.connector, "bluesky");
     assert_eq!(
-        connections[5].settings[0].value.as_deref(),
+        founder.settings[0].value.as_deref(),
         Some("ada.bsky.social")
     );
     // What an application may call is a person's to allow.
