@@ -1888,3 +1888,11 @@ pub struct KnowledgeArea {
     #[serde(default)]
     pub change: bool,
 }
+
+/// An agent's core notes, and who last changed them.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CoreNotes {
+    pub text: String,
+    pub updated_at: Option<String>,
+    pub updated_by: Option<Value>,
+}
