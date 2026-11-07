@@ -1547,6 +1547,48 @@ impl Client {
         self.get("/v1/connections").await
     }
 
+    /// The project's knowledge store (RFC 0020): its folder connection,
+    /// the files and passages indexed, when the folder was last asked.
+    pub async fn knowledge(&self) -> Result<KnowledgeStore, Error> {
+        self.get("/v1/knowledge").await
+    }
+
+    /// Keeps the knowledge store in a folder connection that may change
+    /// one folder. Needs a person's passkey session.
+    pub async fn set_knowledge_place(&self, place: &str) -> Result<KnowledgeStore, Error> {
+        self.with_body(Method::PUT, "/v1/knowledge", &json!({ "place": place }))
+            .await
+    }
+
+    /// Forgets the knowledge index, built again from the files at the next
+    /// use. Needs a person's session.
+    pub async fn rebuild_knowledge(&self) -> Result<(), Error> {
+        self.send_empty(self.request(Method::POST, "/v1/knowledge/rebuild"))
+            .await
+    }
+
+    /// The areas of the knowledge store an agent was given.
+    pub async fn knowledge_areas(&self, agent: &str) -> Result<Vec<KnowledgeArea>, Error> {
+        field(
+            self.get(&format!("/v1/agents/{agent}/knowledge-areas"))
+                .await?,
+            "areas",
+        )
+    }
+
+    /// Gives an agent exactly these areas. Needs a person's passkey session.
+    pub async fn set_knowledge_areas(
+        &self,
+        agent: &str,
+        areas: &[KnowledgeArea],
+    ) -> Result<Vec<KnowledgeArea>, Error> {
+        let path = format!("/v1/agents/{agent}/knowledge-areas");
+        let answer: Value = self
+            .with_body(Method::PUT, &path, &json!({ "areas": areas }))
+            .await?;
+        field(answer, "areas")
+    }
+
     /// A connection's limits on calls, an MCP server's too (RFC 0016).
     pub async fn connection_limits(&self, name: &str) -> Result<ConnectionLimits, Error> {
         self.get(&format!("/v1/connections/{name}/limits")).await

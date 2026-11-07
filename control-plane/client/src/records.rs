@@ -1869,3 +1869,22 @@ pub struct PasskeyInfo {
     pub created_at: DateTime<Utc>,
     pub last_used_at: Option<DateTime<Utc>>,
 }
+
+/// A project's knowledge store (RFC 0020).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct KnowledgeStore {
+    /// The folder connection it is kept in; none until a person sets it.
+    pub place: Option<String>,
+    pub files: i64,
+    pub passages: i64,
+    pub checked_at: Option<String>,
+}
+
+/// A part of the knowledge store an agent was given: a folder of it, or
+/// `*` for all of it, read only or read and change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnowledgeArea {
+    pub area: String,
+    #[serde(default)]
+    pub change: bool,
+}
