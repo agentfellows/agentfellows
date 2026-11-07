@@ -22,8 +22,9 @@ use axum::{Json, Router};
 use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{
-    ChangesSince, Checked, Key, Make, McpServer, McpSignInStart, Perform, SignInApp, SignInFinish,
-    SignInStart, SignInStarted, SignedIn, StoreStatus,
+    ChangesSince, Checked, Key, KnowledgePlace, KnowledgeRead, KnowledgeText, KnowledgeWrite,
+    KnownFile, Make, McpServer, McpSignInStart, Perform, SignInApp, SignInFinish, SignInStart,
+    SignInStarted, SignedIn, StoreStatus,
 };
 use runtime::secrets::SecretStore;
 use runtime::{bluesky, connectors, github, web};
@@ -1715,9 +1716,16 @@ impl Broker {
                 .map_err(|why| why.unwrap_or_else(|| not_a_place(name)))?;
             return Ok((name.to_string(), SaveTo::Connection));
         };
+        let folder = self.only_folder(name, &program)?;
+        Ok((name.to_string(), SaveTo::Folder(folder)))
+    }
+
+    /// The one folder a program connection may change, never one that
+    /// holds, or is in, a path no program may reach.
+    fn only_folder(&self, name: &str, program: &runtime::mcp::Program) -> Result<PathBuf, String> {
         let [folder] = program.change.as_slice() else {
             return Err(format!(
-                "{name} may change {} folders: files are saved into a connection that may change exactly one",
+                "{name} may change {} folders: files are kept in a connection that may change exactly one",
                 program.change.len()
             ));
         };
@@ -1727,11 +1735,155 @@ impl Broker {
             let never = std::fs::canonicalize(never).unwrap_or_else(|_| never.clone());
             if folder.starts_with(&never) || never.starts_with(&folder) {
                 return Err(format!(
-                    "{name}'s folder reaches a place no program may: files are not saved there"
+                    "{name}'s folder reaches a place no program may: files are not kept there"
                 ));
             }
         }
-        Ok((name.to_string(), SaveTo::Folder(folder)))
+        Ok(folder)
+    }
+
+    /// A project's knowledge folder (RFC 0020): the one folder of the
+    /// program connection `place`, read and written through agent-fs, so
+    /// nothing outside it is reached, links included.
+    async fn knowledge_folder(
+        &self,
+        project_id: &str,
+        place: &str,
+    ) -> Result<agent_fs::Local, String> {
+        let program = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            runtime::mcp::program(&**conn, project_id, place)
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        .ok_or_else(|| format!("{place} is not a folder connection of this project"))?;
+        agent_fs::Local::new(&self.only_folder(place, &program)?)
+    }
+
+    /// Every Markdown and text file of a knowledge folder, at most
+    /// [`KNOWLEDGE_FILES`]; folders whose names begin with a dot, such as
+    /// `.versions`, are left out.
+    pub async fn knowledge_scan(&self, k: &KnowledgePlace) -> Result<Vec<KnownFile>, String> {
+        use agent_fs::{Backend, Kind, Rel};
+        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        let mut found = Vec::new();
+        let mut folders = vec![Rel::root()];
+        while let Some(folder) = folders.pop() {
+            let (entries, more) = place
+                .list(&folder, KNOWLEDGE_FILES)
+                .await
+                .map_err(|e| e.to_string())?;
+            if more {
+                return Err(format!(
+                    "{folder} holds more than {KNOWLEDGE_FILES} entries"
+                ));
+            }
+            for e in entries {
+                if e.path.name().is_some_and(|n| n.starts_with('.')) {
+                    continue;
+                }
+                match e.kind {
+                    Kind::Folder => folders.push(e.path),
+                    Kind::File if is_knowledge(&e.path.to_string()) => found.push(KnownFile {
+                        path: e.path.to_string(),
+                        size: e.size.unwrap_or(0),
+                        modified: e.modified.unwrap_or(0),
+                    }),
+                    Kind::File => {}
+                }
+                if found.len() > KNOWLEDGE_FILES {
+                    return Err(format!(
+                        "the knowledge folder holds more than {KNOWLEDGE_FILES} files"
+                    ));
+                }
+            }
+        }
+        found.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(found)
+    }
+
+    /// The text of files of a knowledge folder, each at most a mebibyte; a
+    /// file that is not text is said so, not read.
+    pub async fn knowledge_read(&self, k: &KnowledgeRead) -> Result<Vec<KnowledgeText>, String> {
+        use agent_fs::{Backend, Rel};
+        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        let mut out = Vec::new();
+        for path in &k.paths {
+            let read = match Rel::parse(path) {
+                Ok(rel) => place
+                    .read(&rel, KNOWLEDGE_BYTES)
+                    .await
+                    .map_err(|e| e.to_string()),
+                Err(why) => Err(why),
+            };
+            let (text, why) = match read {
+                Ok((_, true)) => (
+                    None,
+                    Some(format!("{path} is over {KNOWLEDGE_BYTES} bytes")),
+                ),
+                Ok((bytes, false)) => match String::from_utf8(bytes) {
+                    Ok(t) => (Some(t), None),
+                    Err(_) => (None, Some(format!("{path} is not text"))),
+                },
+                Err(why) => (None, Some(why)),
+            };
+            out.push(KnowledgeText {
+                path: path.clone(),
+                text,
+                why,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Writes a Markdown file into a knowledge folder, its folders made; a
+    /// file already there is moved to `.versions/<path>.<time>.md` first,
+    /// so nothing is lost.
+    pub async fn knowledge_write(&self, k: &KnowledgeWrite) -> Result<KnownFile, String> {
+        use agent_fs::{Backend, Error, Rel};
+        if !k.path.ends_with(".md") {
+            return Err("knowledge is saved as Markdown: a path ending .md".into());
+        }
+        if k.text.len() > KNOWLEDGE_BYTES {
+            return Err(format!("a file is at most {KNOWLEDGE_BYTES} bytes"));
+        }
+        let rel = Rel::parse(&k.path)?;
+        if k.path.split('/').any(|s| s.starts_with('.')) {
+            return Err("a name beginning with a dot is the store's own".into());
+        }
+        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        if let Some(parent) = rel.parent() {
+            place
+                .make_folder(&parent)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        match place.info(&rel).await {
+            Ok(_) => {
+                let stamp = chrono::Utc::now().format("%Y-%m-%d-%H%M%S");
+                let stem = k.path.trim_end_matches(".md");
+                let old = Rel::parse(&format!(".versions/{stem}.{stamp}.md"))?;
+                if let Some(parent) = old.parent() {
+                    place
+                        .make_folder(&parent)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+                place.rename(&rel, &old).await.map_err(|e| e.to_string())?;
+            }
+            Err(Error::NotFound(_)) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        place
+            .write(&rel, k.text.as_bytes(), false)
+            .await
+            .map_err(|e| e.to_string())?;
+        let e = place.info(&rel).await.map_err(|e| e.to_string())?;
+        Ok(KnownFile {
+            path: k.path.clone(),
+            size: e.size.unwrap_or(0),
+            modified: e.modified.unwrap_or(0),
+        })
     }
 
     /// The connection `name`, if its connector's manifest is `fit` and
@@ -2050,6 +2202,9 @@ impl Broker {
             .route("/v1/sign-in/finish", post(sign_in_finish))
             .route("/v1/make", post(make))
             .route("/v1/changes", post(changes))
+            .route("/v1/knowledge/scan", post(knowledge_scan))
+            .route("/v1/knowledge/read", post(knowledge_read))
+            .route("/v1/knowledge/write", post(knowledge_write))
             .route("/v1/mcp/sign-in", post(mcp_sign_in_start))
             .route("/v1/mcp/tools", post(mcp_tools))
             .route("/v1/mcp/forget", post(mcp_forget))
@@ -2170,6 +2325,27 @@ async fn changes(State(b): Shared, Json(c): Json<ChangesSince>) -> Json<Result<V
     Json(b.changes(&c).await)
 }
 
+async fn knowledge_scan(
+    State(b): Shared,
+    Json(k): Json<KnowledgePlace>,
+) -> Json<Result<Vec<KnownFile>, String>> {
+    Json(b.knowledge_scan(&k).await)
+}
+
+async fn knowledge_read(
+    State(b): Shared,
+    Json(k): Json<KnowledgeRead>,
+) -> Json<Result<Vec<KnowledgeText>, String>> {
+    Json(b.knowledge_read(&k).await)
+}
+
+async fn knowledge_write(
+    State(b): Shared,
+    Json(k): Json<KnowledgeWrite>,
+) -> Json<Result<KnownFile, String>> {
+    Json(b.knowledge_write(&k).await)
+}
+
 async fn mcp_sign_in_start(
     State(b): Shared,
     Json(s): Json<McpSignInStart>,
@@ -2264,6 +2440,19 @@ async fn check_connector(
         b.check(&project, &connector, &req.secret, &req.settings)
             .await,
     )
+}
+
+/// The most files a knowledge folder holds, and the most entries in one
+/// of its folders.
+const KNOWLEDGE_FILES: usize = 10_000;
+
+/// The most bytes of one knowledge file.
+const KNOWLEDGE_BYTES: usize = 1 << 20;
+
+/// Whether a file is knowledge the index reads: Markdown or plain text.
+fn is_knowledge(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".txt")
 }
 
 /// Why `save_to` names no place files can be saved.
