@@ -1,6 +1,6 @@
 # RFC 0014: Conversations
 
-**Status:** Accepted, 2026-11-02, step 1 being built. Builds on agent-lore's RFC 0001 (the memory pack) and this server's runs and labels.
+**Status:** Accepted, 2026-11-02. Steps 1, 2 and 3 built. Builds on agent-lore's RFC 0001 (the memory pack) and this server's runs and labels.
 
 ## Summary
 
@@ -38,8 +38,8 @@ Keeping one harness session open across runs, as a coding tool does, ties memory
 ## Steps
 
 1. **The conversation, verbatim.** The runs of the same agent and thread since the last quiet gap, within the budget, before the task; the pack's thread part left out while there is one; trust carried over. Exit: a person asks for something, the agent answers, the person says "try now", and the run's prompt holds the first exchange as conversation.
-2. **Summaries.** Older exchanges folded into a running summary; an ended conversation kept as an episode.
-3. **Core notes.** An agent's always-present block, editable by the agent and a person.
+2. **Summaries.** Built: when a run of a conversation ends with exchanges fallen out of the budget and not yet folded, the server asks for a summary run of the same agent, labelled `summary:<thread>`, on the project's lowest compute tier if it has one, else the agent's own model, given its task alone, with no tools, memory, core notes or conversation, and counted in the agent's budget. Its answer, at most 2,000 characters, is the conversation's summary, given to later runs before the exchanges still verbatim, marked outside if anything it folded was. A summary run that fails or is refused leaves the summary as it was, for the next run to ask again. Each run already leaves its own episode in memory, so an ended conversation needs no other.
+3. **Core notes.** Built: at most 2,000 characters an agent, after its instructions in every run but a summary run; written by a person with `PUT /v1/agents/{id}/core-notes`, or by the agent with the library tool `core_notes_set`, refused from a run that read outside content; recorded as `core_notes.set` with sizes, never text.
 
 ## Not in this RFC
 
