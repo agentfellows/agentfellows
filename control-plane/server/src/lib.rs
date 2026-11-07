@@ -945,12 +945,27 @@ struct AuditQuery {
     /// Words, separated by spaces: each must be in the event's action,
     /// actor, target or data, in any case.
     q: Option<String>,
-    /// The part of the action before its dot.
+    /// The parts of the action before its dot, separated by commas: an
+    /// event in any of them.
     area: Option<String>,
     /// The kind of the actor in the chain, such as `key` or `person`.
     actor: Option<String>,
     /// Only events from the last this many days.
     days: Option<i64>,
+    /// `false` leaves out the routine: an application's own calls of a
+    /// connection's actions and the key uses they cause.
+    routine: Option<bool>,
+}
+
+/// The last this many days, 1 to 3650, as the moment they began.
+fn since_days(days: Option<i64>) -> Result<Option<chrono::DateTime<chrono::Utc>>, Error> {
+    match days {
+        None => Ok(None),
+        Some(d) if (1..=3650).contains(&d) => {
+            Ok(Some(chrono::Utc::now() - chrono::Duration::days(d)))
+        }
+        Some(_) => Err(Error::Invalid("days is 1 to 3650".into())),
+    }
 }
 
 async fn list_audit(State(api): State<Api>, caller: Caller, Query(q): Query<AuditQuery>) -> Answer {
@@ -960,16 +975,25 @@ async fn list_audit(State(api): State<Api>, caller: Caller, Query(q): Query<Audi
     if words.len() > 10 {
         return Err(Error::Invalid("a search has at most 10 words".into()).into());
     }
-    let since = match q.days {
-        None => None,
-        Some(d) if (1..=3650).contains(&d) => Some(chrono::Utc::now() - chrono::Duration::days(d)),
-        Some(_) => return Err(Error::Invalid("days is 1 to 3650".into()).into()),
-    };
+    let since = since_days(q.days)?;
+    let areas: Vec<String> = q
+        .area
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .map(str::to_string)
+        .collect();
+    if areas.len() > 100 {
+        return Err(Error::Invalid("a search names at most 100 areas".into()).into());
+    }
     let filter = audit::Filter {
         words: words.iter().map(|w| vec![w.to_string()]).collect(),
-        area: q.area.filter(|a| !a.is_empty()),
+        areas,
         actor_kind: q.actor.filter(|a| !a.is_empty()),
         since,
+        hide_routine: q.routine == Some(false),
     };
     let conn = api.pool.get().await.map_err(Error::from)?;
     let events = audit::search(
@@ -990,14 +1014,26 @@ async fn list_audit(State(api): State<Api>, caller: Caller, Query(q): Query<Audi
     Ok(Json(json!({ "events": events, "before": next })).into_response())
 }
 
-/// The areas of the project's actions with how many events each has.
-async fn audit_areas(State(api): State<Api>, caller: Caller) -> Answer {
+#[derive(Deserialize)]
+struct AreasQuery {
+    /// Only events from the last this many days.
+    days: Option<i64>,
+}
+
+/// The areas of the project's actions with how many events each has, and
+/// how many of those are routine.
+async fn audit_areas(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<AreasQuery>,
+) -> Answer {
     caller.needs("audit:read")?;
+    let since = since_days(q.days)?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let areas: Vec<Value> = audit::areas(&**conn, caller.project_id())
+    let areas: Vec<Value> = audit::area_counts(&**conn, caller.project_id(), since)
         .await?
         .into_iter()
-        .map(|(area, events)| json!({ "area": area, "events": events }))
+        .map(|a| json!({ "area": a.area, "events": a.events, "routine": a.routine }))
         .collect();
     Ok(Json(json!({ "areas": areas })).into_response())
 }
