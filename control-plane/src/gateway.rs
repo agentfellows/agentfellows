@@ -106,6 +106,10 @@ pub async fn caller<C: GenericClient>(
 /// The tools a run may call: those its agent's settings gave it at the
 /// run's revision, as the catalog has them.
 pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, Error> {
+    // A summary run only writes: it is given no tools (RFC 0014).
+    if crate::conversation::is_summary(run) {
+        return Ok(Vec::new());
+    }
     let row = c
         .query_opt(
             "SELECT settings FROM agent_runtime.agent_revisions

@@ -255,6 +255,10 @@ pub fn router(api: Api) -> Router {
             get(knowledge_store).put(set_knowledge_place),
         )
         .route("/v1/knowledge/rebuild", post(rebuild_knowledge))
+        .route(
+            "/v1/agents/{id}/core-notes",
+            get(agent_core_notes).put(set_agent_core_notes),
+        )
         .route("/v1/runs", get(list_runs).post(request_run))
         .route("/v1/runs/{id}", get(get_run))
         .route("/v1/runs/{id}/stop", post(stop_run))
@@ -2677,6 +2681,40 @@ async fn rebuild_knowledge(State(api): State<Api>, caller: Caller) -> Answer {
     runtime::knowledge::rebuild(&tx, &person.actor(), &person.project_id).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// An agent's core notes (RFC 0014 step 3).
+async fn agent_core_notes(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Answer {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let notes = runtime::core_notes::of(&**conn, caller.project_id(), &id).await?;
+    Ok(Json(notes).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CoreNotesReq {
+    text: String,
+}
+
+/// Replaces an agent's core notes: a person's, as what every run of the
+/// agent is told is a person's to say.
+async fn set_agent_core_notes(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<CoreNotesReq>,
+) -> Answer {
+    let person = caller.person("change an agent's core notes")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let notes =
+        runtime::core_notes::set(&tx, &person.actor(), &person.project_id, &id, &req.text).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(notes).into_response())
 }
 
 /// The areas of the knowledge store an agent was given.

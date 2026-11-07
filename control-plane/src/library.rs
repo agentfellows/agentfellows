@@ -78,6 +78,21 @@ pub fn all() -> Vec<LibraryTool> {
             }),
         },
         LibraryTool {
+            name: "core_notes_set",
+            description: "Replaces your core notes, the short block given to every run of yours: \
+                      the preferences of the people you work for, your current focus, what \
+                      every run must know. Write the whole block, at most 2,000 characters; \
+                      what you leave out is gone. Not from a run that read outside content.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "text": { "type": "string", "maxLength": 2000, "description": "The whole of your core notes." },
+                },
+                "required": ["text"],
+                "additionalProperties": false,
+            }),
+        },
+        LibraryTool {
             name: "knowledge_search",
             description: "Searches the project's knowledge, its Markdown files, for passages that \
                       match some words: each with its file, heading, when the file changed and \
@@ -200,6 +215,7 @@ pub async fn call(
         "memory_remember" => memory::remember(pool, run, arguments).await,
         "memory_recall" => memory::recall(pool, run, arguments).await,
         "memory_forget" => memory::forget(pool, run, arguments).await,
+        "core_notes_set" => crate::core_notes::set_by_run(pool, run, arguments).await,
         "knowledge_search" => knowledge::search(pool, broker, run, arguments).await,
         "knowledge_read" => knowledge::read(pool, broker, run, arguments).await,
         "knowledge_list" => knowledge::list(pool, broker, run, arguments).await,

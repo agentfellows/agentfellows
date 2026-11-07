@@ -610,6 +610,10 @@ pub async fn end(
             // What happened, kept in its agent's memory if and only if the
             // end is.
             crate::memory::episode(tx, &run).await?;
+            // A conversation that outgrew its budget asks for its summary;
+            // a summary run's answer becomes it (RFC 0014 step 2).
+            crate::conversation::summary_ended(tx, &run).await?;
+            crate::conversation::after_run_ended(tx, &run).await?;
             Ok(run)
         }
         None => get(tx, project_id, id).await,

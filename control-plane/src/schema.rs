@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 29;
+pub const SCHEMA_VERSION: i32 = 30;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26, V27, V28, V29,
+    V22, V23, V24, V25, V26, V27, V28, V29, V30,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -808,6 +808,34 @@ CREATE TABLE IF NOT EXISTS agent_runtime.knowledge_areas (
 );
 "#;
 
+/// Version 30: conversations' summaries and agents' core notes (RFC 0014
+/// steps 2 and 3).
+const V30: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.conversation_summaries (
+    project_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    member_id       uuid NOT NULL,
+    thread          text NOT NULL,
+    began_at        timestamptz NOT NULL,
+    text            text NOT NULL DEFAULT '',
+    covers_until    timestamptz,
+    outside         boolean NOT NULL DEFAULT false,
+    pending_run_id  uuid,
+    pending_until   timestamptz,
+    pending_outside boolean NOT NULL DEFAULT false,
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, member_id, thread, began_at)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.core_notes (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    member_id  uuid NOT NULL,
+    text       text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    by_kind    text NOT NULL,
+    by_id      text NOT NULL,
+    PRIMARY KEY (project_id, member_id)
+);
+"#;
+
 /// The statements that create the schema, the table recording its version,
 /// and the one row saying which releases may use it.
 const PREAMBLE: &str = "
@@ -1006,6 +1034,8 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT ON agent_runtime.connection_limits_told TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.knowledge TO {role};
          GRANT INSERT, DELETE ON agent_runtime.knowledge_files, agent_runtime.knowledge_passages,
-             agent_runtime.knowledge_areas TO {role};"
+             agent_runtime.knowledge_areas TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.conversation_summaries,
+             agent_runtime.core_notes TO {role};"
     )
 }

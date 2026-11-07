@@ -1419,7 +1419,16 @@ async fn wait_run(addr: &str, key: &str, id: &str, until: impl Fn(&Value) -> boo
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    panic!("run {id} never reached the state waited for");
+    let last: Value = http()
+        .get(format!("{addr}/v1/runs/{id}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    panic!("run {id} never reached the state waited for: {last}");
 }
 
 /// Step 3's exit: a run started through the API ends in each outcome, its
@@ -9450,4 +9459,143 @@ async fn an_agent_uses_the_knowledge_store() {
     ] {
         assert!(audit.contains(action), "{action}");
     }
+}
+
+/// RFC 0014 steps 2 and 3: a conversation that outgrows its budget is
+/// summarised by a summary run of the same agent, given its task alone and
+/// no tools; the next run is given that summary before the exchanges it
+/// still has verbatim. An agent's core notes, a person's to write, are in
+/// every run's prompt but a summary run's.
+#[tokio::test]
+async fn a_long_conversation_is_summarised_and_core_notes_are_given() {
+    let fake = common::Fake::start().await;
+    let d = desk(&fake).await;
+    let (addr, key) = (d.s.addr.as_str(), d.s.key.as_str());
+
+    // Core notes: a person's, never a key's; then in Ben's prompts.
+    let path = format!("/v1/agents/{}/core-notes", d.ben);
+    let put = |auth: &str, text: &str| {
+        http()
+            .put(format!("{addr}{path}"))
+            .bearer_auth(auth)
+            .json(&json!({ "text": text }))
+            .send()
+    };
+    let refused = put(key, "Anything.").await.unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let set = put(&d.rosa, "Rosa reads answers on her phone: keep them short.")
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let notes = d.get(&path).await;
+    assert_eq!(notes["updated_by"]["kind"], "person", "{notes}");
+
+    // Seven exchanges: the oldest falls out of the six given verbatim.
+    for n in 1..=7 {
+        let run = ask_labelled(
+            addr,
+            key,
+            &d.ben,
+            &format!("Message {n}."),
+            &["thread:long"],
+        )
+        .await;
+        wait_run(addr, key, &run, |r| r["status"] == "ended").await;
+    }
+    let summaries: Value = http()
+        .get(format!("{addr}/v1/runs?label=summary:long"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let summary = summaries["runs"][0]["id"]
+        .as_str()
+        .expect("a summary run")
+        .to_string();
+    let ended = wait_run(addr, key, &summary, |r| r["status"] == "ended").await;
+    assert_eq!(ended["outcome"], "done", "{ended}");
+    let asked = fake.prompt(ended["session_id"].as_str().unwrap());
+    assert!(
+        asked.starts_with("You keep the running summary"),
+        "its task alone: {asked}"
+    );
+    assert!(asked.contains("Asked: Message 1."), "{asked}");
+    assert!(
+        !asked.contains("Asked: Message 2."),
+        "only what fell out: {asked}"
+    );
+    assert!(!asked.contains("core notes"), "{asked}");
+    let manifest = fake.manifest(ended["session_id"].as_str().unwrap());
+    assert!(
+        manifest["tools"].is_null()
+            || manifest["tools"]["services"]
+                .as_array()
+                .is_none_or(|s| s.is_empty()),
+        "no tools: {manifest}"
+    );
+
+    // The next run: core notes, then the summary, then what followed it.
+    let next = ask_labelled(addr, key, &d.ben, "And now?", &["thread:long"]).await;
+    let run = wait_run(addr, key, &next, |r| r["status"] == "ended").await;
+    let prompt = fake.prompt(run["session_id"].as_str().unwrap());
+    let notes_at = prompt.find("## Your core notes").expect("core notes");
+    let summary_at = prompt
+        .find("Earlier in this conversation, in your own summary:\nHere is the draft.")
+        .expect("the summary");
+    let since_at = prompt.find("Since then:").unwrap();
+    assert!(notes_at < summary_at && summary_at < since_at, "{prompt}");
+    assert!(
+        !prompt.contains("Asked: Message 1."),
+        "folded, not verbatim: {prompt}"
+    );
+    assert!(prompt.contains("Asked: Message 7."), "{prompt}");
+
+    let (_, audit) = ((), d.get("/v1/audit?limit=300").await.to_string());
+    assert!(audit.contains("core_notes.set"));
+    assert!(
+        !audit.contains("keep them short"),
+        "the notes' text stays out of the chain"
+    );
+
+    // Cleo writes her own, through the gateway.
+    let made = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "core_notes_set", "kind": "library" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(made.status(), StatusCode::CREATED);
+    let profile = d.get(&format!("/v1/agents/{}", d.cleo)).await["settings"]["profile_id"].clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{}/settings", d.cleo))
+        .bearer_auth(key)
+        .json(
+            &json!({ "instructions": "Lead the desk; hang on in each run.", "profile_id": profile,
+                       "model": "qwen2.5:7b", "daily_budget_usd": 5.0,
+                       "tools": ["escalation_answer", "core_notes_set"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    let leading = ask_run(addr, key, &d.cleo, "Check the desk.").await;
+    let run = wait_run(addr, key, &leading, |r| r["session_id"].is_string()).await;
+    let session = run["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let params =
+        json!({ "name": "core_notes_set", "arguments": { "text": "Focus: the Friday launch." } });
+    let called = mcp(url, token, session, "tools/call", params).await.1["result"].clone();
+    assert_eq!(called["structuredContent"]["chars"], 25, "{called}");
+    let hers = d.get(&format!("/v1/agents/{}/core-notes", d.cleo)).await;
+    assert_eq!(hers["text"], "Focus: the Friday launch.");
+    assert_eq!(hers["updated_by"]["kind"], "agent");
 }
