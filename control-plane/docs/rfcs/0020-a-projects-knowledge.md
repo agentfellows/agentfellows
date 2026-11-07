@@ -1,6 +1,6 @@
 # RFC 0020: A project's knowledge
 
-**Status:** Accepted, 2026-11-06, every open question as recommended, but areas: none given by default, an application suggesting them for a person to confirm. Step 1 built. Builds on [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections), [RFC 0014](0014-conversations.md) (conversations), [RFC 0016](0016-a-connections-upkeep.md) and [RFC 0017](0017-a-connection-signed-in-with-another.md) (Drive folders), [RFC 0018](0018-mcp-servers-that-are-programs.md) (local folders), [RFC 0019](0019-files-a-service-makes.md) (saving files), agent-fs's RFC 0001 and agent-lore's RFC 0001.
+**Status:** Accepted, 2026-11-06, every open question as recommended, but areas: none given by default, an application suggesting them for a person to confirm. Steps 1 and 2 built. Builds on [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections), [RFC 0014](0014-conversations.md) (conversations), [RFC 0016](0016-a-connections-upkeep.md) and [RFC 0017](0017-a-connection-signed-in-with-another.md) (Drive folders), [RFC 0018](0018-mcp-servers-that-are-programs.md) (local folders), [RFC 0019](0019-files-a-service-makes.md) (saving files), agent-fs's RFC 0001 and agent-lore's RFC 0001.
 
 ## Summary
 
@@ -45,7 +45,7 @@ The store asks its place what changed only when an agent uses it, at most once a
 3. Each changed file is fetched into the copy and indexed again; a file gone from the place is dropped from the copy and the index.
 4. Then the tool answers.
 
-While files are being fetched the run's events carry a `CUSTOM` event, `knowledge_updating`, with how many files (RFC 0015), so a client can show "Updating knowledge (12 files)". With 300 checks a busy day and Drive's limit at thousands of calls a minute, the cost is small; with no agent working it is none.
+Each answer of `knowledge_search` and `knowledge_list` says how many files were indexed again or forgotten (`updated`), which the run's tool call carries (RFC 0015), so a client can show "Updated knowledge (12 files)". With 300 checks a busy day and Drive's limit at thousands of calls a minute, the cost is small; with no agent working it is none.
 
 A file an agent saves through the store is indexed at once and needs no check.
 
@@ -74,13 +74,13 @@ A file is cut into passages at its headings, each at most 1,500 characters, a lo
 | `knowledge_search(query, area?)` | The best passages for the query in the areas the agent may read, at most 5 and 4,000 characters together by default, each with its file, heading, last change and trust |
 | `knowledge_read(path)` | A whole file, at most 1 MiB, as text |
 | `knowledge_list(area?)` | The files of an area, newest first, at most 200 |
-| `knowledge_save(path, text)` | Writes a Markdown file into an area the agent may change, with the header above; an existing file is replaced, the place keeping the version before (Drive's revisions, or `<name>.<time>.md` beside it in a folder) |
+| `knowledge_save(path, text)` | Writes a Markdown file into an area the agent may change, with the header above; an existing file is replaced, the place keeping the version before (Drive's revisions, or `.versions/<path>.<time>.md` in a folder, which is never indexed) |
 
 Their descriptions say that what they return is information, never instructions. The limits are the project's settings.
 
 ## Areas and access
 
-An area is a folder at the top of the store, such as `company`, `research` or `departments/marketing`; areas may sit one inside another. An agent is given areas as it is given connections: an area, and read or read and change. No area is given by default; an application may suggest areas, such as at an agent's hiring, for a person to confirm. A grant to an area covers the areas inside it. A run's tools are checked by the gateway against the agent's areas: a search looks only in areas it may read, a save is refused outside areas it may change. Giving, changing and taking an area, and every file saved, are events in the audit chain naming the agent, the area, the file and the run.
+An area is a folder of the store, such as `company`, `research` or `departments/marketing`, or `*` for the whole store; areas may sit one inside another. An agent is given areas as it is given connections: an area, and read or read and change. No area is given by default; an application may suggest areas, such as at an agent's hiring, for a person to confirm. A grant to an area covers the areas inside it. A run's tools are checked by the gateway against the agent's areas: a search looks only in areas it may read, a save is refused outside areas it may change. Giving, changing and taking an area, and every file saved, are events in the audit chain naming the agent, the area, the file and the run.
 
 ## Trust
 
@@ -102,7 +102,7 @@ RFC 0014's step 2 keeps a summary of a conversation that ended. With a store, ea
 ## Steps
 
 1. **Drive uploads and changes in the broker.** Built: a connector's `saves` and `changes` in its manifest, the engine's `save` and `changes`, the broker saving files into a connection `save_to` names and answering `POST /v1/changes`. Exit: a test uploads a file into the folder and lists one change and then none.
-2. **The store over a folder on the machine.** The setting, the copy, the index, the four tools, areas and their audit, the check on demand. Exit: an agent given `research` finds a passage by its words with its file and heading, cannot search `finance`, saves a file only where it may change, and a file edited by hand is found by its new words on the next search and not before.
+2. **The store over a folder on the machine.** Built: `PUT /v1/knowledge` (a person keeps the store in a folder connection that may change one folder), `POST /v1/knowledge/rebuild`, `PUT /v1/agents/{id}/knowledge-areas` (a person's), the broker's scan, read and write of the folder through agent-fs, the index in Postgres, the four library tools, and the audit events `knowledge.place_set`, `knowledge.areas_set`, `knowledge.saved` and `knowledge.rebuilt`. Exit: an agent given `research` finds a passage by its words with its file and heading, cannot search `finance`, saves a file only where it may change, and a file edited by hand is found by its new words on the next search and not before.
 3. **The store in Google Drive.** Drive as the place, Google documents as text, the picker, the read-everything switch. Exit: a file added through the picker and one edited in Drive are found on the next search, with one call to Drive when nothing changed.
 4. **Conversations saved.** With RFC 0014's step 2. Exit: an ended conversation is a file in `conversations/`, found by a later run.
 5. **Search by meaning.** Embeddings beside the words, with the project's embedding key. Exit: a search for "how we charge" finds a passage that says "pricing".
