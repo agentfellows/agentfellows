@@ -1567,6 +1567,19 @@ impl Client {
             .await
     }
 
+    /// An agent's core notes (RFC 0014 step 3), given to every run of it.
+    pub async fn core_notes(&self, agent: &str) -> Result<CoreNotes, Error> {
+        self.get(&format!("/v1/agents/{agent}/core-notes")).await
+    }
+
+    /// Replaces an agent's core notes, empty to clear them. Needs a
+    /// person's session.
+    pub async fn set_core_notes(&self, agent: &str, text: &str) -> Result<CoreNotes, Error> {
+        let path = format!("/v1/agents/{agent}/core-notes");
+        self.with_body(Method::PUT, &path, &json!({ "text": text }))
+            .await
+    }
+
     /// The areas of the knowledge store an agent was given.
     pub async fn knowledge_areas(&self, agent: &str) -> Result<Vec<KnowledgeArea>, Error> {
         field(
