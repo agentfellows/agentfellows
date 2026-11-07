@@ -21,8 +21,8 @@ This RFC lets a run be asked for with files. Each is put in the run's sandbox, r
 Uploading first, so the run request stays small JSON:
 
 ```
-POST /v1/uploads            the bytes as the body, Content-Type the file's type,
-                            ?name=launch-brief.pdf
+POST /v1/agents/{id}/uploads   the bytes as the body, Content-Type the file's type,
+                               ?name=launch-brief.pdf
 → 201 {"id": "upl_…", "name": "launch-brief.pdf", "type": "application/pdf",
        "bytes": 245760, "sha256": "…"}
 ```
@@ -41,13 +41,17 @@ Then the run names its inputs:
 }
 ```
 
-At most 10 inputs and 50 MB together; one upload at most 20 MB. An upload not given to a run within 24 hours is deleted. Uploads are the project's, kept in Postgres (`agent_runtime.uploads`), and a key may upload only for its own project.
+At most 10 inputs and 50 MB together; one upload at most 20 MB. An upload not given to a run within 24 hours is deleted. A key may upload only for an agent of its own project, and an upload may be given only to a run of the agent it was uploaded for.
+
+## Where uploads are kept
+
+Each agent has a folder of its own for them, never the database: `<uploads>/<project>/<agent>/<upload id>/<name>`, where `<uploads>` is the server's uploads folder (`FELLA_UPLOADS_DIR`, by default `uploads` in the server's own folder). The server writes and reads it through agent-fs's local backend, which keeps every path inside it, so the same code keeps them in S3 once agent-fs reaches it, for a server placed in the cloud. Postgres keeps only a row per upload (`agent_runtime.uploads`): its agent, name, type, size, digest, when it was made and which run it was given to. Removing an agent removes its folder.
 
 The server checks every input when the run is asked for, before it is queued: an upload that is gone, a knowledge page outside the agent's areas, a Drive file outside the agent's connections or not found. Any one refuses the run with its sentence ("this agent may not read the knowledge area finance"), as a hold does today, so nothing is half given.
 
 ## Into the sandbox
 
-When the run starts, the server resolves each input to bytes: an upload from its table, a knowledge page from the store (RFC 0020, which asks the place what changed as it does for a read), a Drive file through the broker with the connection's own key (RFC 0019's way, reading instead of saving). Each is offered to the session as an input:
+When the run starts, the server resolves each input to bytes: an upload from the agent's folder, a knowledge page from the store (RFC 0020, which asks the place what changed as it does for a read), a Drive file through the broker with the connection's own key (RFC 0019's way, reading instead of saving). Each is offered to the session as an input:
 
 ```json
 "inputs": [
@@ -91,4 +95,5 @@ A run given any file is marked as having read outside content, as a run that fet
 1. **Outside content.** A file a person uploads is marked outside content, recommended: a person cannot vouch for what a PDF from elsewhere holds. Or trusted, being the person's own choice.
 2. **Limits.** 10 inputs, 20 MB each and 50 MB together, recommended; a project setting later if needed.
 3. **Keeping uploads.** Deleted 30 days after the run ends, recommended, so the run can be looked at and run again; or deleted when the run ends.
-4. **Where uploads live.** In Postgres, recommended, as nothing else is needed; or in a folder beside the server, which a cloud placement would have to move.
+
+Decided by the owner on 2026-11-07: uploads are kept in a folder per agent, through agent-fs, not in Postgres, which holds only their records.
