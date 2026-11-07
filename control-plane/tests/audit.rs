@@ -272,7 +272,7 @@ async fn the_log_is_searched_and_filtered() {
     );
     assert_eq!(
         find(Filter {
-            area: Some("work".into()),
+            areas: vec!["work".into()],
             actor_kind: Some("agent".into()),
             ..Default::default()
         })
@@ -301,6 +301,87 @@ async fn the_log_is_searched_and_filtered() {
         areas.iter().any(|(a, n)| a == "work" && *n == 2),
         "{areas:?}"
     );
+}
+
+/// Several areas at once, and the routine left out: an application's own
+/// connection calls and the key uses they cause, never an agent's.
+#[tokio::test]
+async fn areas_together_and_the_routine_left_out() {
+    let url = fresh_db().await;
+    let key = Actor {
+        kind: "key".into(),
+        id: "app-key".into(),
+    };
+    let broker = Actor {
+        kind: "system".into(),
+        id: "fella-broker".into(),
+    };
+    let agent = Actor {
+        kind: "agent".into(),
+        id: "researcher-id".into(),
+    };
+    let mut c = connect(&url).await;
+    let tx = c.transaction().await.unwrap();
+    for (actor, action, target, data) in [
+        (
+            &key,
+            "connector.called",
+            "github",
+            r#"{"action":"github.issues","ok":true}"#,
+        ),
+        (
+            &broker,
+            "secret.used",
+            "token",
+            r#"{"holder":"key:app-key","tool":"github.issues"}"#,
+        ),
+        (
+            &broker,
+            "secret.used",
+            "token",
+            r#"{"holder":"run:r1","tool":"github.issues"}"#,
+        ),
+        (&agent, "tool.called", "r1", r#"{"tool":"github.issues"}"#),
+        (&agent, "memory.written", "researcher-id", r#"{}"#),
+    ] {
+        audit::append(&tx, COMPANY, entry(actor, action, target, data))
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let find = async |f: Filter| -> Vec<String> {
+        audit::search(&c, COMPANY, 0, 50, &f)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| format!("{}:{}", e.action, e.actor.kind))
+            .collect()
+    };
+    assert_eq!(
+        find(Filter {
+            hide_routine: true,
+            ..Default::default()
+        })
+        .await,
+        [
+            "memory.written:agent",
+            "tool.called:agent",
+            "secret.used:system"
+        ]
+    );
+    assert_eq!(
+        find(Filter {
+            areas: vec!["tool".into(), "memory".into()],
+            ..Default::default()
+        })
+        .await,
+        ["memory.written:agent", "tool.called:agent"]
+    );
+    let counts = audit::area_counts(&c, COMPANY, None).await.unwrap();
+    let secret = counts.iter().find(|a| a.area == "secret").unwrap();
+    assert_eq!((secret.events, secret.routine), (2, 1));
+    let connector = counts.iter().find(|a| a.area == "connector").unwrap();
+    assert_eq!((connector.events, connector.routine), (1, 1));
 }
 
 /// RFC 0008: an application's events carry the caller as the chain's

@@ -264,6 +264,10 @@ pub struct AuditArea {
     /// The part of the action before its dot.
     pub area: String,
     pub events: i64,
+    /// How many of them are routine: an application's own calls of a
+    /// connection's actions and the key uses they cause.
+    #[serde(default)]
+    pub routine: i64,
 }
 
 /// An event of the application's own to record in the chain.

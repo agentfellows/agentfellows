@@ -411,12 +411,16 @@ pub struct AuditQuery {
     /// Words separated by spaces, at most 10: each must be in the event's
     /// action, actor, target or data, in any case.
     pub q: Option<String>,
-    /// The part of the action before its dot, such as `page`.
+    /// The part of the action before its dot, such as `page`; several
+    /// separated by commas, for an event in any of them.
     pub area: Option<String>,
     /// The kind of the actor in the chain, such as `key` or `person`.
     pub actor: Option<String>,
     /// Only events from the last this many days, 1 to 3650.
     pub days: Option<i64>,
+    /// `Some(false)` leaves out the routine: an application's own calls of
+    /// a connection's actions and the key uses they cause.
+    pub routine: Option<bool>,
 }
 
 impl AuditQuery {
@@ -435,6 +439,9 @@ impl AuditQuery {
         }
         if let Some(d) = self.days {
             query.push(("days", d.to_string()));
+        }
+        if let Some(r) = self.routine {
+            query.push(("routine", r.to_string()));
         }
         query
     }
@@ -613,6 +620,17 @@ impl Client {
     /// events first.
     pub async fn audit_areas(&self) -> Result<Vec<AuditArea>, Error> {
         field(self.get("/v1/audit/areas").await?, "areas")
+    }
+
+    /// The same, counting only the last `days` days.
+    pub async fn audit_areas_since(&self, days: i64) -> Result<Vec<AuditArea>, Error> {
+        let page = self
+            .send(
+                self.request(Method::GET, "/v1/audit/areas")
+                    .query(&[("days", days.to_string())]),
+            )
+            .await?;
+        field(page, "areas")
     }
 
     /// Records the application's own events in the chain, in order and in

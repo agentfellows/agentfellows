@@ -438,6 +438,31 @@ async fn the_audit_chain_is_read_by_page_and_verified() {
         .unwrap();
     assert_eq!(rest["events"].as_array().unwrap().len(), 3);
     assert_eq!(rest["before"], Value::Null, "the last page");
+    // Several areas at once, the routine left out, and the day's counts.
+    let get = async |path: &str| -> Value {
+        http()
+            .get(format!("{addr}{path}"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    };
+    let both = get("/v1/audit?area=project,key&routine=false").await;
+    assert_eq!(both["events"].as_array().unwrap().len(), 5);
+    let keys = get("/v1/audit?area=key").await;
+    assert_eq!(keys["events"].as_array().unwrap().len(), 4);
+    let areas = get("/v1/audit/areas?days=1").await;
+    assert!(
+        areas["areas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["area"] == "key" && a["events"] == 4 && a["routine"] == 0),
+        "{areas}"
+    );
 
     let v: Value = http()
         .get(format!("{addr}/v1/audit/verify"))

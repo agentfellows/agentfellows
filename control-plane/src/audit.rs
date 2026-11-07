@@ -248,13 +248,25 @@ pub struct Filter {
     /// action, who acted, what was acted on, or the event's data. A group
     /// holds a word and, say, the ids of the agents it names.
     pub words: Vec<Vec<String>>,
-    /// The part of the action before its dot, such as `work` or `memory`.
-    pub area: Option<String>,
+    /// The parts of the action before its dot, such as `work` or
+    /// `memory`: an event in any of them. None given, any area.
+    pub areas: Vec<String>,
     /// Who acted: an actor's `kind`.
     pub actor_kind: Option<String>,
     /// Only events at or after this moment.
     pub since: Option<DateTime<Utc>>,
+    /// Leaves out the routine: an application's own calls of a
+    /// connection's actions and the key uses they cause (see [`ROUTINE`]).
+    pub hide_routine: bool,
 }
+
+/// What makes an event routine, as SQL over `audit_events`: a call an
+/// application makes with its API key (`connector.called` by a `key`) and
+/// the broker's record of the key it used (`secret.used` whose holder is a
+/// key). An application polling a connection writes these by the
+/// thousand; what agents and people do is never among them.
+pub const ROUTINE: &str = "((action = 'connector.called' AND actor_kind = 'key')
+     OR (action = 'secret.used' AND (data::jsonb ->> 'holder') LIKE 'key:%'))";
 
 /// Like [`list`], narrowed by `filter`.
 pub async fn search<C: GenericClient>(
@@ -279,9 +291,10 @@ pub async fn search<C: GenericClient>(
             &format!(
                 "SELECT {COLUMNS} FROM audit_events e
                  WHERE company_id = $1::text::uuid AND seq < $2
-                   AND ($4::text IS NULL OR split_part(action, '.', 1) = $4)
+                   AND (cardinality($4::text[]) = 0 OR split_part(action, '.', 1) = ANY($4))
                    AND ($5::text IS NULL OR actor_kind = $5)
                    AND ($6::timestamptz IS NULL OR occurred_at >= $6)
+                   AND (NOT $8 OR NOT {ROUTINE})
                    AND NOT EXISTS (
                        SELECT 1 FROM jsonb_array_elements($7::text::jsonb) AS g(patterns)
                        WHERE NOT EXISTS (
@@ -294,10 +307,11 @@ pub async fn search<C: GenericClient>(
                 &company_id,
                 &before,
                 &limit,
-                &filter.area,
+                &filter.areas,
                 &filter.actor_kind,
                 &filter.since,
                 &groups,
+                &filter.hide_routine,
             ],
         )
         .await?;
@@ -314,14 +328,46 @@ fn like_escape(text: &str) -> String {
 /// The areas of a company's actions, with how many events each has, for
 /// a search's choice of area.
 pub async fn areas<C: GenericClient>(c: &C, company_id: &str) -> Result<Vec<(String, i64)>, Error> {
+    Ok(area_counts(c, company_id, None)
+        .await?
+        .into_iter()
+        .map(|a| (a.area, a.events))
+        .collect())
+}
+
+/// How many events one area has, and how many of them are routine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AreaCount {
+    pub area: String,
+    pub events: i64,
+    pub routine: i64,
+}
+
+/// The areas of a company's actions since `since` (all time when none),
+/// each with its events and how many are routine (see [`ROUTINE`]), the
+/// busiest first.
+pub async fn area_counts<C: GenericClient>(
+    c: &C,
+    company_id: &str,
+    since: Option<DateTime<Utc>>,
+) -> Result<Vec<AreaCount>, Error> {
     Ok(c.query(
-        "SELECT split_part(action, '.', 1), count(*) FROM audit_events
-         WHERE company_id = $1::text::uuid GROUP BY 1 ORDER BY 2 DESC",
-        &[&company_id],
+        &format!(
+            "SELECT split_part(action, '.', 1), count(*), count(*) FILTER (WHERE {ROUTINE})
+             FROM audit_events
+             WHERE company_id = $1::text::uuid
+               AND ($2::timestamptz IS NULL OR occurred_at >= $2)
+             GROUP BY 1 ORDER BY 2 DESC, 1"
+        ),
+        &[&company_id, &since],
     )
     .await?
     .iter()
-    .map(|r| (r.get(0), r.get(1)))
+    .map(|r| AreaCount {
+        area: r.get(0),
+        events: r.get(1),
+        routine: r.get(2),
+    })
     .collect())
 }
 
