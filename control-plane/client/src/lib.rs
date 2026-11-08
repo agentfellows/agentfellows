@@ -285,6 +285,16 @@ pub struct NewRun {
     /// The most this run may spend.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub budget_usd: Option<f64>,
+    /// Files given with the task (RFC 0022): uploads made for this agent
+    /// with [`Client::upload`], each given to one run only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<RunInput>,
+}
+
+/// A file given with a run's task.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct RunInput {
+    pub upload: String,
 }
 
 impl NewRun {
@@ -295,7 +305,16 @@ impl NewRun {
             labels: Vec::new(),
             tier: None,
             budget_usd: None,
+            inputs: Vec::new(),
         }
+    }
+
+    /// Given the upload `id` with its task, in `/inputs`.
+    pub fn input(mut self, id: &str) -> NewRun {
+        self.inputs.push(RunInput {
+            upload: id.to_string(),
+        });
+        self
     }
 
     pub fn label(mut self, label: &str) -> NewRun {
@@ -1653,6 +1672,43 @@ impl Client {
                 .query(&[("folder", folder)]),
         )
         .await
+    }
+
+    /// Uploads a file for an agent's next run (RFC 0022), kept in the
+    /// agent's own folder under `Added/`; give it to a run with
+    /// [`NewRun::input`]. At most 20 MB.
+    pub async fn upload(
+        &self,
+        agent_id: &str,
+        name: &str,
+        kind: &str,
+        bytes: Vec<u8>,
+    ) -> Result<Upload, Error> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/agents/{agent_id}/uploads"))
+                .query(&[("name", name)])
+                .header(reqwest::header::CONTENT_TYPE, kind)
+                .body(bytes),
+        )
+        .await
+    }
+
+    /// A person adds a file to a folder of the project's files (RFC 0023);
+    /// answers where it went, numbered when its name was taken.
+    pub async fn add_file(
+        &self,
+        folder: &str,
+        name: &str,
+        bytes: Vec<u8>,
+    ) -> Result<String, Error> {
+        let answer: Value = self
+            .send(
+                self.request(Method::POST, "/v1/files/upload")
+                    .query(&[("folder", folder), ("name", name)])
+                    .body(bytes),
+            )
+            .await?;
+        field(answer, "path")
     }
 
     /// Records a folder, so it is listed and shared before it holds a file.

@@ -9879,3 +9879,278 @@ async fn a_long_conversation_is_summarised_and_core_notes_are_given() {
     assert_eq!(hers["text"], "Focus: the Friday launch.");
     assert_eq!(hers["updated_by"]["kind"], "agent");
 }
+
+#[tokio::test]
+async fn a_task_is_given_files_and_a_person_adds_one() {
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+
+    // The project's files, in a folder the broker reaches.
+    let folder = st.socket.parent().unwrap().join("user/Files");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let project = http()
+        .get(format!("{addr}/v1/project"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    {
+        let pool = pool(&st.url).unwrap();
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        runtime::mcp::add_program(
+            &tx,
+            &Actor::owner(),
+            &project,
+            "files",
+            "Files",
+            "documents",
+            &runtime::mcp::Program {
+                command: vec!["fella-fs".into()],
+                env: Vec::new(),
+                read: Vec::new(),
+                change: vec![folder.to_string_lossy().into()],
+                network: false,
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let upload = |name: &str, kind: &str, bytes: &'static [u8]| {
+        let url = format!("{addr}/v1/agents/{agent}/uploads");
+        let (name, kind) = (name.to_string(), kind.to_string());
+        async move {
+            let r = http()
+                .post(url)
+                .query(&[("name", name)])
+                .bearer_auth(key)
+                .header("content-type", kind)
+                .body(bytes)
+                .send()
+                .await
+                .unwrap();
+            (r.status(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+
+    // No files folder yet: refused, saying why.
+    let (status, why) = upload("brief.pdf", "application/pdf", b"%PDF-1.7 brief").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    assert!(why.to_string().contains("no files folder"), "{why}");
+    let (status, store) = http()
+        .put(format!("{addr}/v1/knowledge"))
+        .bearer_auth(&session)
+        .json(&json!({ "place": "files" }))
+        .send()
+        .await
+        .map(|r| (r.status(), ()))
+        .unwrap();
+    assert_eq!(status, StatusCode::OK, "{store:?}");
+
+    // Uploaded: into the agent's own folder, under Added, with its digest.
+    let (status, brief) = upload("../brief.pdf", "application/pdf", b"%PDF-1.7 brief").await;
+    assert_eq!(status, StatusCode::CREATED, "{brief}");
+    assert_eq!(brief["name"], "brief.pdf");
+    assert_eq!(brief["type"], "application/pdf");
+    assert_eq!(brief["bytes"], 14);
+    let path = brief["path"].as_str().unwrap();
+    assert!(
+        path.starts_with("Agents/") && path.contains("/Added/") && path.ends_with("-brief.pdf"),
+        "{path}"
+    );
+    assert_eq!(std::fs::read(folder.join(path)).unwrap(), b"%PDF-1.7 brief");
+    let (_, again) = upload("brief.pdf", "application/pdf", b"%PDF-1.7 brief").await;
+    assert!(
+        again["path"].as_str().unwrap().ends_with("-brief (2).pdf"),
+        "a taken name is numbered: {again}"
+    );
+
+    // A run given it: the session's manifest names it, the prompt too.
+    let ask = |inputs: Value| {
+        let url = format!("{addr}/v1/runs");
+        let agent = agent.clone();
+        async move {
+            let r = http()
+                .post(url)
+                .bearer_auth(key)
+                .json(
+                    &json!({ "agent_id": agent, "task": "Read the brief; hang on.",
+                               "inputs": inputs }),
+                )
+                .send()
+                .await
+                .unwrap();
+            (r.status(), r.json::<Value>().await.unwrap())
+        }
+    };
+    let id = brief["id"].as_str().unwrap();
+    let (status, run) = ask(json!([{ "upload": id }])).await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    let run_id = run["id"].as_str().unwrap().to_string();
+    let run = wait_run(addr, key, &run_id, |r| r["session_id"].is_string()).await;
+    let session_id = run["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session_id);
+    let inputs = &manifest["inputs"];
+    let file = &inputs["files"][0];
+    assert_eq!(file["name"], "brief.pdf");
+    assert_eq!(file["bytes"], 14);
+    assert_eq!(file["type"], "application/pdf");
+    assert_eq!(file["sha256"], brief["sha256"]);
+    let url = file["url"].as_str().unwrap();
+    assert!(
+        url.ends_with(&format!("/v1/runs/{run_id}/inputs/0")),
+        "{url}"
+    );
+    let prompt = fake.prompt(session_id);
+    assert!(
+        prompt.contains("in /inputs:\n- brief.pdf (application/pdf, 1 KB)"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("outside content"), "{prompt}");
+
+    // Fetched with the run's inputs token alone.
+    let token = inputs["token"].as_str().unwrap();
+    let got = http().get(url).bearer_auth(token).send().await.unwrap();
+    assert_eq!(got.status(), StatusCode::OK);
+    assert_eq!(got.headers()["content-type"], "application/pdf");
+    assert_eq!(got.bytes().await.unwrap().as_ref(), b"%PDF-1.7 brief");
+    for wrong in [key, "ft_nope"] {
+        let r = http().get(url).bearer_auth(wrong).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    // Given once: a second run is refused it, and so is another agent's.
+    let (status, why) = ask(json!([{ "upload": id }])).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    assert!(why.to_string().contains("given to a run already"), "{why}");
+    let group = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["group_id"]
+        .clone();
+    let other: Value = http()
+        .post(format!("{addr}/v1/members"))
+        .bearer_auth(key)
+        .json(&json!({ "kind": "agent", "name": "Orin", "group_id": group }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let other = other["id"].as_str().unwrap();
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{other}/settings"))
+        .bearer_auth(key)
+        .json(
+            &json!({ "instructions": "Read.", "profile_id": profile, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0 }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    let r = http()
+        .post(format!("{addr}/v1/runs"))
+        .bearer_auth(key)
+        .json(&json!({ "agent_id": other, "task": "Read it.",
+                       "inputs": [{ "upload": again["id"] }] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let why: Value = r.json().await.unwrap();
+    assert!(why.to_string().contains("another agent"), "{why}");
+
+    // The audit chain names what was given, never what it says.
+    let pool = pool(&st.url).unwrap();
+    let conn = pool.get().await.unwrap();
+    let given: String = conn
+        .query_one(
+            "SELECT data FROM agent_runtime.audit_events WHERE action = 'run.inputs_given'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(
+        given.contains("brief.pdf") && !given.contains("PDF-1.7"),
+        "{given}"
+    );
+    let untrusted: bool = conn
+        .query_one(
+            "SELECT memory_untrusted FROM agent_runtime.runs WHERE id::text = $1",
+            &[&run_id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(untrusted, "a given file is outside content");
+
+    // A person adds a file to a folder, or a key with files:write: listed
+    // at once.
+    let add = |auth: &str| {
+        http()
+            .post(format!("{addr}/v1/files/upload"))
+            .query(&[("folder", "Shared/Launch"), ("name", "plan.md")])
+            .bearer_auth(auth.to_string())
+            .body("# Plan\nShip it.\n")
+            .send()
+    };
+    let r = add(&session).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["path"],
+        "Shared/Launch/plan.md"
+    );
+    let r = add(key).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["path"],
+        "Shared/Launch/plan (2).md",
+        "a taken name is numbered"
+    );
+    let listed: Value = http()
+        .get(format!("{addr}/v1/files"))
+        .query(&[("folder", "Shared/Launch")])
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let names: Vec<&str> = listed["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["name"].as_str())
+        .collect();
+    assert_eq!(names, ["plan (2).md", "plan.md"], "{listed}");
+}

@@ -304,6 +304,7 @@ pub async fn after_run_ended(tx: &Transaction<'_>, run: &Run) -> Result<(), Erro
         &task,
         &[label],
         &limits,
+        &[],
     ))
     .await?;
     if asked.status == "ended" {

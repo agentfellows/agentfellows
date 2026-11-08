@@ -154,6 +154,28 @@ pub struct KnowledgeWrite {
     pub text: String,
 }
 
+/// The most bytes of a file added to a knowledge folder whole, such as an
+/// upload (RFC 0022) or a file a person adds (RFC 0023).
+pub const FILE_BYTES: usize = 20 << 20;
+
+/// A file of any kind to add to a knowledge folder, its bytes the body:
+/// never over one already there, a taken name numbered (`brief (2).pdf`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FileAdd {
+    pub project_id: String,
+    pub place: String,
+    pub path: String,
+}
+
+/// A file of a knowledge folder to read whole, at most `max` bytes.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FileGet {
+    pub project_id: String,
+    pub place: String,
+    pub path: String,
+    pub max: usize,
+}
+
 /// What changed in a connection's place since a token (RFC 0020); without
 /// one, the token to begin from.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -367,6 +389,46 @@ impl Client {
     pub async fn knowledge_write(&self, k: &KnowledgeWrite) -> Result<KnownFile, String> {
         let req = self.http.post(format!("{BASE}/v1/knowledge/write")).json(k);
         self.call::<Result<KnownFile, String>>(req).await?
+    }
+
+    /// Adds a file of any kind to a knowledge folder, answering where it
+    /// went, numbered when its name was taken.
+    pub async fn file_add(&self, a: &FileAdd, bytes: Vec<u8>) -> Result<KnownFile, String> {
+        let req = self
+            .http
+            .post(format!("{BASE}/v1/files/add"))
+            .query(a)
+            .body(bytes);
+        self.call::<Result<KnownFile, String>>(req).await?
+    }
+
+    /// A file of a knowledge folder, whole: its bytes, or why not.
+    pub async fn file_get(&self, g: &FileGet) -> Result<Vec<u8>, String> {
+        let resp = self
+            .http
+            .post(format!("{BASE}/v1/files/get"))
+            .json(g)
+            .send()
+            .await
+            .map_err(|e| {
+                format!(
+                    "the broker at {} cannot be reached (is fella-broker running?): {}",
+                    self.socket.display(),
+                    e.without_url()
+                )
+            })?;
+        let status = resp.status();
+        let body = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("the broker's answer: {}", e.without_url()))?;
+        if status.is_success() {
+            Ok(body.to_vec())
+        } else if status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+            Err(String::from_utf8_lossy(&body).into_owned())
+        } else {
+            Err(format!("the broker answered {status}"))
+        }
     }
 
     /// What changed in a connection's place since a token: `changes`, each
