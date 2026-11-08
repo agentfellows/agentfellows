@@ -452,7 +452,8 @@ pub struct Paging {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Answer {
-    /// A JSON pointer to a list, gathered across pages.
+    /// A JSON pointer to a list, gathered across pages; empty when the
+    /// answer is the list itself.
     #[serde(default)]
     pub items: Option<String>,
     /// The name the list is answered under.
@@ -843,7 +844,10 @@ impl Manifest {
             }
         }
         if let Some(items) = &a.answer.items {
-            check_pointer(items, &at("its answer's items"), problems);
+            // Empty is the whole answer, for a service that answers a bare list.
+            if !items.is_empty() {
+                check_pointer(items, &at("its answer's items"), problems);
+            }
             if a.answer.list_as.is_none() {
                 problems.push(at("a list is answered under a name: as"));
             }
