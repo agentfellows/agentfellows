@@ -2773,11 +2773,9 @@ async fn list_files(
     caller: Caller,
     Query(q): Query<FolderQuery>,
 ) -> Answer {
-    let note =
-        match runtime::knowledge::refresh(&api.pool, &api.broker, caller.project_id()).await? {
-            Ok(_) => None,
-            Err(why) => Some(why),
-        };
+    let note = runtime::knowledge::refresh(&api.pool, &api.broker, caller.project_id())
+        .await?
+        .err();
     let conn = api.pool.get().await.map_err(Error::from)?;
     let listing = runtime::files::listing(&**conn, caller.project_id(), &q.folder).await?;
     let mut answer = serde_json::to_value(listing).map_err(|e| Error::Invalid(e.to_string()))?;
