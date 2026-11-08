@@ -222,7 +222,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 153);
+    assert_eq!(operations, 157);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -10155,4 +10155,388 @@ async fn a_task_is_given_files_and_a_person_adds_one() {
         .filter_map(|f| f["name"].as_str())
         .collect();
     assert_eq!(names, ["plan (2).md", "plan.md"], "{listed}");
+}
+
+/// One request with a bearer token and an optional body: its status and
+/// its answer, `null` when it has none.
+async fn call(
+    method: reqwest::Method,
+    addr: &str,
+    token: &str,
+    path: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut req = http()
+        .request(method, format!("{addr}{path}"))
+        .bearer_auth(token);
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let resp = req.send().await.unwrap();
+    let status = resp.status();
+    let text = resp.text().await.unwrap();
+    (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+}
+
+/// The document's sections, each connection without what it needs, which
+/// is the project's own and never moves.
+fn movable(document: &Value) -> Value {
+    let mut sections = document["sections"].clone();
+    if let Some(list) = sections["connections"].as_array_mut() {
+        for c in list {
+            c.as_object_mut().unwrap().remove("needs");
+        }
+    }
+    sections
+}
+
+/// RFC 0024's exits: the project's settings read as one document hold no
+/// key, only which keys are set; a dry run answers exactly the changes a
+/// document makes; applied to a new project with the person's passkey,
+/// they read back the same but for the keys; a newer document is refused,
+/// and nothing is applied without the passkey.
+#[tokio::test]
+async fn a_projects_settings_move_as_one_document_without_its_keys() {
+    use reqwest::Method;
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+
+    const GITHUB: &str = "ghp_settings_test_token_0001";
+    const BRAVE: &str = "brave_settings_test_key_0002";
+    const BLUESKY: &str = "bsky-settings-test-pass-0003";
+    let off = "http://127.0.0.1:9/";
+    let a = start_with_broker(off).await;
+    let (addr, key) = (a.addr.as_str(), a.key.as_str());
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let rosa = person_with_passkey(addr, key, "Rosa", &mut device).await;
+    let session = sign_in(addr, &rosa, &mut device).await;
+
+    // Something set in every section, and every key the connections take.
+    for (method, path, body) in [
+        (
+            Method::PUT,
+            "/v1/wake-settings",
+            json!({ "on": true, "time_zone": "Europe/London",
+            "from": "08:00", "to": "20:00", "days": [1, 2, 3, 4, 5], "daily_cap_usd": 1.0,
+            "weekly_cap_usd": 5.0 }),
+        ),
+        (
+            Method::PUT,
+            "/v1/escalation-limits",
+            json!({ "errors": 4, "proposal_hours": 36 }),
+        ),
+        (
+            Method::PUT,
+            "/v1/policy",
+            json!({ "rules": [{ "kind": "max_calls", "id": "two-searches",
+            "tool": "web.search", "per_run": 2, "message": "Two searches a run.", "stop_after": 2 }] }),
+        ),
+        (Method::PUT, "/v1/memory/settings", json!({ "tokens": 900 })),
+        (
+            Method::PUT,
+            "/v1/notices/settings",
+            json!({ "time_zone": "Europe/London",
+            "quiet_from": "22:00", "quiet_to": "07:00", "digest_at": "08:30" }),
+        ),
+        (
+            Method::PUT,
+            "/v1/connections/github/settings",
+            json!({ "repo": "desk/work" }),
+        ),
+        (
+            Method::PUT,
+            "/v1/connections/github/limits",
+            json!({ "per_run": 5, "per_day": 50 }),
+        ),
+        (
+            Method::PUT,
+            "/v1/connections/github/application-actions",
+            json!({ "actions": ["github.issues"] }),
+        ),
+        (
+            Method::PUT,
+            "/v1/connections/github/secrets/github_token",
+            json!({ "value": GITHUB }),
+        ),
+        (
+            Method::PUT,
+            "/v1/connections/web/secrets/brave_search_api_key",
+            json!({ "value": BRAVE }),
+        ),
+        (
+            Method::PUT,
+            "/v1/connections/bluesky/settings",
+            json!({ "handle": "desk.bsky.social" }),
+        ),
+        (
+            Method::PUT,
+            "/v1/connections/bluesky/secrets/bluesky_app_password",
+            json!({ "value": BLUESKY }),
+        ),
+    ] {
+        let (status, body) = call(method, addr, &session, path, Some(body)).await;
+        assert!(status.is_success(), "{path}: {status} {body}");
+    }
+    let (status, profile) = call(
+        Method::POST,
+        addr,
+        key,
+        "/v1/profiles",
+        Some(json!({
+        "name": "Local", "kind": "compatible", "service_url": "http://127.0.0.1:7171",
+        "key_env": "AW_LOCAL_KEY" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{profile}");
+    let (status, _) = call(
+        Method::PUT,
+        addr,
+        key,
+        "/v1/tiers/3",
+        Some(json!({
+        "model": "deepseek-v4-pro", "profile_id": profile["id"], "harness": "pi" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        Method::POST,
+        addr,
+        key,
+        "/v1/tools",
+        Some(json!({ "name": "bluesky.post", "kind": "connector" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // A key reads every section but the person's own; no key is in it,
+    // only whether each is set. Reading is in the chain.
+    let (status, by_key) = call(Method::GET, addr, key, "/v1/settings", None).await;
+    assert_eq!(status, StatusCode::OK, "{by_key}");
+    assert!(by_key["sections"].get("you").is_none());
+    let (_, document) = call(Method::GET, addr, &session, "/v1/settings", None).await;
+    assert_eq!(document["agentfellows_settings"], 1);
+    assert_eq!(document["sections"]["you"]["quiet_from"], "22:00");
+    assert_eq!(document["sections"]["memory"]["tokens"], 900);
+    assert_eq!(
+        document["sections"]["models"]["tiers"][0]["profile"],
+        "Local"
+    );
+    let text = document.to_string();
+    for secret in [GITHUB, BRAVE, BLUESKY] {
+        assert!(!text.contains(secret), "a key is in the document");
+    }
+    let github = document["sections"]["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "github")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        github["needs"],
+        json!([{ "secret": "github_token", "set": true }])
+    );
+    assert_eq!(github["settings"]["repo"], "desk/work");
+    let (_, chain) = call(Method::GET, addr, key, "/v1/audit?area=settings", None).await;
+    assert!(chain.to_string().contains("settings.read"));
+
+    // The document as it is changes nothing; one change in each section is
+    // answered exactly.
+    let dry = "/v1/settings?dry_run=true";
+    let (status, same) = call(Method::PUT, addr, &session, dry, Some(document.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{same}");
+    assert_eq!(same["sections"], json!([]), "{same}");
+    assert_eq!(same["needs_passkey"], true);
+    let mut changed = document.clone();
+    let s = &mut changed["sections"];
+    s["wake"]["from"] = json!("09:00");
+    s["escalation"]["limits"]["errors"] = json!(5);
+    s["policy"]["rules"][0]["per_run"] = json!(3);
+    s["memory"]["tokens"] = json!(800);
+    s["models"]["tiers"][0]["model"] = json!("deepseek-v4-flash");
+    s["decide_with"][0]["with"] = json!("session");
+    s["you"]["digest_at"] = json!("09:00");
+    for c in s["connections"].as_array_mut().unwrap() {
+        if c["name"] == "github" {
+            c["limits"]["per_day"] = json!(60);
+        }
+    }
+    s["later"] = json!({ "anything": true });
+    let (_, run) = call(Method::PUT, addr, &session, dry, Some(changed.clone())).await;
+    let got: Vec<(String, String)> = run["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|sec| {
+            sec["changes"].as_array().unwrap().iter().map(move |c| {
+                (
+                    sec["name"].as_str().unwrap().to_string(),
+                    c["path"].as_str().unwrap().to_string(),
+                )
+            })
+        })
+        .collect();
+    let want: Vec<(String, String)> = [
+        ("wake", "/from"),
+        ("escalation", "/limits/errors"),
+        ("policy", "/rules"),
+        ("memory", "/tokens"),
+        ("models", "/tiers/T3/model"),
+        ("connections", "/github/limits/per_day"),
+        ("decide_with", "/bluesky.post/with"),
+        ("you", "/digest_at"),
+    ]
+    .iter()
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .collect();
+    assert_eq!(got, want, "{run}");
+    assert_eq!(run["unknown"], json!(["later"]));
+    let newer = json!({ "agentfellows_settings": 2, "sections": {} });
+    let (status, why) = call(Method::PUT, addr, &session, dry, Some(newer)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(why.to_string().contains("version 2"), "{why}");
+
+    // Nothing is applied without the passkey: not by PUT, not by a key,
+    // and not by an answer signed for other sections.
+    let (status, _) = call(
+        Method::PUT,
+        addr,
+        &session,
+        "/v1/settings",
+        Some(changed.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let lower = json!({ "document": changed, "sections": ["decide_with"] });
+    let (status, _) = call(
+        Method::POST,
+        addr,
+        key,
+        "/v1/settings/start",
+        Some(lower.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let mut answer = passkey_answer(
+        addr,
+        &session,
+        "/v1/settings/start",
+        lower.clone(),
+        &mut device,
+    )
+    .await;
+    answer["sections"] = json!(["memory"]);
+    let (status, _) = call(
+        Method::POST,
+        addr,
+        &session,
+        "/v1/settings/finish",
+        Some(answer),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "signed for decide_with alone"
+    );
+    let (_, tools) = call(Method::GET, addr, key, "/v1/tools", None).await;
+    assert!(
+        tools.to_string().contains("\"decide_with\":\"passkey\""),
+        "{tools}"
+    );
+    let answer = passkey_answer(addr, &session, "/v1/settings/start", lower, &mut device).await;
+    let (status, applied) = call(
+        Method::POST,
+        addr,
+        &session,
+        "/v1/settings/finish",
+        Some(answer),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert_eq!(applied["applied"], json!(["decide_with"]));
+    let (_, now) = call(Method::GET, addr, &session, "/v1/settings", None).await;
+    assert_eq!(now["sections"]["decide_with"][0]["with"], "session");
+
+    // A new project takes the first's document whole: it reads back the
+    // same, but for its keys, which are named as needed.
+    let b = start_with_broker(off).await;
+    let mut device_b = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let ana = person_with_passkey(&b.addr, &b.key, "Ana", &mut device_b).await;
+    let session_b = sign_in(&b.addr, &ana, &mut device_b).await;
+    let (status, _) = call(
+        Method::POST,
+        &b.addr,
+        &b.key,
+        "/v1/tools",
+        Some(json!({ "name": "bluesky.post", "kind": "connector" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, run) = call(
+        Method::PUT,
+        &b.addr,
+        &session_b,
+        dry,
+        Some(document.clone()),
+    )
+    .await;
+    let needs = run["needs"].to_string();
+    for secret in [
+        "github_token",
+        "brave_search_api_key",
+        "bluesky_app_password",
+    ] {
+        assert!(
+            needs.contains(secret),
+            "{secret} is named as needed: {needs}"
+        );
+    }
+    let all: Vec<&str> = document["sections"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let body = json!({ "document": document, "sections": all });
+    let answer = passkey_answer(
+        &b.addr,
+        &session_b,
+        "/v1/settings/start",
+        body,
+        &mut device_b,
+    )
+    .await;
+    let (status, applied) = call(
+        Method::POST,
+        &b.addr,
+        &session_b,
+        "/v1/settings/finish",
+        Some(answer),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    let (_, moved) = call(Method::GET, &b.addr, &session_b, "/v1/settings", None).await;
+    assert_eq!(movable(&moved), movable(&document));
+    let (_, chain) = call(
+        Method::GET,
+        &b.addr,
+        &b.key,
+        "/v1/audit?area=settings",
+        None,
+    )
+    .await;
+    let imported = chain["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "settings.imported")
+        .unwrap()
+        .clone();
+    let data = data_of(&imported);
+    assert_eq!(data["digest"], applied["digest"]);
+    assert!(
+        !imported.to_string().contains("desk/work"),
+        "never what it holds"
+    );
 }

@@ -2444,6 +2444,217 @@
         }
       }
     },
+    "/v1/settings": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "operationId": "getSettings",
+        "summary": "The project's settings as one document",
+        "description": "Needs the scope `settings:read`, or every one of `wakes:read`, `policy:read`, `memory:read`, `agents:read` and `connectors:read`, or a person's session, which adds the person's own settings as `you`. No key, token or secret is in it. Recorded as `settings.read` (RFC 0024).",
+        "responses": {
+          "200": {
+            "description": "The document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "project"
+        ],
+        "operationId": "checkSettings",
+        "summary": "Say what a settings document would change",
+        "description": "Needs a person's session and `?dry_run=true`: changes nothing. Answers each section that would change with its changes as JSON pointers, before and after; the keys the project lacks for what it sets up; the sections this server does not know, left out; and the tools it decides that the catalog lacks, skipped. Lists of named things are merged: what the document leaves out is kept. Apply it with `/v1/settings/start` and `/finish`.",
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsDocument"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What would change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDryRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/settings/start": {
+      "post": {
+        "tags": [
+          "project"
+        ],
+        "operationId": "startSettings",
+        "summary": "Start applying a settings document, with a passkey",
+        "description": "Needs a person's passkey session: never a device's session or an API key. Starts a passkey assertion signed over the digest of the document and the sections chosen; send the browser's answer to `/finish` with the same document and sections within five minutes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "document",
+                  "sections"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "document": {
+                    "$ref": "#/components/schemas/SettingsDocument"
+                  },
+                  "sections": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The ceremony and the browser's options.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ceremony"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/settings/finish": {
+      "post": {
+        "tags": [
+          "project"
+        ],
+        "operationId": "finishSettings",
+        "summary": "Apply a settings document with the person's passkey",
+        "description": "Checks the passkey's answer over the same document and sections, and applies those sections in one transaction: connections the project lacks are added, none is removed. Recorded once as `settings.imported` with the sections, the digest and when the document was read, never its contents.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ceremony",
+                  "credential",
+                  "document",
+                  "sections"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "document": {
+                    "$ref": "#/components/schemas/SettingsDocument"
+                  },
+                  "sections": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "ceremony": {
+                    "type": "string"
+                  },
+                  "credential": {
+                    "type": "object",
+                    "description": "The browser's answer to the assertion."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The sections applied and the digest.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "applied": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "digest": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/webhook-secret": {
       "post": {
         "tags": [
@@ -11973,6 +12184,97 @@
           "set": {
             "type": "boolean",
             "description": "A person set them; otherwise the defaults hold, 50 a run and 500 a day."
+          }
+        }
+      },
+      "SettingsDocument": {
+        "type": "object",
+        "required": [
+          "agentfellows_settings",
+          "sections"
+        ],
+        "properties": {
+          "agentfellows_settings": {
+            "type": "integer",
+            "description": "The document's version, 1. A newer one is refused."
+          },
+          "exported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "server": {
+            "type": "string",
+            "description": "The version of the server that read it."
+          },
+          "sections": {
+            "type": "object",
+            "description": "`wake`, `escalation`, `policy`, `memory`, `models`, `connections`, `decide_with` and, for a person, `you`; each as its own route reads it. No secret is in it: a connection names each key it needs under `needs`, with whether the project has it.",
+            "additionalProperties": true
+          }
+        }
+      },
+      "SettingsDryRun": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "A JSON pointer in the section."
+                      },
+                      "before": {},
+                      "after": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "connection": {
+                  "type": "string"
+                },
+                "secret": {
+                  "type": "string"
+                },
+                "set": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "unknown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "needs_passkey": {
+            "type": "boolean"
           }
         }
       }

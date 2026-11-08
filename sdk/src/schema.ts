@@ -806,6 +806,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's settings as one document
+     * @description Needs the scope `settings:read`, or every one of `wakes:read`, `policy:read`, `memory:read`, `agents:read` and `connectors:read`, or a person's session, which adds the person's own settings as `you`. No key, token or secret is in it. Recorded as `settings.read` (RFC 0024).
+     */
+    get: operations["getSettings"];
+    /**
+     * Say what a settings document would change
+     * @description Needs a person's session and `?dry_run=true`: changes nothing. Answers each section that would change with its changes as JSON pointers, before and after; the keys the project lacks for what it sets up; the sections this server does not know, left out; and the tools it decides that the catalog lacks, skipped. Lists of named things are merged: what the document leaves out is kept. Apply it with `/v1/settings/start` and `/finish`.
+     */
+    put: operations["checkSettings"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/settings/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start applying a settings document, with a passkey
+     * @description Needs a person's passkey session: never a device's session or an API key. Starts a passkey assertion signed over the digest of the document and the sections chosen; send the browser's answer to `/finish` with the same document and sections within five minutes.
+     */
+    post: operations["startSettings"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/settings/finish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Apply a settings document with the person's passkey
+     * @description Checks the passkey's answer over the same document and sections, and applies those sections in one transaction: connections the project lacks are added, none is removed. Recorded once as `settings.imported` with the sections, the digest and when the document was read, never its contents.
+     */
+    post: operations["finishSettings"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/webhook-secret": {
     parameters: {
       query?: never;
@@ -3602,6 +3666,37 @@ export interface components {
       /** @description A person set them; otherwise the defaults hold, 50 a run and 500 a day. */
       set: boolean;
     };
+    SettingsDocument: {
+      /** @description The document's version, 1. A newer one is refused. */
+      agentfellows_settings: number;
+      /** Format: date-time */
+      exported_at?: string;
+      /** @description The version of the server that read it. */
+      server?: string;
+      /** @description `wake`, `escalation`, `policy`, `memory`, `models`, `connections`, `decide_with` and, for a person, `you`; each as its own route reads it. No secret is in it: a connection names each key it needs under `needs`, with whether the project has it. */
+      sections: {
+        [key: string]: unknown;
+      };
+    };
+    SettingsDryRun: {
+      sections?: {
+        name?: string;
+        changes?: {
+          /** @description A JSON pointer in the section. */
+          path?: string;
+          before?: unknown;
+          after?: unknown;
+        }[];
+      }[];
+      needs?: {
+        connection?: string;
+        secret?: string;
+        set?: boolean | null;
+      }[];
+      unknown?: string[];
+      skipped?: string[];
+      needs_passkey?: boolean;
+    };
   };
   responses: {
     /** @description The request is refused; the message says why. */
@@ -5036,6 +5131,123 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Policy"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The document. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsDocument"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  checkSettings: {
+    parameters: {
+      query: {
+        dry_run: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SettingsDocument"];
+      };
+    };
+    responses: {
+      /** @description What would change. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsDryRun"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  startSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          document: components["schemas"]["SettingsDocument"];
+          sections: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description The ceremony and the browser's options. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ceremony"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  finishSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          document: components["schemas"]["SettingsDocument"];
+          sections: string[];
+          ceremony: string;
+          /** @description The browser's answer to the assertion. */
+          credential: Record<string, never>;
+        };
+      };
+    };
+    responses: {
+      /** @description The sections applied and the digest. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            applied?: string[];
+            digest?: string;
+          };
         };
       };
       400: components["responses"]["Invalid"];
