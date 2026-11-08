@@ -1,6 +1,6 @@
 # RFC 0023: A project's files
 
-**Status:** Accepted, 2026-11-08. Builds on and replaces the areas of [RFC 0020](0020-a-projects-knowledge.md) (the store, its index and its tools stay), with [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0018](0018-mcp-servers-that-are-programs.md) (a folder on the machine), [RFC 0019](0019-files-a-service-makes.md) (files a service makes) and [RFC 0022](0022-files-given-with-a-task.md) (files given with a task).
+**Status:** Accepted, 2026-11-08. Step 1 built. Builds on and replaces the areas of [RFC 0020](0020-a-projects-knowledge.md) (the store, its index and its tools stay), with [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0018](0018-mcp-servers-that-are-programs.md) (a folder on the machine), [RFC 0019](0019-files-a-service-makes.md) (files a service makes) and [RFC 0022](0022-files-given-with-a-task.md) (files given with a task).
 
 ## Summary
 
@@ -50,13 +50,14 @@ Every share made, changed or removed, and every folder restricted or opened, is 
 
 ## The agent's tools
 
-RFC 0020's four tools are renamed for what they now reach, and the old names still answer:
+RFC 0020's four tools keep their names and now reach the files an agent may read:
 
-- `files_search`: passages of text files the agent may read, as before.
-- `files_list`: the files of a folder it may read, of any kind, with each one's size, maker and when it changed.
-- `files_read`: a text file it may read. Other kinds are named with their size and type; a run reads them when they are given with a task (RFC 0022).
-- `files_save`: saves text into `folder`, or into the agent's own folder without one. A folder it may not save in is refused with a sentence and nothing written, and the agent may ask.
-- `files_request`: asks a person for a role on a folder, saying why. It is a proposal (RFC 0011) whose answer is one of: save this file there once, give the role, or no. Asking never grants anything by itself.
+- `knowledge_search`: passages of text files the agent may read, or of one `folder` of them.
+- `knowledge_list`: the files it may read, of any kind, with each one's size, maker and when it changed, and its own folder named.
+- `knowledge_read`: a text file it may read. Other kinds are named with their size; a run reads them when they are given with a task (RFC 0022).
+- `knowledge_save`: saves Markdown as `name` into `folder`, or into the agent's own folder without one. A folder it may not save in is refused with a sentence and nothing written. An older caller's `path` still works, a bare name going into its own folder.
+
+Step 2 adds `files_request`: asks a person for a role on a folder, saying why. It is a proposal (RFC 0011) whose answer is one of: save this file there once, give the role, or no. Asking never grants anything by itself.
 
 A file a service makes (RFC 0019) is saved into the agent's own folder when the connection's `save_to` is `files`, the project's files being a place like any other.
 
@@ -66,11 +67,11 @@ When an agent is retired its folder moves to `Agents/Left/<agent> (<date>)/`, re
 
 ## Carried over
 
-Each RFC 0020 area becomes a share on that folder with `read` or `change`; the area `*` becomes `read` or `change` shares on `Shared/`. A store whose files are not yet in the layout keeps them where they are: a folder outside `People/`, `Agents/` and `Shared/` is treated as shared, reached only by shares.
+Each RFC 0020 area becomes a share on that folder with `read` or `change`; the area `*` becomes a share on the whole store, which never reaches `People/`, `Agents/` or any agent's own folder, those being restricted. `GET` and `PUT /v1/agents/{id}/knowledge-areas` still answer, reading and setting the agent's shares by name. A store whose files are not yet in the layout keeps them where they are: a folder outside `People/`, `Agents/` and `Shared/` is treated as shared, reached only by shares.
 
 ## Steps
 
-1. Shares, roles, groups, restricted folders and own folders; the layout; listings of every kind of file; access checks in the four tools; areas carried over; the API a person shares through.
+1. Shares, roles, groups, restricted folders and own folders; the layout; listings of every kind of file; access checks in the four tools; areas carried over; the API a person shares through. **Built.**
 2. Saving where asked, `files_request` as a proposal, files a service makes saved into the agent's folder.
 3. Files given with a task (RFC 0022), uploaded into the agent's own folder.
 4. Leaving, and agents with `manage` sharing onward.
