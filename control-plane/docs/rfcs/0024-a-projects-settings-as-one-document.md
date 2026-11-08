@@ -1,6 +1,6 @@
 # RFC 0024: A project's settings as one document
 
-**Status:** Proposed, 2026-11-08. Builds on [RFC 0001](0001-server-and-api.md) (the project, profiles, the catalog, the guardrail policy), [RFC 0004](0004-escalation-policies.md) (escalation), [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wake settings), [RFC 0007](0007-an-applications-notices.md) (each person's quiet hours and digest), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and application calls) and [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (deciding with or without a passkey).
+**Status:** Accepted, 2026-11-08, every open question as recommended; steps 1 to 3 built. Builds on [RFC 0001](0001-server-and-api.md) (the project, profiles, the catalog, the guardrail policy), [RFC 0004](0004-escalation-policies.md) (escalation), [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wake settings), [RFC 0007](0007-an-applications-notices.md) (each person's quiet hours and digest), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and application calls) and [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (deciding with or without a passkey).
 
 ## Summary
 
@@ -88,10 +88,16 @@ The Rust client and the TypeScript SDK gain `settings()`, `settingsDryRun(docume
 2. **The dry run.** Check: a document changed in one setting of each section answers exactly those changes, and an empty change answers none.
 3. **Applying, with the passkey,** and the clients. Check: settings read from one project and applied to a new one read back the same, but for the keys, which are named as needed; a document lowering `bluesky.post` is refused without the passkey.
 
-## Open questions
+## Decided
 
-1. **Is `you` in the document?** Recommended: yes, the reading person's only, so moving to another machine keeps a person's quiet hours; another person's never.
-2. **Are agents' own settings in it** (`/v1/agents/{id}/settings`)? Recommended: no. They belong with the organisation, which a later "template" document would carry without history.
-3. **Does an import remove what the document lacks?** Recommended: no; it adds and changes only, so a partial document never deletes a connection. Removing stays a person's act on each.
-4. **Is applying always a passkey ceremony?** Recommended: yes, whatever the document holds.
-5. **Is the catalog in it,** the project's own tools with their addresses? Recommended: not in the first version: a webhook tool's address is setup, but its signing secret is a secret, and tools come with the agents that use them.
+Every open question was decided as recommended:
+
+1. **`you` is in the document,** the reading person's only, so moving to another machine keeps a person's quiet hours; another person's never.
+2. **Agents' own settings are not in it.** They belong with the organisation, which a later template document would carry without history.
+3. **An import adds and changes, never removes,** so a partial document never deletes a connection. Removing stays a person's act on each.
+4. **Applying is always a passkey ceremony,** whatever the document holds.
+5. **The catalog is not in the first version:** a webhook tool's signing secret is a secret, and tools come with the agents that use them.
+
+## As built
+
+Lists are compared and merged by name: connections by `name`, profiles by `name`, tiers as `T0` to `T5`, tools by `tool`; a change inside one is at that name, such as `/github/limits/per_day`. An array that is a value, such as a policy's `rules` or a connection's `application_actions`, is answered whole at its own pointer, as it is replaced whole. The models section names profiles rather than their ids, and a tier names its profile, so a document moves to a project where the profile has another id. The dry run's `needs` lists only keys the document's project had and this one lacks, and its `skipped` the tools it decides that the catalog lacks. Profiles and tiers gained `create_in`, `change_in` and `set_in`, which take the caller's transaction, so the whole document is applied in one.
