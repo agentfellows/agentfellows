@@ -363,9 +363,12 @@ pub async fn pack(pool: &Pool, run: &Run, with_thread: bool) -> Result<String, E
     } else {
         (String::new(), 0, false)
     };
+    // Only ever raised: a run marked before its pack, for an answer or a
+    // file of outside content it was given, stays marked.
     let conn = pool.get().await?;
     conn.execute(
-        "UPDATE agent_runtime.runs SET memory_tokens = $2, memory_untrusted = $3 WHERE id::text = $1",
+        "UPDATE agent_runtime.runs SET memory_tokens = $2,
+             memory_untrusted = memory_untrusted OR $3 WHERE id::text = $1",
         &[&run.id, &used, &untrusted],
     )
     .await?;
