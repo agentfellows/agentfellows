@@ -1063,6 +1063,32 @@ async fn every_method_reads_its_answer() {
         .await
         .unwrap();
     assert_eq!(found.events.len(), 1);
+    let today = chrono::Utc::now()
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .unwrap()
+        .and_utc();
+    let tomorrow = today + chrono::Duration::days(1);
+    let on_the_day = |from, to| AuditQuery {
+        q: Some("ada".into()),
+        area: Some("page".into()),
+        from: Some(from),
+        to: Some(to),
+        ..AuditQuery::default()
+    };
+    let found = fella
+        .search_audit(&on_the_day(today, tomorrow))
+        .await
+        .unwrap();
+    assert_eq!(found.events.len(), 1, "today");
+    let before = today - chrono::Duration::days(1);
+    let found = fella
+        .search_audit(&on_the_day(before, today))
+        .await
+        .unwrap();
+    assert!(found.events.is_empty(), "yesterday");
+    let areas = fella.audit_areas_between(before, today).await.unwrap();
+    assert!(!areas.iter().any(|a| a.area == "page"));
     let areas = fella.audit_areas().await.unwrap();
     assert_eq!(
         areas.iter().find(|a| a.area == "page").map(|a| a.events),

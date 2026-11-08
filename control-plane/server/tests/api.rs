@@ -7139,7 +7139,50 @@ async fn the_audit_chain_is_searched_and_its_areas_counted() {
             .len(),
         1
     );
-    for bad in ["days=0", "days=x", "q=a+b+c+d+e+f+g+h+i+j+k"] {
+    // One day by its start and end: today's holds them, yesterday's none.
+    let day = |offset: i64| {
+        let start = chrono::Utc::now().date_naive() + chrono::Duration::days(offset);
+        let start = start.and_hms_opt(0, 0, 0).unwrap().and_utc();
+        let end = start + chrono::Duration::days(1);
+        let secs = chrono::SecondsFormat::Secs;
+        format!(
+            "from={}&to={}",
+            start.to_rfc3339_opts(secs, true),
+            end.to_rfc3339_opts(secs, true)
+        )
+        .replace('+', "%2B")
+    };
+    assert_eq!(
+        list(&format!("/v1/audit?area=page&{}", day(0))).await.len(),
+        2
+    );
+    assert_eq!(
+        list(&format!("/v1/audit?area=page&{}", day(-1)))
+            .await
+            .len(),
+        0
+    );
+    let yesterday: Value = get(&format!("/v1/audit/areas?{}", day(-1)))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        !yesterday["areas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["area"] == "page"),
+        "the areas over the same day"
+    );
+    for bad in [
+        "days=0",
+        "days=x",
+        "q=a+b+c+d+e+f+g+h+i+j+k",
+        "days=1&from=2026-01-01T00:00:00Z",
+        "from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z",
+        "from=yesterday",
+    ] {
         let r = get(&format!("/v1/audit?{bad}")).await;
         assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{bad}");
     }

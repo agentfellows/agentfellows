@@ -418,6 +418,10 @@ pub struct AuditQuery {
     pub actor: Option<String>,
     /// Only events from the last this many days, 1 to 3650.
     pub days: Option<i64>,
+    /// Only events at or after this moment, in place of `days`.
+    pub from: Option<chrono::DateTime<chrono::Utc>>,
+    /// Only events before this moment: with `from`, one day, say.
+    pub to: Option<chrono::DateTime<chrono::Utc>>,
     /// `Some(false)` leaves out the routine: an application's own calls of
     /// a connection's actions and the key uses they cause.
     pub routine: Option<bool>,
@@ -439,6 +443,11 @@ impl AuditQuery {
         }
         if let Some(d) = self.days {
             query.push(("days", d.to_string()));
+        }
+        for (name, value) in [("from", &self.from), ("to", &self.to)] {
+            if let Some(t) = value {
+                query.push((name, t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+            }
         }
         if let Some(r) = self.routine {
             query.push(("routine", r.to_string()));
@@ -629,6 +638,22 @@ impl Client {
                 self.request(Method::GET, "/v1/audit/areas")
                     .query(&[("days", days.to_string())]),
             )
+            .await?;
+        field(page, "areas")
+    }
+
+    /// The same, counting only events from `from` until before `to`.
+    pub async fn audit_areas_between(
+        &self,
+        from: chrono::DateTime<chrono::Utc>,
+        to: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Vec<AuditArea>, Error> {
+        let secs = chrono::SecondsFormat::Secs;
+        let page = self
+            .send(self.request(Method::GET, "/v1/audit/areas").query(&[
+                ("from", from.to_rfc3339_opts(secs, true)),
+                ("to", to.to_rfc3339_opts(secs, true)),
+            ]))
             .await?;
         field(page, "areas")
     }

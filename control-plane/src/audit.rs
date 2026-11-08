@@ -255,6 +255,8 @@ pub struct Filter {
     pub actor_kind: Option<String>,
     /// Only events at or after this moment.
     pub since: Option<DateTime<Utc>>,
+    /// Only events before this moment: with `since`, one day or any span.
+    pub until: Option<DateTime<Utc>>,
     /// Leaves out the routine: an application's own calls of a
     /// connection's actions and the key uses they cause (see [`ROUTINE`]).
     pub hide_routine: bool,
@@ -294,6 +296,7 @@ pub async fn search<C: GenericClient>(
                    AND (cardinality($4::text[]) = 0 OR split_part(action, '.', 1) = ANY($4))
                    AND ($5::text IS NULL OR actor_kind = $5)
                    AND ($6::timestamptz IS NULL OR occurred_at >= $6)
+                   AND ($9::timestamptz IS NULL OR occurred_at < $9)
                    AND (NOT $8 OR NOT {ROUTINE})
                    AND NOT EXISTS (
                        SELECT 1 FROM jsonb_array_elements($7::text::jsonb) AS g(patterns)
@@ -312,6 +315,7 @@ pub async fn search<C: GenericClient>(
                 &filter.since,
                 &groups,
                 &filter.hide_routine,
+                &filter.until,
             ],
         )
         .await?;
@@ -351,15 +355,26 @@ pub async fn area_counts<C: GenericClient>(
     company_id: &str,
     since: Option<DateTime<Utc>>,
 ) -> Result<Vec<AreaCount>, Error> {
+    area_counts_between(c, company_id, since, None).await
+}
+
+/// The same, counting only events from `since` until before `until`.
+pub async fn area_counts_between<C: GenericClient>(
+    c: &C,
+    company_id: &str,
+    since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
+) -> Result<Vec<AreaCount>, Error> {
     Ok(c.query(
         &format!(
             "SELECT split_part(action, '.', 1), count(*), count(*) FILTER (WHERE {ROUTINE})
              FROM audit_events
              WHERE company_id = $1::text::uuid
                AND ($2::timestamptz IS NULL OR occurred_at >= $2)
+               AND ($3::timestamptz IS NULL OR occurred_at < $3)
              GROUP BY 1 ORDER BY 2 DESC, 1"
         ),
-        &[&company_id, &since],
+        &[&company_id, &since, &until],
     )
     .await?
     .iter()

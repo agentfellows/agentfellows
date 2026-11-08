@@ -958,9 +958,39 @@ struct AuditQuery {
     actor: Option<String>,
     /// Only events from the last this many days.
     days: Option<i64>,
+    /// Only events at or after this time (RFC 3339), in place of `days`.
+    from: Option<chrono::DateTime<chrono::Utc>>,
+    /// Only events before this time (RFC 3339).
+    to: Option<chrono::DateTime<chrono::Utc>>,
     /// `false` leaves out the routine: an application's own calls of a
     /// connection's actions and the key uses they cause.
     routine: Option<bool>,
+}
+
+/// The span asked for: from `from`, or the last `days` days, until before
+/// `to`. `from` and `days` together are refused, as is an empty span.
+type Span = (
+    Option<chrono::DateTime<chrono::Utc>>,
+    Option<chrono::DateTime<chrono::Utc>>,
+);
+fn span(
+    days: Option<i64>,
+    from: Option<chrono::DateTime<chrono::Utc>>,
+    to: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<Span, Error> {
+    if days.is_some() && from.is_some() {
+        return Err(Error::Invalid("give days or from, not both".into()));
+    }
+    let since = match from {
+        Some(f) => Some(f),
+        None => since_days(days)?,
+    };
+    if let (Some(s), Some(t)) = (since, to)
+        && t <= s
+    {
+        return Err(Error::Invalid("to is after from".into()));
+    }
+    Ok((since, to))
 }
 
 /// The last this many days, 1 to 3650, as the moment they began.
@@ -981,7 +1011,7 @@ async fn list_audit(State(api): State<Api>, caller: Caller, Query(q): Query<Audi
     if words.len() > 10 {
         return Err(Error::Invalid("a search has at most 10 words".into()).into());
     }
-    let since = since_days(q.days)?;
+    let (since, until) = span(q.days, q.from, q.to)?;
     let areas: Vec<String> = q
         .area
         .as_deref()
@@ -999,6 +1029,7 @@ async fn list_audit(State(api): State<Api>, caller: Caller, Query(q): Query<Audi
         areas,
         actor_kind: q.actor.filter(|a| !a.is_empty()),
         since,
+        until,
         hide_routine: q.routine == Some(false),
     };
     let conn = api.pool.get().await.map_err(Error::from)?;
@@ -1024,6 +1055,10 @@ async fn list_audit(State(api): State<Api>, caller: Caller, Query(q): Query<Audi
 struct AreasQuery {
     /// Only events from the last this many days.
     days: Option<i64>,
+    /// Only events at or after this time (RFC 3339), in place of `days`.
+    from: Option<chrono::DateTime<chrono::Utc>>,
+    /// Only events before this time (RFC 3339).
+    to: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// The areas of the project's actions with how many events each has, and
@@ -1034,9 +1069,9 @@ async fn audit_areas(
     Query(q): Query<AreasQuery>,
 ) -> Answer {
     caller.needs("audit:read")?;
-    let since = since_days(q.days)?;
+    let (since, until) = span(q.days, q.from, q.to)?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let areas: Vec<Value> = audit::area_counts(&**conn, caller.project_id(), since)
+    let areas: Vec<Value> = audit::area_counts_between(&**conn, caller.project_id(), since, until)
         .await?
         .into_iter()
         .map(|a| json!({ "area": a.area, "events": a.events, "routine": a.routine }))
