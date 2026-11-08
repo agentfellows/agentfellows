@@ -122,6 +122,10 @@ pub const OPERATIONS: &[&str] = &[
     "setBudget",
     "removeBudget",
     "getPolicy",
+    "getSettings",
+    "checkSettings",
+    "startSettings",
+    "finishSettings",
     "setPolicy",
     "newWebhookSecret",
     "listProposals",
@@ -1211,6 +1215,54 @@ impl Client {
 
     pub async fn set_policy(&self, policy: &Value) -> Result<Value, Error> {
         self.with_body(Method::PUT, "/v1/policy", policy).await
+    }
+
+    // A project's settings as one document (RFC 0024).
+
+    /// The project's settings as one document, with no secret in it; a
+    /// person's session adds their own as `you`.
+    pub async fn settings(&self) -> Result<Value, Error> {
+        self.get("/v1/settings").await
+    }
+
+    /// What applying `document` would change, changing nothing: a
+    /// person's session.
+    pub async fn settings_dry_run(&self, document: &Value) -> Result<Value, Error> {
+        self.with_body(Method::PUT, "/v1/settings?dry_run=true", document)
+            .await
+    }
+
+    /// Starts the passkey assertion that applies `sections` of `document`,
+    /// with the signed-in person's passkey session.
+    pub async fn import_settings_start(
+        &self,
+        document: &Value,
+        sections: &[&str],
+    ) -> Result<Ceremony, Error> {
+        self.with_body(
+            Method::POST,
+            "/v1/settings/start",
+            &json!({ "document": document, "sections": sections }),
+        )
+        .await
+    }
+
+    /// Applies `sections` of `document` with the person's passkey answer:
+    /// the same document and sections the ceremony was started for.
+    /// Answers `{"applied": [...], "digest": "sha256:..."}`.
+    pub async fn import_settings_finish(
+        &self,
+        ceremony: &str,
+        credential: &Value,
+        document: &Value,
+        sections: &[&str],
+    ) -> Result<Value, Error> {
+        let body = json!({
+            "ceremony": ceremony, "credential": credential,
+            "document": document, "sections": sections,
+        });
+        self.with_body(Method::POST, "/v1/settings/finish", &body)
+            .await
     }
 
     /// A new webhook secret, `whs_...`, replacing the one before: shown

@@ -59,6 +59,7 @@ pub mod schedules;
 pub mod schema;
 pub mod secrets;
 pub mod sessions;
+pub mod settings;
 pub mod shift_hook;
 pub mod tiers;
 pub mod time;

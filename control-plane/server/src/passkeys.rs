@@ -43,6 +43,10 @@ pub enum Purpose {
     Confirm {
         what: String,
     },
+    /// Applying sections of a settings document (RFC 0024), by its digest.
+    Settings {
+        digest: String,
+    },
 }
 
 /// A ceremony between its two steps.
