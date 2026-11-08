@@ -14,6 +14,7 @@ use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
 use serde::{Deserialize, Serialize};
 use tokio_postgres::error::SqlState;
+use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
@@ -100,53 +101,11 @@ impl Store {
         &self,
         actor: &Actor,
         company_id: &str,
-        mut p: Profile,
+        p: Profile,
     ) -> Result<Profile, Error> {
-        check(&mut p)?;
-        // The caller's id when it chose one, as for groups and members:
-        // an application keeping a copy uses the same.
-        let id = if p.id.trim().is_empty() {
-            None
-        } else {
-            Some(crate::org::client_id(&p.id)?)
-        };
         let mut conn = self.pool.get().await?;
         let tx = conn.transaction().await?;
-        let row = tx
-            .query_one(
-                "INSERT INTO provider_profiles (id, company_id, name, kind, service_url, key_env, created_by_kind, created_by_id, upstream)
-                 VALUES (coalesce($8::text::uuid, gen_random_uuid()), $1::text::uuid, $2, $3, $4, $5, $6, $7, $9)
-                 RETURNING id::text, company_id::text, created_at",
-                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id, &id, &p.upstream],
-            )
-            .await;
-        let row = match row {
-            Err(e) if e.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
-                return Err(Error::Exists(format!(
-                    "a profile named {:?}, or with that id",
-                    p.name
-                )));
-            }
-            other => other?,
-        };
-        p.id = row.get(0);
-        p.company_id = row.get(1);
-        p.created_at = row.get(2);
-        audit::append(
-            &tx,
-            company_id,
-            Entry {
-                actor: actor.clone(),
-                action: "provider_profile.created".into(),
-                target_kind: "provider_profile".into(),
-                target_id: p.id.clone(),
-                data: audit::data(&serde_json::json!({
-                    "name": p.name, "kind": p.kind, "service_url": p.service_url, "key_env": p.key_env,
-                    "upstream": p.upstream,
-                })),
-            },
-        )
-        .await?;
+        let p = create_in(&tx, actor, company_id, p).await?;
         tx.commit().await?;
         Ok(p)
     }
@@ -160,74 +119,153 @@ impl Store {
         actor: &Actor,
         company_id: &str,
         id: &str,
-        mut p: Profile,
+        p: Profile,
     ) -> Result<Profile, Error> {
-        check(&mut p)?;
-        let was = self.get(id).await?;
-        if was.company_id != company_id {
-            return Err(Error::NotFound("provider profile".into()));
-        }
-        let changed: Vec<&str> = [
-            ("name", was.name != p.name),
-            ("kind", was.kind != p.kind),
-            ("service_url", was.service_url != p.service_url),
-            ("key_env", was.key_env != p.key_env),
-            ("upstream", was.upstream != p.upstream),
-        ]
-        .into_iter()
-        .filter_map(|(field, differs)| differs.then_some(field))
-        .collect();
-        if changed.is_empty() {
-            return Ok(was);
-        }
         let mut conn = self.pool.get().await?;
         let tx = conn.transaction().await?;
-        let row = tx
-            .query_one(
-                &format!(
-                    "UPDATE provider_profiles
-                     SET name = $3, kind = $4, service_url = $5, key_env = $6, upstream = $7
-                     WHERE id::text = $1 AND company_id::text = $2
-                     RETURNING {COLUMNS}"
-                ),
-                &[
-                    &id,
-                    &company_id,
-                    &p.name,
-                    &p.kind,
-                    &p.service_url,
-                    &p.key_env,
-                    &p.upstream,
-                ],
-            )
-            .await;
-        let row = match row {
-            Err(e) if e.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
-                return Err(Error::Exists(format!("a profile named {:?}", p.name)));
-            }
-            other => other?,
-        };
-        let now = scan(&row);
-        audit::append(
-            &tx,
-            company_id,
-            Entry {
-                actor: actor.clone(),
-                action: "provider_profile.changed".into(),
-                target_kind: "provider_profile".into(),
-                target_id: now.id.clone(),
-                data: audit::data(&serde_json::json!({ "name": now.name, "changed": changed })),
-            },
-        )
-        .await?;
+        let p = change_in(&tx, actor, company_id, id, p).await?;
         tx.commit().await?;
-        Ok(now)
+        Ok(p)
     }
 
     /// The company's profiles, by name.
     pub async fn list(&self, company_id: &str) -> Result<Vec<Profile>, Error> {
         let conn = self.pool.get().await?;
-        let rows = conn
+        list_in(&**conn, company_id).await
+    }
+
+    /// One profile.
+    pub async fn get(&self, id: &str) -> Result<Profile, Error> {
+        let conn = self.pool.get().await?;
+        get_in(&**conn, id).await
+    }
+}
+
+/// Adds a profile inside the caller's transaction, recorded as
+/// `provider_profile.created`.
+pub async fn create_in(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    company_id: &str,
+    mut p: Profile,
+) -> Result<Profile, Error> {
+    check(&mut p)?;
+    // The caller's id when it chose one, as for groups and members:
+    // an application keeping a copy uses the same.
+    let id = if p.id.trim().is_empty() {
+        None
+    } else {
+        Some(crate::org::client_id(&p.id)?)
+    };
+    let row = tx
+            .query_one(
+                "INSERT INTO provider_profiles (id, company_id, name, kind, service_url, key_env, created_by_kind, created_by_id, upstream)
+                 VALUES (coalesce($8::text::uuid, gen_random_uuid()), $1::text::uuid, $2, $3, $4, $5, $6, $7, $9)
+                 RETURNING id::text, company_id::text, created_at",
+                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id, &id, &p.upstream],
+            )
+            .await;
+    let row = match row {
+        Err(e) if e.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
+            return Err(Error::Exists(format!(
+                "a profile named {:?}, or with that id",
+                p.name
+            )));
+        }
+        other => other?,
+    };
+    p.id = row.get(0);
+    p.company_id = row.get(1);
+    p.created_at = row.get(2);
+    audit::append(
+        tx,
+        company_id,
+        Entry {
+            actor: actor.clone(),
+            action: "provider_profile.created".into(),
+            target_kind: "provider_profile".into(),
+            target_id: p.id.clone(),
+            data: audit::data(&serde_json::json!({
+                "name": p.name, "kind": p.kind, "service_url": p.service_url, "key_env": p.key_env,
+                "upstream": p.upstream,
+            })),
+        },
+    )
+    .await?;
+    Ok(p)
+}
+
+/// Changes a profile inside the caller's transaction; see
+/// [`Store::change`].
+pub async fn change_in(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    company_id: &str,
+    id: &str,
+    mut p: Profile,
+) -> Result<Profile, Error> {
+    check(&mut p)?;
+    let was = get_in(tx, id).await?;
+    if was.company_id != company_id {
+        return Err(Error::NotFound("provider profile".into()));
+    }
+    let changed: Vec<&str> = [
+        ("name", was.name != p.name),
+        ("kind", was.kind != p.kind),
+        ("service_url", was.service_url != p.service_url),
+        ("key_env", was.key_env != p.key_env),
+        ("upstream", was.upstream != p.upstream),
+    ]
+    .into_iter()
+    .filter_map(|(field, differs)| differs.then_some(field))
+    .collect();
+    if changed.is_empty() {
+        return Ok(was);
+    }
+    let row = tx
+        .query_one(
+            &format!(
+                "UPDATE provider_profiles
+                     SET name = $3, kind = $4, service_url = $5, key_env = $6, upstream = $7
+                     WHERE id::text = $1 AND company_id::text = $2
+                     RETURNING {COLUMNS}"
+            ),
+            &[
+                &id,
+                &company_id,
+                &p.name,
+                &p.kind,
+                &p.service_url,
+                &p.key_env,
+                &p.upstream,
+            ],
+        )
+        .await;
+    let row = match row {
+        Err(e) if e.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
+            return Err(Error::Exists(format!("a profile named {:?}", p.name)));
+        }
+        other => other?,
+    };
+    let now = scan(&row);
+    audit::append(
+        tx,
+        company_id,
+        Entry {
+            actor: actor.clone(),
+            action: "provider_profile.changed".into(),
+            target_kind: "provider_profile".into(),
+            target_id: now.id.clone(),
+            data: audit::data(&serde_json::json!({ "name": now.name, "changed": changed })),
+        },
+    )
+    .await?;
+    Ok(now)
+}
+
+/// The company's profiles, by name, read with any client.
+pub async fn list_in<C: GenericClient>(c: &C, company_id: &str) -> Result<Vec<Profile>, Error> {
+    let rows = c
             .query(
                 &format!(
                     "SELECT {COLUMNS} FROM provider_profiles WHERE company_id = $1::text::uuid ORDER BY lower(name)"
@@ -235,21 +273,19 @@ impl Store {
                 &[&company_id],
             )
             .await?;
-        Ok(rows.iter().map(scan).collect())
-    }
+    Ok(rows.iter().map(scan).collect())
+}
 
-    /// One profile.
-    pub async fn get(&self, id: &str) -> Result<Profile, Error> {
-        let conn = self.pool.get().await?;
-        let row = conn
-            .query_opt(
-                &format!("SELECT {COLUMNS} FROM provider_profiles WHERE id::text = $1"),
-                &[&id],
-            )
-            .await?
-            .ok_or_else(|| Error::NotFound("provider profile".into()))?;
-        Ok(scan(&row))
-    }
+/// One profile, read with any client.
+pub async fn get_in<C: GenericClient>(c: &C, id: &str) -> Result<Profile, Error> {
+    let row = c
+        .query_opt(
+            &format!("SELECT {COLUMNS} FROM provider_profiles WHERE id::text = $1"),
+            &[&id],
+        )
+        .await?
+        .ok_or_else(|| Error::NotFound("provider profile".into()))?;
+    Ok(scan(&row))
 }
 
 /// Tidies a profile as written and checks each part.
