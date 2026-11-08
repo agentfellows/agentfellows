@@ -402,7 +402,7 @@ fn cut(text: &str) -> Vec<String> {
 }
 
 /// Indexes one file again: its row and its passages replaced.
-async fn index_file(
+pub(crate) async fn index_file(
     tx: &Transaction<'_>,
     project_id: &str,
     file: &KnownFile,

@@ -407,6 +407,7 @@ impl Starter {
                             tier: p.tier,
                             budget_usd: p.budget_usd,
                         },
+                        &[],
                     )
                     .await?;
                     tx.commit().await?;

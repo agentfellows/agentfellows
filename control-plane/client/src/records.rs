@@ -1991,3 +1991,19 @@ pub struct CoreNotes {
     pub updated_at: Option<String>,
     pub updated_by: Option<Value>,
 }
+
+/// A file uploaded for an agent's next run (RFC 0022).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Upload {
+    pub id: String,
+    pub agent_id: String,
+    pub name: String,
+    /// Where it is kept in the project's files.
+    pub path: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub bytes: i64,
+    pub sha256: String,
+    pub created_at: DateTime<Utc>,
+    pub run_id: Option<String>,
+}

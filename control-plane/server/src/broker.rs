@@ -16,15 +16,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use agent_coffer::{Coffer, Secret, Store};
-use axum::extract::{Path as UrlPath, State};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{
-    ChangesSince, Checked, Key, KnowledgePlace, KnowledgeRead, KnowledgeText, KnowledgeWrite,
-    KnownFile, Make, McpServer, McpSignInStart, Perform, SignInApp, SignInFinish, SignInStart,
-    SignInStarted, SignedIn, StoreStatus,
+    ChangesSince, Checked, FILE_BYTES, FileAdd, FileGet, Key, KnowledgePlace, KnowledgeRead,
+    KnowledgeText, KnowledgeWrite, KnownFile, Make, McpServer, McpSignInStart, Perform, SignInApp,
+    SignInFinish, SignInStart, SignInStarted, SignedIn, StoreStatus,
 };
 use runtime::secrets::SecretStore;
 use runtime::{bluesky, connectors, github, web};
@@ -1886,6 +1889,67 @@ impl Broker {
         })
     }
 
+    /// Adds a file of any kind to a knowledge folder, its folders made,
+    /// never over a file already there: a taken name is numbered, as
+    /// Finder does, `brief (2).pdf`.
+    pub async fn file_add(&self, a: &FileAdd, bytes: &[u8]) -> Result<KnownFile, String> {
+        use agent_fs::{Backend, Error, Rel};
+        if bytes.len() > FILE_BYTES {
+            return Err(format!("a file is at most {} MB", FILE_BYTES >> 20));
+        }
+        let rel = Rel::parse(&a.path)?;
+        if a.path.split('/').any(|s| s.starts_with('.')) {
+            return Err("a name beginning with a dot is the store's own".into());
+        }
+        let name = rel.name().ok_or("a file needs a name")?.to_string();
+        let place = self.knowledge_folder(&a.project_id, &a.place).await?;
+        let parent = rel.parent();
+        if let Some(parent) = &parent {
+            place.make_folder(parent).await.map_err(|e| e.to_string())?;
+        }
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((stem, ext)) if !stem.is_empty() => (stem.to_string(), format!(".{ext}")),
+            _ => (name.clone(), String::new()),
+        };
+        for n in 1..=100 {
+            let path = if n == 1 {
+                a.path.clone()
+            } else {
+                let numbered = format!("{stem} ({n}){ext}");
+                match &parent {
+                    Some(p) => format!("{p}/{numbered}"),
+                    None => numbered,
+                }
+            };
+            let at = Rel::parse(&path)?;
+            match place.write(&at, bytes, false).await {
+                Ok(()) => {
+                    let e = place.info(&at).await.map_err(|e| e.to_string())?;
+                    return Ok(KnownFile {
+                        path,
+                        size: e.size.unwrap_or(0),
+                        modified: e.modified.unwrap_or(0),
+                    });
+                }
+                Err(Error::Exists(_)) => continue,
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Err(format!("{} and 99 more like it already exist", a.path))
+    }
+
+    /// A file of a knowledge folder, whole, at most `max` bytes.
+    pub async fn file_get(&self, g: &FileGet) -> Result<Vec<u8>, String> {
+        use agent_fs::{Backend, Rel};
+        let rel = Rel::parse(&g.path)?;
+        let place = self.knowledge_folder(&g.project_id, &g.place).await?;
+        match place.read(&rel, g.max).await {
+            Ok((_, true)) => Err(format!("{} is over {} bytes", g.path, g.max)),
+            Ok((bytes, false)) => Ok(bytes),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
     /// The connection `name`, if its connector's manifest is `fit` and
     /// it is signed in: its connector's entry, the connection, and where
     /// its key is kept. `Err(None)` when it is not such a connection.
@@ -2205,6 +2269,11 @@ impl Broker {
             .route("/v1/knowledge/scan", post(knowledge_scan))
             .route("/v1/knowledge/read", post(knowledge_read))
             .route("/v1/knowledge/write", post(knowledge_write))
+            .route(
+                "/v1/files/add",
+                post(file_add).layer(DefaultBodyLimit::max(FILE_BYTES + 1)),
+            )
+            .route("/v1/files/get", post(file_get))
             .route("/v1/mcp/sign-in", post(mcp_sign_in_start))
             .route("/v1/mcp/tools", post(mcp_tools))
             .route("/v1/mcp/forget", post(mcp_forget))
@@ -2344,6 +2413,22 @@ async fn knowledge_write(
     Json(k): Json<KnowledgeWrite>,
 ) -> Json<Result<KnownFile, String>> {
     Json(b.knowledge_write(&k).await)
+}
+
+async fn file_add(
+    State(b): Shared,
+    Query(a): Query<FileAdd>,
+    body: Bytes,
+) -> Json<Result<KnownFile, String>> {
+    Json(b.file_add(&a, &body).await)
+}
+
+/// The file's bytes, or 422 with why not.
+async fn file_get(State(b): Shared, Json(g): Json<FileGet>) -> Response {
+    match b.file_get(&g).await {
+        Ok(bytes) => bytes.into_response(),
+        Err(why) => (StatusCode::UNPROCESSABLE_ENTITY, why).into_response(),
+    }
 }
 
 async fn mcp_sign_in_start(

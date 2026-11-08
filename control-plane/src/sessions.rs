@@ -49,11 +49,33 @@ pub struct ToolService {
     pub token: String,
 }
 
+/// A run's inputs as its session fetches them (RFC 0022): the run's own
+/// token for them, and each file's name in `/inputs`, address, size,
+/// digest and type.
+pub struct Inputs {
+    pub token: String,
+    pub files: Vec<Value>,
+}
+
+/// Where a session fetches a run's inputs: beside the tool gateway, on
+/// the same server, `<server>/v1/runs/<id>/inputs/<n>`.
+pub fn inputs_url(tools_url: &str, run_id: &str, n: usize) -> String {
+    let base = tools_url.trim_end_matches('/');
+    let base = base.strip_suffix("/tools").unwrap_or(base);
+    format!("{base}/runs/{run_id}/inputs/{n}")
+}
+
 /// The session's manifest, as JSON, which agent-workspace reads as YAML:
 /// the run's harness, model, time limit and budget, no network but the
-/// agent's hosts, and the tool gateway when the agent has tools. The model
-/// is always reached through agent-workspace's own gateway.
-pub fn manifest(run: &Run, settings: &agents::Settings, tools: Option<&ToolService>) -> String {
+/// agent's hosts, the tool gateway when the agent has tools, and the
+/// files it was given. The model is always reached through
+/// agent-workspace's own gateway.
+pub fn manifest(
+    run: &Run,
+    settings: &agents::Settings,
+    tools: Option<&ToolService>,
+    inputs: Option<&Inputs>,
+) -> String {
     let mut agent = json!({
         "harnesses": [run.harness.clone().unwrap_or_else(|| "pi".into())],
         "permissions": { "mode": "full" },
@@ -74,6 +96,9 @@ pub fn manifest(run: &Run, settings: &agents::Settings, tools: Option<&ToolServi
     if let Some(t) = tools {
         m["tools"] =
             json!({ "services": [{ "name": TOOL_SERVICE, "url": t.url, "token": t.token }] });
+    }
+    if let Some(i) = inputs {
+        m["inputs"] = json!({ "token": i.token, "files": i.files });
     }
     m.to_string()
 }
@@ -280,6 +305,44 @@ pub async fn start(
     } else {
         None
     };
+    // The files it was given (RFC 0022): fetched by its session with a
+    // token of their own, and outside content, so what it writes is
+    // marked as drawing on it.
+    let given = {
+        let conn = pool.get().await?;
+        crate::uploads::of_run(&**conn, &run.id).await?
+    };
+    let inputs = if given.is_empty() {
+        None
+    } else {
+        let (token, hash) = gateway::new_token()?;
+        let conn = pool.get().await?;
+        conn.execute(
+            "UPDATE agent_runtime.runs SET inputs_token_hash = $2, memory_untrusted = true
+             WHERE id::text = $1",
+            &[&run.id, &hash],
+        )
+        .await?;
+        let files = given
+            .iter()
+            .zip(crate::uploads::input_names(&given))
+            .enumerate()
+            .map(|(n, (u, name))| {
+                json!({
+                    "name": name,
+                    "url": inputs_url(tools_url, &run.id, n),
+                    "bytes": u.bytes,
+                    "sha256": u.sha256,
+                    "type": u.kind,
+                })
+            })
+            .collect();
+        Some(Inputs { token, files })
+    };
+    let task = match crate::uploads::prompt_part(&given) {
+        part if part.is_empty() => run.task.clone(),
+        part => format!("{}\n\n{part}", run.task),
+    };
     // The conversation it continues, given as one (RFC 0014); like memory,
     // it never stops a run.
     let summary_run = conversation::is_summary(run);
@@ -336,7 +399,7 @@ pub async fn start(
             &notes,
             &memory,
             &conversation::text(&exchanges),
-            &run.task,
+            &task,
             tools.is_some(),
         )
     };
@@ -352,7 +415,7 @@ pub async fn start(
         .await?;
     }
     let request = CreateSessionRequest {
-        manifest: manifest(run, &agent.settings, tools.as_ref()),
+        manifest: manifest(run, &agent.settings, tools.as_ref(), inputs.as_ref()),
         prompt,
         output_format: "stream-json".into(),
         // The service's upstream the profile names (agent-workspace RFC

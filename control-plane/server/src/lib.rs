@@ -257,10 +257,22 @@ pub fn router(api: Api) -> Router {
         .route("/v1/knowledge/rebuild", post(rebuild_knowledge))
         .route("/v1/files", get(list_files))
         .route("/v1/files/folders", post(make_file_folder))
+        .route(
+            "/v1/files/upload",
+            post(upload_to_folder).layer(axum::extract::DefaultBodyLimit::max(
+                runtime::broker::FILE_BYTES + 1,
+            )),
+        )
         .route("/v1/files/sharing", get(file_sharing))
         .route("/v1/files/shares", put(share_files))
         .route("/v1/files/restricted", put(restrict_files))
         .route("/v1/agents/{id}/files", get(agent_files))
+        .route(
+            "/v1/agents/{id}/uploads",
+            post(upload_for_agent).layer(axum::extract::DefaultBodyLimit::max(
+                runtime::broker::FILE_BYTES + 1,
+            )),
+        )
         .route(
             "/v1/agents/{id}/core-notes",
             get(agent_core_notes).put(set_agent_core_notes),
@@ -273,6 +285,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}/events", get(run_events))
         .route("/v1/runs/{id}/output", get(run_output))
         .route("/v1/runs/{id}/ag-ui", get(run_ag_ui))
+        .route("/v1/runs/{id}/inputs/{n}", get(run_input))
         .route("/v1/imports/runs", post(import_run))
         .route("/v1/imports/memory", post(import_memory))
         .route("/v1/holds", get(list_holds).post(set_hold))
@@ -1878,6 +1891,15 @@ struct RunRequest {
     /// The most this run may spend.
     #[serde(default)]
     budget_usd: Option<f64>,
+    /// Files given with the task (RFC 0022), each `{"upload": "<id>"}`.
+    #[serde(default)]
+    inputs: Vec<RunInput>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RunInput {
+    upload: String,
 }
 
 /// Asks for a run: queued for its session, or ended as refused with the
@@ -1907,6 +1929,10 @@ async fn request_run(
             tier: req.tier,
             budget_usd: req.budget_usd,
         },
+        &req.inputs
+            .iter()
+            .map(|i| i.upload.clone())
+            .collect::<Vec<_>>(),
     )
     .await?;
     let answer = once
@@ -1918,6 +1944,122 @@ async fn request_run(
         api.counters.runs_refused.fetch_add(1, Ordering::Relaxed);
     }
     Ok(answer)
+}
+
+#[derive(Deserialize)]
+struct UploadQuery {
+    name: String,
+}
+
+/// Uploads a file for an agent's next run (RFC 0022), the bytes the body
+/// and its type `Content-Type`: kept in the agent's own folder, under
+/// `Added/`.
+async fn upload_for_agent(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Query(q): Query<UploadQuery>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Answer {
+    caller.needs("runs:start")?;
+    let kind = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let upload = runtime::uploads::add(
+        &api.pool,
+        &api.broker,
+        &caller.actor(),
+        caller.project_id(),
+        &id,
+        &q.name,
+        kind,
+        body.to_vec(),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(upload)).into_response())
+}
+
+#[derive(Deserialize)]
+struct AddFileQuery {
+    folder: String,
+    name: String,
+}
+
+/// Adds a file to a folder of the project's files (RFC 0023), the bytes
+/// the body; a taken name is numbered. A person's, or a key's with
+/// `files:write`: adding a file gives no agent more than it may reach.
+async fn upload_to_folder(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<AddFileQuery>,
+    body: axum::body::Bytes,
+) -> Answer {
+    caller.needs("files:write")?;
+    let file = runtime::uploads::add_to_folder(
+        &api.pool,
+        &api.broker,
+        &caller.actor(),
+        caller.project_id(),
+        &q.folder,
+        &q.name,
+        body.to_vec(),
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "path": file.path, "bytes": file.size })),
+    )
+        .into_response())
+}
+
+/// A run's `n`th input, for its session to fetch before its sandbox
+/// starts (RFC 0022): only with the run's own inputs token, and only while
+/// the run is running.
+async fn run_input(
+    State(api): State<Api>,
+    Path((id, n)): Path<(String, usize)>,
+    headers: HeaderMap,
+) -> Answer {
+    let refused = || {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "this is not the run's inputs token".to_string(),
+        )
+    };
+    let token = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .map(str::trim)
+        .ok_or_else(refused)?;
+    let (project_id, upload) = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        let row = conn
+            .query_opt(
+                "SELECT project_id::text FROM agent_runtime.runs
+                 WHERE id::text = $1 AND inputs_token_hash = $2 AND status = 'running'",
+                &[&id, &runtime::gateway::token_hash(token)],
+            )
+            .await
+            .map_err(Error::from)?
+            .ok_or_else(refused)?;
+        let project_id: String = row.get(0);
+        let given = runtime::uploads::of_run(&**conn, &id).await?;
+        let upload = given
+            .into_iter()
+            .nth(n)
+            .ok_or_else(|| Error::NotFound(format!("input {n} of run {id}")))?;
+        (project_id, upload)
+    };
+    let bytes = runtime::uploads::input_bytes(&api.pool, &api.broker, &project_id, &upload).await?;
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, upload.kind.clone())],
+        bytes,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]

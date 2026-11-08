@@ -450,7 +450,10 @@ async fn check_limits<C: GenericClient>(
 
 /// Asks for a run: records it, checks every hold, and leaves it `queued`
 /// for its session, or ends it as `refused` with the reason. Recorded as
-/// `run.requested`, and `run.refused` when held.
+/// `run.requested`, and `run.refused` when held. `inputs` are uploads
+/// the run is given (RFC 0022); a refused run is given none, so they can
+/// be given to the next.
+#[allow(clippy::too_many_arguments)]
 pub async fn request(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -459,6 +462,7 @@ pub async fn request(
     task: &str,
     labels: &[String],
     limits: &Limits,
+    inputs: &[String],
 ) -> Result<Run, Error> {
     let task = task.trim();
     if task.is_empty() || task.chars().count() > 20_000 {
@@ -520,7 +524,10 @@ pub async fn request(
     )
     .await?;
     match held {
-        None => Ok(run),
+        None => {
+            crate::uploads::give(tx, actor, project_id, agent_id, &run.id, inputs).await?;
+            Ok(run)
+        }
         Some(why) => end(tx, actor, project_id, &run.id, "refused", &why).await,
     }
 }

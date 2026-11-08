@@ -75,6 +75,11 @@ pub fn new_token() -> Result<(String, Vec<u8>), Error> {
     Ok((token, hash))
 }
 
+/// The hash kept of a run's token, to find the run it was made for.
+pub fn token_hash(token: &str) -> Vec<u8> {
+    keys::hash(token)
+}
+
 /// The running run a call belongs to: its token's, when the call names the
 /// run's own session. `None` is not a running run's call.
 pub async fn caller<C: GenericClient>(
