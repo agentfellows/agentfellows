@@ -1633,8 +1633,12 @@ impl Client {
     /// Records a folder, so it is listed and shared before it holds a file.
     pub async fn make_folder(&self, folder: &str) -> Result<String, Error> {
         field(
-            self.with_body(Method::POST, "/v1/files/folders", &json!({ "folder": folder }))
-                .await?,
+            self.with_body(
+                Method::POST,
+                "/v1/files/folders",
+                &json!({ "folder": folder }),
+            )
+            .await?,
             "folder",
         )
     }
@@ -1666,7 +1670,11 @@ impl Client {
 
     /// Restricts a folder, or opens it again. Needs a person's passkey
     /// session.
-    pub async fn restrict_folder(&self, folder: &str, restricted: bool) -> Result<FileSharing, Error> {
+    pub async fn restrict_folder(
+        &self,
+        folder: &str,
+        restricted: bool,
+    ) -> Result<FileSharing, Error> {
         self.with_body(
             Method::PUT,
             "/v1/files/restricted",
@@ -1677,7 +1685,10 @@ impl Client {
 
     /// Every folder an agent reaches, its own first, and how.
     pub async fn agent_files(&self, agent: &str) -> Result<Vec<FileReach>, Error> {
-        field(self.get(&format!("/v1/agents/{agent}/files")).await?, "folders")
+        field(
+            self.get(&format!("/v1/agents/{agent}/files")).await?,
+            "folders",
+        )
     }
 
     /// A connection's limits on calls, an MCP server's too (RFC 0016).

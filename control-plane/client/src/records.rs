@@ -1908,9 +1908,13 @@ pub enum FileRole {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum FileMember {
-    Agent { id: String },
+    Agent {
+        id: String,
+    },
     /// A group of the organisation, its groups' members too.
-    Group { id: String },
+    Group {
+        id: String,
+    },
     /// Every agent of the project.
     Everyone,
 }
