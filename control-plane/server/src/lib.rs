@@ -255,6 +255,12 @@ pub fn router(api: Api) -> Router {
             get(knowledge_store).put(set_knowledge_place),
         )
         .route("/v1/knowledge/rebuild", post(rebuild_knowledge))
+        .route("/v1/files", get(list_files))
+        .route("/v1/files/folders", post(make_file_folder))
+        .route("/v1/files/sharing", get(file_sharing))
+        .route("/v1/files/shares", put(share_files))
+        .route("/v1/files/restricted", put(restrict_files))
+        .route("/v1/agents/{id}/files", get(agent_files))
         .route(
             "/v1/agents/{id}/core-notes",
             get(agent_core_notes).put(set_agent_core_notes),
@@ -2751,6 +2757,142 @@ async fn set_agent_core_notes(
         runtime::core_notes::set(&tx, &person.actor(), &person.project_id, &id, &req.text).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(notes).into_response())
+}
+
+#[derive(Deserialize)]
+struct FolderQuery {
+    #[serde(default)]
+    folder: String,
+}
+
+/// What a folder of the project's files holds (RFC 0023), the folder asked
+/// what changed first, as an agent's use would. `note` says why the
+/// folder could not be asked, when it could not.
+async fn list_files(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<FolderQuery>,
+) -> Answer {
+    let note = match runtime::knowledge::refresh(&api.pool, &api.broker, caller.project_id())
+        .await?
+    {
+        Ok(_) => None,
+        Err(why) => Some(why),
+    };
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let listing = runtime::files::listing(&**conn, caller.project_id(), &q.folder).await?;
+    let mut answer = serde_json::to_value(listing).map_err(|e| Error::Invalid(e.to_string()))?;
+    answer["note"] = json!(note);
+    Ok(Json(answer).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FolderReq {
+    folder: String,
+}
+
+/// Records a folder, so it is listed and shared before it holds a file.
+async fn make_file_folder(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<FolderReq>,
+) -> Answer {
+    let person = caller.person("make a folder")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let folder =
+        runtime::files::make_folder(&tx, &person.actor(), &person.project_id, &req.folder).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(json!({ "folder": folder }))).into_response())
+}
+
+/// A folder's shares, its own and those it takes from above.
+async fn file_sharing(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<FolderQuery>,
+) -> Answer {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let sharing = runtime::files::sharing(&**conn, caller.project_id(), &q.folder).await?;
+    Ok(Json(sharing).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShareReq {
+    folder: String,
+    member: runtime::files::Member,
+    /// None takes the member's share away.
+    role: Option<runtime::files::Role>,
+}
+
+/// Gives a member a role on a folder, or takes it away: a person's, with a
+/// passkey, as what an agent may reach is the person's to say.
+async fn share_files(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<ShareReq>,
+) -> Answer {
+    let person = caller
+        .passkey_person("share a folder")
+        .map(|(p, _)| p)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let sharing = runtime::files::share(
+        &tx,
+        &person.actor(),
+        &person.project_id,
+        &req.folder,
+        &req.member,
+        req.role,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(sharing).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RestrictReq {
+    folder: String,
+    restricted: bool,
+}
+
+/// Restricts a folder or opens it again: a person's, with a passkey.
+async fn restrict_files(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<RestrictReq>,
+) -> Answer {
+    let person = caller
+        .passkey_person("restrict a folder")
+        .map(|(p, _)| p)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let sharing = runtime::files::restrict(
+        &tx,
+        &person.actor(),
+        &person.project_id,
+        &req.folder,
+        req.restricted,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(sharing).into_response())
+}
+
+/// Every folder an agent reaches and how: its own, and each share naming
+/// it, a group it is in, or everyone.
+async fn agent_files(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Answer {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    runtime::agents::get(&**conn, caller.project_id(), &id).await?;
+    let reach = runtime::files::reach(&**conn, caller.project_id(), &id).await?;
+    Ok(Json(json!({ "folders": reach })).into_response())
 }
 
 /// The areas of the knowledge store an agent was given.

@@ -36,6 +36,7 @@ pub mod core_notes;
 mod error;
 pub mod escalations;
 pub mod events;
+pub mod files;
 pub mod gateway;
 pub mod github;
 pub mod gojson;

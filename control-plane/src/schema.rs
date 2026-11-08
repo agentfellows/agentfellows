@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 30;
+pub const SCHEMA_VERSION: i32 = 31;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26, V27, V28, V29, V30,
+    V22, V23, V24, V25, V26, V27, V28, V29, V30, V31,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -808,6 +808,45 @@ CREATE TABLE IF NOT EXISTS agent_runtime.knowledge_areas (
 );
 "#;
 
+/// Version 31: a project's files (RFC 0023): shares of folders with
+/// agents, groups or everyone, restricted folders, each agent's own
+/// folder, folders made before they hold a file, and who made a file.
+/// RFC 0020's areas are carried over as shares, `*` as the whole store.
+const V31: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.file_shares (
+    project_id  uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    folder      text NOT NULL,
+    member_kind text NOT NULL CHECK (member_kind IN ('agent', 'group', 'everyone')),
+    member_id   text NOT NULL DEFAULT '',
+    role        text NOT NULL CHECK (role IN ('read', 'add', 'change', 'manage')),
+    shared_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, folder, member_kind, member_id)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.file_restricted (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    folder     text NOT NULL,
+    PRIMARY KEY (project_id, folder)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.file_owners (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    agent_id   uuid NOT NULL,
+    folder     text NOT NULL,
+    PRIMARY KEY (project_id, agent_id),
+    UNIQUE (project_id, folder)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.file_folders (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    folder     text NOT NULL,
+    PRIMARY KEY (project_id, folder)
+);
+ALTER TABLE agent_runtime.knowledge_files ADD COLUMN IF NOT EXISTS made_by text;
+INSERT INTO agent_runtime.file_shares (project_id, folder, member_kind, member_id, role)
+SELECT project_id, CASE WHEN area = '*' THEN '' ELSE area END, 'agent', agent_id::text,
+       CASE WHEN change THEN 'change' ELSE 'read' END
+FROM agent_runtime.knowledge_areas
+ON CONFLICT DO NOTHING;
+"#;
+
 /// Version 30: conversations' summaries and agents' core notes (RFC 0014
 /// steps 2 and 3).
 const V30: &str = r#"
@@ -1036,6 +1075,10 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, DELETE ON agent_runtime.knowledge_files, agent_runtime.knowledge_passages,
              agent_runtime.knowledge_areas TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.conversation_summaries,
-             agent_runtime.core_notes TO {role};"
+             agent_runtime.core_notes TO {role};
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.file_shares TO {role};
+         GRANT INSERT, DELETE ON agent_runtime.file_restricted, agent_runtime.file_folders TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.file_owners TO {role};
+         GRANT UPDATE ON agent_runtime.knowledge_files TO {role};"
     )
 }
