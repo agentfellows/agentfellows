@@ -1620,6 +1620,66 @@ impl Client {
         field(answer, "areas")
     }
 
+    /// What a folder of the project's files holds (RFC 0023), `""` for the
+    /// top, the folder asked what changed first.
+    pub async fn files(&self, folder: &str) -> Result<FileListing, Error> {
+        self.send(
+            self.request(Method::GET, "/v1/files")
+                .query(&[("folder", folder)]),
+        )
+        .await
+    }
+
+    /// Records a folder, so it is listed and shared before it holds a file.
+    pub async fn make_folder(&self, folder: &str) -> Result<String, Error> {
+        field(
+            self.with_body(Method::POST, "/v1/files/folders", &json!({ "folder": folder }))
+                .await?,
+            "folder",
+        )
+    }
+
+    /// A folder's shares: its own, and those it takes from above.
+    pub async fn file_sharing(&self, folder: &str) -> Result<FileSharing, Error> {
+        self.send(
+            self.request(Method::GET, "/v1/files/sharing")
+                .query(&[("folder", folder)]),
+        )
+        .await
+    }
+
+    /// Gives `member` `role` on `folder`, or takes its share away with
+    /// none. Needs a person's passkey session.
+    pub async fn share_folder(
+        &self,
+        folder: &str,
+        member: &FileMember,
+        role: Option<FileRole>,
+    ) -> Result<FileSharing, Error> {
+        self.with_body(
+            Method::PUT,
+            "/v1/files/shares",
+            &json!({ "folder": folder, "member": member, "role": role }),
+        )
+        .await
+    }
+
+    /// Restricts a folder, or opens it again. Needs a person's passkey
+    /// session.
+    pub async fn restrict_folder(&self, folder: &str, restricted: bool) -> Result<FileSharing, Error> {
+        self.with_body(
+            Method::PUT,
+            "/v1/files/restricted",
+            &json!({ "folder": folder, "restricted": restricted }),
+        )
+        .await
+    }
+
+    /// Every folder an agent reaches, its own first, and how.
+    pub async fn agent_files(&self, agent: &str) -> Result<Vec<FileReach>, Error> {
+        field(self.get(&format!("/v1/agents/{agent}/files")).await?, "folders")
+    }
+
     /// A connection's limits on calls, an MCP server's too (RFC 0016).
     pub async fn connection_limits(&self, name: &str) -> Result<ConnectionLimits, Error> {
         self.get(&format!("/v1/connections/{name}/limits")).await

@@ -1893,6 +1893,93 @@ pub struct KnowledgeArea {
     pub change: bool,
 }
 
+/// What a member may do in a folder of the project's files (RFC 0023),
+/// each role holding the ones before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileRole {
+    Read,
+    Add,
+    Change,
+    Manage,
+}
+
+/// Who a folder is shared with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum FileMember {
+    Agent { id: String },
+    /// A group of the organisation, its groups' members too.
+    Group { id: String },
+    /// Every agent of the project.
+    Everyone,
+}
+
+/// A member's role on a folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileShare {
+    pub folder: String,
+    pub member: FileMember,
+    pub role: FileRole,
+}
+
+/// A folder's sharing: its own shares, and those it takes from above
+/// unless it is restricted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileSharing {
+    pub folder: String,
+    pub restricted: bool,
+    /// An agent's own folder: whose.
+    pub owner: Option<String>,
+    pub shares: Vec<FileShare>,
+    pub inherited: Vec<FileShare>,
+}
+
+/// A folder inside one listed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileFolder {
+    pub path: String,
+    pub name: String,
+    pub restricted: bool,
+    pub owner: Option<String>,
+    /// How many shares are made on it.
+    pub shares: i64,
+}
+
+/// A file of a folder listed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileEntry {
+    pub path: String,
+    pub name: String,
+    pub bytes: i64,
+    /// Seconds since 1970.
+    pub modified: i64,
+    /// The agent that saved it, when one did.
+    pub made_by: Option<String>,
+    pub trust: String,
+}
+
+/// What a folder holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileListing {
+    pub folder: String,
+    pub folders: Vec<FileFolder>,
+    pub files: Vec<FileEntry>,
+    /// Why the folder could not be asked what changed, when it could not.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// A folder an agent reaches, and how: `own`, `agent`, `group` or
+/// `everyone`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileReach {
+    pub folder: String,
+    pub role: FileRole,
+    pub through: String,
+    pub group: Option<String>,
+}
+
 /// An agent's core notes, and who last changed them.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct CoreNotes {

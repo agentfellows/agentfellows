@@ -9,10 +9,10 @@
 //! changed only when an agent uses the store, at most once a minute: no
 //! timer, nothing while no agent works.
 //!
-//! An area is a folder of the store, such as `research` or
-//! `departments/marketing`, or `*` for the whole store; a grant to an area
-//! covers the areas inside it. No agent has an area until a person gives
-//! it one.
+//! Who reaches which file is RFC 0023's shares (`crate::files`): an agent
+//! reaches its own folder and the folders shared with it. RFC 0020's areas
+//! remain as a way to read and set an agent's own shares: an area is a
+//! folder shared with the agent by name, `*` the whole store.
 
 use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
@@ -23,6 +23,7 @@ use tokio_postgres::{GenericClient, Transaction};
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
 use crate::broker::{self, KnowledgePlace, KnowledgeRead, KnowledgeWrite, KnownFile};
+use crate::files::{self, Access, Role};
 use crate::runs::Run;
 
 /// How long the folder is not asked again after it was.
@@ -199,7 +200,8 @@ fn checked_area(area: &str) -> Result<String, Error> {
     }
 }
 
-/// The areas an agent was given.
+/// The areas an agent was given: the folders shared with it by name,
+/// `*` for the whole store, `change` for a role that may change.
 pub async fn areas<C: GenericClient>(
     c: &C,
     project_id: &str,
@@ -207,21 +209,31 @@ pub async fn areas<C: GenericClient>(
 ) -> Result<Vec<Area>, Error> {
     let rows = c
         .query(
-            "SELECT area, change FROM agent_runtime.knowledge_areas
-             WHERE project_id::text = $1 AND agent_id::text = $2 ORDER BY area",
+            "SELECT folder, role FROM agent_runtime.file_shares
+             WHERE project_id::text = $1 AND member_kind = 'agent' AND member_id = $2
+             ORDER BY folder",
             &[&project_id, &agent_id],
         )
         .await?;
     Ok(rows
         .iter()
-        .map(|r| Area {
-            area: r.get(0),
-            change: r.get(1),
+        .map(|r| {
+            let folder: String = r.get(0);
+            let role: String = r.get(1);
+            Area {
+                area: if folder.is_empty() {
+                    EVERYTHING.into()
+                } else {
+                    folder
+                },
+                change: role != "read",
+            }
         })
         .collect())
 }
 
-/// Gives an agent exactly `areas`, replacing what it had. Recorded as
+/// Gives an agent exactly `areas` as shares by name, replacing those it
+/// had by name: `change` as the role `change`, else `read`. Recorded as
 /// `knowledge.areas_set`, with the areas before and after.
 pub async fn set_areas(
     tx: &Transaction<'_>,
@@ -245,16 +257,22 @@ pub async fn set_areas(
     wanted.sort_by(|a, b| a.area.cmp(&b.area));
     let before = areas(tx, project_id, agent_id).await?;
     tx.execute(
-        "DELETE FROM agent_runtime.knowledge_areas
-         WHERE project_id::text = $1 AND agent_id::text = $2",
+        "DELETE FROM agent_runtime.file_shares
+         WHERE project_id::text = $1 AND member_kind = 'agent' AND member_id = $2",
         &[&project_id, &agent_id],
     )
     .await?;
     for a in &wanted {
+        let folder = if a.area == EVERYTHING {
+            ""
+        } else {
+            a.area.as_str()
+        };
+        let role = if a.change { Role::Change } else { Role::Read };
         tx.execute(
-            "INSERT INTO agent_runtime.knowledge_areas (project_id, agent_id, area, change)
-             VALUES ($1::text::uuid, $2::text::uuid, $3, $4)",
-            &[&project_id, &agent_id, &a.area, &a.change],
+            "INSERT INTO agent_runtime.file_shares (project_id, folder, member_kind, member_id, role)
+             VALUES ($1::text::uuid, $2, 'agent', $3, $4)",
+            &[&project_id, &folder, &agent_id, &role.as_str()],
         )
         .await?;
     }
@@ -273,21 +291,11 @@ pub async fn set_areas(
     Ok(wanted)
 }
 
-/// Whether `path` is in `area`.
-fn in_area(path: &str, area: &str) -> bool {
-    area == EVERYTHING
-        || path == area
-        || path
-            .strip_prefix(area)
-            .is_some_and(|rest| rest.starts_with('/'))
-}
-
-fn may_read(areas: &[Area], path: &str) -> bool {
-    areas.iter().any(|a| in_area(path, &a.area))
-}
-
-fn may_change(areas: &[Area], path: &str) -> bool {
-    areas.iter().any(|a| a.change && in_area(path, &a.area))
+/// Whether the index reads a file's words: Markdown or plain text. Any
+/// other kind is listed, never read into the index.
+pub fn is_text(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".txt")
 }
 
 /// A file's header, the lines between a first `---` and the next, as
@@ -399,17 +407,23 @@ async fn index_file(
     project_id: &str,
     file: &KnownFile,
     text: &str,
+    made_by: Option<&str>,
 ) -> Result<(), Error> {
-    tx.execute(
-        "DELETE FROM agent_runtime.knowledge_files WHERE project_id::text = $1 AND path = $2",
-        &[&project_id, &file.path],
-    )
-    .await?;
+    // Updated in place, so who made a file outlives its being indexed
+    // again after an edit by hand.
     let (size, modified) = (file.size as i64, file.modified as i64);
     tx.execute(
-        "INSERT INTO agent_runtime.knowledge_files (project_id, path, size, modified, trust)
-         VALUES ($1::text::uuid, $2, $3, $4, $5)",
-        &[&project_id, &file.path, &size, &modified, &trust_of(text)],
+        "INSERT INTO agent_runtime.knowledge_files (project_id, path, size, modified, trust, made_by)
+         VALUES ($1::text::uuid, $2, $3, $4, $5, $6)
+         ON CONFLICT (project_id, path) DO UPDATE SET size = EXCLUDED.size,
+             modified = EXCLUDED.modified, trust = EXCLUDED.trust, indexed_at = now(),
+             made_by = coalesce(EXCLUDED.made_by, agent_runtime.knowledge_files.made_by)",
+        &[&project_id, &file.path, &size, &modified, &trust_of(text), &made_by],
+    )
+    .await?;
+    tx.execute(
+        "DELETE FROM agent_runtime.knowledge_passages WHERE project_id::text = $1 AND path = $2",
+        &[&project_id, &file.path],
     )
     .await?;
     for (heading, body) in passages(text) {
@@ -505,7 +519,18 @@ pub async fn refresh(
         )
         .await?;
     }
-    for batch in changed.chunks(READ_BATCH) {
+    // A file the index cannot read, such as a PDF or a picture, is listed
+    // without passages.
+    let (texts, others): (Vec<&KnownFile>, Vec<&KnownFile>) =
+        changed.into_iter().partition(|f| is_text(&f.path));
+    if !others.is_empty() {
+        let tx = conn.transaction().await?;
+        for file in &others {
+            index_file(&tx, project_id, file, "", None).await?;
+        }
+        tx.commit().await?;
+    }
+    for batch in texts.chunks(READ_BATCH) {
         let read = broker
             .knowledge_read(&KnowledgeRead {
                 project_id: project_id.into(),
@@ -521,11 +546,18 @@ pub async fn refresh(
         for (file, got) in batch.iter().zip(read) {
             // A file that cannot be read is indexed without passages, so it
             // is listed and not read again until it changes.
-            index_file(&tx, project_id, file, got.text.as_deref().unwrap_or("")).await?;
+            index_file(
+                &tx,
+                project_id,
+                file,
+                got.text.as_deref().unwrap_or(""),
+                None,
+            )
+            .await?;
         }
         tx.commit().await?;
     }
-    Ok(Ok(gone.len() + changed.len()))
+    Ok(Ok(gone.len() + texts.len() + others.len()))
 }
 
 /// What a tool answers: its answer, or a refusal the agent can act on.
@@ -537,36 +569,51 @@ fn when(seconds: i64) -> String {
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// The run's agent's areas, and the store brought up to date: what every
-/// tool begins with.
+/// What the run's agent may reach, and the store brought up to date:
+/// what every tool begins with.
 async fn begin(
     pool: &Pool,
     broker: &broker::Client,
     run: &Run,
-) -> Result<Result<(Vec<Area>, usize), String>, Error> {
-    let given = {
+) -> Result<Result<(Access, usize), String>, Error> {
+    let access = {
         let conn = pool.get().await?;
-        areas(&**conn, &run.project_id, &run.agent_id).await?
+        files::access(&**conn, &run.project_id, &run.agent_id).await?
     };
-    if given.is_empty() {
-        return Ok(Err(
-            "you were given no part of the knowledge store: a person gives areas".into(),
-        ));
-    }
     Ok(refresh(pool, broker, &run.project_id)
         .await?
-        .map(|updated| (given, updated)))
+        .map(|updated| (access, updated)))
+}
+
+/// The folder a tool was asked about, `folder` or the older `area`.
+fn asked_folder(folder: Option<&str>) -> Result<Option<String>, String> {
+    match folder {
+        None => Ok(None),
+        Some(f) if f.trim() == EVERYTHING => Ok(None),
+        Some(f) => files::checked_folder(f)
+            .map(Some)
+            .map_err(|e| e.to_string()),
+    }
+}
+
+/// Whether `path` is `folder` or inside it.
+fn within(path: &str, folder: &str) -> bool {
+    folder.is_empty()
+        || path == folder
+        || path
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 #[derive(Deserialize)]
 struct Search {
     query: String,
-    #[serde(default)]
-    area: Option<String>,
+    #[serde(default, alias = "area")]
+    folder: Option<String>,
 }
 
 /// `knowledge_search`: the passages that best match some words, in the
-/// areas the agent may read.
+/// files the agent may read, or in one folder of them.
 pub async fn search(
     pool: &Pool,
     broker: &broker::Client,
@@ -577,27 +624,14 @@ pub async fn search(
         Ok(s) => s,
         Err(e) => return Ok(Err(format!("knowledge_search's arguments: {e}"))),
     };
-    let (given, updated) = match begin(pool, broker, run).await? {
+    let folder = match asked_folder(s.folder.as_deref()) {
+        Ok(f) => f.unwrap_or_default(),
+        Err(why) => return Ok(Err(why)),
+    };
+    let (access, updated) = match begin(pool, broker, run).await? {
         Ok(b) => b,
         Err(why) => return Ok(Err(why)),
     };
-    let within: Vec<String> = match &s.area {
-        Some(a) => {
-            let a = match checked_area(a) {
-                Ok(a) => a,
-                Err(e) => return Ok(Err(e.to_string())),
-            };
-            if !given
-                .iter()
-                .any(|g| in_area(&a, &g.area) || g.area == EVERYTHING)
-            {
-                return Ok(Err(format!("{a} is not an area you may read")));
-            }
-            vec![a]
-        }
-        None => given.iter().map(|g| g.area.clone()).collect(),
-    };
-    let everything = within.iter().any(|a| a == EVERYTHING);
     let conn = pool.get().await?;
     let rows = conn
         .query(
@@ -606,18 +640,17 @@ pub async fn search(
              JOIN agent_runtime.knowledge_files f USING (project_id, path),
                   websearch_to_tsquery('english', $2) q
              WHERE p.project_id::text = $1 AND p.words @@ q
-               AND ($3 OR EXISTS (SELECT 1 FROM unnest($4::text[]) a
-                                  WHERE p.path = a OR starts_with(p.path, a || '/')))
+               AND ($3 = '' OR p.path = $3 OR starts_with(p.path, $3 || '/'))
              ORDER BY ts_rank(p.words, q) DESC, f.modified DESC, p.id
-             LIMIT 50",
-            &[&run.project_id, &s.query, &everything, &within],
+             LIMIT 200",
+            &[&run.project_id, &s.query, &folder],
         )
         .await?;
     let mut found = Vec::new();
     let mut characters = 0;
     for r in &rows {
         let path: String = r.get(0);
-        if !may_read(&given, &path) {
+        if !access.may_read(&path) {
             continue;
         }
         let body: String = r.get(2);
@@ -642,7 +675,7 @@ struct Read {
     path: String,
 }
 
-/// `knowledge_read`: a whole file in an area the agent may read.
+/// `knowledge_read`: a whole text file the agent may read.
 pub async fn read(
     pool: &Pool,
     broker: &broker::Client,
@@ -654,14 +687,14 @@ pub async fn read(
         Err(e) => return Ok(Err(format!("knowledge_read's arguments: {e}"))),
     };
     let path = r.path.trim().trim_matches('/').to_string();
-    let (given, _) = match begin(pool, broker, run).await? {
+    let (access, _) = match begin(pool, broker, run).await? {
         Ok(b) => b,
         Err(why) => return Ok(Err(why)),
     };
-    if !may_read(&given, &path) {
-        return Ok(Err(format!("{path} is not in an area you may read")));
+    if !access.may_read(&path) {
+        return Ok(Err(format!("{path} is not in a folder you may read")));
     }
-    let (place, trust, modified) = {
+    let (place, trust, modified, bytes) = {
         let conn = pool.get().await?;
         let place: String = conn
             .query_one(
@@ -672,16 +705,26 @@ pub async fn read(
             .get(0);
         let Some(f) = conn
             .query_opt(
-                "SELECT trust, modified FROM agent_runtime.knowledge_files
+                "SELECT trust, modified, size FROM agent_runtime.knowledge_files
                  WHERE project_id::text = $1 AND path = $2",
                 &[&run.project_id, &path],
             )
             .await?
         else {
-            return Ok(Err(format!("{path} is not in the knowledge store")));
+            return Ok(Err(format!("{path} is not in the files")));
         };
-        (place, f.get::<_, String>(0), f.get::<_, i64>(1))
+        (
+            place,
+            f.get::<_, String>(0),
+            f.get::<_, i64>(1),
+            f.get::<_, i64>(2),
+        )
     };
+    if !is_text(&path) {
+        return Ok(Err(format!(
+            "{path} is not text ({bytes} bytes): it is read when a person gives it with a task"
+        )));
+    }
     let got = broker
         .knowledge_read(&KnowledgeRead {
             project_id: run.project_id.clone(),
@@ -702,18 +745,18 @@ pub async fn read(
                 .unwrap_or_else(|| format!("{path} cannot be read")))),
         },
         Ok(None) => Ok(Err(format!("{path} cannot be read"))),
-        Err(why) => Ok(Err(format!("the knowledge folder cannot be read: {why}"))),
+        Err(why) => Ok(Err(format!("the files cannot be read: {why}"))),
     }
 }
 
 #[derive(Deserialize)]
 struct List {
-    #[serde(default)]
-    area: Option<String>,
+    #[serde(default, alias = "area")]
+    folder: Option<String>,
 }
 
-/// `knowledge_list`: the files of the areas the agent may read, or of one
-/// of them, newest first.
+/// `knowledge_list`: the files the agent may read, of every kind, or
+/// those in one folder, newest first, with its own folder named.
 pub async fn list(
     pool: &Pool,
     broker: &broker::Client,
@@ -724,50 +767,92 @@ pub async fn list(
         Ok(l) => l,
         Err(e) => return Ok(Err(format!("knowledge_list's arguments: {e}"))),
     };
-    let (given, updated) = match begin(pool, broker, run).await? {
-        Ok(b) => b,
+    let folder = match asked_folder(l.folder.as_deref()) {
+        Ok(f) => f.unwrap_or_default(),
         Err(why) => return Ok(Err(why)),
     };
-    let area = match l.area.as_deref().map(checked_area).transpose() {
-        Ok(a) => a,
-        Err(e) => return Ok(Err(e.to_string())),
+    let (access, updated) = match begin(pool, broker, run).await? {
+        Ok(b) => b,
+        Err(why) => return Ok(Err(why)),
     };
     let conn = pool.get().await?;
     let rows = conn
         .query(
-            "SELECT path, size, modified, trust FROM agent_runtime.knowledge_files
+            "SELECT path, size, modified, trust, made_by FROM agent_runtime.knowledge_files
              WHERE project_id::text = $1 ORDER BY modified DESC, path",
             &[&run.project_id],
         )
         .await?;
-    let files: Vec<Value> = rows
+    let found: Vec<Value> = rows
         .iter()
         .filter(|r| {
             let path: String = r.get(0);
-            may_read(&given, &path) && area.as_deref().is_none_or(|a| in_area(&path, a))
+            access.may_read(&path) && within(&path, &folder)
         })
         .take(LIST_FILES)
         .map(|r| {
+            let path: String = r.get(0);
             json!({
-                "path": r.get::<_, String>(0),
+                "text": is_text(&path),
+                "path": path,
                 "bytes": r.get::<_, i64>(1),
                 "changed": when(r.get(2)),
                 "trust": r.get::<_, String>(3),
+                "made_by": r.get::<_, Option<String>>(4),
             })
         })
         .collect();
-    Ok(Ok(json!({ "files": files, "updated": updated })))
+    Ok(Ok(
+        json!({ "files": found, "your_folder": access.own, "updated": updated }),
+    ))
 }
 
 #[derive(Deserialize)]
 struct Save {
-    path: String,
+    /// A whole path, as before; or `name`, in `folder` or the agent's own.
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    folder: Option<String>,
     text: String,
 }
 
-/// `knowledge_save`: writes a Markdown file into an area the agent may
-/// change, with a header naming the agent, the run and its trust; indexed
-/// at once. Recorded as `knowledge.saved`.
+/// Where a save goes: `path` as given; or `name` in `folder`, or in the
+/// agent's own folder. A name without `.md` gets it.
+fn save_path(s: &Save, own: &str) -> Result<String, String> {
+    if let Some(p) = &s.path {
+        let p = p.trim().trim_matches('/');
+        // A bare name, as an older caller wrote one, goes in its own
+        // folder like any other.
+        return Ok(if p.contains('/') {
+            p.to_string()
+        } else {
+            format!("{own}/{p}")
+        });
+    }
+    let name = s
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && !n.contains('/') && !n.starts_with('.'))
+        .ok_or("a save needs a name, such as launch-thread.md")?;
+    let name = if name.to_ascii_lowercase().ends_with(".md") {
+        name.to_string()
+    } else {
+        format!("{name}.md")
+    };
+    let folder = match asked_folder(s.folder.as_deref())? {
+        Some(f) if !f.is_empty() => f,
+        _ => own.to_string(),
+    };
+    Ok(format!("{folder}/{name}"))
+}
+
+/// `knowledge_save`: writes a Markdown file into the agent's own folder,
+/// or a folder where its role lets it, with a header naming the agent, the
+/// run and its trust; indexed at once. Recorded as `knowledge.saved`.
 pub async fn save(
     pool: &Pool,
     broker: &broker::Client,
@@ -778,15 +863,15 @@ pub async fn save(
         Ok(s) => s,
         Err(e) => return Ok(Err(format!("knowledge_save's arguments: {e}"))),
     };
-    let path = s.path.trim().trim_matches('/').to_string();
-    let (given, _) = match begin(pool, broker, run).await? {
+    let (access, _) = match begin(pool, broker, run).await? {
         Ok(b) => b,
         Err(why) => return Ok(Err(why)),
     };
-    if !may_change(&given, &path) {
-        return Ok(Err(format!("{path} is not in an area you may change")));
-    }
-    let (place, tainted) = {
+    let path = match save_path(&s, &access.own) {
+        Ok(p) => p,
+        Err(why) => return Ok(Err(why)),
+    };
+    let (place, tainted, existing) = {
         let conn = pool.get().await?;
         let place: String = conn
             .query_one(
@@ -795,8 +880,31 @@ pub async fn save(
             )
             .await?
             .get(0);
-        (place, crate::memory::tainted(&**conn, run).await?)
+        let existing: Option<Option<String>> = conn
+            .query_opt(
+                "SELECT made_by FROM agent_runtime.knowledge_files
+                 WHERE project_id::text = $1 AND path = $2",
+                &[&run.project_id, &path],
+            )
+            .await?
+            .map(|r| r.get(0));
+        (place, crate::memory::tainted(&**conn, run).await?, existing)
     };
+    let made_it = matches!(&existing, Some(Some(by)) if *by == run.agent_id);
+    if !access.may_write(&path, existing.is_some(), made_it) {
+        let folder = files::parent(&path);
+        let why = match access.role(&path) {
+            Some(Role::Add) => format!(
+                "{path} was made by someone else: in {folder} you may add files, not change others'"
+            ),
+            Some(_) => format!("you may only read {folder}"),
+            None => format!("you may not reach {folder}"),
+        };
+        return Ok(Err(format!(
+            "{why}. Your own folder is {}; a person can give you more.",
+            access.own
+        )));
+    }
     let trust = if tainted { "outside" } else { "trusted" };
     // The agent's own header, if it wrote one, is replaced by the server's.
     let (_, body) = header(&s.text);
@@ -821,7 +929,13 @@ pub async fn save(
     };
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
-    index_file(&tx, &run.project_id, &file, &text).await?;
+    // Who made a file stays its first maker when another agent changes it.
+    let maker = if existing.is_some() {
+        None
+    } else {
+        Some(run.agent_id.as_str())
+    };
+    index_file(&tx, &run.project_id, &file, &text, maker).await?;
     audit::append(
         &tx,
         &run.project_id,
@@ -879,28 +993,35 @@ mod tests {
     }
 
     #[test]
-    fn areas_hold_their_folders() {
-        assert!(in_area("research/acme.md", "research"));
-        assert!(!in_area("researchers/acme.md", "research"));
-        assert!(in_area("departments/marketing/brief.md", "departments"));
-        assert!(in_area("anything.md", EVERYTHING));
-        let given = [
-            Area {
-                area: "company".into(),
-                change: false,
-            },
-            Area {
-                area: "research".into(),
-                change: true,
-            },
-        ];
-        assert!(may_read(&given, "company/prices.md"));
-        assert!(!may_change(&given, "company/prices.md"));
-        assert!(may_change(&given, "research/acme.md"));
-        assert!(!may_read(&given, "finance/q3.md"));
+    fn a_save_goes_to_its_own_folder_unless_told() {
+        let save = |v: Value| serde_json::from_value::<Save>(v).unwrap();
+        let own = "Agents/Bella";
+        assert_eq!(
+            save_path(&save(json!({"name": "thread", "text": ""})), own).unwrap(),
+            "Agents/Bella/thread.md"
+        );
+        assert_eq!(
+            save_path(
+                &save(json!({"name": "thread.md", "folder": "Shared/Q4 Launch", "text": ""})),
+                own
+            )
+            .unwrap(),
+            "Shared/Q4 Launch/thread.md"
+        );
+        assert_eq!(
+            save_path(&save(json!({"path": "research/acme.md", "text": ""})), own).unwrap(),
+            "research/acme.md"
+        );
+        assert_eq!(
+            save_path(&save(json!({"path": "acme.md", "text": ""})), own).unwrap(),
+            "Agents/Bella/acme.md"
+        );
+        assert!(save_path(&save(json!({"name": "../x", "text": ""})), own).is_err());
+        assert!(within("Shared/Q4 Launch/x.md", "Shared/Q4 Launch"));
+        assert!(!within("Shared/Q4 Launchpad/x.md", "Shared/Q4 Launch"));
+        assert!(is_text("A/B.MD") && !is_text("a/b.pdf"));
         for bad in ["", "../up", ".versions", "a//b", "a/.b"] {
             assert!(checked_area(bad).is_err(), "{bad}");
         }
-        assert_eq!(checked_area("/research/").unwrap(), "research");
     }
 }

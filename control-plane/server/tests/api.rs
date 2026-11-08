@@ -9350,12 +9350,8 @@ async fn an_agent_uses_the_knowledge_store() {
         }
     };
 
-    // No area yet, then no store yet.
-    let (refused, _, said) = call("knowledge_search", json!({ "query": "refunds" })).await;
-    assert!(
-        refused && said.contains("no part of the knowledge store"),
-        "{said}"
-    );
+    // No store yet: every agent has its own folder, so nothing is said of
+    // areas.
     let areas = json!({ "areas": [{ "area": "company" }, { "area": "research", "change": true }] });
     let path = format!("/v1/agents/{agent}/knowledge-areas");
     let (status, _) = send(Method::PUT, &path, key, Some(areas.clone())).await;
@@ -9387,11 +9383,12 @@ async fn an_agent_uses_the_knowledge_store() {
     assert_eq!(status, StatusCode::OK, "{store}");
     assert_eq!(store["files"], 0);
 
-    // The first search indexes the folder's text files, then answers from
-    // the areas given, with the file and heading.
+    // The first search indexes the folder's files, every kind, the text
+    // ones read, then answers from the areas given, with the file and
+    // heading.
     let (refused, found, said) = call("knowledge_search", json!({ "query": "refunds" })).await;
     assert!(!refused, "{said}");
-    assert_eq!(found["updated"], 3, "three text files: {found}");
+    assert_eq!(found["updated"], 4, "three text files and a picture: {found}");
     assert_eq!(found["passages"][0]["path"], "company/pricing.md");
     assert_eq!(found["passages"][0]["heading"], "Pricing › Refunds");
     assert_eq!(found["passages"][0]["trust"], "trusted");
@@ -9404,7 +9401,7 @@ async fn an_agent_uses_the_knowledge_store() {
     assert_eq!(found["updated"], 0, "asked less than a minute ago");
     let (refused, _, said) = call("knowledge_read", json!({ "path": "finance/q3.md" })).await;
     assert!(
-        refused && said.contains("not in an area you may read"),
+        refused && said.contains("not in a folder you may read"),
         "{said}"
     );
     let (_, read, _) = call("knowledge_read", json!({ "path": "company/pricing.md" })).await;
@@ -9416,8 +9413,11 @@ async fn an_agent_uses_the_knowledge_store() {
         .iter()
         .map(|f| f["path"].as_str().unwrap())
         .collect();
-    assert_eq!(paths.len(), 2, "{files}");
+    assert_eq!(paths.len(), 3, "{files}");
     assert!(paths.contains(&"company/pricing.md") && paths.contains(&"research/acme.md"));
+    assert!(paths.contains(&"company/logo.png"), "every kind is listed");
+    let (refused, _, said) = call("knowledge_read", json!({ "path": "company/logo.png" })).await;
+    assert!(refused && said.contains("not text"), "{said}");
 
     // Saving: only where it may change; found at once; a version kept.
     let (refused, _, said) = call(
@@ -9425,10 +9425,7 @@ async fn an_agent_uses_the_knowledge_store() {
         json!({ "path": "company/prices.md", "text": "# Prices\nCheaper." }),
     )
     .await;
-    assert!(
-        refused && said.contains("not in an area you may change"),
-        "{said}"
-    );
+    assert!(refused && said.contains("you may only read company"), "{said}");
     let note = json!({ "path": "research/beta.md", "text": "# Beta\nBeta charges per gigabyte." });
     let (refused, saved, said) = call("knowledge_save", note.clone()).await;
     assert!(!refused, "{said}");
@@ -9474,13 +9471,172 @@ async fn an_agent_uses_the_knowledge_store() {
 
     let (_, store) = send(Method::GET, "/v1/knowledge", key, None).await;
     assert_eq!(store["place"], "kb");
-    assert_eq!(store["files"], 4, "{store}");
+    assert_eq!(store["files"], 5, "{store}");
+
+    // RFC 0023: its own folder, private; shared folders with roles, a
+    // group's share, a restricted folder inside.
+    let (refused, saved, said) = call(
+        "knowledge_save",
+        json!({ "name": "launch thread", "text": "# Thread\nFive posts." }),
+    )
+    .await;
+    assert!(!refused, "{said}");
+    let own = saved["path"].as_str().unwrap().to_string();
+    assert_eq!(own, "Agents/Ben/launch thread.md");
+    let (_, top) = send(Method::GET, "/v1/files", key, None).await;
+    let names: Vec<&str> = top["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["Agents", "company", "finance", "People", "research", "Shared"],
+        "{top}"
+    );
+    let (_, agents) = send(Method::GET, "/v1/files?folder=Agents", key, None).await;
+    assert_eq!(agents["folders"][0]["owner"], json!(agent), "{agents}");
+    assert_eq!(agents["folders"][0]["restricted"], true);
+    let (_, mine) = send(Method::GET, "/v1/files?folder=Agents/Ben", key, None).await;
+    assert_eq!(mine["files"][0]["made_by"], json!(agent), "{mine}");
+
+    for f in ["Shared/Finance/Payroll", "Shared/Social"] {
+        let (status, made) = send(
+            Method::POST,
+            "/v1/files/folders",
+            &session,
+            Some(json!({ "folder": f })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+    for (path, text) in [
+        ("Shared/Finance/report.md", "# Report\nMargins held.\n"),
+        ("Shared/Finance/Payroll/nov.md", "# November\nSalaries paid.\n"),
+        ("Shared/Social/plan.md", "# Plan\nPost daily.\n"),
+    ] {
+        let p = folder.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    {
+        let pool = pool(&st.url).unwrap();
+        let conn = pool.get().await.unwrap();
+        conn.execute(
+            "UPDATE agent_runtime.knowledge SET checked_at = now() - interval '2 minutes'",
+            &[],
+        )
+        .await
+        .unwrap();
+    }
+    let share = |folder: &str, member: Value, role: Value| {
+        json!({ "folder": folder, "member": member, "role": role })
+    };
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/files/shares",
+        key,
+        Some(share("Shared/Finance", json!({ "kind": "everyone" }), json!("read"))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
+    let (status, finance) = send(
+        Method::PUT,
+        "/v1/files/shares",
+        &session,
+        Some(share("Shared/Finance", json!({ "kind": "everyone" }), json!("read"))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{finance}");
+    let (status, payroll) = send(
+        Method::PUT,
+        "/v1/files/restricted",
+        &session,
+        Some(json!({ "folder": "Shared/Finance/Payroll", "restricted": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{payroll}");
+    assert_eq!(payroll["inherited"], json!([]), "a restricted folder takes nothing from above");
+    let (_, groups) = send(Method::GET, "/v1/groups", key, None).await;
+    let social = groups["groups"]
+        .as_array()
+        .or(groups.as_array())
+        .unwrap()
+        .iter()
+        .find(|g| g["name"] == "Social")
+        .unwrap()["id"]
+        .clone();
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/files/shares",
+        &session,
+        Some(share("Shared/Social", json!({ "kind": "group", "id": social }), json!("add"))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, files, _) = call("knowledge_list", json!({ "folder": "Shared" })).await;
+    let paths: Vec<&str> = files["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert!(paths.contains(&"Shared/Finance/report.md"), "{files}");
+    assert!(paths.contains(&"Shared/Social/plan.md"), "through its group: {files}");
+    assert!(!paths.contains(&"Shared/Finance/Payroll/nov.md"), "restricted: {files}");
+    let (refused, _, said) = call(
+        "knowledge_save",
+        json!({ "name": "notes", "folder": "Shared/Finance", "text": "# Notes" }),
+    )
+    .await;
+    assert!(refused && said.contains("you may only read Shared/Finance"), "{said}");
+    let (refused, _, said) = call(
+        "knowledge_save",
+        json!({ "name": "draft", "folder": "Shared/Social", "text": "# Draft" }),
+    )
+    .await;
+    assert!(!refused, "add makes new files: {said}");
+    let (refused, _, said) = call(
+        "knowledge_save",
+        json!({ "path": "Shared/Social/plan.md", "text": "# Plan\nNever." }),
+    )
+    .await;
+    assert!(refused && said.contains("made by someone else"), "{said}");
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/files/shares",
+        &session,
+        Some(share("Shared/Finance/Payroll", json!({ "kind": "agent", "id": agent }), json!("read"))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (refused, _, said) = call("knowledge_read", json!({ "path": "Shared/Finance/Payroll/nov.md" })).await;
+    assert!(!refused, "shared on the restricted folder itself: {said}");
+    let (_, reach) = send(Method::GET, &format!("/v1/agents/{agent}/files"), key, None).await;
+    let through: Vec<(&str, &str)> = reach["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["folder"].as_str().unwrap(), r["through"].as_str().unwrap()))
+        .collect();
+    assert!(through.contains(&("Agents/Ben", "own")), "{reach}");
+    assert!(through.contains(&("Shared/Social", "group")), "{reach}");
+    assert!(through.contains(&("Shared/Finance", "everyone")), "{reach}");
+    assert!(through.contains(&("Shared/Finance/Payroll", "agent")), "{reach}");
+    let (_, sharing) = send(Method::GET, "/v1/files/sharing?folder=Shared/Finance/Payroll", key, None).await;
+    assert_eq!(sharing["restricted"], true, "{sharing}");
+    assert_eq!(sharing["shares"][0]["role"], "read", "{sharing}");
     let (_, audit) = send(Method::GET, "/v1/audit?limit=300", key, None).await;
     let audit = audit.to_string();
     for action in [
         "knowledge.place_set",
         "knowledge.areas_set",
         "knowledge.saved",
+        "files.shared",
+        "files.restricted",
+        "files.folder_made",
     ] {
         assert!(audit.contains(action), "{action}");
     }

@@ -1760,9 +1760,10 @@ impl Broker {
         agent_fs::Local::new(&self.only_folder(place, &program)?)
     }
 
-    /// Every Markdown and text file of a knowledge folder, at most
-    /// [`KNOWLEDGE_FILES`]; folders whose names begin with a dot, such as
-    /// `.versions`, are left out.
+    /// Every file of a knowledge folder, of every kind, at most
+    /// [`KNOWLEDGE_FILES`]; names beginning with a dot, such as `.versions`
+    /// or `.DS_Store`, are left out. The server reads only the text ones
+    /// into its index (RFC 0023).
     pub async fn knowledge_scan(&self, k: &KnowledgePlace) -> Result<Vec<KnownFile>, String> {
         use agent_fs::{Backend, Kind, Rel};
         let place = self.knowledge_folder(&k.project_id, &k.place).await?;
@@ -1784,12 +1785,11 @@ impl Broker {
                 }
                 match e.kind {
                     Kind::Folder => folders.push(e.path),
-                    Kind::File if is_knowledge(&e.path.to_string()) => found.push(KnownFile {
+                    Kind::File => found.push(KnownFile {
                         path: e.path.to_string(),
                         size: e.size.unwrap_or(0),
                         modified: e.modified.unwrap_or(0),
                     }),
-                    Kind::File => {}
                 }
                 if found.len() > KNOWLEDGE_FILES {
                     return Err(format!(
@@ -2448,12 +2448,6 @@ const KNOWLEDGE_FILES: usize = 10_000;
 
 /// The most bytes of one knowledge file.
 const KNOWLEDGE_BYTES: usize = 1 << 20;
-
-/// Whether a file is knowledge the index reads: Markdown or plain text.
-fn is_knowledge(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".txt")
-}
 
 /// Why `save_to` names no place files can be saved.
 fn not_a_place(name: &str) -> String {
