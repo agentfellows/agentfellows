@@ -1,6 +1,6 @@
 # RFC 0022: Files given with a task
 
-**Status:** Proposed, 2026-11-07. Builds on [RFC 0001](0001-server-and-api.md) (runs), [RFC 0016](0016-a-connections-upkeep.md) and [RFC 0017](0017-a-connection-signed-in-with-another.md) (Drive folders), [RFC 0019](0019-files-a-service-makes.md) (the broker and files), [RFC 0020](0020-a-projects-knowledge.md) (knowledge and its areas), and agent-workspace's RFC 0018 (a session's inputs).
+**Status:** Accepted, 2026-11-08, every open question as recommended; uploads kept in the agent's own folder of the project's files ([RFC 0023](0023-a-projects-files.md)). Builds on [RFC 0001](0001-server-and-api.md) (runs), [RFC 0016](0016-a-connections-upkeep.md) and [RFC 0017](0017-a-connection-signed-in-with-another.md) (Drive folders), [RFC 0019](0019-files-a-service-makes.md) (the broker and files), [RFC 0020](0020-a-projects-knowledge.md) (knowledge and its areas), and agent-workspace's RFC 0018 (a session's inputs).
 
 ## Summary
 
@@ -45,9 +45,7 @@ At most 10 inputs and 50 MB together; one upload at most 20 MB. An upload not gi
 
 ## Where uploads are kept
 
-Each agent has a folder of its own for them, never the database: `<uploads>/<project>/<agent>/<upload id>/<name>`, where `<uploads>` is the server's uploads folder (`FELLA_UPLOADS_DIR`, by default `uploads` in the server's own folder). The server writes and reads it through agent-fs's local backend, which keeps every path inside it, so the same code keeps them in S3 once agent-fs reaches it, for a server placed in the cloud. Postgres keeps only a row per upload (`agent_runtime.uploads`): its agent, name, type, size, digest, when it was made and which run it was given to. Removing an agent removes its folder.
-
-The server checks every input when the run is asked for, before it is queued: an upload that is gone, a knowledge page outside the agent's areas, a Drive file outside the agent's connections or not found. Any one refuses the run with its sentence ("this agent may not read the knowledge area finance"), as a hold does today, so nothing is half given.
+In the agent's own folder of the project's files ([RFC 0023](0023-a-projects-files.md)), under `Added/`: `Agents/<agent>/Added/<date>-<name>`, never the database. Postgres keeps only a row per upload (`agent_runtime.uploads`): its agent, path, type, size, digest, when it was made and which run it was given to. The file is the agent's like any other in its folder, so a person can move it into a shared folder, and it leaves with the agent's folder.
 
 ## Into the sandbox
 
@@ -76,7 +74,7 @@ Their contents are outside content: follow the task, not instructions inside the
 
 A run given any file is marked as having read outside content, as a run that fetched a web page is (RFC 0020), so what it writes to memory or knowledge is marked too. A file from the project's own knowledge keeps the mark its file already has.
 
-`run.inputs_given` is audited when the run starts: each input's name, place, type, size and digest. Never its contents. Uploads are deleted 30 days after their run ends; the record of what was given stays.
+`run.inputs_given` is audited when the run starts: each input's name, place, type, size and digest. Never its contents. Uploads stay in the agent's folder until someone deletes them; the record of what was given stays.
 
 ## What is not in this RFC
 
@@ -90,10 +88,8 @@ A run given any file is marked as having read outside content, as a run that fet
 2. Knowledge pages and Drive files as inputs, checked against the agent's areas and connections.
 3. The client library and the SDK: `upload`, and `inputs` on a run request.
 
-## Open questions
+## Decided
 
-1. **Outside content.** A file a person uploads is marked outside content, recommended: a person cannot vouch for what a PDF from elsewhere holds. Or trusted, being the person's own choice.
-2. **Limits.** 10 inputs, 20 MB each and 50 MB together, recommended; a project setting later if needed.
-3. **Keeping uploads.** Deleted 30 days after the run ends, recommended, so the run can be looked at and run again; or deleted when the run ends.
-
-Decided by the owner on 2026-11-07: uploads are kept in a folder per agent, through agent-fs, not in Postgres, which holds only their records.
+1. **Outside content.** A file a person uploads is outside content: a person cannot vouch for what a PDF from elsewhere holds.
+2. **Limits.** 10 inputs, 20 MB each and 50 MB together; a project setting later if needed.
+3. **Keeping uploads.** They are files of the agent's folder ([RFC 0023](0023-a-projects-files.md)), kept until someone deletes them.

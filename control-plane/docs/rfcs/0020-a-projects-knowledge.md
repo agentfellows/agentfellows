@@ -1,6 +1,6 @@
 # RFC 0020: A project's knowledge
 
-**Status:** Accepted, 2026-11-06, every open question as recommended, but areas: none given by default, an application suggesting them for a person to confirm. Steps 1 and 2 built. Builds on [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections), [RFC 0014](0014-conversations.md) (conversations), [RFC 0016](0016-a-connections-upkeep.md) and [RFC 0017](0017-a-connection-signed-in-with-another.md) (Drive folders), [RFC 0018](0018-mcp-servers-that-are-programs.md) (local folders), [RFC 0019](0019-files-a-service-makes.md) (saving files), agent-fs's RFC 0001 and agent-lore's RFC 0001.
+**Status:** Accepted, 2026-11-06, every open question as recommended, but areas: none given by default, an application suggesting them for a person to confirm. Steps 1 and 2 built. Its areas are replaced by [RFC 0023](0023-a-projects-files.md)'s shares; the store, its index and its tools stay. Builds on [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections), [RFC 0014](0014-conversations.md) (conversations), [RFC 0016](0016-a-connections-upkeep.md) and [RFC 0017](0017-a-connection-signed-in-with-another.md) (Drive folders), [RFC 0018](0018-mcp-servers-that-are-programs.md) (local folders), [RFC 0019](0019-files-a-service-makes.md) (saving files), agent-fs's RFC 0001 and agent-lore's RFC 0001.
 
 ## Summary
 
