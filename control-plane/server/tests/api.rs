@@ -5646,7 +5646,8 @@ async fn an_application_works_a_repositorys_issues_through_github() {
             "github.comment",
             "github.edit_comment",
             "github.delete_comment",
-            "github.set_state"
+            "github.set_state",
+            "github.releases"
         ])
     );
     // Each action says what it can do (RFC 0013).
@@ -5664,6 +5665,7 @@ async fn an_application_works_a_repositorys_issues_through_github() {
             ("github.edit_comment", "write"),
             ("github.delete_comment", "destructive"),
             ("github.set_state", "write"),
+            ("github.releases", "read"),
         ]
     );
     assert_eq!(gh["actions"][3]["about"], "Delete a comment");
