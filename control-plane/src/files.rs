@@ -692,8 +692,7 @@ pub async fn listing<C: GenericClient>(
         .map(|name| {
             let path = format!("{prefix}{name}");
             Folder {
-                restricted: LAYOUT.contains(&path.as_str())
-                    || restricted.contains(&path),
+                restricted: LAYOUT.contains(&path.as_str()) || restricted.contains(&path),
                 owner: owners.get(&path).cloned(),
                 shares: counts.get(&path).copied().unwrap_or(0),
                 name,

@@ -9388,7 +9388,10 @@ async fn an_agent_uses_the_knowledge_store() {
     // heading.
     let (refused, found, said) = call("knowledge_search", json!({ "query": "refunds" })).await;
     assert!(!refused, "{said}");
-    assert_eq!(found["updated"], 4, "three text files and a picture: {found}");
+    assert_eq!(
+        found["updated"], 4,
+        "three text files and a picture: {found}"
+    );
     assert_eq!(found["passages"][0]["path"], "company/pricing.md");
     assert_eq!(found["passages"][0]["heading"], "Pricing › Refunds");
     assert_eq!(found["passages"][0]["trust"], "trusted");
@@ -9425,7 +9428,10 @@ async fn an_agent_uses_the_knowledge_store() {
         json!({ "path": "company/prices.md", "text": "# Prices\nCheaper." }),
     )
     .await;
-    assert!(refused && said.contains("you may only read company"), "{said}");
+    assert!(
+        refused && said.contains("you may only read company"),
+        "{said}"
+    );
     let note = json!({ "path": "research/beta.md", "text": "# Beta\nBeta charges per gigabyte." });
     let (refused, saved, said) = call("knowledge_save", note.clone()).await;
     assert!(!refused, "{said}");
@@ -9492,7 +9498,9 @@ async fn an_agent_uses_the_knowledge_store() {
         .collect();
     assert_eq!(
         names,
-        ["Agents", "company", "finance", "People", "research", "Shared"],
+        [
+            "Agents", "company", "finance", "People", "research", "Shared"
+        ],
         "{top}"
     );
     let (_, agents) = send(Method::GET, "/v1/files?folder=Agents", key, None).await;
@@ -9513,7 +9521,10 @@ async fn an_agent_uses_the_knowledge_store() {
     }
     for (path, text) in [
         ("Shared/Finance/report.md", "# Report\nMargins held.\n"),
-        ("Shared/Finance/Payroll/nov.md", "# November\nSalaries paid.\n"),
+        (
+            "Shared/Finance/Payroll/nov.md",
+            "# November\nSalaries paid.\n",
+        ),
         ("Shared/Social/plan.md", "# Plan\nPost daily.\n"),
     ] {
         let p = folder.join(path);
@@ -9530,14 +9541,16 @@ async fn an_agent_uses_the_knowledge_store() {
         .await
         .unwrap();
     }
-    let share = |folder: &str, member: Value, role: Value| {
-        json!({ "folder": folder, "member": member, "role": role })
-    };
+    let share = |folder: &str, member: Value, role: Value| json!({ "folder": folder, "member": member, "role": role });
     let (status, _) = send(
         Method::PUT,
         "/v1/files/shares",
         key,
-        Some(share("Shared/Finance", json!({ "kind": "everyone" }), json!("read"))),
+        Some(share(
+            "Shared/Finance",
+            json!({ "kind": "everyone" }),
+            json!("read"),
+        )),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
@@ -9545,7 +9558,11 @@ async fn an_agent_uses_the_knowledge_store() {
         Method::PUT,
         "/v1/files/shares",
         &session,
-        Some(share("Shared/Finance", json!({ "kind": "everyone" }), json!("read"))),
+        Some(share(
+            "Shared/Finance",
+            json!({ "kind": "everyone" }),
+            json!("read"),
+        )),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{finance}");
@@ -9557,7 +9574,11 @@ async fn an_agent_uses_the_knowledge_store() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{payroll}");
-    assert_eq!(payroll["inherited"], json!([]), "a restricted folder takes nothing from above");
+    assert_eq!(
+        payroll["inherited"],
+        json!([]),
+        "a restricted folder takes nothing from above"
+    );
     let (_, groups) = send(Method::GET, "/v1/groups", key, None).await;
     let social = groups["groups"]
         .as_array()
@@ -9571,7 +9592,11 @@ async fn an_agent_uses_the_knowledge_store() {
         Method::PUT,
         "/v1/files/shares",
         &session,
-        Some(share("Shared/Social", json!({ "kind": "group", "id": social }), json!("add"))),
+        Some(share(
+            "Shared/Social",
+            json!({ "kind": "group", "id": social }),
+            json!("add"),
+        )),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -9584,14 +9609,23 @@ async fn an_agent_uses_the_knowledge_store() {
         .map(|f| f["path"].as_str().unwrap())
         .collect();
     assert!(paths.contains(&"Shared/Finance/report.md"), "{files}");
-    assert!(paths.contains(&"Shared/Social/plan.md"), "through its group: {files}");
-    assert!(!paths.contains(&"Shared/Finance/Payroll/nov.md"), "restricted: {files}");
+    assert!(
+        paths.contains(&"Shared/Social/plan.md"),
+        "through its group: {files}"
+    );
+    assert!(
+        !paths.contains(&"Shared/Finance/Payroll/nov.md"),
+        "restricted: {files}"
+    );
     let (refused, _, said) = call(
         "knowledge_save",
         json!({ "name": "notes", "folder": "Shared/Finance", "text": "# Notes" }),
     )
     .await;
-    assert!(refused && said.contains("you may only read Shared/Finance"), "{said}");
+    assert!(
+        refused && said.contains("you may only read Shared/Finance"),
+        "{said}"
+    );
     let (refused, _, said) = call(
         "knowledge_save",
         json!({ "name": "draft", "folder": "Shared/Social", "text": "# Draft" }),
@@ -9608,24 +9642,46 @@ async fn an_agent_uses_the_knowledge_store() {
         Method::PUT,
         "/v1/files/shares",
         &session,
-        Some(share("Shared/Finance/Payroll", json!({ "kind": "agent", "id": agent }), json!("read"))),
+        Some(share(
+            "Shared/Finance/Payroll",
+            json!({ "kind": "agent", "id": agent }),
+            json!("read"),
+        )),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let (refused, _, said) = call("knowledge_read", json!({ "path": "Shared/Finance/Payroll/nov.md" })).await;
+    let (refused, _, said) = call(
+        "knowledge_read",
+        json!({ "path": "Shared/Finance/Payroll/nov.md" }),
+    )
+    .await;
     assert!(!refused, "shared on the restricted folder itself: {said}");
     let (_, reach) = send(Method::GET, &format!("/v1/agents/{agent}/files"), key, None).await;
     let through: Vec<(&str, &str)> = reach["folders"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|r| (r["folder"].as_str().unwrap(), r["through"].as_str().unwrap()))
+        .map(|r| {
+            (
+                r["folder"].as_str().unwrap(),
+                r["through"].as_str().unwrap(),
+            )
+        })
         .collect();
     assert!(through.contains(&("Agents/Ben", "own")), "{reach}");
     assert!(through.contains(&("Shared/Social", "group")), "{reach}");
     assert!(through.contains(&("Shared/Finance", "everyone")), "{reach}");
-    assert!(through.contains(&("Shared/Finance/Payroll", "agent")), "{reach}");
-    let (_, sharing) = send(Method::GET, "/v1/files/sharing?folder=Shared/Finance/Payroll", key, None).await;
+    assert!(
+        through.contains(&("Shared/Finance/Payroll", "agent")),
+        "{reach}"
+    );
+    let (_, sharing) = send(
+        Method::GET,
+        "/v1/files/sharing?folder=Shared/Finance/Payroll",
+        key,
+        None,
+    )
+    .await;
     assert_eq!(sharing["restricted"], true, "{sharing}");
     assert_eq!(sharing["shares"][0]["role"], "read", "{sharing}");
     let (_, audit) = send(Method::GET, "/v1/audit?limit=300", key, None).await;

@@ -2773,12 +2773,11 @@ async fn list_files(
     caller: Caller,
     Query(q): Query<FolderQuery>,
 ) -> Answer {
-    let note = match runtime::knowledge::refresh(&api.pool, &api.broker, caller.project_id())
-        .await?
-    {
-        Ok(_) => None,
-        Err(why) => Some(why),
-    };
+    let note =
+        match runtime::knowledge::refresh(&api.pool, &api.broker, caller.project_id()).await? {
+            Ok(_) => None,
+            Err(why) => Some(why),
+        };
     let conn = api.pool.get().await.map_err(Error::from)?;
     let listing = runtime::files::listing(&**conn, caller.project_id(), &q.folder).await?;
     let mut answer = serde_json::to_value(listing).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -2829,14 +2828,8 @@ struct ShareReq {
 
 /// Gives a member a role on a folder, or takes it away: a person's, with a
 /// passkey, as what an agent may reach is the person's to say.
-async fn share_files(
-    State(api): State<Api>,
-    caller: Caller,
-    Json(req): Json<ShareReq>,
-) -> Answer {
-    let person = caller
-        .passkey_person("share a folder")
-        .map(|(p, _)| p)?;
+async fn share_files(State(api): State<Api>, caller: Caller, Json(req): Json<ShareReq>) -> Answer {
+    let person = caller.passkey_person("share a folder").map(|(p, _)| p)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let sharing = runtime::files::share(
@@ -2865,9 +2858,7 @@ async fn restrict_files(
     caller: Caller,
     Json(req): Json<RestrictReq>,
 ) -> Answer {
-    let person = caller
-        .passkey_person("restrict a folder")
-        .map(|(p, _)| p)?;
+    let person = caller.passkey_person("restrict a folder").map(|(p, _)| p)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let sharing = runtime::files::restrict(
@@ -2884,11 +2875,7 @@ async fn restrict_files(
 
 /// Every folder an agent reaches and how: its own, and each share naming
 /// it, a group it is in, or everyone.
-async fn agent_files(
-    State(api): State<Api>,
-    caller: Caller,
-    Path(id): Path<String>,
-) -> Answer {
+async fn agent_files(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     let conn = api.pool.get().await.map_err(Error::from)?;
     runtime::agents::get(&**conn, caller.project_id(), &id).await?;
     let reach = runtime::files::reach(&**conn, caller.project_id(), &id).await?;
