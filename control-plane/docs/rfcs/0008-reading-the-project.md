@@ -35,7 +35,7 @@ sequenceDiagram
 
 ## Added on 2026-11-07: areas together, and the routine
 
-A console that shows the chain to a person groups its areas into a few headings (agents' work, keys, connections), so `area` takes several, separated by commas, for an event in any of them. An application that polls a connection with its own key writes two events a call, `connector.called` by the key and `secret.used` with the key as holder; on a busy project they are most of the chain and bury what agents and people did. `routine=false` leaves those two out, and only those: an agent's calls are `tool.called`, and a key a run uses has the run as holder, so neither is ever routine. `GET /v1/audit/areas?days=N` counts the last N days, each area with `routine`, how many of its events are routine, so a console can say how many it hides.
+A console that shows the chain to a person groups its areas into a few headings (agents' work, keys, connections), so `area` takes several, separated by commas, for an event in any of them. An application that polls a connection with its own key writes two events a call, `connector.called` by the key and `secret.used` with the key as holder; on a busy project they are most of the chain and bury what agents and people did. `routine=false` leaves those two out, and only those: an agent's calls are `tool.called`, and a key a run uses has the run as holder, so neither is ever routine. `GET /v1/audit/areas?days=N` counts the last N days, each area with `routine`, how many of its events are routine, so a console can say how many it hides. `from` and `to` (RFC 3339, `to` excluded) take the place of `days` on both, so a console's chart of busy days can open one day's events and count its areas.
 
 ## Not in this RFC
 
