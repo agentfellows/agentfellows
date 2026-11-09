@@ -1,6 +1,6 @@
 # RFC 0025: Briefs: a team of agents carries a request to a proposal
 
-**Status:** Accepted, 2026-11-09; not built. Builds on [RFC 0001](0001-server-and-api.md) (the organisation: roles, grades, groups and leads), [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wake hours and caps), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0021](0021-agents-talking-to-each-other.md) (agent-post in the server, rooms) and agent-shift's RFC 0001.
+**Status:** Accepted, 2026-11-09; step 1 built. Builds on [RFC 0001](0001-server-and-api.md) (the organisation: roles, grades, groups and leads), [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wake hours and caps), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0021](0021-agents-talking-to-each-other.md) (agent-post in the server, rooms) and agent-shift's RFC 0001.
 
 ## Summary
 
@@ -62,3 +62,13 @@ One run at a time per agent (agent-shift); different agents in parallel up to th
 ## Not done
 
 Agents opening briefs, briefs within briefs, briefs on a schedule.
+
+## As built
+
+Step 1, on 2026-11-09. A person opens a brief (`POST /v1/briefs`, a person's session only, `brief.opened`) with its lead, up to eight members, a budget (2 US dollars) and a number of runs (12) unless given; the lead is woken at once with the label `brief:<id>`. Its records are the server's own (schema version 33): `briefs`, `brief_pieces` and `brief_entries`, the last its history as typed entries (the request, what a person said, a plan, a piece sent back, a result, a piece that could not be done, a proposal, a decision, a stop, a note) rather than an agent-post room's messages, since a brief's history is records a person and a run read in order, not a conversation; `GET /v1/briefs/{id}/entries` reads them.
+
+A brief's runs are given its tools whatever their agents' settings, since they act on that brief alone (`gateway::tools_of`): the lead `brief_plan` (pieces, each waking its assignee), `brief_assign` (a piece sent back, to the same member or another, with a note), `brief_propose` and `brief_result`; a member `brief_result`, for its own pieces only. `brief_propose` is refused while a piece is being worked on. Each run is given the brief in place of a conversation (`briefs::context`): the request, the team, the spend, the plan with each piece's state, the results (all to the lead, a member's own to it), and what people said. A member's run that ends with its piece still open hands in its answer as the result, or marks the piece as one it could not do, which wakes the lead, so a lead never waits on a run that is over.
+
+The person decides the proposal on the brief itself (`POST /v1/briefs/{id}/decide`, `brief.decided`): approve ends it done; return needs a comment, which wakes the lead. This is a person's session, not RFC 0011's passkey proposal, since a proposal here is a document to read and answer, not an action the server takes. A person may say something (`POST /v1/briefs/{id}/entries`, `brief.posted`), which wakes the lead unless a proposal waits, and stop the brief (`brief.stopped`). Before each wake the brief's spend and runs are checked: past either, it stops with the reason. A brief's shifts are not held by wake hours, as a room's are not; when the switch for woken work or a cap holds one, the brief gets a note.
+
+Step 2's stuck rule is not yet built: a lead whose run ends without a plan or a proposal is woken again only by a result, a person or a return.
