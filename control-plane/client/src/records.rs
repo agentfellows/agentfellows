@@ -2018,6 +2018,16 @@ pub struct Room {
     /// Posts the person has not read.
     pub unread: i64,
     pub created_at: String,
+    /// The agents answering in it now, each with its run.
+    #[serde(default)]
+    pub answering: Vec<RoomAnswering>,
+}
+
+/// An agent answering in a room now, and the run it answers in.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct RoomAnswering {
+    pub agent_id: String,
+    pub run_id: String,
 }
 
 /// A member of a room: a person or an agent.
@@ -2039,4 +2049,8 @@ pub struct RoomPost {
     pub name: String,
     pub text: String,
     pub at: String,
+    /// Said by the server for the agent: why it is not answering, or that
+    /// its answer failed.
+    #[serde(default)]
+    pub note: bool,
 }

@@ -315,11 +315,15 @@ async fn spent_since<C: GenericClient>(
 }
 
 /// Whether a shift may start now: none when it may. Checked in a fixed
-/// order: the switch, the hours, the week's cap, the day's.
+/// order: the switch, the hours, the week's cap, the day's. A shift a
+/// person is waiting on (`present`, such as one answering what they said
+/// in a room) is not held by the hours: they are for work the agents do
+/// on their own. The switch and the caps still hold it.
 pub async fn hold<C: GenericClient>(
     c: &C,
     project_id: &str,
     now: SystemTime,
+    present: bool,
 ) -> Result<Option<Held>, Error> {
     let s = get(c, project_id).await?;
     if !s.on {
@@ -330,7 +334,7 @@ pub async fn hold<C: GenericClient>(
         Some(until) => Held::Until { until, reason },
         None => Held::Never(reason),
     };
-    if !hours.open_at(now) {
+    if !present && !hours.open_at(now) {
         let reason = match hours.next_opening(now) {
             Some(at) => format!(
                 "outside the hours for woken work; next opening {}",
