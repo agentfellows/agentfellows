@@ -1,6 +1,6 @@
 # RFC 0021: Agents talking to each other
 
-**Status:** Accepted, 2026-11-07, every open question as recommended. Builds on [RFC 0001](0001-server-and-api.md) (the organisation, the gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations), [RFC 0020](0020-a-projects-knowledge.md) (knowledge and its areas), agent-post's RFCs 0001 to 0008, agent-shift's RFC 0001 and agent-lore's RFC 0001, and the repository's RFC 0001, which decided that agent-post becomes part of this server.
+**Status:** Accepted, 2026-11-07, every open question as recommended; step 1 built. Builds on [RFC 0001](0001-server-and-api.md) (the organisation, the gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations), [RFC 0020](0020-a-projects-knowledge.md) (knowledge and its areas), agent-post's RFCs 0001 to 0008, agent-shift's RFC 0001 and agent-lore's RFC 0001, and the repository's RFC 0001, which decided that agent-post becomes part of this server.
 
 ## Summary
 
@@ -80,3 +80,7 @@ A message labelled outside is delivered as outside content, which the receiver's
 ## Not done
 
 Email and messages that leave the project: a connector's job. Agents of two projects talking. A message's text in the audit chain.
+
+## As built
+
+Step 1, on 2026-11-09: agent-post's Postgres tables are kept in the schema `agent_post` when it is a library in an application's database. `agent_post::store::migrate_in` installs them inside the application's migration transaction, under an advisory lock, with `schema_version` and `schema_readers` as the repository's ADR 0001 asks (`OLDEST_READER` 5, this release's version, the first to record it), and puts the application's search path back after. `grant_sql` gives the application's role reading and writing, never the schema's own records. The store is opened at `store::in_schema(url)`, a connection whose search path is `agent_post`; seeing that schema, it only checks it may use it and never migrates. `fella-server migrate` installs it with every other library's and grants the app role. agent-post's own server is unchanged, migrating its own database on SQLite or Postgres. Its 45 tests pass on SQLite, on Postgres, and over the library (`AGENT_POST_TEST_LIBRARY=1`), and `tests/library.rs` checks the schema, the readers, a second migration doing nothing and a newer schema refused. The server opens the store with step 2, the first to use it.
