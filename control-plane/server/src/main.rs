@@ -267,11 +267,23 @@ async fn serve() -> Result<(), String> {
         .await
         .map_err(|e| format!("listening on {listen}: {e}"))?;
     println!("fella-server: serving /v1 on http://{listen}");
-    // Agents' wakes become shifts, each a run, beside the API.
-    api.wakes = Some(
-        runtime::wakes::start(&database_url()?, api.pool.clone(), std::future::pending())
+    // Rooms (RFC 0021): agent-post's store in the schema migrate installed.
+    api.post = Some(
+        agent_post::store::Store::open(&agent_post::store::in_schema(&database_url()?))
             .await
-            .map_err(|e| e.to_string())?,
+            .map_err(|e| format!("rooms: {e}"))?,
+    );
+    // Agents' wakes become shifts, each a run, beside the API; a room
+    // run's answer is said in its room.
+    api.wakes = Some(
+        runtime::wakes::start_with(
+            &database_url()?,
+            api.pool.clone(),
+            api.post.clone(),
+            std::future::pending(),
+        )
+        .await
+        .map_err(|e| e.to_string())?,
     );
     // Notices are routed and sent beside the API, every second.
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await?);

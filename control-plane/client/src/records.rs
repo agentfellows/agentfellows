@@ -2007,3 +2007,36 @@ pub struct Upload {
     pub created_at: DateTime<Utc>,
     pub run_id: Option<String>,
 }
+
+/// A room where a person and agents of the project talk (RFC 0021).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Room {
+    pub id: String,
+    pub title: String,
+    pub members: Vec<RoomMember>,
+    pub posts: i64,
+    /// Posts the person has not read.
+    pub unread: i64,
+    pub created_at: String,
+}
+
+/// A member of a room: a person or an agent.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct RoomMember {
+    /// `person` or `agent`.
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+}
+
+/// A message in a room.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct RoomPost {
+    pub id: String,
+    /// `person`, `agent` or `other`.
+    pub kind: String,
+    pub member_id: String,
+    pub name: String,
+    pub text: String,
+    pub at: String,
+}

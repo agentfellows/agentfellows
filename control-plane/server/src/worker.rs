@@ -64,7 +64,14 @@ pub async fn run_worker(api: Api, every: Duration) {
         match sessions::claim(&api.pool, BATCH).await {
             Ok(claimed) => {
                 for run in claimed {
-                    let started = sessions::start(&api.pool, &api.keys, &api.tools_url, &run).await;
+                    let started = sessions::start_with(
+                        &api.pool,
+                        &api.keys,
+                        &api.tools_url,
+                        &run,
+                        api.post.as_ref(),
+                    )
+                    .await;
                     match started {
                         Ok(run) if run.status != "ended" => {
                             follow(&api, &following, run.id, run.project_id, every)
