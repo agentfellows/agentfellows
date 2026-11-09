@@ -7,11 +7,24 @@ license.workspace = true
 repository.workspace = true
 publish = false # until the first tagged release
 
+[features]
+# The HTTP server, its MCP server, console and command line: agent-post on
+# its own. An application using it as a library, its tables in the
+# application's database (RFC 0021 of the repository), turns it off with
+# `default-features = false` and gets the store and the model alone.
+default = ["server"]
+server = ["dep:axum", "dep:reqwest", "dep:hmac", "dep:futures-util", "dep:agent-post-client"]
+
+[[bin]]
+name = "agent-post"
+path = "src/main.rs"
+required-features = ["server"]
+
 [dependencies]
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-axum = "0.8"
+axum = { version = "0.8", optional = true }
 # SQLite, compiled in, so the server is one binary with no system library.
 rusqlite = { version = "0.37", features = ["bundled"] }
 # Postgres, for several server processes on one database (RFC 0006).
@@ -26,10 +39,10 @@ uuid = { version = "1", features = ["v7"] }
 sha2 = "0.10"
 getrandom = "0.3"
 # Calls to the application's hook and wake URLs (RFC 0004), over HTTPS too.
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
 # Their signatures: HMAC-SHA256.
-hmac = "0.12"
+hmac = { version = "0.12", optional = true }
 # The wake stream is a stream of events built with `stream::unfold`.
-futures-util = { version = "0.3", default-features = false }
+futures-util = { version = "0.3", default-features = false, optional = true }
 # The command-line client is a client of the API, like any other.
-agent-post-client = { path = "../sdk/rust" }
+agent-post-client = { path = "../sdk/rust", optional = true }

@@ -10,6 +10,16 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 fn main() {
+    // The library alone has no console to serve.
+    if env::var_os("CARGO_FEATURE_SERVER").is_none() {
+        let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+        fs::write(
+            out.join("console_assets.rs"),
+            "pub static ASSETS: &[(&str, &[u8])] = &[];\n",
+        )
+        .expect("console_assets.rs");
+        return;
+    }
     let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../console/dist");
     // Cargo runs this again when anything under dist/ changes.
     println!("cargo:rerun-if-changed={}", dist.display());
