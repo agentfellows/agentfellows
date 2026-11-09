@@ -2614,6 +2614,114 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/briefs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's briefs
+     * @description A person's session only, never an API key. Newest first, each with its lead, plan, state and what its runs have cost (RFC 0025).
+     */
+    get: operations["listBriefs"];
+    put?: never;
+    /**
+     * Open a brief
+     * @description A person's session only, never an API key. A request for a lead and up to 8 members, recorded as `brief.opened`; the lead is woken to plan it. Its budget is 2 US dollars and 12 runs unless given; past either it stops (RFC 0025).
+     */
+    post: operations["openBrief"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/briefs/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A brief
+     * @description A person's session only, never an API key. Its plan, state, proposal and what its runs have cost.
+     */
+    get: operations["getBrief"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/briefs/{id}/entries": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What happened on a brief
+     * @description A person's session only, never an API key. Oldest first: the request, plans, results, proposals, decisions, what people said, and notes.
+     */
+    get: operations["briefEntries"];
+    put?: never;
+    /**
+     * Say something on a brief
+     * @description A person's session only, never an API key. Kept as an entry, recorded as `brief.posted` with its size, and the lead woken with it unless a proposal waits.
+     */
+    post: operations["sayOnBrief"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/briefs/{id}/decide": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Decide a brief's proposal
+     * @description A person's session only, never an API key. Approve ends the brief done; return, with a comment, wakes the lead with it. Recorded as `brief.decided`.
+     */
+    post: operations["decideBrief"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/briefs/{id}/stop": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Stop a brief
+     * @description A person's session only, never an API key. No agent is woken for it again; recorded as `brief.stopped`.
+     */
+    post: operations["stopBrief"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3795,6 +3903,66 @@ export interface components {
       at: string;
       /** @description Said by the server for the agent, not by it: why it is not answering, or that its answer failed. */
       note: boolean;
+    };
+    BriefMember: {
+      id: string;
+      name: string;
+    };
+    Brief: {
+      id: string;
+      title: string;
+      request: string;
+      lead: components["schemas"]["BriefMember"];
+      members: components["schemas"]["BriefMember"][];
+      /** @enum {string} */
+      state: "planning" | "working" | "proposed" | "done" | "stopped";
+      stopped_reason: string;
+      budget_usd: number;
+      max_runs: number;
+      spent_usd: number;
+      runs: number;
+      /** @description The agents working on it now, each with its run. */
+      working: {
+        agent_id: string;
+        run_id: string;
+      }[];
+      pieces: components["schemas"]["BriefPiece"][];
+      /** @description The lead's latest proposal, or empty. */
+      proposal: string;
+      created_at: string;
+      updated_at: string;
+    };
+    BriefPiece: {
+      number: number;
+      title: string;
+      assignee: components["schemas"]["BriefMember"];
+      done_when: string;
+      /** @enum {string} */
+      state: "working" | "done" | "cannot";
+      result: string;
+    };
+    BriefEntry: {
+      id: number;
+      /** @enum {string} */
+      kind:
+        | "request"
+        | "said"
+        | "plan"
+        | "assigned"
+        | "result"
+        | "cannot"
+        | "proposal"
+        | "approved"
+        | "returned"
+        | "stopped"
+        | "note";
+      /** @enum {string} */
+      by_kind: "person" | "agent" | "system";
+      by_id: string;
+      by_name: string;
+      piece: number | null;
+      text: string;
+      at: string;
     };
   };
   responses: {
@@ -8770,6 +8938,212 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RoomPost"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listBriefs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The briefs. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            briefs: components["schemas"]["Brief"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  openBrief: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          title: string;
+          request: string;
+          lead_id: string;
+          members?: string[];
+          budget_usd?: number;
+          max_runs?: number;
+        };
+      };
+    };
+    responses: {
+      /** @description The brief. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Brief"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getBrief: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The brief. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Brief"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  briefEntries: {
+    parameters: {
+      query?: {
+        /** @description Only entries after this one. */
+        after?: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The entries. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            entries: components["schemas"]["BriefEntry"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  sayOnBrief: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          text: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The entry. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BriefEntry"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  decideBrief: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          decision: "approve" | "return";
+          comment?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The brief. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Brief"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  stopBrief: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The brief. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Brief"];
         };
       };
       400: components["responses"]["Invalid"];
