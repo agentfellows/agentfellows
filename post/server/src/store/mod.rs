@@ -18,7 +18,7 @@ mod hooks;
 mod limits;
 mod messages;
 mod rooms;
-mod schema;
+pub(crate) mod schema;
 mod wakes;
 
 use std::sync::{Arc, Mutex};
@@ -36,6 +36,17 @@ pub const DEFAULT_NAMESPACE: &str = "default";
 pub use hooks::Outgoing;
 pub use rooms::PostQuery;
 
+pub use schema::{OLDEST_READER, SCHEMA, SCHEMA_VERSION, grant_sql, migrate_in};
+
+/// A Postgres URL whose connection uses agent-post's schema, for opening
+/// the store inside an application's database after its migration has run
+/// [`migrate_in`]: `postgres://.../app` becomes one whose search path is
+/// `agent_post`, so the store's queries reach its tables alone.
+pub fn in_schema(url: &str) -> String {
+    let sep = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{sep}options=-c%20search_path%3D{SCHEMA}")
+}
+
 /// The store. Cloning is cheap: clones share one connection.
 #[derive(Clone)]
 pub struct Store {
@@ -49,7 +60,21 @@ impl Store {
         let location = location.to_string();
         let db = tokio::task::spawn_blocking(move || {
             let mut db = Db::open(&location)?;
-            schema::migrate(&mut db)?;
+            // In an application's database, in agent-post's own schema
+            // (`in_schema`), the application migrates it (ADR 0001); this
+            // only checks it may use it. Otherwise agent-post migrates its
+            // own database, as a server on its own does.
+            if db.is_postgres()
+                && db
+                    .query_one("SELECT current_schema()", &[])?
+                    .opt_text(0)?
+                    .as_deref()
+                    == Some(schema::SCHEMA)
+            {
+                schema::check_library(&mut db)?;
+            } else {
+                schema::migrate(&mut db)?;
+            }
             Ok::<Db, Error>(db)
         })
         .await

@@ -307,6 +307,142 @@ CREATE TABLE deliveries (
 CREATE INDEX deliveries_by_state ON deliveries (namespace, address, state, message_seq);
 ";
 
+/// The schema agent-post's tables are kept in inside an application's own
+/// Postgres database, when it is used as a library (the repository's
+/// ADR 0001). The server on its own keeps them in the database's default
+/// schema, as before.
+pub const SCHEMA: &str = "agent_post";
+
+/// The schema version this release expects: one per change, as on SQLite.
+pub const SCHEMA_VERSION: i64 = POSTGRES.len() as i64;
+
+/// The schema version a release must know to use a database this release
+/// has migrated. Changes only add, so it starts at this release's version,
+/// the first to record it, and is raised only by a change that takes
+/// something away (ADR 0001).
+pub const OLDEST_READER: i64 = 5;
+
+/// The tables recording which versions are applied and the oldest release
+/// that may read them, in the application's schema for agent-post.
+const LIBRARY_PREAMBLE: &str = "
+CREATE SCHEMA IF NOT EXISTS agent_post;
+CREATE TABLE IF NOT EXISTS agent_post.schema_version (
+    version    BIGINT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_post.schema_readers (
+    only_row BOOLEAN PRIMARY KEY DEFAULT true CHECK (only_row),
+    oldest   BIGINT NOT NULL
+);
+";
+
+/// Brings agent-post's schema up to date inside `tx`, the application's own
+/// migration transaction (ADR 0001): it takes effect when the application
+/// commits, with its own changes and every other library's, or not at all.
+/// Run it as the role that owns the database; the role the application runs
+/// as gets what it needs from [`grant_sql`].
+///
+/// A database a newer release has migrated is accepted, with nothing to
+/// apply, when that release says this one may still use it.
+pub async fn migrate_in(tx: &tokio_postgres::Transaction<'_>) -> Result<(), Error> {
+    let pg = |e: tokio_postgres::Error| Error::Store(format!("migrating agent-post: {e}"));
+    tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('agent-post migrate'))")
+        .await
+        .map_err(pg)?;
+    tx.batch_execute(LIBRARY_PREAMBLE).await.map_err(pg)?;
+    let current: i64 = tx
+        .query_one(
+            "SELECT coalesce(max(version), 0) FROM agent_post.schema_version",
+            &[],
+        )
+        .await
+        .map_err(pg)?
+        .get(0);
+    let oldest: i64 = tx
+        .query_opt("SELECT oldest FROM agent_post.schema_readers", &[])
+        .await
+        .map_err(pg)?
+        .map_or(current, |r| r.get(0));
+    readable(current, oldest)?;
+    if current >= SCHEMA_VERSION {
+        return Ok(());
+    }
+    // The changes name no schema: within this transaction they go into
+    // agent-post's, and the application's search path is put back after.
+    let before: String = tx
+        .query_one("SELECT current_setting('search_path')", &[])
+        .await
+        .map_err(pg)?
+        .get(0);
+    tx.batch_execute("SET LOCAL search_path TO agent_post")
+        .await
+        .map_err(pg)?;
+    for (i, sql) in POSTGRES.iter().enumerate().skip(current as usize) {
+        tx.batch_execute(sql).await.map_err(pg)?;
+        tx.execute(
+            "INSERT INTO agent_post.schema_version (version, applied_at) VALUES ($1, $2)",
+            &[&(i as i64 + 1), &now()],
+        )
+        .await
+        .map_err(pg)?;
+    }
+    tx.execute(
+        "INSERT INTO agent_post.schema_readers (oldest) VALUES ($1)
+         ON CONFLICT (only_row) DO UPDATE
+         SET oldest = greatest(agent_post.schema_readers.oldest, EXCLUDED.oldest)",
+        &[&OLDEST_READER],
+    )
+    .await
+    .map_err(pg)?;
+    tx.execute("SELECT set_config('search_path', $1, true)", &[&before])
+        .await
+        .map_err(pg)?;
+    Ok(())
+}
+
+/// What the role an application runs as needs on agent-post's tables:
+/// reading and writing them, never changing the schema or its readers.
+pub fn grant_sql(role: &str) -> String {
+    format!(
+        "GRANT USAGE ON SCHEMA agent_post TO {role};
+         GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA agent_post TO {role};
+         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA agent_post TO {role};
+         REVOKE INSERT, UPDATE, DELETE ON agent_post.schema_version, agent_post.schema_readers FROM {role};"
+    )
+}
+
+/// Refuses a database this release is too old to use.
+fn readable(current: i64, oldest: i64) -> Result<(), Error> {
+    if oldest > SCHEMA_VERSION {
+        return Err(Error::Store(format!(
+            "the database is at agent-post schema version {current}, from a newer release that this one ({SCHEMA_VERSION}) cannot run on; upgrade agent-post"
+        )));
+    }
+    Ok(())
+}
+
+/// For a store opened in the application's schema: the application has
+/// migrated it, so this only checks that this release may use it.
+pub(super) fn check_library(db: &mut Db) -> Result<(), Error> {
+    let current = db
+        .query_one(
+            "SELECT coalesce(max(version), 0) FROM agent_post.schema_version",
+            &[],
+        )?
+        .int(0)?;
+    if current == 0 {
+        return Err(Error::Store(
+            "agent-post's schema is not installed: run the application's migration".into(),
+        ));
+    }
+    let oldest = db
+        .query_opt("SELECT oldest FROM agent_post.schema_readers", &[])?
+        .map(|r| r.int(0))
+        .transpose()?
+        .unwrap_or(current);
+    readable(current, oldest)
+}
+
 /// Brings the schema up to date: only the versions it lacks, each in a
 /// transaction. On Postgres an advisory lock keeps two processes starting
 /// together from both migrating.
