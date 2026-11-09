@@ -179,6 +179,7 @@ dependencies = [
  "agent-fs",
  "agent-herald",
  "agent-lore",
+ "agent-post",
  "agent-shift",
  "agentfellows-control-plane",
  "axum",
