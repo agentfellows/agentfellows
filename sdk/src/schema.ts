@@ -3778,6 +3778,12 @@ export interface components {
       posts: number;
       unread: number;
       created_at: string;
+      /** @description The agents answering in it now, each with its run, which can be followed as it goes. */
+      answering: components["schemas"]["RoomAnswering"][];
+    };
+    RoomAnswering: {
+      agent_id: string;
+      run_id: string;
     };
     RoomPost: {
       id: string;
@@ -3787,6 +3793,8 @@ export interface components {
       name: string;
       text: string;
       at: string;
+      /** @description Said by the server for the agent, not by it: why it is not answering, or that its answer failed. */
+      note: boolean;
     };
   };
   responses: {
