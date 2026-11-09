@@ -111,6 +111,12 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
         .await
         .unwrap();
     agent_lore::migrate(&mut connect(&url).await).await.unwrap();
+    {
+        let mut c = connect(&url).await;
+        let tx = c.transaction().await.unwrap();
+        agent_post::store::migrate_in(&tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
 
     let dir = std::env::temp_dir().join(format!("fb-{}-{n}", std::process::id()));
     let (socket, secrets) = (dir.join("broker.sock"), dir.join("secrets"));
@@ -164,10 +170,20 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
     api.tools_url = format!("{addr}/v1/tools");
     api.broker = runtime::broker::Client::new(&socket).unwrap();
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await.unwrap());
-    api.wakes = Some(
-        runtime::wakes::start(&url, api.pool.clone(), std::future::pending())
+    api.post = Some(
+        agent_post::store::Store::open(&agent_post::store::in_schema(&url))
             .await
             .unwrap(),
+    );
+    api.wakes = Some(
+        runtime::wakes::start_with(
+            &url,
+            api.pool.clone(),
+            api.post.clone(),
+            std::future::pending(),
+        )
+        .await
+        .unwrap(),
     );
     tokio::spawn(agentfellows_server::run_worker(
         api.clone(),
@@ -222,7 +238,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 157);
+    assert_eq!(operations, 162);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -10539,4 +10555,166 @@ async fn a_projects_settings_move_as_one_document_without_its_keys() {
         !imported.to_string().contains("desk/work"),
         "never what it holds"
     );
+}
+
+/// Rooms (RFC 0021 step 2): a person and two agents talk in one room. Three
+/// messages said together wake each agent once, whose answer is said in
+/// the room; its run is given the room, what it had not read marked new.
+#[tokio::test]
+async fn a_person_and_two_agents_talk_in_a_room() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let ben = agent_on(&addr, &key, &fake, 5.0).await;
+    // A second agent, on the same model.
+    let profile: Value = http()
+        .get(format!("{addr}/v1/profiles"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let profile_id = profile["profiles"][0]["id"].clone();
+    let ada: Value = http()
+        .post(format!("{addr}/v1/members"))
+        .bearer_auth(&key)
+        .json(&json!({ "kind": "agent", "name": "Ada" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ada = ada["id"].as_str().unwrap().to_string();
+    let set = http()
+        .put(format!("{addr}/v1/agents/{ada}/settings"))
+        .bearer_auth(&key)
+        .json(&json!({ "instructions": "Check facts.", "profile_id": profile_id, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let session = signed_in_person(&addr, &key, "Rosa").await;
+
+    // An API key opens no room: rooms are a person's.
+    let refused = http()
+        .post(format!("{addr}/v1/rooms"))
+        .bearer_auth(&key)
+        .json(&json!({ "title": "Launch", "agents": [ben] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+
+    let opened = http()
+        .post(format!("{addr}/v1/rooms"))
+        .bearer_auth(&session)
+        .json(&json!({ "title": "Launch", "agents": [ben, ada] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(opened.status(), StatusCode::CREATED);
+    let room: Value = opened.json().await.unwrap();
+    let id = room["id"].as_str().unwrap().to_string();
+    let names: Vec<&str> = room["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), 3, "{room}");
+    assert!(names.contains(&"Rosa") && names.contains(&"Ben") && names.contains(&"Ada"));
+
+    // Three messages, said together.
+    for text in [
+        "We launch on Friday.",
+        "The price is 12 pounds.",
+        "Any doubts?",
+    ] {
+        let said = http()
+            .post(format!("{addr}/v1/rooms/{id}/posts"))
+            .bearer_auth(&session)
+            .json(&json!({ "text": text }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(said.status(), StatusCode::CREATED);
+    }
+
+    // Each agent answers once, in the room.
+    let posts = || {
+        let r = http()
+            .get(format!("{addr}/v1/rooms/{id}/posts"))
+            .bearer_auth(&session)
+            .send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap()["posts"].clone() }
+    };
+    for _ in 0..600 {
+        if posts().await.as_array().unwrap().len() >= 5 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    // A little longer: no third answer comes.
+    tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+    let all = posts().await;
+    let list = all.as_array().unwrap();
+    assert_eq!(list.len(), 5, "three said, two answers: {all}");
+    let answers: Vec<&str> = list
+        .iter()
+        .filter(|p| p["kind"] == "agent")
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(answers.len(), 2, "{all}");
+    assert!(
+        answers.contains(&"Ben") && answers.contains(&"Ada"),
+        "{answers:?}"
+    );
+
+    // Each agent ran once, with the room in its prompt, all three new.
+    for agent in [&ben, &ada] {
+        let runs: Value = http()
+            .get(format!("{addr}/v1/runs?agent_id={agent}"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let runs = runs["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), 1, "one run each: {runs:?}");
+        let run = &runs[0];
+        assert!(
+            run["labels"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(format!("room:{id}"))),
+            "{run}"
+        );
+        let prompt = fake.prompt(run["session_id"].as_str().unwrap());
+        assert!(
+            prompt.contains("The room \u{201c}Launch\u{201d}"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("Rosa (new): The price is 12 pounds."),
+            "{prompt}"
+        );
+    }
+
+    // The room lists as read for the person, who read it all.
+    let rooms: Value = http()
+        .get(format!("{addr}/v1/rooms"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rooms["rooms"][0]["unread"], 0, "{rooms}");
+    assert_eq!(rooms["rooms"][0]["posts"], 5, "{rooms}");
 }

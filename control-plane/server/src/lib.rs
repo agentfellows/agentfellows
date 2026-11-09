@@ -99,6 +99,10 @@ pub struct Api {
     /// worker runs, when schedules cannot be set and shifts and
     /// wakes cannot be listed.
     pub wakes: Option<runtime::wakes::Runtime>,
+    /// Rooms where people and agents talk (RFC 0021), agent-post's store
+    /// in the schema `agent_post`; `None` until `serve` opens it, when
+    /// the rooms' routes answer that rooms are not open.
+    pub post: Option<agent_post::store::Store>,
 }
 
 /// What the server has answered since it started, for `/v1/metrics`.
@@ -150,6 +154,7 @@ impl Api {
             broker: runtime::broker::Client::new(runtime::broker::default_socket()?)?,
             notices_sent: None,
             wakes: None,
+            post: None,
         })
     }
 }
@@ -354,6 +359,9 @@ pub fn router(api: Api) -> Router {
             get(get_notice_settings).put(set_notice_settings),
         )
         .route("/v1/notices/feed", get(notice_feed))
+        .route("/v1/rooms", get(list_rooms).post(open_room))
+        .route("/v1/rooms/{id}", get(get_room))
+        .route("/v1/rooms/{id}/posts", get(room_posts).post(say_in_room))
         .route("/v1/notices/{id}/seen", post(notice_seen))
         .route("/v1/policy", get(get_policy).put(set_policy))
         .route("/v1/settings", get(get_settings).put(check_settings))
@@ -4372,6 +4380,114 @@ async fn acknowledge_notices(
 struct NoticesQuery {
     before: Option<i64>,
     limit: Option<i64>,
+}
+
+// Rooms (RFC 0021 step 2): a person and agents of the project talking.
+
+fn rooms_store(api: &Api) -> Result<&agent_post::store::Store, ApiError> {
+    api.post.as_ref().ok_or_else(|| {
+        Error::Invalid("rooms are not open on this server: it was started without them".into())
+            .into()
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenRoom {
+    title: String,
+    agents: Vec<String>,
+}
+
+async fn open_room(State(api): State<Api>, caller: Caller, Json(req): Json<OpenRoom>) -> Answer {
+    let person = caller.person("open a room")?;
+    let room = runtime::rooms::open(
+        rooms_store(&api)?,
+        &api.pool,
+        &person.actor(),
+        &person.project_id,
+        &person.id,
+        &req.title,
+        &req.agents,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(room)).into_response())
+}
+
+async fn list_rooms(State(api): State<Api>, caller: Caller) -> Answer {
+    let person = caller.person("list a person's rooms")?;
+    let rooms = runtime::rooms::list(
+        rooms_store(&api)?,
+        &api.pool,
+        &person.project_id,
+        &person.id,
+    )
+    .await?;
+    Ok(Json(json!({ "rooms": rooms })).into_response())
+}
+
+async fn get_room(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    let person = caller.person("read a room")?;
+    let room = runtime::rooms::get(
+        rooms_store(&api)?,
+        &api.pool,
+        &person.project_id,
+        &person.id,
+        &id,
+    )
+    .await?;
+    Ok(Json(room).into_response())
+}
+
+#[derive(Deserialize)]
+struct PostsQuery {
+    after: Option<String>,
+    limit: Option<i64>,
+}
+
+async fn room_posts(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Query(q): Query<PostsQuery>,
+) -> Answer {
+    let person = caller.person("read a room")?;
+    let posts = runtime::rooms::posts(
+        rooms_store(&api)?,
+        &api.pool,
+        &person.project_id,
+        &person.id,
+        &id,
+        q.after,
+        q.limit.unwrap_or(200),
+    )
+    .await?;
+    Ok(Json(json!({ "posts": posts })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SayInRoom {
+    text: String,
+}
+
+async fn say_in_room(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<SayInRoom>,
+) -> Answer {
+    let person = caller.person("say something in a room")?;
+    let post = runtime::rooms::say(
+        rooms_store(&api)?,
+        &api.pool,
+        &person.actor(),
+        &person.project_id,
+        &person.id,
+        &id,
+        &req.text,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(post)).into_response())
 }
 
 /// A person's own notices, with how many are unseen.

@@ -191,6 +191,11 @@ pub const OPERATIONS: &[&str] = &[
     "setEventEndpoint",
     "removeEventEndpoint",
     "noticeFeed",
+    "listRooms",
+    "openRoom",
+    "getRoom",
+    "roomPosts",
+    "sayInRoom",
     "markNoticeSeen",
     "sendNotice",
     "acknowledgeNotices",
@@ -2208,6 +2213,50 @@ impl Client {
             .query(&query)
             .timeout(wait + TIMEOUT);
         self.send(req).await
+    }
+
+    // Rooms (RFC 0021): a person and agents of the project talking. Each
+    // needs a person's session.
+
+    /// The rooms the signed-in person is in, newest first.
+    pub async fn rooms(&self) -> Result<Vec<Room>, Error> {
+        field(self.get("/v1/rooms").await?, "rooms")
+    }
+
+    /// Opens a room titled `title` with the person and `agents`, 1 to 8 of
+    /// the project's.
+    pub async fn open_room(&self, title: &str, agents: &[String]) -> Result<Room, Error> {
+        self.with_body(
+            Method::POST,
+            "/v1/rooms",
+            &json!({ "title": title, "agents": agents }),
+        )
+        .await
+    }
+
+    /// One room the person is in.
+    pub async fn room(&self, id: &str) -> Result<Room, Error> {
+        self.get(&format!("/v1/rooms/{id}")).await
+    }
+
+    /// A room's messages after `after`, oldest first; the person's read
+    /// mark moves to the last.
+    pub async fn room_posts(&self, id: &str, after: Option<&str>) -> Result<Vec<RoomPost>, Error> {
+        let mut req = self.request(Method::GET, &format!("/v1/rooms/{id}/posts"));
+        if let Some(a) = after {
+            req = req.query(&[("after", a)]);
+        }
+        field(self.send(req).await?, "posts")
+    }
+
+    /// Says `text` in a room: every agent in it is woken to answer.
+    pub async fn say_in_room(&self, id: &str, text: &str) -> Result<RoomPost, Error> {
+        self.with_body(
+            Method::POST,
+            &format!("/v1/rooms/{id}/posts"),
+            &json!({ "text": text }),
+        )
+        .await
     }
 
     /// Tells the project's people, or the ones the notice names, of
