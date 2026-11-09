@@ -2546,6 +2546,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/rooms": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A person's rooms
+     * @description A person's session only: the rooms the person is in, never another's, and never with an API key. Newest first, each with its members and how many posts the person has not read (RFC 0021).
+     */
+    get: operations["listRooms"];
+    put?: never;
+    /**
+     * Open a room
+     * @description A person's session only: a room for the person and 1 to 8 agents of the project, recorded as `room.opened`. What the person says there wakes every agent in it, each answering once for what it missed (RFC 0021).
+     */
+    post: operations["openRoom"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/rooms/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A room
+     * @description A person's session only: the rooms the person is in, never another's, and never with an API key.
+     */
+    get: operations["getRoom"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/rooms/{id}/posts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A room's messages
+     * @description A person's session only: the rooms the person is in, never another's, and never with an API key. Oldest first; the person's read mark moves to the last one answered.
+     */
+    get: operations["roomPosts"];
+    put?: never;
+    /**
+     * Say something in a room
+     * @description A person's session only: kept in the room, recorded as `room.posted` with its size, never its text, and every agent in the room woken to answer, with the label `room:<id>`. An agent's answer is said in the room when its run ends done.
+     */
+    post: operations["sayInRoom"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3696,6 +3764,29 @@ export interface components {
       unknown?: string[];
       skipped?: string[];
       needs_passkey?: boolean;
+    };
+    RoomMember: {
+      /** @enum {string} */
+      kind: "person" | "agent";
+      id: string;
+      name: string;
+    };
+    Room: {
+      id: string;
+      title: string;
+      members: components["schemas"]["RoomMember"][];
+      posts: number;
+      unread: number;
+      created_at: string;
+    };
+    RoomPost: {
+      id: string;
+      /** @enum {string} */
+      kind: "person" | "agent" | "other";
+      member_id: string;
+      name: string;
+      text: string;
+      at: string;
     };
   };
   responses: {
@@ -8528,6 +8619,149 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ConnectionLimits"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listRooms: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The rooms. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            rooms: components["schemas"]["Room"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  openRoom: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          title: string;
+          agents: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description The room. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Room"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getRoom: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The room. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Room"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  roomPosts: {
+    parameters: {
+      query?: {
+        /** @description Only messages after this one. */
+        after?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The messages. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            posts: components["schemas"]["RoomPost"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  sayInRoom: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          text: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The message. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoomPost"];
         };
       };
       400: components["responses"]["Invalid"];
