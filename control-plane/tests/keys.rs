@@ -290,6 +290,25 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
     ))
     .await
     .expect("the server role keeps a connection's upkeep");
+    // Briefs (RFC 0025): opened, locked, moved on, pieces handed out and
+    // in, entries added, as the server does with its role.
+    app.batch_execute(&format!(
+        "BEGIN;
+         INSERT INTO agent_runtime.briefs (id, project_id, title, request, lead_id, budget_usd,
+             max_runs, opened_by_kind, opened_by_id)
+             VALUES ('0196f6a2-0000-7000-8000-0000000000b1', '{p}', 'Launch', 'Plan it.',
+                     gen_random_uuid(), 2, 12, 'person', 'p');
+         SELECT 1 FROM agent_runtime.briefs FOR UPDATE;
+         UPDATE agent_runtime.briefs SET state = 'working', stopped_reason = '', updated_at = now();
+         INSERT INTO agent_runtime.brief_pieces (brief_id, number, title, assignee_id)
+             VALUES ('0196f6a2-0000-7000-8000-0000000000b1', 1, 'Audience', gen_random_uuid());
+         UPDATE agent_runtime.brief_pieces SET state = 'done', result = 'Founders', updated_at = now();
+         INSERT INTO agent_runtime.brief_entries (brief_id, kind, by_kind, by_id, text)
+             VALUES ('0196f6a2-0000-7000-8000-0000000000b1', 'request', 'person', 'p', 'Plan it.');
+         COMMIT;"
+    ))
+    .await
+    .expect("the server role keeps briefs");
     for sql in [
         "DELETE FROM agent_runtime.api_keys",
         "UPDATE agent_runtime.audit_events SET action = 'x'",
@@ -458,5 +477,33 @@ fn a_released_migration_never_changes() {
         RELEASED.len(),
         "a new version: add its hash to RELEASED: {:?}",
         &hashes[RELEASED.len()..]
+    );
+}
+
+/// Every table a migration makes is written by the server as its role, so
+/// each must be named in `grant_sql`, or the installed server is refused
+/// where the tests, run as the owner, pass. Only the schema's own records
+/// are read alone.
+#[test]
+fn every_table_is_granted_to_the_servers_role() {
+    let read_only = ["schema_version", "schema_readers"];
+    let grants = schema::grant_sql("app");
+    let mut missing = Vec::new();
+    for m in schema::MIGRATIONS {
+        for part in m.split("CREATE TABLE IF NOT EXISTS agent_runtime.").skip(1) {
+            let table: String = part
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if !read_only.contains(&table.as_str())
+                && !grants.contains(&format!("agent_runtime.{table}"))
+            {
+                missing.push(table);
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "not granted to the server's role: {missing:?}"
     );
 }
