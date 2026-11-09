@@ -14,7 +14,9 @@ use agent_post_client::Client;
 /// A directory and a database of the test's own, removed when the test
 /// passes. The database is a SQLite file in the directory, or, with
 /// `AGENT_POST_TEST_POSTGRES` set to a Postgres superuser's URL, a fresh
-/// Postgres database (RFC 0006): the same tests run on both.
+/// Postgres database (RFC 0006): the same tests run on both. With
+/// `AGENT_POST_TEST_LIBRARY` set too, the Postgres database is used as an
+/// application's would be, agent-post's tables in their own schema.
 pub struct Scratch {
     pub dir: PathBuf,
     database: String,
@@ -35,9 +37,24 @@ impl Scratch {
                 let db = format!("ap_{}", tag.replace('-', "_"));
                 admin_sql(&admin, &format!("CREATE DATABASE {db}")).await;
                 let (head, _) = admin.rsplit_once('/').expect("a URL ending in /database");
+                let mut database = format!("{head}/{db}");
+                // As a library (RFC 0021 step 1): the tables installed by
+                // the application's migration, in agent-post's schema, and
+                // the store opened there.
+                if std::env::var("AGENT_POST_TEST_LIBRARY").is_ok() {
+                    let (mut client, connection) =
+                        tokio_postgres::connect(&database, tokio_postgres::NoTls)
+                            .await
+                            .unwrap();
+                    tokio::spawn(connection);
+                    let tx = client.transaction().await.unwrap();
+                    agent_post::store::migrate_in(&tx).await.unwrap();
+                    tx.commit().await.unwrap();
+                    database = agent_post::store::in_schema(&database);
+                }
                 Scratch {
                     dir,
-                    database: format!("{head}/{db}"),
+                    database,
                     postgres: Some((admin, db)),
                 }
             }

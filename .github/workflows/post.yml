@@ -50,6 +50,13 @@ jobs:
         env:
           AGENT_POST_TEST_POSTGRES: postgres://postgres:postgres@127.0.0.1:5432/postgres
         run: cargo test -p agent-post -p agent-post-client
+      # And as a library in an application's database (RFC 0021): its
+      # tables in their own schema, installed by migrate_in.
+      - name: cargo test, as a library
+        env:
+          AGENT_POST_TEST_POSTGRES: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          AGENT_POST_TEST_LIBRARY: "1"
+        run: cargo test -p agent-post
 
   # The console (RFC 0007): lint, type check, tests and build. The Rust job
   # does not need it built: without a build the server says how to make one.
