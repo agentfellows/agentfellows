@@ -128,7 +128,7 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
     let settings: Settings =
         serde_json::from_value(row.get(0)).map_err(|e| Error::Invalid(e.to_string()))?;
     let given = settings.tools.unwrap_or_default();
-    Ok(crate::agents::tools(c, &run.project_id)
+    let mut tools: Vec<Tool> = crate::agents::tools(c, &run.project_id)
         .await?
         .into_iter()
         .filter(|t| given.contains(&t.name))
@@ -138,7 +138,11 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
             t.needs_approval = t.needs_approval || settings.ask_first.contains(&t.name);
             t
         })
-        .collect())
+        .collect();
+    // A brief's run is given the brief's tools whatever its settings
+    // (RFC 0025): they act only on that brief.
+    tools.extend(crate::briefs::tools_for(c, run).await?);
+    Ok(tools)
 }
 
 /// The project's guardrail policy; no rules when it has set none.

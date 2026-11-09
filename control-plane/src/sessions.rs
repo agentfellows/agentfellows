@@ -369,6 +369,21 @@ pub async fn start_with(
         },
         None => None,
     };
+    // A brief's run is given the brief in place of a conversation
+    // (RFC 0025); like memory, it never stops a run.
+    let room = match room {
+        Some(r) => Some(r),
+        None => {
+            let conn = pool.get().await?;
+            match crate::briefs::context(&**conn, run).await {
+                Ok(b) => b,
+                Err(e) => {
+                    eprintln!("fella-server: the brief of run {}: {e}", run.id);
+                    None
+                }
+            }
+        }
+    };
     let exchanges = {
         let conn = pool.get().await?;
         match conversation::of(&**conn, run).await {

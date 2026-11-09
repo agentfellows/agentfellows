@@ -238,7 +238,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 162);
+    assert_eq!(operations, 169);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -10555,6 +10555,366 @@ async fn a_projects_settings_move_as_one_document_without_its_keys() {
         !imported.to_string().contains("desk/work"),
         "never what it holds"
     );
+}
+
+/// Briefs (RFC 0025): a person opens a brief; its lead hands out two
+/// pieces, each member hands in its result, which wakes the lead, who
+/// proposes; the person returns it with a comment, the lead proposes
+/// again, and the person approves it. Each run is given the brief and the
+/// tools of its part; nobody does another's piece.
+#[tokio::test]
+async fn a_lead_and_two_members_carry_a_brief_to_a_proposal() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let ben = agent_on(&addr, &key, &fake, 5.0).await;
+    let profile: Value = http()
+        .get(format!("{addr}/v1/profiles"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let profile_id = profile["profiles"][0]["id"].clone();
+    // Every run waits, so the test calls the tools as it.
+    let hang = |id: String| {
+        let (addr, key, profile_id) = (addr.clone(), key.clone(), profile_id.clone());
+        async move {
+            let set = http()
+                .put(format!("{addr}/v1/agents/{id}/settings"))
+                .bearer_auth(&key)
+                .json(
+                    &json!({ "instructions": "Wait: hang.", "profile_id": profile_id,
+                                "model": "qwen2.5:7b", "daily_budget_usd": 5.0 }),
+                )
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(set.status(), StatusCode::OK);
+            id
+        }
+    };
+    let new_agent = |name: &'static str| {
+        let (addr, key) = (addr.clone(), key.clone());
+        async move {
+            let a: Value = http()
+                .post(format!("{addr}/v1/members"))
+                .bearer_auth(&key)
+                .json(&json!({ "kind": "agent", "name": name }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            a["id"].as_str().unwrap().to_string()
+        }
+    };
+    let ben = hang(ben).await;
+    let ada = hang(new_agent("Ada").await).await;
+    let cy = hang(new_agent("Cy").await).await;
+    let session = signed_in_person(&addr, &key, "Rosa").await;
+
+    let request = json!({ "title": "Launch", "request": "Plan the launch: audience and channels.",
+                          "lead_id": ben, "members": [ada, cy] });
+    let refused = http()
+        .post(format!("{addr}/v1/briefs"))
+        .bearer_auth(&key)
+        .json(&request)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        refused.status(),
+        StatusCode::FORBIDDEN,
+        "a person's, never a key's"
+    );
+    let opened = http()
+        .post(format!("{addr}/v1/briefs"))
+        .bearer_auth(&session)
+        .json(&request)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(opened.status(), StatusCode::CREATED);
+    let brief: Value = opened.json().await.unwrap();
+    let id = brief["id"].as_str().unwrap().to_string();
+    assert_eq!(brief["state"], "planning", "{brief}");
+    assert_eq!(brief["lead"]["name"], "Ben");
+    assert_eq!(brief["budget_usd"], 2.0);
+    assert_eq!(brief["max_runs"], 12);
+
+    // A run of `agent` going now and not `seen`: its id, session, and the
+    // gateway's address and token.
+    let running = |agent: String, seen: Vec<String>| {
+        let (addr, key, fake) = (addr.clone(), key.clone(), fake.clone());
+        async move {
+            for _ in 0..500 {
+                let runs: Value = http()
+                    .get(format!("{addr}/v1/runs?agent_id={agent}"))
+                    .bearer_auth(&key)
+                    .send()
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+                if let Some(r) = runs["runs"].as_array().unwrap().iter().find(|r| {
+                    r["status"] != "ended"
+                        && r["session_id"].is_string()
+                        && !seen.contains(&r["id"].as_str().unwrap().to_string())
+                }) {
+                    let session = r["session_id"].as_str().unwrap().to_string();
+                    let service = fake.manifest(&session)["tools"]["services"][0].clone();
+                    return (
+                        r["id"].as_str().unwrap().to_string(),
+                        session,
+                        service["url"].as_str().unwrap().to_string(),
+                        service["token"].as_str().unwrap().to_string(),
+                    );
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            panic!("no run of {agent} started");
+        }
+    };
+    let call = |run: (String, String, String, String), tool: &'static str, args: Value| async move {
+        let (_, session, url, token) = run;
+        let (_, answer) = mcp(
+            &url,
+            &token,
+            &session,
+            "tools/call",
+            json!({ "name": tool, "arguments": args }),
+        )
+        .await;
+        answer["result"].clone()
+    };
+    let names = |run: (String, String, String, String)| async move {
+        let (_, session, url, token) = run;
+        let (_, listed) = mcp(&url, &token, &session, "tools/list", json!({})).await;
+        let mut names: Vec<String> = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    let stop = |run_id: String| {
+        let (addr, key) = (addr.clone(), key.clone());
+        async move {
+            let r = http()
+                .post(format!("{addr}/v1/runs/{run_id}/stop"))
+                .bearer_auth(&key)
+                .send()
+                .await
+                .unwrap();
+            assert!(r.status().is_success(), "{}", r.status());
+        }
+    };
+
+    // The lead plans.
+    let lead1 = running(ben.clone(), vec![]).await;
+    assert!(
+        fake.prompt(&lead1.1)
+            .contains("The brief \u{201c}Launch\u{201d}")
+    );
+    assert!(fake.prompt(&lead1.1).contains("You lead it"));
+    assert_eq!(
+        names(lead1.clone()).await,
+        [
+            "brief_assign",
+            "brief_plan",
+            "brief_propose",
+            "brief_result"
+        ]
+    );
+    let planned = call(
+        lead1.clone(),
+        "brief_plan",
+        json!({ "pieces": [
+        { "title": "Audience", "assignee": "ada", "done_when": "Who comes first" },
+        { "title": "Channels", "assignee": cy, "done_when": "Each costed" },
+    ] }),
+    )
+    .await;
+    assert_eq!(
+        planned["structuredContent"]["woken"],
+        json!([1, 2]),
+        "{planned}"
+    );
+    let early = call(lead1.clone(), "brief_propose", json!({ "text": "Done." })).await;
+    assert_eq!(early["isError"], true, "{early}");
+    assert!(
+        early["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("still being worked on")
+    );
+    stop(lead1.0.clone()).await;
+
+    // Each member does its own piece only.
+    let ada1 = running(ada.clone(), vec![]).await;
+    assert_eq!(names(ada1.clone()).await, ["brief_result"]);
+    assert!(
+        fake.prompt(&ada1.1).contains("piece 1"),
+        "{}",
+        fake.prompt(&ada1.1)
+    );
+    let not_hers = call(
+        ada1.clone(),
+        "brief_result",
+        json!({ "piece": 2, "text": "Mine?" }),
+    )
+    .await;
+    assert_eq!(not_hers["isError"], true, "{not_hers}");
+    let audience = call(
+        ada1.clone(),
+        "brief_result",
+        json!({ "piece": 1, "text": "Solo founders first." }),
+    )
+    .await;
+    assert_ne!(audience["isError"], true, "{audience}");
+    stop(ada1.0.clone()).await;
+    let cy1 = running(cy.clone(), vec![]).await;
+    let channels = call(
+        cy1.clone(),
+        "brief_result",
+        json!({ "piece": 2, "text": "Reddit, 20 pounds." }),
+    )
+    .await;
+    assert_ne!(channels["isError"], true, "{channels}");
+    stop(cy1.0.clone()).await;
+
+    // The results wake the lead, whose run is given them; it proposes.
+    let lead2 = running(ben.clone(), vec![lead1.0.clone()]).await;
+    let prompt = fake.prompt(&lead2.1);
+    assert!(prompt.contains("Result: Solo founders first."), "{prompt}");
+    assert!(prompt.contains("Result: Reddit, 20 pounds."), "{prompt}");
+    let proposed = call(
+        lead2.clone(),
+        "brief_propose",
+        json!({ "text": "Solo founders, on Reddit." }),
+    )
+    .await;
+    assert_ne!(proposed["isError"], true, "{proposed}");
+    stop(lead2.0.clone()).await;
+
+    let get = || {
+        let r = http()
+            .get(format!("{addr}/v1/briefs/{id}"))
+            .bearer_auth(&session)
+            .send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let b = get().await;
+    assert_eq!(b["state"], "proposed", "{b}");
+    assert_eq!(b["proposal"], "Solo founders, on Reddit.");
+    assert_eq!(b["pieces"][0]["state"], "done");
+    assert_eq!(b["pieces"][1]["result"], "Reddit, 20 pounds.");
+
+    let decide = |body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/briefs/{id}/decide"))
+            .bearer_auth(&session)
+            .json(&body)
+            .send();
+        async move { r.await.unwrap() }
+    };
+    assert_eq!(
+        decide(json!({ "decision": "return" })).await.status(),
+        StatusCode::BAD_REQUEST,
+        "a return needs a comment"
+    );
+    assert_eq!(
+        decide(json!({ "decision": "return", "comment": "Add a budget." }))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    // The lead is woken with the comment, and proposes again.
+    let lead3 = running(ben.clone(), vec![lead1.0.clone(), lead2.0.clone()]).await;
+    assert!(
+        fake.prompt(&lead3.1)
+            .contains("returned the proposal: Add a budget.")
+    );
+    let again = call(
+        lead3.clone(),
+        "brief_propose",
+        json!({ "text": "Solo founders, on Reddit, 20 pounds." }),
+    )
+    .await;
+    assert_ne!(again["isError"], true, "{again}");
+    stop(lead3.0.clone()).await;
+    assert_eq!(
+        decide(json!({ "decision": "approve" })).await.status(),
+        StatusCode::OK
+    );
+    let b = get().await;
+    assert_eq!(b["state"], "done", "{b}");
+
+    let entries: Value = http()
+        .get(format!("{addr}/v1/briefs/{id}/entries"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let kinds: Vec<&str> = entries["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "request", "plan", "result", "result", "proposal", "returned", "proposal", "approved"
+        ],
+        "{entries}"
+    );
+    let said = http()
+        .post(format!("{addr}/v1/briefs/{id}/entries"))
+        .bearer_auth(&session)
+        .json(&json!({ "text": "Thanks." }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        said.status(),
+        StatusCode::BAD_REQUEST,
+        "a brief that is done takes nothing more"
+    );
+
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let actions: Vec<&str> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    for a in [
+        "brief.opened",
+        "brief.planned",
+        "brief.result",
+        "brief.proposed",
+        "brief.decided",
+    ] {
+        assert!(actions.contains(&a), "{a} in {actions:?}");
+    }
 }
 
 /// Rooms (RFC 0021): a person waits on what they said, so a room is

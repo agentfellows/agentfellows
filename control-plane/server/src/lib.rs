@@ -362,6 +362,14 @@ pub fn router(api: Api) -> Router {
         .route("/v1/rooms", get(list_rooms).post(open_room))
         .route("/v1/rooms/{id}", get(get_room))
         .route("/v1/rooms/{id}/posts", get(room_posts).post(say_in_room))
+        .route("/v1/briefs", get(list_briefs).post(open_brief))
+        .route("/v1/briefs/{id}", get(get_brief))
+        .route(
+            "/v1/briefs/{id}/entries",
+            get(brief_entries).post(say_on_brief),
+        )
+        .route("/v1/briefs/{id}/decide", post(decide_brief))
+        .route("/v1/briefs/{id}/stop", post(stop_brief))
         .route("/v1/notices/{id}/seen", post(notice_seen))
         .route("/v1/policy", get(get_policy).put(set_policy))
         .route("/v1/settings", get(get_settings).put(check_settings))
@@ -4488,6 +4496,116 @@ async fn say_in_room(
     )
     .await?;
     Ok((StatusCode::CREATED, Json(post)).into_response())
+}
+
+// Briefs (RFC 0025): a request a team of agents carries to a proposal.
+
+async fn open_brief(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<runtime::briefs::NewBrief>,
+) -> Answer {
+    let person = caller.person("open a brief")?;
+    let brief = runtime::briefs::open(&api.pool, &person.actor(), &person.project_id, &req).await?;
+    Ok((StatusCode::CREATED, Json(brief)).into_response())
+}
+
+async fn list_briefs(State(api): State<Api>, caller: Caller) -> Answer {
+    let person = caller.person("list briefs")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let briefs = runtime::briefs::list(&**conn, &person.project_id).await?;
+    Ok(Json(json!({ "briefs": briefs })).into_response())
+}
+
+async fn get_brief(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    let person = caller.person("read a brief")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let brief = runtime::briefs::get(&**conn, &person.project_id, &id).await?;
+    Ok(Json(brief).into_response())
+}
+
+#[derive(Deserialize)]
+struct EntriesQuery {
+    after: Option<i64>,
+}
+
+async fn brief_entries(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Query(q): Query<EntriesQuery>,
+) -> Answer {
+    let person = caller.person("read a brief")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let entries = runtime::briefs::entries(&**conn, &person.project_id, &id, q.after).await?;
+    Ok(Json(json!({ "entries": entries })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SayOnBrief {
+    text: String,
+}
+
+async fn say_on_brief(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<SayOnBrief>,
+) -> Answer {
+    let person = caller.person("say something on a brief")?;
+    let entry = runtime::briefs::say(
+        &api.pool,
+        &person.actor(),
+        &person.project_id,
+        &id,
+        &req.text,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(entry)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecideBrief {
+    /// `approve` or `return`.
+    decision: String,
+    #[serde(default)]
+    comment: String,
+}
+
+async fn decide_brief(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<DecideBrief>,
+) -> Answer {
+    let person = caller.person("decide a brief's proposal")?;
+    let approve = match req.decision.as_str() {
+        "approve" => true,
+        "return" => false,
+        other => {
+            return Err(
+                Error::Invalid(format!("a decision is approve or return, not {other}")).into(),
+            );
+        }
+    };
+    let brief = runtime::briefs::decide(
+        &api.pool,
+        &person.actor(),
+        &person.project_id,
+        &id,
+        approve,
+        &req.comment,
+    )
+    .await?;
+    Ok(Json(brief).into_response())
+}
+
+async fn stop_brief(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    let person = caller.person("stop a brief")?;
+    let brief = runtime::briefs::stop(&api.pool, &person.actor(), &person.project_id, &id).await?;
+    Ok(Json(brief).into_response())
 }
 
 /// A person's own notices, with how many are unseen.
