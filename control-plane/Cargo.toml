@@ -8,6 +8,9 @@ repository.workspace = true
 publish = false # until v0.1.0
 
 [dependencies]
+# Rooms where people and agents talk (RFC 0021): agent-post as a library,
+# its tables in agent_post.
+agent-post = { path = "../post/server", default-features = false }
 # Times read from and written to Postgres as chrono's types, JSON as
 # serde_json's.
 tokio-postgres = { version = "0.7", features = ["with-chrono-0_4", "with-serde_json-1"] }

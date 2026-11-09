@@ -209,7 +209,15 @@ fn run_label(key: &str, i: usize) -> String {
 
 /// One task for a shift: the wake's, or every wake's, numbered.
 fn task_of(reasons: &[Reason]) -> String {
-    match reasons {
+    // Wakes asking the same thing, such as a room's messages that came
+    // together, are one thing to do (RFC 0021).
+    let mut distinct: Vec<&Reason> = Vec::new();
+    for r in reasons {
+        if !distinct.iter().any(|d| d.task == r.task) {
+            distinct.push(r);
+        }
+    }
+    match distinct.as_slice() {
         [one] => one.task.clone(),
         many => {
             let mut task = format!("You were woken for {} things:", many.len());
@@ -290,6 +298,8 @@ pub struct Starter {
     pool: Pool,
     /// What the shift hook is called with.
     http: reqwest::Client,
+    /// Rooms (RFC 0021), where a room run's answer is said.
+    post: Option<agent_post::store::Store>,
 }
 
 impl Executor for Starter {
@@ -366,6 +376,15 @@ impl Starter {
             labels.retain(|l| *l != shift_label(&shift.key));
             labels.push(own.clone());
             let run = self.run_one(&project_id, shift, p, &labels, &own).await?;
+            // A room run's answer is said in the room, as the agent.
+            if let Some(post) = &self.post
+                && let Err(e) = crate::rooms::answered(post, &run).await
+            {
+                eprintln!(
+                    "fella-server: saying run {}'s answer in its room: {e}",
+                    run.id
+                );
+            }
             let outcome = run.outcome.clone().unwrap_or_default();
             all_done &= outcome == "done";
             ran.push(json!({ "run_id": run.id, "outcome": outcome, "reason": run.reason }));
@@ -479,6 +498,16 @@ pub async fn start(
     pool: Pool,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<Runtime, Error> {
+    start_with(database_url, pool, None, shutdown).await
+}
+
+/// [`start`], with the rooms where a room run's answer is said (RFC 0021).
+pub async fn start_with(
+    database_url: &str,
+    pool: Pool,
+    post: Option<agent_post::store::Store>,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<Runtime, Error> {
     let mut config = agent_shift::Config::new(database_url);
     config.merge_window = MERGE.window;
     config.merge_limit = MERGE.limit;
@@ -490,6 +519,7 @@ pub async fn start(
         Starter {
             pool,
             http: reqwest::Client::new(),
+            post,
         },
     )
     .await
