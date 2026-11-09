@@ -107,6 +107,9 @@ async fn migrate() -> Result<(), String> {
     agent_lore::migrate_in(&tx)
         .await
         .map_err(|e| e.to_string())?;
+    agent_post::store::migrate_in(&tx)
+        .await
+        .map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| format!("database: {e}"))?;
     if let Some(role) = var("FELLA_APP_ROLE") {
         let grants = [
@@ -115,6 +118,7 @@ async fn migrate() -> Result<(), String> {
             agent_herald::grant_sql(&role),
             agent_shift::grant_sql(&role),
             agent_lore::grant_sql(&role),
+            agent_post::store::grant_sql(&role),
         ]
         .join("\n");
         client

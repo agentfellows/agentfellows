@@ -29,6 +29,9 @@ agent-herald = { path = "../../herald" }
 agent-shift = { path = "../../shift/agent-shift" }
 # Agents' memory: its schema is installed by migrate.
 agent-lore = { path = "../../lore", default-features = false, features = ["postgres"] }
+# Agents talking to each other (RFC 0021): agent-post as a library, its
+# schema installed by migrate.
+agent-post = { path = "../../post/server" }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 tokio-postgres = "0.7"
