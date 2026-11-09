@@ -27,9 +27,15 @@ use crate::agents;
 use crate::audit::{self, Actor, Entry};
 use crate::runs::Run;
 use crate::wakes::{self, NewWake};
+use agent_shift::Shift;
 
 /// The label a room's runs carry, `room:<id>`.
 pub const LABEL: &str = "room:";
+
+/// The source of a wake from what a person said in a room. A shift of
+/// these wakes alone has a person waiting on it, so working hours do not
+/// hold it ([`crate::wake_settings::hold`]).
+pub const SOURCE: &str = "room";
 
 /// The most agents in one room.
 pub const MAX_AGENTS: usize = 8;
@@ -53,6 +59,16 @@ pub struct Room {
     /// Posts the person has not read.
     pub unread: i64,
     pub created_at: String,
+    /// The agents answering in it now, each with its run, which can be
+    /// followed as it goes.
+    pub answering: Vec<Answering>,
+}
+
+/// An agent answering in a room now.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Answering {
+    pub agent_id: String,
+    pub run_id: String,
 }
 
 /// A member of a room: a person or an agent, by its id here.
@@ -73,7 +89,13 @@ pub struct Post {
     pub name: String,
     pub text: String,
     pub at: String,
+    /// Said by the server for the agent, not by it: why it is not
+    /// answering, or that its answer failed.
+    pub note: bool,
 }
+
+/// The kind of a post the server says for an agent ([`Post::note`]).
+const NOTE: &str = "note";
 
 fn person_address(id: &str) -> String {
     format!("person:{id}")
@@ -213,6 +235,7 @@ pub async fn list(
             posts: info.posts,
             unread: info.unread.unwrap_or(0),
             created_at: info.created_at.clone(),
+            answering: answering(&**conn, project_id, id).await?,
         });
     }
     rooms.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -330,7 +353,7 @@ pub async fn say(
             &tx,
             actor,
             project_id,
-            "room",
+            SOURCE,
             &NewWake {
                 agent_id: agent.id.clone(),
                 task: answer_task(&room.title),
@@ -400,6 +423,10 @@ pub async fn context(store: &Store, pool: &Pool, run: &Run) -> Result<Option<Str
     let mut lines: Vec<String> = Vec::new();
     let mut used = 0;
     for (i, m) in all.iter().enumerate().rev().take(CONTEXT_POSTS) {
+        // The server's notes are for the people in the room.
+        if m.kind == NOTE {
+            continue;
+        }
         let post = post_of(&**conn, ns, m).await?;
         let who = if post.member_id == run.agent_id {
             "You".to_string()
@@ -445,8 +472,28 @@ pub async fn answered(store: &Store, run: &Run) -> Result<Option<Message>, Error
         return Ok(None);
     };
     let text = run.answer.trim();
-    if run.outcome.as_deref() != Some("done") || text.is_empty() {
-        return Ok(None);
+    match run.outcome.as_deref() {
+        Some("done") if !text.is_empty() => {}
+        Some("done") | None => return Ok(None),
+        // A run that ended otherwise says so, so the room is not left
+        // waiting on an answer that will not come.
+        Some(outcome) => {
+            let why = if run.reason.trim().is_empty() {
+                outcome.to_string()
+            } else {
+                run.reason.trim().chars().take(300).collect()
+            };
+            let message = note(
+                store,
+                &run.project_id,
+                id,
+                &run.agent_id,
+                format!("run:{}", run.id),
+                format!("My answer did not finish: {why}."),
+            )
+            .await?;
+            return Ok(Some(message));
+        }
     }
     let (message, _) = store
         .post(
@@ -527,7 +574,98 @@ async fn post_of<C: GenericClient>(c: &C, project_id: &str, m: &Message) -> Resu
         name,
         text: m.body.clone(),
         at: m.accepted_at.clone(),
+        note: m.kind == NOTE,
     })
+}
+
+/// The runs of a room not yet ended, oldest first.
+async fn answering<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    id: &str,
+) -> Result<Vec<Answering>, Error> {
+    Ok(c.query(
+        "SELECT member_id::text, id::text FROM agent_runtime.runs
+             WHERE project_id = $1::text::uuid AND status <> 'ended' AND $2 = ANY(labels)
+             ORDER BY created_at",
+        &[&project_id, &label(id)],
+    )
+    .await?
+    .iter()
+    .map(|r| Answering {
+        agent_id: r.get(0),
+        run_id: r.get(1),
+    })
+    .collect())
+}
+
+/// Says `text` in room `id` for an agent, as a note, once for `dedup_key`.
+async fn note(
+    store: &Store,
+    project_id: &str,
+    id: &str,
+    agent_id: &str,
+    dedup_key: String,
+    text: String,
+) -> Result<Message, Error> {
+    let (message, _) = store
+        .post(
+            project_id,
+            &room_name(id),
+            NewPost {
+                dedup_key,
+                sender: agent_address(agent_id),
+                body: text,
+                kind: Some(NOTE.into()),
+                thread: None,
+                in_reply_to: None,
+                labels: None,
+                mentions: None,
+            },
+        )
+        .await
+        .map_err(post_error)?;
+    Ok(message)
+}
+
+/// When a shift woken in rooms may not run now: each room told why, as the
+/// agent, once for the latest message it was woken for there, however
+/// often the shift is put off.
+pub async fn held(store: &Store, pool: &Pool, shift: &Shift, reason: &str) -> Result<(), Error> {
+    // The latest wake from each room, by the room's label.
+    let mut latest: Vec<(String, String)> = Vec::new();
+    for w in shift.wakes.iter().filter(|w| w.source == SOURCE) {
+        let Some(key) = &w.key else { continue };
+        let labels = w.reason.get("labels").and_then(|l| l.as_array());
+        let room = labels
+            .into_iter()
+            .flatten()
+            .filter_map(|l| l.as_str()?.strip_prefix(LABEL))
+            .next();
+        if let Some(room) = room {
+            latest.retain(|(r, _)| r != room);
+            latest.push((room.to_string(), key.clone()));
+        }
+    }
+    if latest.is_empty() {
+        return Ok(());
+    }
+    let project_id = {
+        let conn = pool.get().await?;
+        wakes::project_of(&**conn, &shift.agent).await?
+    };
+    for (room, key) in latest {
+        note(
+            store,
+            &project_id,
+            &room,
+            &shift.agent,
+            format!("held:{key}"),
+            format!("Not answering yet: {reason}."),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// A new id, as the server's records get theirs.

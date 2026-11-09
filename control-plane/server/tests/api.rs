@@ -10557,6 +10557,104 @@ async fn a_projects_settings_move_as_one_document_without_its_keys() {
     );
 }
 
+/// Rooms (RFC 0021): a person waits on what they said, so a room is
+/// answered outside the hours for woken work; with woken work off, the
+/// room is told at once why the agent is not answering.
+#[tokio::test]
+async fn a_room_is_answered_outside_working_hours_and_told_when_not() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let ben = agent_on(&addr, &key, &fake, 5.0).await;
+    let session = signed_in_person(&addr, &key, "Rosa").await;
+    let settings = |body: Value| {
+        let r = http()
+            .put(format!("{addr}/v1/wake-settings"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send();
+        async move { assert_eq!(r.await.unwrap().status(), StatusCode::OK) }
+    };
+    // Hours that open in two hours' time, so not now.
+    let hour = |h: i64| {
+        (chrono::Utc::now() + chrono::Duration::hours(h))
+            .format("%H:00")
+            .to_string()
+    };
+    settings(json!({ "from": hour(2), "to": hour(3) })).await;
+
+    let room: Value = http()
+        .post(format!("{addr}/v1/rooms"))
+        .bearer_auth(&session)
+        .json(&json!({ "title": "Launch", "agents": [ben] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = room["id"].as_str().unwrap().to_string();
+    assert_eq!(room["answering"], json!([]), "{room}");
+    let say = |text: &str| {
+        let r = http()
+            .post(format!("{addr}/v1/rooms/{id}/posts"))
+            .bearer_auth(&session)
+            .json(&json!({ "text": text }))
+            .send();
+        async move { assert_eq!(r.await.unwrap().status(), StatusCode::CREATED) }
+    };
+    let posts = || {
+        let r = http()
+            .get(format!("{addr}/v1/rooms/{id}/posts"))
+            .bearer_auth(&session)
+            .send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap()["posts"].clone() }
+    };
+    let wait_for = |n: usize| async move {
+        for _ in 0..600 {
+            if posts().await.as_array().unwrap().len() >= n {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        posts().await
+    };
+
+    // Outside the hours, Ben answers all the same.
+    say("Any doubts about Friday?").await;
+    let all = wait_for(2).await;
+    let list = all.as_array().unwrap();
+    assert_eq!(list.len(), 2, "{all}");
+    assert_eq!(list[1]["kind"], "agent", "{all}");
+    assert_eq!(list[1]["note"], false, "{all}");
+
+    // Woken work off: the room hears why, once, as a note for Ben.
+    settings(json!({ "on": false })).await;
+    say("And the price?").await;
+    let all = wait_for(4).await;
+    let list = all.as_array().unwrap();
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(posts().await.as_array().unwrap().len(), 4, "one note");
+    let note = &list[3];
+    assert_eq!(note["note"], true, "{all}");
+    assert_eq!(note["name"], "Ben", "{all}");
+    assert!(
+        note["text"].as_str().unwrap().contains("woken work is off"),
+        "{note}"
+    );
+
+    // Nothing answering now.
+    let rooms: Value = http()
+        .get(format!("{addr}/v1/rooms"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rooms["rooms"][0]["answering"], json!([]), "{rooms}");
+}
+
 /// Rooms (RFC 0021 step 2): a person and two agents talk in one room. Three
 /// messages said together wake each agent once, whose answer is said in
 /// the room; its run is given the room, what it had not read marked new.

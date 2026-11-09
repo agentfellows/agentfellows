@@ -12588,7 +12588,8 @@
           "members",
           "posts",
           "unread",
-          "created_at"
+          "created_at",
+          "answering"
         ],
         "properties": {
           "id": {
@@ -12611,6 +12612,28 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "answering": {
+            "type": "array",
+            "description": "The agents answering in it now, each with its run, which can be followed as it goes.",
+            "items": {
+              "$ref": "#/components/schemas/RoomAnswering"
+            }
+          }
+        }
+      },
+      "RoomAnswering": {
+        "type": "object",
+        "required": [
+          "agent_id",
+          "run_id"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
           }
         }
       },
@@ -12622,7 +12645,8 @@
           "member_id",
           "name",
           "text",
-          "at"
+          "at",
+          "note"
         ],
         "properties": {
           "id": {
@@ -12647,6 +12671,10 @@
           },
           "at": {
             "type": "string"
+          },
+          "note": {
+            "type": "boolean",
+            "description": "Said by the server for the agent, not by it: why it is not answering, or that its answer failed."
           }
         }
       }

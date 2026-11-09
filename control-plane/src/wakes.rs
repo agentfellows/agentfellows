@@ -160,7 +160,7 @@ pub async fn wake(
 }
 
 /// The project an agent belongs to.
-async fn project_of<C: GenericClient>(c: &C, agent_id: &str) -> Result<String, Error> {
+pub(crate) async fn project_of<C: GenericClient>(c: &C, agent_id: &str) -> Result<String, Error> {
     c.query_opt(
         "SELECT project_id::text FROM agent_runtime.members WHERE id::text = $1 AND kind = 'agent'",
         &[&agent_id],
@@ -234,11 +234,28 @@ fn task_of(reasons: &[Reason]) -> String {
 #[derive(Clone)]
 pub struct Gatekeeper {
     pool: Pool,
+    /// Rooms (RFC 0021), told when an agent woken in one cannot answer.
+    post: Option<agent_post::store::Store>,
 }
 
 impl Gate for Gatekeeper {
     async fn decide(&self, shift: &Shift) -> Result<Decision, String> {
-        self.check(shift).await.map_err(|e| e.to_string())
+        let decision = self.check(shift).await.map_err(|e| e.to_string())?;
+        // Whoever said something in a room hears at once why an agent there
+        // is not answering, rather than seeing nothing.
+        let reason = match &decision {
+            Decision::Refuse { reason } | Decision::RetryAt { reason, .. } => Some(reason),
+            _ => None,
+        };
+        if let (Some(post), Some(reason)) = (&self.post, reason)
+            && let Err(e) = crate::rooms::held(post, &self.pool, shift, reason).await
+        {
+            eprintln!(
+                "fella-server: telling shift {}'s rooms it waits: {e}",
+                shift.key
+            );
+        }
+        Ok(decision)
     }
 }
 
@@ -247,9 +264,12 @@ impl Gatekeeper {
         let conn = self.pool.get().await?;
         let project_id = project_of(&**conn, &shift.agent).await?;
         let now = SystemTime::now();
+        // A person waits on a shift that only answers them in rooms.
+        let present =
+            !shift.wakes.is_empty() && shift.wakes.iter().all(|w| w.source == crate::rooms::SOURCE);
         // The project's settings for woken work first (RFC 0006): off is
         // no, outside its hours or past a cap is not yet.
-        match wake_settings::hold(&**conn, &project_id, now).await? {
+        match wake_settings::hold(&**conn, &project_id, now, present).await? {
             Some(Held::Off) => {
                 return Ok(Decision::Refuse {
                     reason: "woken work is off".into(),
@@ -515,7 +535,10 @@ pub async fn start_with(
     config.pool_size = 4;
     let runtime = agent_shift::Runtime::new(
         config,
-        Gatekeeper { pool: pool.clone() },
+        Gatekeeper {
+            pool: pool.clone(),
+            post: post.clone(),
+        },
         Starter {
             pool,
             http: reqwest::Client::new(),
