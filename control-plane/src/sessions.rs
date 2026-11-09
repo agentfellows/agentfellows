@@ -263,6 +263,17 @@ pub async fn start(
     tools_url: &str,
     run: &Run,
 ) -> Result<Run, Error> {
+    start_with(pool, keys, tools_url, run, None).await
+}
+
+/// [`start`], with the rooms a room run is given (RFC 0021).
+pub async fn start_with(
+    pool: &Pool,
+    keys: &KeyLookup,
+    tools_url: &str,
+    run: &Run,
+    post: Option<&agent_post::store::Store>,
+) -> Result<Run, Error> {
     let agent = {
         let conn = pool.get().await?;
         agents::get(&**conn, &run.project_id, &run.agent_id).await?
@@ -346,6 +357,18 @@ pub async fn start(
     // The conversation it continues, given as one (RFC 0014); like memory,
     // it never stops a run.
     let summary_run = conversation::is_summary(run);
+    // A room run is given the room in place of a conversation (RFC 0021);
+    // like memory, it never stops a run.
+    let room = match post {
+        Some(store) => match crate::rooms::context(store, pool, run).await {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("fella-server: the room of run {}: {e}", run.id);
+                None
+            }
+        },
+        None => None,
+    };
     let exchanges = {
         let conn = pool.get().await?;
         match conversation::of(&**conn, run).await {
@@ -398,7 +421,7 @@ pub async fn start(
             &agent.settings,
             &notes,
             &memory,
-            &conversation::text(&exchanges),
+            &room.unwrap_or_else(|| conversation::text(&exchanges)),
             &task,
             tools.is_some(),
         )

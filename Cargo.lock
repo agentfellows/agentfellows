@@ -155,6 +155,7 @@ dependencies = [
  "agent-guard",
  "agent-herald",
  "agent-lore",
+ "agent-post",
  "agent-shift",
  "agent-workspace",
  "chrono",

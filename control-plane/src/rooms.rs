@@ -1,0 +1,540 @@
+//! Rooms (RFC 0021 step 2): a person opens a room with agents of the
+//! project and talks in it. A room is agent-post's (RFC 0008), its
+//! timeline and read marks kept in the schema `agent_post`, one namespace
+//! per project; people and agents are its members by address, `person:<id>`
+//! and `agent:<id>`.
+//!
+//! What a person says is kept in the room, and every agent in it is woken
+//! through agent-shift with the label `room:<id>`. agent-shift merges an
+//! agent's wakes that come together, and runs one shift of an agent at a
+//! time, so an agent woken while it answers runs once more after, for
+//! everything it missed: one answer for three messages. Its run is given
+//! the room so far, what it had not read marked new ([`context`]), and its
+//! answer is posted in the room as it ([`answered`]).
+//!
+//! The audit chain records each room opened and each message said, with
+//! its size, never its text, which is the room's.
+
+use agent_post::model::{Message, NewPost};
+use agent_post::store::{PostQuery, Store};
+use deadpool_postgres::Pool;
+use serde::Serialize;
+use serde_json::json;
+use tokio_postgres::GenericClient;
+
+use crate::Error;
+use crate::agents;
+use crate::audit::{self, Actor, Entry};
+use crate::runs::Run;
+use crate::wakes::{self, NewWake};
+
+/// The label a room's runs carry, `room:<id>`.
+pub const LABEL: &str = "room:";
+
+/// The most agents in one room.
+pub const MAX_AGENTS: usize = 8;
+
+/// The most characters a person says in one message.
+pub const MAX_TEXT: usize = 10_000;
+
+/// How much of the room a run is given: the latest posts, newest kept
+/// first, within this many characters, each cut at [`ONE_CHARS`].
+const CONTEXT_CHARS: usize = 8_000;
+const ONE_CHARS: usize = 2_000;
+const CONTEXT_POSTS: usize = 30;
+
+/// A room, as a person sees it.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Room {
+    pub id: String,
+    pub title: String,
+    pub members: Vec<RoomMember>,
+    pub posts: i64,
+    /// Posts the person has not read.
+    pub unread: i64,
+    pub created_at: String,
+}
+
+/// A member of a room: a person or an agent, by its id here.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct RoomMember {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+}
+
+/// A message in a room.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Post {
+    pub id: String,
+    /// `person` or `agent`.
+    pub kind: String,
+    pub member_id: String,
+    pub name: String,
+    pub text: String,
+    pub at: String,
+}
+
+fn person_address(id: &str) -> String {
+    format!("person:{id}")
+}
+
+fn agent_address(id: &str) -> String {
+    format!("agent:{id}")
+}
+
+/// The room's name in agent-post, from its id here.
+fn room_name(id: &str) -> String {
+    format!("room:{id}")
+}
+
+/// A room's label on its runs.
+pub fn label(id: &str) -> String {
+    format!("{LABEL}{id}")
+}
+
+fn post_error(e: agent_post::Error) -> Error {
+    match e {
+        agent_post::Error::NotFound(m) | agent_post::Error::NotAMember(m) => Error::NotFound(m),
+        agent_post::Error::Forbidden(m) => Error::Forbidden(m),
+        other => Error::Invalid(other.to_string()),
+    }
+}
+
+/// Opens a room titled `title` for `person` with `agent_ids` of the
+/// project, recorded as `room.opened`.
+pub async fn open(
+    store: &Store,
+    pool: &Pool,
+    actor: &Actor,
+    project_id: &str,
+    person_id: &str,
+    title: &str,
+    agent_ids: &[String],
+) -> Result<Room, Error> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 120 {
+        return Err(Error::Invalid(
+            "a room's title is 1 to 120 characters".into(),
+        ));
+    }
+    let mut ids: Vec<String> = Vec::new();
+    for a in agent_ids {
+        if !ids.contains(a) {
+            ids.push(a.clone());
+        }
+    }
+    if ids.is_empty() || ids.len() > MAX_AGENTS {
+        return Err(Error::Invalid(format!(
+            "a room has 1 to {MAX_AGENTS} agents"
+        )));
+    }
+    {
+        let conn = pool.get().await?;
+        for a in &ids {
+            agents::get(&**conn, project_id, a).await?;
+        }
+    }
+    if !store
+        .namespace_exists(project_id)
+        .await
+        .map_err(post_error)?
+    {
+        store
+            .create_namespace(project_id)
+            .await
+            .map_err(post_error)?;
+    }
+    let id = new_id(pool).await?;
+    let name = room_name(&id);
+    store
+        .put_room(project_id, &name, Some(title.to_string()))
+        .await
+        .map_err(post_error)?;
+    let mut addresses = vec![person_address(person_id)];
+    addresses.extend(ids.iter().map(|a| agent_address(a)));
+    for address in &addresses {
+        store
+            .put_address(project_id, address)
+            .await
+            .map_err(post_error)?;
+        store
+            .add_room_member(project_id, &name, address)
+            .await
+            .map_err(post_error)?;
+    }
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "room.opened".into(),
+            target_kind: "room".into(),
+            target_id: id.clone(),
+            data: audit::data(&json!({ "title": title, "agents": ids })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    get(store, pool, project_id, person_id, &id).await
+}
+
+/// The rooms `person_id` is in, newest first.
+pub async fn list(
+    store: &Store,
+    pool: &Pool,
+    project_id: &str,
+    person_id: &str,
+) -> Result<Vec<Room>, Error> {
+    if !store
+        .namespace_exists(project_id)
+        .await
+        .map_err(post_error)?
+    {
+        return Ok(Vec::new());
+    }
+    let me = person_address(person_id);
+    let infos = store
+        .rooms(project_id, Some(&me), Some(&me))
+        .await
+        .map_err(post_error)?;
+    let conn = pool.get().await?;
+    let mut rooms = Vec::new();
+    for info in infos {
+        let Some(id) = info.name.strip_prefix("room:") else {
+            continue;
+        };
+        rooms.push(Room {
+            id: id.to_string(),
+            title: info.topic.clone(),
+            members: members(&**conn, project_id, &info.members).await?,
+            posts: info.posts,
+            unread: info.unread.unwrap_or(0),
+            created_at: info.created_at.clone(),
+        });
+    }
+    rooms.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(rooms)
+}
+
+/// One room `person_id` is in.
+pub async fn get(
+    store: &Store,
+    pool: &Pool,
+    project_id: &str,
+    person_id: &str,
+    id: &str,
+) -> Result<Room, Error> {
+    list(store, pool, project_id, person_id)
+        .await?
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| Error::NotFound(format!("room {id}")))
+}
+
+/// The room's messages after `after`, oldest first, at most `limit`; the
+/// person's read mark moves to the last.
+pub async fn posts(
+    store: &Store,
+    pool: &Pool,
+    project_id: &str,
+    person_id: &str,
+    id: &str,
+    after: Option<String>,
+    limit: i64,
+) -> Result<Vec<Post>, Error> {
+    let me = person_address(person_id);
+    let name = room_name(id);
+    let messages = store
+        .posts(
+            project_id,
+            &name,
+            Some(&me),
+            PostQuery {
+                after,
+                limit: limit.clamp(1, 500),
+                ..PostQuery::default()
+            },
+        )
+        .await
+        .map_err(post_error)?;
+    if let Some(last) = messages.last() {
+        store
+            .mark_read(project_id, &name, &me, &last.id)
+            .await
+            .map_err(post_error)?;
+    }
+    let conn = pool.get().await?;
+    let mut out = Vec::new();
+    for m in &messages {
+        out.push(post_of(&**conn, project_id, m).await?);
+    }
+    Ok(out)
+}
+
+/// What a person says in a room: kept there, then every agent in it woken
+/// to answer, recorded as `room.posted` with its size.
+pub async fn say(
+    store: &Store,
+    pool: &Pool,
+    actor: &Actor,
+    project_id: &str,
+    person_id: &str,
+    id: &str,
+    text: &str,
+) -> Result<Post, Error> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > MAX_TEXT {
+        return Err(Error::Invalid(format!(
+            "a message is 1 to {MAX_TEXT} characters"
+        )));
+    }
+    let room = get(store, pool, project_id, person_id, id).await?;
+    let (message, _) = store
+        .post(
+            project_id,
+            &room_name(id),
+            NewPost {
+                dedup_key: new_id(pool).await?,
+                sender: person_address(person_id),
+                body: text.to_string(),
+                kind: Some("said".into()),
+                thread: None,
+                in_reply_to: None,
+                labels: None,
+                mentions: None,
+            },
+        )
+        .await
+        .map_err(post_error)?;
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "room.posted".into(),
+            target_kind: "room".into(),
+            target_id: id.to_string(),
+            data: audit::data(&json!({ "post": message.id, "chars": text.chars().count() })),
+        },
+    )
+    .await?;
+    // Every agent in the room answers; agent-shift merges what comes
+    // together and runs an agent once more after a run that was going.
+    for agent in room.members.iter().filter(|m| m.kind == "agent") {
+        wakes::wake(
+            &tx,
+            actor,
+            project_id,
+            "room",
+            &NewWake {
+                agent_id: agent.id.clone(),
+                task: answer_task(&room.title),
+                labels: vec![label(id)],
+                key: Some(format!("{}:{}", message.id, agent.id)),
+                ..NewWake::default()
+            },
+            None,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    post_of(&**conn, project_id, &message).await
+}
+
+/// The task an agent is woken with in a room: the room itself is given
+/// to its run before the task ([`context`]).
+fn answer_task(title: &str) -> String {
+    format!(
+        "Answer in the room \u{201c}{title}\u{201d}: reply to what is new for you there, as one message to the room. Say only what moves the talk on; if nothing needs you, say so in a line."
+    )
+}
+
+/// The room a run answers in, from its labels.
+pub fn room_of(run: &Run) -> Option<&str> {
+    run.labels.iter().find_map(|l| l.strip_prefix(LABEL))
+}
+
+/// For a run woken in a room: the room so far, as the agent sees it, what
+/// it had not read marked new, then its read mark moved to the last post.
+/// `None` for any other run.
+pub async fn context(store: &Store, pool: &Pool, run: &Run) -> Result<Option<String>, Error> {
+    let Some(id) = room_of(run) else {
+        return Ok(None);
+    };
+    let me = agent_address(&run.agent_id);
+    let name = room_name(id);
+    let ns = &run.project_id;
+    let Some(info) = store
+        .rooms(ns, Some(&me), Some(&me))
+        .await
+        .map_err(post_error)?
+        .into_iter()
+        .find(|r| r.name == name)
+    else {
+        return Ok(None);
+    };
+    let unread = info.unread.unwrap_or(0) as usize;
+    let all = store
+        .posts(
+            ns,
+            &name,
+            Some(&me),
+            PostQuery {
+                limit: 500,
+                ..PostQuery::default()
+            },
+        )
+        .await
+        .map_err(post_error)?;
+    let Some(last) = all.last() else {
+        return Ok(None);
+    };
+    let first_new = all.len().saturating_sub(unread);
+    let conn = pool.get().await?;
+    // Newest first within the budget, then put back in order.
+    let mut lines: Vec<String> = Vec::new();
+    let mut used = 0;
+    for (i, m) in all.iter().enumerate().rev().take(CONTEXT_POSTS) {
+        let post = post_of(&**conn, ns, m).await?;
+        let who = if post.member_id == run.agent_id {
+            "You".to_string()
+        } else {
+            post.name.clone()
+        };
+        let text: String = post.text.chars().take(ONE_CHARS).collect();
+        let new = if i >= first_new && post.member_id != run.agent_id {
+            " (new)"
+        } else {
+            ""
+        };
+        let line = format!("{who}{new}: {text}");
+        used += line.chars().count();
+        if used > CONTEXT_CHARS && !lines.is_empty() {
+            break;
+        }
+        lines.push(line);
+    }
+    lines.reverse();
+    let names: Vec<String> = members(&**conn, ns, &info.members)
+        .await?
+        .into_iter()
+        .filter(|m| m.id != run.agent_id)
+        .map(|m| m.name)
+        .collect();
+    store
+        .mark_read(ns, &name, &me, &last.id)
+        .await
+        .map_err(post_error)?;
+    Ok(Some(format!(
+        "# The room \u{201c}{}\u{201d}\n\nYou are in this room with {}. What was said, oldest first; messages marked (new) came since you last answered.\n\n{}",
+        info.topic,
+        names.join(", "),
+        lines.join("\n\n")
+    )))
+}
+
+/// After a room run ended: its answer said in the room as the agent. A run
+/// that did not end done, or answered nothing, says nothing.
+pub async fn answered(store: &Store, run: &Run) -> Result<Option<Message>, Error> {
+    let Some(id) = room_of(run) else {
+        return Ok(None);
+    };
+    let text = run.answer.trim();
+    if run.outcome.as_deref() != Some("done") || text.is_empty() {
+        return Ok(None);
+    }
+    let (message, _) = store
+        .post(
+            &run.project_id,
+            &room_name(id),
+            NewPost {
+                // One answer per run, however often this is called.
+                dedup_key: format!("run:{}", run.id),
+                sender: agent_address(&run.agent_id),
+                body: text.chars().take(MAX_TEXT).collect(),
+                kind: Some("answer".into()),
+                thread: None,
+                in_reply_to: None,
+                labels: None,
+                mentions: None,
+            },
+        )
+        .await
+        .map_err(post_error)?;
+    Ok(Some(message))
+}
+
+/// Members by their addresses, with their names here.
+async fn members<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    addresses: &[String],
+) -> Result<Vec<RoomMember>, Error> {
+    let mut out = Vec::new();
+    for a in addresses {
+        if let Some(m) = member_of(c, project_id, a).await? {
+            out.push(m);
+        }
+    }
+    Ok(out)
+}
+
+async fn member_of<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    address: &str,
+) -> Result<Option<RoomMember>, Error> {
+    let (kind, id) = match address.split_once(':') {
+        Some(("person", id)) => ("person", id),
+        Some(("agent", id)) => ("agent", id),
+        _ => return Ok(None),
+    };
+    let name: Option<String> = match kind {
+        "person" => c
+            .query_opt(
+                "SELECT name FROM agent_runtime.people WHERE id::text = $1 AND project_id::text = $2",
+                &[&id, &project_id],
+            )
+            .await?
+            .map(|r| r.get(0)),
+        _ => agents::get(c, project_id, id)
+            .await
+            .ok()
+            .map(|a| a.member.place.name),
+    };
+    Ok(Some(RoomMember {
+        kind: kind.into(),
+        id: id.into(),
+        name: name.unwrap_or_else(|| format!("a former {kind}")),
+    }))
+}
+
+async fn post_of<C: GenericClient>(c: &C, project_id: &str, m: &Message) -> Result<Post, Error> {
+    let member = member_of(c, project_id, &m.sender).await?;
+    let (kind, member_id, name) = match member {
+        Some(m) => (m.kind, m.id, m.name),
+        None => ("other".into(), m.sender.clone(), m.sender.clone()),
+    };
+    Ok(Post {
+        id: m.id.clone(),
+        kind,
+        member_id,
+        name,
+        text: m.body.clone(),
+        at: m.accepted_at.clone(),
+    })
+}
+
+/// A new id, as the server's records get theirs.
+async fn new_id(pool: &Pool) -> Result<String, Error> {
+    let conn = pool.get().await?;
+    Ok(conn
+        .query_one("SELECT gen_random_uuid()::text", &[])
+        .await?
+        .get(0))
+}

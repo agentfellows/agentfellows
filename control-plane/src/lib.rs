@@ -54,6 +54,7 @@ pub mod org;
 pub mod people;
 pub mod profiles;
 pub mod proposals;
+pub mod rooms;
 pub mod runs;
 pub mod schedules;
 pub mod schema;
