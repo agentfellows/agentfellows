@@ -28,6 +28,7 @@ pub mod agui;
 pub mod app_events;
 pub mod audit;
 pub mod bluesky;
+pub mod briefs;
 pub mod broker;
 pub mod budgets;
 pub mod connectors;

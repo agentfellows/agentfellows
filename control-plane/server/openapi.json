@@ -84,6 +84,10 @@
     {
       "name": "rooms",
       "description": "Rooms where people and agents talk (RFC 0021)."
+    },
+    {
+      "name": "briefs",
+      "description": "Requests a team of agents carries to a proposal (RFC 0025)."
     }
   ],
   "paths": {
@@ -8900,6 +8904,404 @@
           }
         }
       }
+    },
+    "/v1/briefs": {
+      "get": {
+        "tags": [
+          "briefs"
+        ],
+        "operationId": "listBriefs",
+        "summary": "The project's briefs",
+        "description": "A person's session only, never an API key. Newest first, each with its lead, plan, state and what its runs have cost (RFC 0025).",
+        "responses": {
+          "200": {
+            "description": "The briefs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "briefs"
+                  ],
+                  "properties": {
+                    "briefs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Brief"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "briefs"
+        ],
+        "operationId": "openBrief",
+        "summary": "Open a brief",
+        "description": "A person's session only, never an API key. A request for a lead and up to 8 members, recorded as `brief.opened`; the lead is woken to plan it. Its budget is 2 US dollars and 12 runs unless given; past either it stops (RFC 0025).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "request",
+                  "lead_id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "request": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  },
+                  "lead_id": {
+                    "type": "string"
+                  },
+                  "members": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "budget_usd": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000
+                  },
+                  "max_runs": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The brief.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Brief"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/briefs/{id}": {
+      "get": {
+        "tags": [
+          "briefs"
+        ],
+        "operationId": "getBrief",
+        "summary": "A brief",
+        "description": "A person's session only, never an API key. Its plan, state, proposal and what its runs have cost.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The brief.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Brief"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/briefs/{id}/entries": {
+      "get": {
+        "tags": [
+          "briefs"
+        ],
+        "operationId": "briefEntries",
+        "summary": "What happened on a brief",
+        "description": "A person's session only, never an API key. Oldest first: the request, plans, results, proposals, decisions, what people said, and notes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Only entries after this one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "entries"
+                  ],
+                  "properties": {
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BriefEntry"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "briefs"
+        ],
+        "operationId": "sayOnBrief",
+        "summary": "Say something on a brief",
+        "description": "A person's session only, never an API key. Kept as an entry, recorded as `brief.posted` with its size, and the lead woken with it unless a proposal waits.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 10000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The entry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/briefs/{id}/decide": {
+      "post": {
+        "tags": [
+          "briefs"
+        ],
+        "operationId": "decideBrief",
+        "summary": "Decide a brief's proposal",
+        "description": "A person's session only, never an API key. Approve ends the brief done; return, with a comment, wakes the lead with it. Recorded as `brief.decided`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "return"
+                    ]
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 10000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The brief.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Brief"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/briefs/{id}/stop": {
+      "post": {
+        "tags": [
+          "briefs"
+        ],
+        "operationId": "stopBrief",
+        "summary": "Stop a brief",
+        "description": "A person's session only, never an API key. No agent is woken for it again; recorded as `brief.stopped`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The brief.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Brief"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12675,6 +13077,218 @@
           "note": {
             "type": "boolean",
             "description": "Said by the server for the agent, not by it: why it is not answering, or that its answer failed."
+          }
+        }
+      },
+      "BriefMember": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Brief": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "request",
+          "lead",
+          "members",
+          "state",
+          "stopped_reason",
+          "budget_usd",
+          "max_runs",
+          "spent_usd",
+          "runs",
+          "working",
+          "pieces",
+          "proposal",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "request": {
+            "type": "string"
+          },
+          "lead": {
+            "$ref": "#/components/schemas/BriefMember"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefMember"
+            }
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "planning",
+              "working",
+              "proposed",
+              "done",
+              "stopped"
+            ]
+          },
+          "stopped_reason": {
+            "type": "string"
+          },
+          "budget_usd": {
+            "type": "number"
+          },
+          "max_runs": {
+            "type": "integer"
+          },
+          "spent_usd": {
+            "type": "number"
+          },
+          "runs": {
+            "type": "integer"
+          },
+          "working": {
+            "type": "array",
+            "description": "The agents working on it now, each with its run.",
+            "items": {
+              "type": "object",
+              "required": [
+                "agent_id",
+                "run_id"
+              ],
+              "properties": {
+                "agent_id": {
+                  "type": "string"
+                },
+                "run_id": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "pieces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefPiece"
+            }
+          },
+          "proposal": {
+            "type": "string",
+            "description": "The lead's latest proposal, or empty."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "BriefPiece": {
+        "type": "object",
+        "required": [
+          "number",
+          "title",
+          "assignee",
+          "done_when",
+          "state",
+          "result"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "assignee": {
+            "$ref": "#/components/schemas/BriefMember"
+          },
+          "done_when": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "working",
+              "done",
+              "cannot"
+            ]
+          },
+          "result": {
+            "type": "string"
+          }
+        }
+      },
+      "BriefEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "by_kind",
+          "by_id",
+          "by_name",
+          "piece",
+          "text",
+          "at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "request",
+              "said",
+              "plan",
+              "assigned",
+              "result",
+              "cannot",
+              "proposal",
+              "approved",
+              "returned",
+              "stopped",
+              "note"
+            ]
+          },
+          "by_kind": {
+            "type": "string",
+            "enum": [
+              "person",
+              "agent",
+              "system"
+            ]
+          },
+          "by_id": {
+            "type": "string"
+          },
+          "by_name": {
+            "type": "string"
+          },
+          "piece": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
           }
         }
       }

@@ -196,6 +196,13 @@ pub const OPERATIONS: &[&str] = &[
     "getRoom",
     "roomPosts",
     "sayInRoom",
+    "listBriefs",
+    "openBrief",
+    "getBrief",
+    "briefEntries",
+    "sayOnBrief",
+    "decideBrief",
+    "stopBrief",
     "markNoticeSeen",
     "sendNotice",
     "acknowledgeNotices",
@@ -2257,6 +2264,70 @@ impl Client {
             &json!({ "text": text }),
         )
         .await
+    }
+
+    /// The project's briefs, newest first (RFC 0025). A person's session
+    /// only.
+    pub async fn briefs(&self) -> Result<Vec<Brief>, Error> {
+        field(
+            self.send(self.request(Method::GET, "/v1/briefs")).await?,
+            "briefs",
+        )
+    }
+
+    /// Opens a brief: its lead is woken to plan it.
+    pub async fn open_brief(&self, brief: &NewBrief) -> Result<Brief, Error> {
+        self.with_body(Method::POST, "/v1/briefs", brief).await
+    }
+
+    /// One brief, with its plan and what it has cost.
+    pub async fn brief(&self, id: &str) -> Result<Brief, Error> {
+        self.get(&format!("/v1/briefs/{id}")).await
+    }
+
+    /// What happened on a brief after entry `after`, oldest first.
+    pub async fn brief_entries(
+        &self,
+        id: &str,
+        after: Option<i64>,
+    ) -> Result<Vec<BriefEntry>, Error> {
+        let mut req = self.request(Method::GET, &format!("/v1/briefs/{id}/entries"));
+        if let Some(a) = after {
+            req = req.query(&[("after", a)]);
+        }
+        field(self.send(req).await?, "entries")
+    }
+
+    /// Says `text` on a brief: its lead is woken with it.
+    pub async fn say_on_brief(&self, id: &str, text: &str) -> Result<BriefEntry, Error> {
+        self.with_body(
+            Method::POST,
+            &format!("/v1/briefs/{id}/entries"),
+            &json!({ "text": text }),
+        )
+        .await
+    }
+
+    /// Decides a brief's proposal: approved ends it; returned, with a
+    /// comment, wakes its lead.
+    pub async fn decide_brief(
+        &self,
+        id: &str,
+        approve: bool,
+        comment: &str,
+    ) -> Result<Brief, Error> {
+        self.with_body(
+            Method::POST,
+            &format!("/v1/briefs/{id}/decide"),
+            &json!({ "decision": if approve { "approve" } else { "return" }, "comment": comment }),
+        )
+        .await
+    }
+
+    /// Stops a brief: no agent is woken for it again.
+    pub async fn stop_brief(&self, id: &str) -> Result<Brief, Error> {
+        self.with_body(Method::POST, &format!("/v1/briefs/{id}/stop"), &json!({}))
+            .await
     }
 
     /// Tells the project's people, or the ones the notice names, of

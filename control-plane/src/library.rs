@@ -226,6 +226,9 @@ pub async fn call(
         "knowledge_read" => knowledge::read(pool, broker, run, arguments).await,
         "knowledge_list" => knowledge::list(pool, broker, run, arguments).await,
         "knowledge_save" => knowledge::save(pool, broker, run, arguments).await,
+        name if crate::briefs::is_tool(name) => {
+            crate::briefs::call(pool, run, name, arguments).await
+        }
         other => Ok(Err(format!(
             "{other} is not one of the server's own tools; a library tool must be one of: {}",
             all().iter().map(|t| t.name).collect::<Vec<_>>().join(", ")

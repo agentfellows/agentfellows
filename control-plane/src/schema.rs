@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 32;
+pub const SCHEMA_VERSION: i32 = 33;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32,
+    V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -871,6 +871,50 @@ CREATE UNIQUE INDEX IF NOT EXISTS uploads_given ON agent_runtime.uploads (run_id
 ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS inputs_token_hash bytea;
 CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (inputs_token_hash)
     WHERE inputs_token_hash IS NOT NULL;
+"#;
+
+/// Version 33: briefs, their pieces and what happened on them (RFC 0025).
+const V33: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.briefs (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    title           text NOT NULL,
+    request         text NOT NULL,
+    lead_id         uuid NOT NULL,
+    members         uuid[] NOT NULL DEFAULT '{}',
+    budget_usd      double precision NOT NULL CHECK (budget_usd > 0),
+    max_runs        integer NOT NULL CHECK (max_runs > 0),
+    state           text NOT NULL DEFAULT 'planning'
+                    CHECK (state IN ('planning', 'working', 'proposed', 'done', 'stopped')),
+    stopped_reason  text NOT NULL DEFAULT '',
+    opened_by_kind  text NOT NULL,
+    opened_by_id    text NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    updated_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS briefs_by_project ON agent_runtime.briefs (project_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS agent_runtime.brief_pieces (
+    brief_id        uuid NOT NULL REFERENCES agent_runtime.briefs (id),
+    number          integer NOT NULL,
+    title           text NOT NULL,
+    assignee_id     uuid NOT NULL,
+    done_when       text NOT NULL DEFAULT '',
+    state           text NOT NULL DEFAULT 'working' CHECK (state IN ('working', 'done', 'cannot')),
+    result          text NOT NULL DEFAULT '',
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (brief_id, number)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.brief_entries (
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    brief_id        uuid NOT NULL REFERENCES agent_runtime.briefs (id),
+    kind            text NOT NULL,
+    by_kind         text NOT NULL,
+    by_id           text NOT NULL,
+    piece           integer,
+    text            text NOT NULL DEFAULT '',
+    at              timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS brief_entries_by_brief ON agent_runtime.brief_entries (brief_id, id);
 "#;
 
 /// Version 30: conversations' summaries and agents' core notes (RFC 0014

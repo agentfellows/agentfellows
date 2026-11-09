@@ -255,6 +255,17 @@ impl Gate for Gatekeeper {
                 shift.key
             );
         }
+        // A brief is told too (RFC 0025).
+        if let Some(reason) = reason {
+            for r in reasons(shift) {
+                if let Err(e) = crate::briefs::held(&self.pool, &r.labels, reason).await {
+                    eprintln!(
+                        "fella-server: telling shift {}'s brief it waits: {e}",
+                        shift.key
+                    );
+                }
+            }
+        }
         Ok(decision)
     }
 }
@@ -265,8 +276,11 @@ impl Gatekeeper {
         let project_id = project_of(&**conn, &shift.agent).await?;
         let now = SystemTime::now();
         // A person waits on a shift that only answers them in rooms.
-        let present =
-            !shift.wakes.is_empty() && shift.wakes.iter().all(|w| w.source == crate::rooms::SOURCE);
+        let present = !shift.wakes.is_empty()
+            && shift
+                .wakes
+                .iter()
+                .all(|w| w.source == crate::rooms::SOURCE || crate::briefs::is_source(&w.source));
         // The project's settings for woken work first (RFC 0006): off is
         // no, outside its hours or past a cap is not yet.
         match wake_settings::hold(&**conn, &project_id, now, present).await? {
@@ -396,6 +410,11 @@ impl Starter {
             labels.retain(|l| *l != shift_label(&shift.key));
             labels.push(own.clone());
             let run = self.run_one(&project_id, shift, p, &labels, &own).await?;
+            // A brief's piece left open by a run that ended takes its
+            // answer, or is marked as one it could not do (RFC 0025).
+            if let Err(e) = crate::briefs::run_ended(&self.pool, &run).await {
+                eprintln!("fella-server: run {}'s brief: {e}", run.id);
+            }
             // A room run's answer is said in the room, as the agent.
             if let Some(post) = &self.post
                 && let Err(e) = crate::rooms::answered(post, &run).await

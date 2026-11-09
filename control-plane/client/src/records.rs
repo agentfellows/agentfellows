@@ -2054,3 +2054,83 @@ pub struct RoomPost {
     #[serde(default)]
     pub note: bool,
 }
+
+/// A request a team of agents carries to a proposal (RFC 0025).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Brief {
+    pub id: String,
+    pub title: String,
+    pub request: String,
+    pub lead: BriefMember,
+    pub members: Vec<BriefMember>,
+    /// `planning`, `working`, `proposed`, `done` or `stopped`.
+    pub state: String,
+    pub stopped_reason: String,
+    pub budget_usd: f64,
+    pub max_runs: i32,
+    pub spent_usd: f64,
+    pub runs: i64,
+    /// The agents working on it now, each with its run.
+    pub working: Vec<BriefWorking>,
+    pub pieces: Vec<BriefPiece>,
+    /// The lead's latest proposal, or empty.
+    pub proposal: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// An agent of a brief.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct BriefMember {
+    pub id: String,
+    pub name: String,
+}
+
+/// An agent working on a brief now, and its run.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct BriefWorking {
+    pub agent_id: String,
+    pub run_id: String,
+}
+
+/// One piece of a brief's plan.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct BriefPiece {
+    pub number: i32,
+    pub title: String,
+    pub assignee: BriefMember,
+    pub done_when: String,
+    /// `working`, `done` or `cannot`.
+    pub state: String,
+    pub result: String,
+}
+
+/// One thing that happened on a brief.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct BriefEntry {
+    pub id: i64,
+    /// `request`, `said`, `plan`, `assigned`, `result`, `cannot`,
+    /// `proposal`, `approved`, `returned`, `stopped` or `note`.
+    pub kind: String,
+    /// `person`, `agent` or `system`.
+    pub by_kind: String,
+    pub by_id: String,
+    pub by_name: String,
+    pub piece: Option<i32>,
+    pub text: String,
+    pub at: String,
+}
+
+/// What a person opens a brief with.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct NewBrief {
+    pub title: String,
+    pub request: String,
+    pub lead_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_runs: Option<i32>,
+}
