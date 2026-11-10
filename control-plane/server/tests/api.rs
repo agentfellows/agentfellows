@@ -10726,6 +10726,7 @@ async fn a_lead_and_two_members_carry_a_brief_to_a_proposal() {
     assert_eq!(
         names(lead1.clone()).await,
         [
+            "brief_ask",
             "brief_assign",
             "brief_plan",
             "brief_propose",
@@ -10915,6 +10916,206 @@ async fn a_lead_and_two_members_carry_a_brief_to_a_proposal() {
     ] {
         assert!(actions.contains(&a), "{a} in {actions:?}");
     }
+}
+
+/// Briefs (RFC 0025 step 2): a lead whose runs end without a step is woken
+/// once more, then the brief waits for its person, who is told; the
+/// person's answer wakes the lead. A lead asks its person a question, and
+/// hands a piece to another department's head, who joins the brief.
+#[tokio::test]
+async fn a_stuck_brief_asks_its_person_and_a_head_joins() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    // Ben's runs answer and end, never calling a brief tool.
+    let ben = agent_on(&addr, &key, &fake, 5.0).await;
+    let session = signed_in_person(&addr, &key, "Rosa").await;
+    let get = |id: String| {
+        let r = http()
+            .get(format!("{addr}/v1/briefs/{id}"))
+            .bearer_auth(&session)
+            .send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let until = |id: String, state: &'static str| async move {
+        for _ in 0..600 {
+            let b = get(id.clone()).await;
+            if b["state"] == state {
+                return b;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("brief {id} never {state}: {}", get(id.clone()).await);
+    };
+    let notices = || {
+        let r = http()
+            .get(format!("{addr}/v1/notices"))
+            .bearer_auth(&session)
+            .send();
+        async move { r.await.unwrap().text().await.unwrap() }
+    };
+    let open = |body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/briefs"))
+            .bearer_auth(&session)
+            .json(&body)
+            .send();
+        async move {
+            let r = r.await.unwrap();
+            assert_eq!(r.status(), StatusCode::CREATED);
+            r.json::<Value>().await.unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let say = |id: String, text: &'static str| {
+        let r = http()
+            .post(format!("{addr}/v1/briefs/{id}/entries"))
+            .bearer_auth(&session)
+            .json(&json!({ "text": text }))
+            .send();
+        async move { assert_eq!(r.await.unwrap().status(), StatusCode::CREATED) }
+    };
+
+    let stuck =
+        open(json!({ "title": "Prices", "request": "Set our prices.", "lead_id": ben })).await;
+    let b = until(stuck.clone(), "waiting").await;
+    assert!(
+        b["waiting_for"].as_str().unwrap().contains("last two runs"),
+        "{b}"
+    );
+    assert_eq!(b["runs"], 2, "woken once more, then waits: {b}");
+    assert!(
+        notices().await.contains("brief.stuck"),
+        "the person is told"
+    );
+    say(stuck.clone(), "Start with a free plan.").await;
+    assert_ne!(
+        get(stuck.clone()).await["state"],
+        "waiting",
+        "the answer wakes the lead"
+    );
+    let b = until(stuck.clone(), "waiting").await;
+    assert_eq!(b["runs"], 4, "{b}");
+
+    // Cleo leads and waits in each run; Dee heads Finance.
+    let profile: Value = http()
+        .get(format!("{addr}/v1/profiles"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let profile_id = profile["profiles"][0]["id"].clone();
+    let finance: Value = http()
+        .post(format!("{addr}/v1/groups"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "Finance" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let finance_id = finance["id"].as_str().unwrap().to_string();
+    let mut ids = Vec::new();
+    for (name, group) in [("Cleo", None), ("Dee", Some(finance_id.clone()))] {
+        let a: Value = http()
+            .post(format!("{addr}/v1/members"))
+            .bearer_auth(&key)
+            .json(&json!({ "kind": "agent", "name": name, "group_id": group }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let id = a["id"].as_str().unwrap().to_string();
+        let set = http()
+            .put(format!("{addr}/v1/agents/{id}/settings"))
+            .bearer_auth(&key)
+            .json(
+                &json!({ "instructions": "Wait: hang.", "profile_id": profile_id,
+                            "model": "qwen2.5:7b", "daily_budget_usd": 5.0 }),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(set.status(), StatusCode::OK);
+        ids.push(id);
+    }
+    let (cleo, dee) = (ids[0].clone(), ids[1].clone());
+    let led = http()
+        .put(format!("{addr}/v1/groups/{finance_id}"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "Finance", "lead_id": dee }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(led.status(), StatusCode::OK);
+
+    let launch =
+        open(json!({ "title": "Launch", "request": "Plan the launch.", "lead_id": cleo })).await;
+    let mut run = None;
+    for _ in 0..500 {
+        let runs: Value = http()
+            .get(format!("{addr}/v1/runs?agent_id={cleo}"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if let Some(r) = runs["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["session_id"].is_string() && r["status"] != "ended")
+        {
+            run = Some(r.clone());
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let run = run.expect("Cleo's run started");
+    let session_id = run["session_id"].as_str().unwrap();
+    assert!(
+        fake.prompt(session_id).contains("Dee (Finance)"),
+        "the lead is told of other departments' heads: {}",
+        fake.prompt(session_id)
+    );
+    let service = fake.manifest(session_id)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let (_, planned) = mcp(url, token, session_id, "tools/call", json!({ "name": "brief_plan",
+        "arguments": { "pieces": [{ "title": "Price it", "assignee": "Dee", "done_when": "A price" }] } })).await;
+    assert_ne!(planned["result"]["isError"], true, "{planned}");
+    let (_, asked) = mcp(
+        url,
+        token,
+        session_id,
+        "tools/call",
+        json!({ "name": "brief_ask",
+        "arguments": { "question": "Which market first?" } }),
+    )
+    .await;
+    assert_ne!(asked["result"]["isError"], true, "{asked}");
+    let b = get(launch.clone()).await;
+    assert_eq!(b["state"], "waiting", "{b}");
+    assert_eq!(b["waiting_for"], "Which market first?");
+    assert_eq!(b["members"][0]["name"], "Dee", "the head joined: {b}");
+    assert!(notices().await.contains("brief.asked"));
+    say(launch.clone(), "The UK first.").await;
+    assert_eq!(
+        get(launch.clone()).await["state"],
+        "working",
+        "a piece is out"
+    );
 }
 
 /// Rooms (RFC 0021): a person waits on what they said, so a room is

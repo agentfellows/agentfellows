@@ -13105,6 +13105,7 @@
           "members",
           "state",
           "stopped_reason",
+          "waiting_for",
           "budget_usd",
           "max_runs",
           "spent_usd",
@@ -13139,6 +13140,7 @@
             "enum": [
               "planning",
               "working",
+              "waiting",
               "proposed",
               "done",
               "stopped"
@@ -13193,6 +13195,10 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "waiting_for": {
+            "type": "string",
+            "description": "While it waits on a person: the lead's question, or why the lead is stuck."
           }
         }
       },
@@ -13257,6 +13263,7 @@
               "assigned",
               "result",
               "cannot",
+              "asked",
               "proposal",
               "approved",
               "returned",
