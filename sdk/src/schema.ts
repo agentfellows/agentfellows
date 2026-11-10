@@ -3915,7 +3915,7 @@ export interface components {
       lead: components["schemas"]["BriefMember"];
       members: components["schemas"]["BriefMember"][];
       /** @enum {string} */
-      state: "planning" | "working" | "proposed" | "done" | "stopped";
+      state: "planning" | "working" | "waiting" | "proposed" | "done" | "stopped";
       stopped_reason: string;
       budget_usd: number;
       max_runs: number;
@@ -3931,6 +3931,8 @@ export interface components {
       proposal: string;
       created_at: string;
       updated_at: string;
+      /** @description While it waits on a person: the lead's question, or why the lead is stuck. */
+      waiting_for: string;
     };
     BriefPiece: {
       number: number;
@@ -3951,6 +3953,7 @@ export interface components {
         | "assigned"
         | "result"
         | "cannot"
+        | "asked"
         | "proposal"
         | "approved"
         | "returned"
