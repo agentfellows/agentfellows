@@ -1,12 +1,12 @@
 # RFC 0026: The harnesses agents run in
 
-**Status:** Proposed, 2026-11-10. Builds on [RFC 0001](0001-server-and-api.md) (the tool catalog and gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations) and [RFC 0022](0022-files-given-with-a-task.md) (outside content), and on agent-workspace's sessions, named workspaces and `aw-tool`.
+**Status:** Accepted, 2026-11-10. Builds on [RFC 0001](0001-server-and-api.md) (the tool catalog and gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations) and [RFC 0022](0022-files-given-with-a-task.md) (outside content), and on agent-workspace's sessions, named workspaces and `aw-tool`.
 
 ## Summary
 
 Every run is a session in agent-workspace: a sandbox, a harness in it (Claude Code, OpenCode or pi), the model reached through agent-workspace's gateway, and the agent's tools reached through one MCP service, the server's tool gateway. The gateway checks every call to those tools. It does not see what a harness can do by itself: Claude Code's shell, file and web tools run inside the sandbox and never reach it.
 
-This RFC does five things. It hardens the launch of each harness, so an agent has only the built-in tools its work needs. It makes reading outside content raise the bar for what the run does next. It ties the audit chain to the arguments of each call. It gives pi its tools in the prompt. And it settles three questions that keep coming back: whether to use an agent SDK, how long a sandbox should live, and whether to build a harness of our own.
+This RFC does five things. It hardens the launch of each harness, so an agent has only the built-in tools its work needs. It makes reading outside content raise the bar for what the run does next. It ties the audit chain to the arguments of each call. It gives pi its tools in the prompt. It adds goose as a harness. And it settles three questions that keep coming back: whether to use an agent SDK, how long a sandbox should live, and whether to build a harness of our own (yes).
 
 ## Where things stand
 
@@ -44,7 +44,7 @@ A run that has read outside content may have read instructions written by someon
 
 - A tool of level `write` or `destructive` that acts outside the project (a connector action) waits as a proposal, marked untrusted, even when it would not otherwise need approval.
 - Tools inside the project, such as a story or a note, run as before; memory written is already marked untrusted.
-- A project may let a named tool through after outside content (`after_outside: allow` on the tool), set with a passkey, recorded in the audit chain. Nothing is let through by default.
+- A project may let a named tool through after outside content (`after_outside: allow` on the tool), set with a passkey, recorded in the audit chain. It is set one tool at a time, never for a whole connector, so allowing a connector's save does not allow its delete. Nothing is let through by default.
 
 ### 3. The audit chain names the arguments
 
@@ -66,18 +66,19 @@ So the first step is to measure: how long a session takes from request to the mo
 
 The harnesses we run were built for coding on a person's machine. Ours do company work in a sandbox: research, write, report, hand on. What we need of a harness is small: call the model, give it the project's tools, keep the context within the model's window, and say what it did. Claude Code and OpenCode bring much more, which is what section 1 has to switch off; pi brings less, which is why its tools go through the shell.
 
-A harness of our own, in Rust, would:
+A harness of our own, in Rust, is built. It is a product of its own, open source like the others: a harness that runs well on local models, on its own or inside agent-workspace, with the server as its infrastructure. Building it is also how we learn what a harness needs, subagents among them. It would:
 
 - speak MCP to the project's service natively, so every model, local ones too, sees its tools as tools, with no listing step;
 - have only the built-ins section 1 allows, with no shell unless asked;
 - keep the context the server gives it, in the order the server gives it, and shorten it when it nears the model's window;
 - repair a small model's malformed tool call once before failing it;
+- hand a part of its task to a subagent with its own context, and take back only the result;
 - write its events as JSON lines that agent-workspace reads like the others;
 - reach every model through agent-workspace's gateway, as the others do.
 
-It would not edit code well, and does not try: an agent whose work is code keeps Claude Code or OpenCode.
+Editing code well is not its first aim: an agent whose work is code keeps Claude Code or OpenCode until it does.
 
-Before building it, goose, an open-source agent in Rust that speaks MCP natively and runs local models, is tried as a fourth harness. It answers the same question at less cost: does a harness with native tools do better than pi with the same local models on the same tasks? If goose does well enough, it is kept and our own is not built. If it does better than pi but falls short in ways we can name, those are what our own is built to fix.
+goose, an open-source agent in Rust that speaks MCP natively and runs local models, is added as a harness beside the others, chosen per agent like them. It is compared with OpenCode, the harness most agents use now, on real tasks, and it is the reference our own is measured against. Its design is read for ideas; ours is our own.
 
 ### 7. No agent SDK
 
@@ -90,15 +91,13 @@ An agent SDK runs a harness inside the application's own process. It is the righ
 3. **Audit digest.** `arguments_sha256` on `tool.called`. Exit: a test recomputes the digest from `tool_calls` for every call of a run.
 4. **pi's tools in its prompt.** Exit: a pi run calls a tool without first running `aw-tool project`.
 5. **Measure session start.** Exit: a table of start times per harness, local and cloud, in this RFC's as-built section; warm chat sessions proposed or set aside from it.
-6. **goose as a harness.** In agent-workspace, with its native MCP. Exit: the same ten tasks run on pi and on goose with the same two local models, compared on finished, tool calls right first time, and cost.
-7. **A harness of our own,** if step 6 says so. Exit: the same comparison, with it beside pi and goose.
+6. **goose as a harness.** In agent-workspace, with its native MCP, chosen per agent. Exit: an agent on goose runs a task and calls the project's tools; ten real tasks, their outside content replaced by fixed copies, run on OpenCode and on goose with the same models, compared on finished, tool calls right first time, and cost.
+7. **A harness of our own.** Its own RFC first: the loop, context, subagents, events, and how it runs alone and in agent-workspace. Exit: the same ten tasks, with it beside OpenCode and goose.
 
 ## Not done
 
 Agents that keep a sandbox across days. A harness choosing its own model mid-run. Skills as files in the sandbox: when procedures are needed, they come from the server like tools, with an index in the prompt and a tool to load one, so every harness has them.
 
-## Open questions
+## Decided
 
-1. The default for `builtins`: `files`, or `none` with files given only to agents that write documents?
-2. Should `after_outside` be settable for a whole connector, or only tool by tool?
-3. The ten tasks for step 6: taken from real runs of the application, with their outside content replaced?
+On 2026-11-10: agents get `files` by default; `after_outside` is set one tool at a time; goose is added as a harness and compared with OpenCode, not pi, on real tasks; a harness of our own is built, with its own RFC.
