@@ -1,6 +1,6 @@
 # RFC 0025: Briefs: a team of agents carries a request to a proposal
 
-**Status:** Accepted, 2026-11-09; step 1 built. Builds on [RFC 0001](0001-server-and-api.md) (the organisation: roles, grades, groups and leads), [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wake hours and caps), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0021](0021-agents-talking-to-each-other.md) (agent-post in the server, rooms) and agent-shift's RFC 0001.
+**Status:** Accepted, 2026-11-09; steps 1, 2 and 4 built. Builds on [RFC 0001](0001-server-and-api.md) (the organisation: roles, grades, groups and leads), [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wake hours and caps), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0021](0021-agents-talking-to-each-other.md) (agent-post in the server, rooms) and agent-shift's RFC 0001.
 
 ## Summary
 
@@ -71,4 +71,10 @@ A brief's runs are given its tools whatever their agents' settings, since they a
 
 The person decides the proposal on the brief itself (`POST /v1/briefs/{id}/decide`, `brief.decided`): approve ends it done; return needs a comment, which wakes the lead. This is a person's session, not RFC 0011's passkey proposal, since a proposal here is a document to read and answer, not an action the server takes. A person may say something (`POST /v1/briefs/{id}/entries`, `brief.posted`), which wakes the lead unless a proposal waits, and stop the brief (`brief.stopped`). Before each wake the brief's spend and runs are checked: past either, it stops with the reason. A brief's shifts are not held by wake hours, as a room's are not; when the switch for woken work or a cap holds one, the brief gets a note.
 
-Step 2's stuck rule is not yet built: a lead whose run ends without a plan or a proposal is woken again only by a result, a person or a return.
+Steps 2 and 4, on 2026-11-10 (schema version 34). A brief may wait on a person, state `waiting`, with `waiting_for` saying why. The lead asks with `brief_ask`, a question only the person can answer; the brief waits, and the person's answer (`POST /v1/briefs/{id}/entries`) puts it back to work and wakes the lead. A lead's run that ends having handed out nothing, asked nothing and proposed nothing, with no member's piece being worked on, would leave nothing to wake the brief again: the lead is woken once more and told so, and the second time in a row the brief waits on the person instead, recorded as `brief.stuck`. A run is the lead's step when the lead added an entry since the run began.
+
+The person who opened the brief is told, as one notice cleared by their answer, decision or stop: `brief.proposed`, `brief.asked`, `brief.stuck`, and `brief.stopped` when its budget or runs stop it, each linking to `/briefs/<id>`.
+
+A lead may hand a piece to the head of another department, the lead of a group other than its own, by name or id: the head joins the brief, recorded as `brief.joined` with a note, and the lead's run is told who those heads are. A head reaches no further than that: its own group's members are reached through it, by its own briefs.
+
+`brief_ask`'s question and a stuck brief's reason are among what the lead's run is given; the brief's tables are granted to the server's role, and a test fails for any table that is not.
