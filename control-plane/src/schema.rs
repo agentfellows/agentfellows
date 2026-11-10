@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 33;
+pub const SCHEMA_VERSION: i32 = 34;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33,
+    V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -873,6 +873,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
     WHERE inputs_token_hash IS NOT NULL;
 "#;
 
+/// Version 34: a brief waits on a person, for the lead's question or when
+/// its lead is stuck (RFC 0025 step 2). The state's check is widened, not
+/// narrowed, so a release that knows version 33 still reads it.
+const V34: &str = r#"
+ALTER TABLE agent_runtime.briefs DROP CONSTRAINT IF EXISTS briefs_state_check;
+ALTER TABLE agent_runtime.briefs ADD CONSTRAINT briefs_state_check
+    CHECK (state IN ('planning', 'working', 'waiting', 'proposed', 'done', 'stopped'));
+ALTER TABLE agent_runtime.briefs ADD COLUMN IF NOT EXISTS waiting_for text NOT NULL DEFAULT '';
+ALTER TABLE agent_runtime.briefs ADD COLUMN IF NOT EXISTS idle_turns integer NOT NULL DEFAULT 0;
+"#;
+
 /// Version 33: briefs, their pieces and what happened on them (RFC 0025).
 const V33: &str = r#"
 CREATE TABLE IF NOT EXISTS agent_runtime.briefs (
@@ -1154,7 +1165,8 @@ pub fn grant_sql(role: &str) -> String {
          GRANT UPDATE (run_id, position) ON agent_runtime.uploads TO {role};
          GRANT UPDATE (inputs_token_hash) ON agent_runtime.runs TO {role};
          GRANT INSERT ON agent_runtime.briefs, agent_runtime.brief_entries TO {role};
-         GRANT UPDATE (state, stopped_reason, updated_at) ON agent_runtime.briefs TO {role};
+         GRANT UPDATE (state, stopped_reason, updated_at, waiting_for, idle_turns, members)
+             ON agent_runtime.briefs TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.brief_pieces TO {role};"
     )
 }

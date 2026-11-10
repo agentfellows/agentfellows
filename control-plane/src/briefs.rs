@@ -59,10 +59,13 @@ pub struct Brief {
     pub request: String,
     pub lead: Member,
     pub members: Vec<Member>,
-    /// `planning`, `working`, `proposed`, `done` or `stopped`.
+    /// `planning`, `working`, `waiting` (on a person: a question, or the
+    /// lead is stuck), `proposed`, `done` or `stopped`.
     pub state: String,
     /// Why it stopped, when it did.
     pub stopped_reason: String,
+    /// While it waits on a person: the lead's question, or why it is stuck.
+    pub waiting_for: String,
     pub budget_usd: f64,
     pub max_runs: i32,
     /// What its runs have cost, and how many there were.
@@ -107,7 +110,7 @@ pub struct Piece {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Entry {
     pub id: i64,
-    /// `request`, `said`, `plan`, `assigned`, `result`, `cannot`,
+    /// `request`, `said`, `plan`, `assigned`, `result`, `cannot`, `asked`,
     /// `proposal`, `approved`, `returned`, `stopped` or `note`.
     pub kind: String,
     /// `person`, `agent` or `system`, the server itself.
@@ -295,7 +298,7 @@ pub async fn get<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<
     let row = c
         .query_opt(
             "SELECT title, request, lead_id::text, members::text[], state, stopped_reason,
-                    budget_usd, max_runs, created_at, updated_at
+                    budget_usd, max_runs, created_at, updated_at, waiting_for
              FROM agent_runtime.briefs
              WHERE project_id = $1::text::uuid AND id::text = $2",
             &[&project_id, &id],
@@ -342,6 +345,7 @@ pub async fn get<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<
         members,
         state: row.get(4),
         stopped_reason: row.get(5),
+        waiting_for: row.get(10),
         budget_usd: row.get(6),
         max_runs: row.get(7),
         spent_usd,
@@ -455,12 +459,17 @@ struct Head {
     state: String,
     budget_usd: f64,
     max_runs: i32,
+    idle_turns: i32,
+    /// Who opened it: told when it waits on a person.
+    opened_by_kind: String,
+    opened_by_id: String,
 }
 
 async fn head<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<Head, Error> {
     let row = c
         .query_opt(
-            "SELECT title, lead_id::text, members::text[], state, budget_usd, max_runs
+            "SELECT title, lead_id::text, members::text[], state, budget_usd, max_runs,
+                    idle_turns, opened_by_kind, opened_by_id
              FROM agent_runtime.briefs
              WHERE project_id = $1::text::uuid AND id::text = $2",
             &[&project_id, &id],
@@ -474,7 +483,45 @@ async fn head<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<Hea
         state: row.get(3),
         budget_usd: row.get(4),
         max_runs: row.get(5),
+        idle_turns: row.get(6),
+        opened_by_kind: row.get(7),
+        opened_by_id: row.get(8),
     })
+}
+
+/// Tells the person who opened a brief, or the project's people when no
+/// person did, that it waits on them or has stopped: one notice, cleared
+/// when they answer, decide or stop it ([`answered`]).
+async fn notify(
+    tx: &Transaction<'_>,
+    project_id: &str,
+    id: &str,
+    h: &Head,
+    kind: &str,
+    title: String,
+    body: &str,
+) -> Result<(), Error> {
+    let people = if h.opened_by_kind == "person" {
+        vec![h.opened_by_id.clone()]
+    } else {
+        crate::notices::people_of(tx, project_id).await?
+    };
+    let notice = agent_herald::Notice::new(kind, agent_herald::Severity::Action, &title)
+        .body(&body.chars().take(2_000).collect::<String>())
+        .key(&notice_key(id))
+        .link(&format!("/briefs/{id}"));
+    crate::notices::tell(tx, &people, &notice).await?;
+    Ok(())
+}
+
+fn notice_key(id: &str) -> String {
+    format!("brief:{id}:waits")
+}
+
+/// What a brief told a person of is over: its notice is cleared.
+async fn answered(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
+    crate::notices::acknowledge(tx, &notice_key(id)).await?;
+    Ok(())
 }
 
 async fn locked(tx: &Transaction<'_>, project_id: &str, id: &str) -> Result<Head, Error> {
@@ -590,6 +637,20 @@ async fn stop_in(
     }
     set_state(tx, id, "stopped", why).await?;
     add_entry(tx, id, "stopped", actor, None, why).await?;
+    if actor.kind == "person" {
+        answered(tx, id).await?;
+    } else {
+        notify(
+            tx,
+            project_id,
+            id,
+            &h,
+            "brief.stopped",
+            format!("\u{201c}{}\u{201d} stopped", h.title),
+            &format!("The brief stopped: {why}."),
+        )
+        .await?;
+    }
     audit::append(
         tx,
         project_id,
@@ -637,6 +698,25 @@ pub async fn say(
         return Err(Error::Invalid(format!("the brief is {}", h.state)));
     }
     add_entry(&tx, id, "said", actor, None, text).await?;
+    if h.state == "waiting" {
+        // The person answered: the lead takes it from here.
+        let has_pieces: bool = tx
+            .query_one(
+                "SELECT EXISTS (SELECT 1 FROM agent_runtime.brief_pieces WHERE brief_id::text = $1)",
+                &[&id],
+            )
+            .await?
+            .get(0);
+        let state = if has_pieces { "working" } else { "planning" };
+        tx.execute(
+            "UPDATE agent_runtime.briefs SET state = $2, waiting_for = '', idle_turns = 0,
+                    updated_at = now()
+             WHERE id::text = $1",
+            &[&id, &state],
+        )
+        .await?;
+        answered(&tx, id).await?;
+    }
     let entry_id: i64 = tx
         .query_one(
             "SELECT max(id) FROM agent_runtime.brief_entries WHERE brief_id::text = $1",
@@ -709,6 +789,7 @@ pub async fn decide(
             h.state
         )));
     }
+    answered(&tx, id).await?;
     if approve {
         set_state(&tx, id, "done", "").await?;
         add_entry(&tx, id, "approved", actor, None, comment).await?;
@@ -755,7 +836,7 @@ pub async fn decide(
 
 fn lead_task(title: &str) -> String {
     format!(
-        "You lead the brief \u{201c}{title}\u{201d}. Read it above and decide the next step: hand out pieces with brief_plan, send one back with brief_assign, or, when the results answer the request, write the result with brief_propose for a person to approve. Do not do the members' pieces yourself unless you gave them to yourself."
+        "You lead the brief \u{201c}{title}\u{201d}. Read it above and decide the next step: hand out pieces with brief_plan, send one back with brief_assign, ask the person with brief_ask when only they can answer, or, when the results answer the request, write the result with brief_propose for a person to approve. End every run with one of these: a run that ends without one leaves the brief waiting. Do not do the members' pieces yourself unless you gave them to yourself."
     )
 }
 
@@ -780,6 +861,7 @@ pub async fn tools_for<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, 
         &[
             "brief_plan",
             "brief_assign",
+            "brief_ask",
             "brief_propose",
             "brief_result",
         ]
@@ -812,7 +894,7 @@ pub fn definitions() -> Vec<Tool> {
         "type": "object",
         "properties": {
             "title": { "type": "string", "description": "What the piece is, in up to 200 characters." },
-            "assignee": { "type": "string", "description": "Who does it: the name or id of a member of the brief, or yours." },
+            "assignee": { "type": "string", "description": "Who does it: the name or id of a member of the brief, yours, or the head of another department, who then joins the brief." },
             "done_when": { "type": "string", "description": "What its result must hold, in up to 1,000 characters." },
         },
         "required": ["title", "assignee", "done_when"],
@@ -856,6 +938,18 @@ pub fn definitions() -> Vec<Tool> {
                     "cannot": { "type": "boolean", "description": "True when you cannot do the piece." },
                 },
                 "required": ["piece", "text"],
+                "additionalProperties": false,
+            }),
+        ),
+        tool(
+            "brief_ask",
+            "Asks the person who gave the brief you lead a question only they can answer. The brief waits for their answer, which wakes you; end this run after asking.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "question": { "type": "string", "description": "The question, in up to 2,000 characters." },
+                },
+                "required": ["question"],
                 "additionalProperties": false,
             }),
         ),
@@ -912,6 +1006,11 @@ struct ProposeArgs {
     text: String,
 }
 
+#[derive(Deserialize)]
+struct AskArgs {
+    question: String,
+}
+
 /// Does a call of brief tool `name` for `run`. A refusal the agent can act
 /// on is the call's answer; only the database failing is an error.
 pub async fn call(
@@ -937,6 +1036,10 @@ pub async fn call(
         "brief_result" => match serde_json::from_value::<ResultArgs>(arguments.clone()) {
             Ok(a) => result(pool, run, &id, a).await,
             Err(e) => return Ok(Err(format!("brief_result's arguments: {e}"))),
+        },
+        "brief_ask" => match serde_json::from_value::<AskArgs>(arguments.clone()) {
+            Ok(a) => ask(pool, run, &id, a).await,
+            Err(e) => return Ok(Err(format!("brief_ask's arguments: {e}"))),
         },
         "brief_propose" => match serde_json::from_value::<ProposeArgs>(arguments.clone()) {
             Ok(a) => propose(pool, run, &id, a).await,
@@ -979,6 +1082,85 @@ async fn find_member<C: GenericClient>(
     )))
 }
 
+/// Whom a lead hands a piece to: a member of the brief, or the head of
+/// another department (the lead of another group), who then joins it,
+/// recorded as `brief.joined`.
+async fn reach(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+    h: &mut Head,
+    who: &str,
+) -> Result<String, Error> {
+    let not_member = match find_member(tx, project_id, h, who).await {
+        Ok(m) => return Ok(m),
+        Err(e) => e,
+    };
+    let who_t = who.trim();
+    for (head_id, group) in heads(tx, project_id, &h.lead_id).await? {
+        let name = name_of(tx, project_id, &head_id).await;
+        if head_id == who_t || name.eq_ignore_ascii_case(who_t) {
+            tx.execute(
+                "UPDATE agent_runtime.briefs SET members = array_append(members, $2::text::uuid)
+                 WHERE id::text = $1",
+                &[&id, &head_id],
+            )
+            .await?;
+            h.members.push(head_id.clone());
+            add_entry(
+                tx,
+                id,
+                "note",
+                &server(),
+                None,
+                &format!("{name}, head of {group}, joins the brief."),
+            )
+            .await?;
+            audit::append(
+                tx,
+                project_id,
+                record(
+                    project_id,
+                    actor,
+                    "brief.joined",
+                    id,
+                    json!({ "member": head_id, "group": group }),
+                ),
+            )
+            .await?;
+            return Ok(head_id);
+        }
+    }
+    Err(not_member)
+}
+
+/// The heads of the departments other than the lead's own: each group's
+/// lead, with the group's name.
+async fn heads<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    lead_id: &str,
+) -> Result<Vec<(String, String)>, Error> {
+    let own: Option<String> = agents::get(c, project_id, lead_id)
+        .await
+        .ok()
+        .and_then(|a| a.member.place.group_id);
+    let rows = c
+        .query(
+            "SELECT lead_id::text, name, id::text FROM agent_runtime.groups
+             WHERE project_id::text = $1 AND lead_id IS NOT NULL AND lead_id::text <> $2
+             ORDER BY name",
+            &[&project_id, &lead_id],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .filter(|r| own.as_deref() != Some(r.get::<_, String>(2).as_str()))
+        .map(|r| (r.get(0), r.get(1)))
+        .collect())
+}
+
 async fn lead_only(run: &Run, h: &Head, name: &str) -> Result<(), Error> {
     if run.agent_id != h.lead_id {
         return Err(Error::Forbidden(format!(
@@ -993,6 +1175,11 @@ async fn lead_only(run: &Run, h: &Head, name: &str) -> Result<(), Error> {
             "the brief's proposal waits for a person; nothing more until they decide".into(),
         ));
     }
+    if h.state == "waiting" {
+        return Err(Error::Invalid(
+            "the brief waits for a person's answer, which wakes you; end this run".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -1001,7 +1188,7 @@ async fn plan(pool: &Pool, run: &Run, id: &str, a: PlanArgs) -> Result<Value, Er
     let actor = agent_actor(&run.agent_id);
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
-    let h = locked(&tx, project_id, id).await?;
+    let mut h = locked(&tx, project_id, id).await?;
     lead_only(run, &h, "brief_plan").await?;
     if a.pieces.is_empty() || a.pieces.len() > 10 {
         return Err(Error::Invalid(
@@ -1031,7 +1218,7 @@ async fn plan(pool: &Pool, run: &Run, id: &str, a: PlanArgs) -> Result<Value, Er
                     .into(),
             ));
         }
-        let assignee = find_member(&*tx, project_id, &h, &p.assignee).await?;
+        let assignee = reach(&tx, &actor, project_id, id, &mut h, &p.assignee).await?;
         let number = (have + i as i64 + 1) as i32;
         tx.execute(
             "INSERT INTO agent_runtime.brief_pieces
@@ -1099,7 +1286,7 @@ async fn assign(pool: &Pool, run: &Run, id: &str, a: AssignArgs) -> Result<Value
     }
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
-    let h = locked(&tx, project_id, id).await?;
+    let mut h = locked(&tx, project_id, id).await?;
     lead_only(run, &h, "brief_assign").await?;
     let row = tx
         .query_opt(
@@ -1111,7 +1298,7 @@ async fn assign(pool: &Pool, run: &Run, id: &str, a: AssignArgs) -> Result<Value
         .ok_or_else(|| Error::NotFound(format!("piece {} of this brief", a.piece)))?;
     let title: String = row.get(0);
     let assignee = match &a.assignee {
-        Some(who) => find_member(&*tx, project_id, &h, who).await?,
+        Some(who) => reach(&tx, &actor, project_id, id, &mut h, who).await?,
         None => row.get(1),
     };
     tx.execute(
@@ -1249,7 +1436,7 @@ async fn hand_in(
         ),
     )
     .await?;
-    if agent_id != h.lead_id {
+    if agent_id != h.lead_id && (h.state == "planning" || h.state == "working") {
         wake(
             tx,
             actor,
@@ -1302,6 +1489,17 @@ async fn propose(pool: &Pool, run: &Run, id: &str, a: ProposeArgs) -> Result<Val
     }
     set_state(&tx, id, "proposed", "").await?;
     add_entry(&tx, id, "proposal", &actor, None, text).await?;
+    let lead = name_of(&*tx, project_id, &h.lead_id).await;
+    notify(
+        &tx,
+        project_id,
+        id,
+        &h,
+        "brief.proposed",
+        format!("{lead} proposed a result for \u{201c}{}\u{201d}", h.title),
+        text,
+    )
+    .await?;
     audit::append(
         &tx,
         project_id,
@@ -1320,6 +1518,156 @@ async fn propose(pool: &Pool, run: &Run, id: &str, a: ProposeArgs) -> Result<Val
     )
 }
 
+async fn ask(pool: &Pool, run: &Run, id: &str, a: AskArgs) -> Result<Value, Error> {
+    let project_id = &run.project_id;
+    let actor = agent_actor(&run.agent_id);
+    let question = a.question.trim();
+    if question.is_empty() || question.chars().count() > 2_000 {
+        return Err(Error::Invalid("a question is 1 to 2,000 characters".into()));
+    }
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    let h = locked(&tx, project_id, id).await?;
+    lead_only(run, &h, "brief_ask").await?;
+    tx.execute(
+        "UPDATE agent_runtime.briefs SET state = 'waiting', waiting_for = $2, idle_turns = 0,
+                updated_at = now()
+         WHERE id::text = $1",
+        &[&id, &question],
+    )
+    .await?;
+    add_entry(&tx, id, "asked", &actor, None, question).await?;
+    let lead = name_of(&*tx, project_id, &h.lead_id).await;
+    notify(
+        &tx,
+        project_id,
+        id,
+        &h,
+        "brief.asked",
+        format!("{lead} asks about \u{201c}{}\u{201d}", h.title),
+        question,
+    )
+    .await?;
+    audit::append(
+        &tx,
+        project_id,
+        record(
+            project_id,
+            &actor,
+            "brief.asked",
+            id,
+            json!({ "chars": question.chars().count() }),
+        ),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(json!({ "state": "waiting", "note": "The person's answer wakes you. End this run now." }))
+}
+
+/// After a lead's run ended: when it handed nothing out, asked nothing and
+/// proposed nothing, and no piece is being worked on, nothing would ever
+/// wake the brief again. The lead is woken once more and told so; the
+/// second time in a row, the brief waits for a person, who is told.
+async fn lead_ended(tx: &Transaction<'_>, run: &Run, id: &str, h: &Head) -> Result<(), Error> {
+    let project_id = &run.project_id;
+    if h.state != "planning" && h.state != "working" {
+        return Ok(());
+    }
+    let acted: bool = tx
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM agent_runtime.brief_entries
+                            WHERE brief_id::text = $1 AND by_kind = 'agent' AND by_id = $2
+                              AND at >= $3)",
+            &[&id, &h.lead_id, &run.created_at],
+        )
+        .await?
+        .get(0);
+    let in_flight: bool = tx
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM agent_runtime.brief_pieces
+                            WHERE brief_id::text = $1 AND state = 'working'
+                              AND assignee_id::text <> $2)",
+            &[&id, &h.lead_id],
+        )
+        .await?
+        .get(0);
+    if acted || in_flight {
+        tx.execute(
+            "UPDATE agent_runtime.briefs SET idle_turns = 0 WHERE id::text = $1",
+            &[&id],
+        )
+        .await?;
+        return Ok(());
+    }
+    let lead = name_of(tx, project_id, &h.lead_id).await;
+    let turns = h.idle_turns + 1;
+    if turns >= 2 {
+        let why = format!(
+            "{lead}'s last two runs ended without handing out work, asking or proposing. Tell {lead} what to do next."
+        );
+        tx.execute(
+            "UPDATE agent_runtime.briefs SET state = 'waiting', waiting_for = $2, idle_turns = $3,
+                    updated_at = now()
+             WHERE id::text = $1",
+            &[&id, &why, &turns],
+        )
+        .await?;
+        add_entry(tx, id, "note", &server(), None, &why).await?;
+        notify(
+            tx,
+            project_id,
+            id,
+            h,
+            "brief.stuck",
+            format!("\u{201c}{}\u{201d} is stuck", h.title),
+            &why,
+        )
+        .await?;
+        audit::append(
+            tx,
+            project_id,
+            record(
+                project_id,
+                &server(),
+                "brief.stuck",
+                id,
+                json!({ "lead": h.lead_id }),
+            ),
+        )
+        .await?;
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE agent_runtime.briefs SET idle_turns = $2 WHERE id::text = $1",
+        &[&id, &turns],
+    )
+    .await?;
+    add_entry(
+        tx,
+        id,
+        "note",
+        &server(),
+        None,
+        &format!("{lead}'s run ended without a next step; {lead} is woken once more."),
+    )
+    .await?;
+    let task = format!(
+        "{} Your last run on this brief ended without one of these steps, so nothing moved: take one now.",
+        lead_task(&h.title)
+    );
+    wake(
+        tx,
+        &server(),
+        project_id,
+        id,
+        &h.lead_id,
+        &task,
+        &format!("{id}:idle:{}", run.id),
+    )
+    .await?;
+    Ok(())
+}
+
 /// After a brief run ended: a member's piece still being worked on takes
 /// the run's answer as its result, or is marked as one it could not do,
 /// so the lead is never left waiting on a run that is over.
@@ -1333,7 +1681,12 @@ pub async fn run_ended(pool: &Pool, run: &Run) -> Result<(), Error> {
     let Ok(h) = locked(&tx, project_id, &id).await else {
         return Ok(());
     };
-    if ended(&h.state) || run.agent_id == h.lead_id {
+    if ended(&h.state) {
+        return Ok(());
+    }
+    if run.agent_id == h.lead_id {
+        lead_ended(&tx, run, &id, &h).await?;
+        tx.commit().await?;
         return Ok(());
     }
     let open: Vec<i32> = tx
@@ -1445,6 +1798,26 @@ pub async fn context<C: GenericClient>(c: &C, run: &Run) -> Result<Option<String
         b.max_runs,
         b.request
     );
+    if you_lead {
+        let others: Vec<(String, String)> = heads(c, &run.project_id, &b.lead.id)
+            .await?
+            .into_iter()
+            .filter(|(id, _)| !b.members.iter().any(|m| &m.id == id))
+            .collect();
+        if !others.is_empty() {
+            let mut names = Vec::new();
+            for (head_id, group) in &others {
+                names.push(format!(
+                    "{} ({group})",
+                    name_of(c, &run.project_id, head_id).await
+                ));
+            }
+            out.push_str(&format!(
+                "\nYou may also hand a piece to the head of another department, who then joins: {}.\n",
+                names.join(", ")
+            ));
+        }
+    }
     if b.pieces.is_empty() {
         out.push_str("\n## The plan\n\nNo pieces yet.\n");
     } else {
@@ -1469,7 +1842,7 @@ pub async fn context<C: GenericClient>(c: &C, run: &Run) -> Result<Option<String
     let rows = c
         .query(
             "SELECT id, kind, by_kind, by_id, piece, text, at FROM agent_runtime.brief_entries
-             WHERE brief_id::text = $1 AND kind IN ('said', 'assigned', 'returned', 'approved', 'proposal')
+             WHERE brief_id::text = $1 AND kind IN ('said', 'assigned', 'returned', 'approved', 'proposal', 'asked')
              ORDER BY id DESC LIMIT $2",
             &[&id, &CONTEXT_ENTRIES],
         )
@@ -1489,6 +1862,7 @@ pub async fn context<C: GenericClient>(c: &C, run: &Run) -> Result<Option<String
                 ),
                 "returned" => format!("{} returned the proposal: {text}", e.by_name),
                 "approved" => format!("{} approved the proposal.", e.by_name),
+                "asked" => format!("{} asked the person: {text}", e.by_name),
                 _ => format!("{} proposed: {text}", e.by_name),
             };
             lines.push(what);
@@ -1517,6 +1891,7 @@ mod tests {
                 "brief_plan",
                 "brief_assign",
                 "brief_result",
+                "brief_ask",
                 "brief_propose"
             ]
         );

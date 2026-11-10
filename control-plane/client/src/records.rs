@@ -2063,9 +2063,12 @@ pub struct Brief {
     pub request: String,
     pub lead: BriefMember,
     pub members: Vec<BriefMember>,
-    /// `planning`, `working`, `proposed`, `done` or `stopped`.
+    /// `planning`, `working`, `waiting`, `proposed`, `done` or `stopped`.
     pub state: String,
     pub stopped_reason: String,
+    /// While it waits on a person: the lead's question, or why it is stuck.
+    #[serde(default)]
+    pub waiting_for: String,
     pub budget_usd: f64,
     pub max_runs: i32,
     pub spent_usd: f64,
@@ -2109,7 +2112,7 @@ pub struct BriefPiece {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct BriefEntry {
     pub id: i64,
-    /// `request`, `said`, `plan`, `assigned`, `result`, `cannot`,
+    /// `request`, `said`, `plan`, `assigned`, `result`, `cannot`, `asked`,
     /// `proposal`, `approved`, `returned`, `stopped` or `note`.
     pub kind: String,
     /// `person`, `agent` or `system`.
