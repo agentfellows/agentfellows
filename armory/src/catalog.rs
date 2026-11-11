@@ -47,6 +47,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../catalog/providers/fal.toml"),
         include_str!("../catalog/connectors/fal.toml"),
     ),
+    (
+        include_str!("../catalog/providers/linear.toml"),
+        include_str!("../catalog/connectors/linear.toml"),
+    ),
 ];
 
 /// Every built-in connector.
