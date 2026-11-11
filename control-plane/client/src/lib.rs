@@ -1975,6 +1975,70 @@ impl Client {
         self.send(req).await
     }
 
+    /// Checks a call as [`Client::call_connection`] would and does
+    /// nothing (RFC 0027): the action must exist and be allowed for
+    /// applications, the input must fit its schema, and the connection
+    /// must be within its limits. No key is used and nothing is sent.
+    pub async fn dry_run_connection(
+        &self,
+        connection: &str,
+        action: &str,
+        input: &Value,
+    ) -> Result<DryRun, Error> {
+        self.call_with(connection, action, input, &[("dry_run", true)])
+            .await
+    }
+
+    /// Checks a proposal as [`Client::propose_connection`] would and makes
+    /// none: the dry run of an action that waits for a person.
+    pub async fn dry_run_proposal(
+        &self,
+        connection: &str,
+        action: &str,
+        input: &Value,
+    ) -> Result<DryRun, Error> {
+        self.call_with(
+            connection,
+            action,
+            input,
+            &[("dry_run", true), ("propose", true)],
+        )
+        .await
+    }
+
+    /// Proposes a call of an action to a person (RFC 0027), with the
+    /// application's key (scope `connectors:call`): the way to an action
+    /// that needs approval, and allowed for any a person listed for
+    /// applications. Nothing is done until a person approves it. Answers
+    /// the proposal, pending; read its outcome with [`Client::proposal`]
+    /// (scope `proposals:read`): `status`, then `result` or `failure`
+    /// once `done_at` is set.
+    pub async fn propose_connection(
+        &self,
+        connection: &str,
+        action: &str,
+        input: &Value,
+    ) -> Result<Proposal, Error> {
+        self.call_with(connection, action, input, &[("propose", true)])
+            .await
+    }
+
+    async fn call_with<T: serde::de::DeserializeOwned>(
+        &self,
+        connection: &str,
+        action: &str,
+        input: &Value,
+        flags: &[(&str, bool)],
+    ) -> Result<T, Error> {
+        let mut body = json!({ "action": action, "input": input });
+        for (name, on) in flags {
+            body[*name] = json!(on);
+        }
+        let path = format!("/v1/connections/{connection}/calls");
+        self.send(self.request(Method::POST, &path).json(&body))
+            .await
+    }
+
     // Escalations: stuck work, stepped through the project's policy.
 
     /// The open escalations, newest first, of one kind when given.
