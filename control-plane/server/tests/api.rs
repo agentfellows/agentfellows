@@ -220,7 +220,7 @@ async fn every_operation_in_the_description_answers() {
                     .replace("{name}", "web")
                     .replace("{secret}", "brave_search_api_key")
                     .replace("{record}", "1")
-                    .replace("/v1/mcp-servers/{name}", "/v1/mcp-servers/linear")
+                    .replace("/v1/mcp-servers/{name}", "/v1/mcp-servers/tracker")
                     .replace("{provider}", "google")
                     .replace("{source}", "own")
             );
@@ -5490,6 +5490,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
             "google_sheets",
             "elevenlabs",
             "fal",
+            "linear",
             "models"
         ],
         "{listed}"
@@ -9269,7 +9270,7 @@ async fn an_agent_uses_an_mcp_servers_tools() {
         }
     };
     use reqwest::Method;
-    let new = json!({ "name": "linear", "url": format!("{server}/mcp"), "title": "Linear",
+    let new = json!({ "name": "tracker", "url": format!("{server}/mcp"), "title": "Tracker",
                       "category": "work", "client_name": "Desk" });
     let (status, _) = send(Method::POST, "/v1/mcp-servers", key, Some(new.clone())).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
@@ -9280,9 +9281,9 @@ async fn an_agent_uses_an_mcp_servers_tools() {
 
     let (status, started) = send(
         Method::POST,
-        "/v1/mcp-servers/linear/sign-in",
+        "/v1/mcp-servers/tracker/sign-in",
         &session,
-        Some(json!({ "return_to": "http://localhost:7070/connectors/linear" })),
+        Some(json!({ "return_to": "http://localhost:7070/connectors/tracker" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{started}");
@@ -9315,14 +9316,14 @@ async fn an_agent_uses_an_mcp_servers_tools() {
     );
 
     let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
-    let linear = &listed["servers"][0];
-    assert_eq!(linear["signed_in"], true, "{listed}");
+    let tracker = &listed["servers"][0];
+    assert_eq!(tracker["signed_in"], true, "{listed}");
     assert_eq!(
-        linear["tools"],
+        tracker["tools"],
         json!([
-            { "name": "linear.delete_issue", "tool": "delete-issue", "title": null,
+            { "name": "tracker.delete_issue", "tool": "delete-issue", "title": null,
               "description": "Deletes an issue.", "level": "destructive", "on": false },
-            { "name": "linear.list_issues", "tool": "list_issues", "title": "List issues",
+            { "name": "tracker.list_issues", "tool": "list_issues", "title": "List issues",
               "description": "Lists the team's issues.", "level": "read", "on": false },
         ])
     );
@@ -9332,7 +9333,7 @@ async fn an_agent_uses_an_mcp_servers_tools() {
         Method::POST,
         "/v1/tools",
         key,
-        Some(json!({ "name": "linear.delete_issue", "kind": "connector" })),
+        Some(json!({ "name": "tracker.delete_issue", "kind": "connector" })),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -9340,7 +9341,7 @@ async fn an_agent_uses_an_mcp_servers_tools() {
         Method::POST,
         "/v1/tools",
         key,
-        Some(json!({ "name": "linear.list_issues", "kind": "connector" })),
+        Some(json!({ "name": "tracker.list_issues", "kind": "connector" })),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{tool}");
@@ -9367,7 +9368,7 @@ async fn an_agent_uses_an_mcp_servers_tools() {
         key,
         Some(
             json!({ "instructions": "Triage.", "profile_id": profile, "model": "qwen2.5:7b",
-                     "daily_budget_usd": 5.0, "tools": ["linear.list_issues"] }),
+                     "daily_budget_usd": 5.0, "tools": ["tracker.list_issues"] }),
         ),
     )
     .await;
@@ -9386,7 +9387,7 @@ async fn an_agent_uses_an_mcp_servers_tools() {
         token,
         session_id,
         "tools/call",
-        json!({ "name": "linear.list_issues", "arguments": {} }),
+        json!({ "name": "tracker.list_issues", "arguments": {} }),
     )
     .await;
     assert_eq!(
@@ -9408,7 +9409,7 @@ async fn an_agent_uses_an_mcp_servers_tools() {
     // project's people are told once.
     let (status, limits) = send(
         Method::PUT,
-        "/v1/connections/linear/limits",
+        "/v1/connections/tracker/limits",
         &session,
         Some(json!({ "per_run": 1, "per_day": 10 })),
     )
@@ -9420,7 +9421,7 @@ async fn an_agent_uses_an_mcp_servers_tools() {
             token,
             session_id,
             "tools/call",
-            json!({ "name": "linear.list_issues", "arguments": {} }),
+            json!({ "name": "tracker.list_issues", "arguments": {} }),
         )
         .await;
         assert!(
@@ -9440,10 +9441,10 @@ async fn an_agent_uses_an_mcp_servers_tools() {
     );
 
     // Removed, its tools leave the catalog and the broker forgets it.
-    let (status, _) = send(Method::DELETE, "/v1/mcp-servers/linear", &session, None).await;
+    let (status, _) = send(Method::DELETE, "/v1/mcp-servers/tracker", &session, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, tools) = send(Method::GET, "/v1/tools", key, None).await;
-    assert!(!tools.to_string().contains("linear."), "{tools}");
+    assert!(!tools.to_string().contains("tracker."), "{tools}");
     let stored = std::fs::read_to_string(&st.secrets).unwrap_or_default();
     assert!(!stored.contains("mcp_tokens"), "{stored}");
     let (_, audit) = send(Method::GET, "/v1/audit?limit=300", key, None).await;
