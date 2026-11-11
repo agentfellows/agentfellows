@@ -1660,7 +1660,7 @@ export interface paths {
     get?: never;
     /**
      * Allow applications to call some of a connection's actions
-     * @description A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, cannot be listed: an application proposes it as an agent does. Recorded as `connection.application_actions_set`, with the list.
+     * @description A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only proposes it (`propose: true`, RFC 0027), never calls it, and a person decides each proposal. Recorded as `connection.application_actions_set`, with the list.
      */
     put: operations["setApplicationActions"];
     post?: never;
@@ -1681,7 +1681,7 @@ export interface paths {
     put?: never;
     /**
      * Call a connection's action as the application
-     * @description Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and never one that needs approval. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or answer, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits.
+     * @description Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or answer, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It answers what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed (RFC 0027): it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and is answered `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
      */
     post: operations["callConnection"];
     delete?: never;
@@ -2623,13 +2623,13 @@ export interface paths {
     };
     /**
      * The project's briefs
-     * @description A person's session only, never an API key. Newest first, each with its lead, plan, state and what its runs have cost (RFC 0025).
+     * @description A person's session, or a key with `briefs:read` (RFC 0027). Newest first, each with its lead, plan, state and what its runs have cost (RFC 0025).
      */
     get: operations["listBriefs"];
     put?: never;
     /**
      * Open a brief
-     * @description A person's session only, never an API key. A request for a lead and up to 8 members, recorded as `brief.opened`; the lead is woken to plan it. Its budget is 2 US dollars and 12 runs unless given; past either it stops (RFC 0025).
+     * @description A person's session, or a key with `briefs:write` (RFC 0027), which is then the actor recorded. A request for a lead and up to 8 members, recorded as `brief.opened` with the brief's id as target; the lead is woken to plan it. Its budget is 2 US dollars and 12 runs unless given; past either it stops (RFC 0025).
      */
     post: operations["openBrief"];
     delete?: never;
@@ -2647,7 +2647,7 @@ export interface paths {
     };
     /**
      * A brief
-     * @description A person's session only, never an API key. Its plan, state, proposal and what its runs have cost.
+     * @description A person's session, or a key with `briefs:read` (RFC 0027). Its plan, state, proposal and what its runs have cost.
      */
     get: operations["getBrief"];
     put?: never;
@@ -2667,7 +2667,7 @@ export interface paths {
     };
     /**
      * What happened on a brief
-     * @description A person's session only, never an API key. Oldest first: the request, plans, results, proposals, decisions, what people said, and notes.
+     * @description A person's session, or a key with `briefs:read` (RFC 0027). Oldest first: the request, plans, results, proposals, decisions, what people said, and notes.
      */
     get: operations["briefEntries"];
     put?: never;
@@ -2713,7 +2713,7 @@ export interface paths {
     put?: never;
     /**
      * Stop a brief
-     * @description A person's session only, never an API key. No agent is woken for it again; recorded as `brief.stopped`.
+     * @description A person's session, or a key with `briefs:write` (RFC 0027). No agent is woken for it again; recorded as `brief.stopped` with the brief's id as target, the key or person as actor.
      */
     post: operations["stopBrief"];
     delete?: never;
@@ -2779,6 +2779,8 @@ export interface components {
       | "wakes:write"
       | "notices:write"
       | "audit:write"
+      | "briefs:read"
+      | "briefs:write"
       | "*";
     Project: {
       /** Format: uuid */
@@ -3157,10 +3159,21 @@ export interface components {
     Proposal: {
       /** Format: uuid */
       id: string;
-      /** Format: uuid */
-      run_id: string;
-      /** Format: uuid */
-      agent_id: string;
+      /**
+       * Format: uuid
+       * @description The run that proposed it; null when an application did.
+       */
+      run_id?: string | null;
+      /**
+       * Format: uuid
+       * @description The agent that proposed it; null when an application did.
+       */
+      agent_id?: string | null;
+      proposed_by: {
+        /** @description `agent`, or `key` for an application's API key. */
+        kind: string;
+        id: string;
+      };
       /** @description The tool, which is the proposal's kind. */
       tool: string;
       arguments: {
@@ -3791,6 +3804,8 @@ export interface components {
       }[];
       /** @description The actions applications may call with their keys, set by a person; none at first. */
       application_actions: string[];
+      /** @description Those of them that need a person's approval: an application only proposes them, and a person decides. */
+      application_proposed?: string[];
       /** @description Its actions as tools, each with what it can do. */
       actions: {
         /** @description `<connection>.<verb>`. */
@@ -7152,17 +7167,30 @@ export interface operations {
           input?: {
             [key: string]: unknown;
           };
+          /** @description Check the call in full and do nothing: answers what it would do. */
+          dry_run?: boolean;
+          /** @description Ask a person to approve the call instead of making it; the only way to an action that needs approval. */
+          propose?: boolean;
         };
       };
     };
     responses: {
-      /** @description The action's answer, as the connector's manifest describes it. */
+      /** @description The action's answer, as the connector's manifest describes it; or, for a dry run, `{dry_run: true, action, input, level, would}`, `would` being one sentence in plain words of what the call would do. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": unknown;
+        };
+      };
+      /** @description With `propose`: the proposal, pending, for a person to decide. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Proposal"];
         };
       };
       400: components["responses"]["Invalid"];
