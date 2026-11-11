@@ -932,8 +932,14 @@ impl NewHold {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Proposal {
     pub id: String,
-    pub run_id: String,
-    pub agent_id: String,
+    /// The run that proposed it; none when an application did.
+    #[serde(default)]
+    pub run_id: Option<String>,
+    /// The agent that proposed it; none when an application did.
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    /// Who proposed it: an `agent`, or the `key` of an application.
+    pub proposed_by: Actor,
     pub tool: String,
     pub arguments: Value,
     /// The run had read something from outside before it proposed this.
@@ -950,6 +956,20 @@ pub struct Proposal {
     pub failure: String,
     #[serde(default)]
     pub done_at: Option<DateTime<Utc>>,
+}
+
+/// What a dry run of an application's call answers (RFC 0027): the call was
+/// checked in full and nothing was done.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct DryRun {
+    pub dry_run: bool,
+    /// The manifest's name of the action, such as `gmail.send`.
+    pub action: String,
+    pub input: Value,
+    /// `read`, `write` or `destructive`.
+    pub level: String,
+    /// What it would do, in one sentence.
+    pub would: String,
 }
 
 /// A connector's manifest, and whether the project has set each key.
@@ -1054,6 +1074,10 @@ pub struct Connection {
     /// The actions applications may call with their keys; a person sets
     /// them, and there are none at first.
     pub application_actions: Vec<String>,
+    /// Those of them that need a person's approval: an application only
+    /// proposes them (RFC 0027), and a person decides.
+    #[serde(default)]
+    pub application_proposed: Vec<String>,
     /// Its actions as tools, each with what it can do.
     #[serde(default)]
     pub actions: Vec<ConnectionAction>,

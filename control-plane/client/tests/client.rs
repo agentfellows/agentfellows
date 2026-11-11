@@ -659,6 +659,43 @@ async fn every_method_reads_its_answer() {
         fella.connections().await.unwrap().connections[0].application_actions,
         ["web.fetch"]
     );
+    // A dry run checks the call and reaches no broker; a proposal waits
+    // for a person with no run and no agent (RFC 0027).
+    let url = json!({ "url": "http://127.0.0.1:9/" });
+    let dry = fella
+        .dry_run_connection("web", "web.fetch", &url)
+        .await
+        .unwrap();
+    assert!(dry.dry_run);
+    assert_eq!(
+        (dry.action.as_str(), dry.level.as_str()),
+        ("web.fetch", "read")
+    );
+    assert_eq!(dry.input, url);
+    assert!(dry.would.contains("nothing was done"), "{}", dry.would);
+    assert_eq!(
+        code(
+            fella
+                .dry_run_connection("web", "web.search", &json!({}))
+                .await
+        ),
+        "forbidden",
+        "not on the list"
+    );
+    let dry = fella
+        .dry_run_proposal("web", "web.fetch", &url)
+        .await
+        .unwrap();
+    assert!(dry.would.contains("ask a person"), "{}", dry.would);
+    let proposed = fella
+        .propose_connection("web", "web.fetch", &url)
+        .await
+        .unwrap();
+    assert_eq!(proposed.status, ProposalStatus::Pending);
+    assert_eq!((&proposed.run_id, &proposed.agent_id), (&None, &None));
+    assert_eq!(proposed.proposed_by.kind, "key");
+    assert_eq!(proposed.arguments, url);
+    assert_eq!(fella.proposal(&proposed.id).await.unwrap(), proposed);
     for result in [
         as_rosa
             .put_connection_secret("founder_bluesky", "bluesky_app_password", "pw")
