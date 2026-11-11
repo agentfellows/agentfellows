@@ -89,6 +89,16 @@ request = { method = "POST", path = "/repos/{{setting.repo.owner}}/{{setting.rep
 answer = { keep = ["/id"] }
 
 [[action]]
+name = "open_issue"
+about = "Open an issue"
+description = """Opens a new issue with a title and a body in Markdown, and labels if given \
+(a label the repository does not have is made). Answers the issue's `number` and `html_url`."""
+level = "write"
+input = { type = "object", properties = { title = { type = "string", maxLength = 256, description = "The issue's title." }, body = { type = "string", maxLength = 60000, description = "The issue's text, in Markdown." }, labels = { type = "array", description = "Names of labels to put on it." } }, required = ["title", "body"], additionalProperties = false }
+request = { method = "POST", path = "/repos/{{setting.repo.owner}}/{{setting.repo.name}}/issues", json = { title = "{{input.title}}", body = "{{input.body}}", labels = "{{input.labels}}" } }
+answer = { keep = ["/number", "/html_url"] }
+
+[[action]]
 name = "edit_comment"
 about = "Edit a comment"
 description = "Replaces the text of a comment by its id. Answers the `id`."
@@ -188,6 +198,34 @@ status = 404
 answer = { message = "Not Found" }
 [test.expect]
 error = "github: 404: Not Found"
+
+[[test]]
+action = "open_issue"
+settings = { repo = "desk/work" }
+input = { title = "Pickup missed", body = "Nobody came.", labels = ["ops", "urgent"] }
+[[test.exchange]]
+method = "POST"
+url = "https://api.github.com/repos/desk/work/issues"
+json = { title = "Pickup missed", body = "Nobody came.", labels = ["ops", "urgent"] }
+status = 201
+answer = { number = 12, html_url = "https://github.com/desk/work/issues/12", id = 99 }
+[test.expect]
+number = 12
+html_url = "https://github.com/desk/work/issues/12"
+
+[[test]]
+action = "open_issue"
+settings = { repo = "desk/work" }
+input = { title = "No labels", body = "Plain." }
+[[test.exchange]]
+method = "POST"
+url = "https://api.github.com/repos/desk/work/issues"
+json = { title = "No labels", body = "Plain." }
+status = 201
+answer = { number = 13, html_url = "https://github.com/desk/work/issues/13" }
+[test.expect]
+number = 13
+html_url = "https://github.com/desk/work/issues/13"
 
 [[test]]
 action = "edit_comment"

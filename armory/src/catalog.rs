@@ -32,6 +32,14 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../catalog/connectors/google_drive.toml"),
     ),
     (
+        include_str!("../catalog/providers/google.toml"),
+        include_str!("../catalog/connectors/gmail.toml"),
+    ),
+    (
+        include_str!("../catalog/providers/google.toml"),
+        include_str!("../catalog/connectors/google_sheets.toml"),
+    ),
+    (
         include_str!("../catalog/providers/elevenlabs.toml"),
         include_str!("../catalog/connectors/elevenlabs.toml"),
     ),
