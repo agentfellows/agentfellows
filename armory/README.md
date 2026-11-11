@@ -20,7 +20,7 @@ An agent that may act on GitHub, Linear or Notion should never hold their keys, 
 - A redirect to a host the manifest does not list.
 - An answer larger than the action's limit.
 - An action missing a setting it `needs`, or failing one of its checks: the engine first asks the service (a GET) and finds the value the check names, such as a document's folders including the connection's folder. A check that cannot be made refuses too.
-- Templates that compute: they fill values, take a default, or look a value up in a table the manifest writes out. Nothing else.
+- Templates that compute: they fill values, take a default, or look a value up in a table the manifest writes out. Nothing else. The one more is `{{input | email}}`, which turns an input object into the message Gmail's API sends and refuses any header value holding a line break, so an input cannot add headers of its own.
 
 ## Use
 
@@ -49,7 +49,7 @@ assert_eq!(answer, json!({ "id": 901 }));
 
 ## Status
 
-Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), files a service answers, such as audio or images, for the caller to save ([RFC 0019](../control-plane/docs/rfcs/0019-files-a-service-makes.md)), and in the catalogue the web, Bluesky, GitHub, Google Drive, ElevenLabs and fal.ai. MCP servers' client (`mcp`): sign-in found from a server's metadata, a client registered with it, its tools listed with levels from their annotations, and called. Next: MCP connections in the broker, and importing an OpenAPI description ([RFC 0013](../control-plane/docs/rfcs/0013-connectors-as-data.md)).
+Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), files a service answers, such as audio or images, for the caller to save ([RFC 0019](../control-plane/docs/rfcs/0019-files-a-service-makes.md)), and in the catalogue the web, Bluesky, GitHub, Google Drive, Gmail, Google Sheets, ElevenLabs and fal.ai. MCP servers' client (`mcp`): sign-in found from a server's metadata, a client registered with it, its tools listed with levels from their annotations, and called. Next: MCP connections in the broker, and importing an OpenAPI description ([RFC 0013](../control-plane/docs/rfcs/0013-connectors-as-data.md)).
 
 ## Testing
 

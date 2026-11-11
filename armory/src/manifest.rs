@@ -958,7 +958,7 @@ fn check_templates(
     };
     for r in parsed.references() {
         let fine = match r {
-            Reference::Input(path) => path.first().is_some_and(|p| scope.input.contains(p)),
+            Reference::Input(path) => path.first().is_none_or(|p| scope.input.contains(p)),
             Reference::Setting { name, part } => match scope.manifest.setting(name) {
                 Some(s) => part.as_ref().is_none_or(|p| s.parts.contains(p)),
                 None => false,

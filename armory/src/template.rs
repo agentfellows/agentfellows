@@ -3,7 +3,9 @@
 //! `{{input.number}}`, `{{setting.repo.owner}}`, `{{page.cursor}}` and, in
 //! an answer, `{{answer.id}}` name a value; `| default(20)` gives one when
 //! it is absent, and `| map(completed=closed, *=open)` looks it up in a
-//! table the manifest writes out. There are no loops, conditions or
+//! table the manifest writes out, and `| email` turns a whole input
+//! object into the message Gmail's API sends. `{{input}}` alone is the
+//! whole input. There are no loops, conditions or
 //! functions: a manifest that could compute could also leak.
 //!
 //! A string that is one template whole keeps the value's type, and an
@@ -15,6 +17,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::{Map, Value};
+
+use crate::email;
 
 /// What a template names.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +32,7 @@ pub enum Reference {
 impl fmt::Display for Reference {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Reference::Input(path) if path.is_empty() => f.write_str("input"),
             Reference::Input(path) => write!(f, "input.{}", path.join(".")),
             Reference::Setting { name, part: None } => write!(f, "setting.{name}"),
             Reference::Setting {
@@ -46,6 +51,9 @@ enum Filter {
     Default(Value),
     /// The table, and what an unlisted or absent value becomes.
     Map(BTreeMap<String, Value>, Option<Value>),
+    /// An object with `to`, `subject` and `text` made into an RFC 5322
+    /// message, base64url, for Gmail's `messages.send`.
+    Email,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,9 +117,13 @@ fn reference_of(text: &str) -> Result<Reference, String> {
     let mut parts = text.split('.').map(str::to_string);
     let root = parts.next().unwrap_or_default();
     let rest: Vec<String> = parts.collect();
-    // `{{answer}}` is the service's whole answer, such as a document's text.
+    // `{{answer}}` is the service's whole answer, such as a document's text;
+    // `{{input}}` is the whole input, which `| email` reads.
     if root == "answer" && rest.is_empty() {
         return Ok(Reference::Answer(rest));
+    }
+    if root == "input" && rest.is_empty() {
+        return Ok(Reference::Input(rest));
     }
     if rest.is_empty() || rest.iter().any(String::is_empty) {
         return Err(format!("{{{{{text}}}}} names nothing"));
@@ -136,6 +148,9 @@ fn filter(text: &str) -> Result<Filter, String> {
             .and_then(|r| r.strip_prefix('('))
             .and_then(|r| r.strip_suffix(')'))
     };
+    if text == "email" {
+        return Ok(Filter::Email);
+    }
     if let Some(arg) = args("default") {
         return Ok(Filter::Default(literal(arg.trim())));
     }
@@ -155,7 +170,7 @@ fn filter(text: &str) -> Result<Filter, String> {
         }
         return Ok(Filter::Map(table, otherwise));
     }
-    Err(format!("{text:?} is not default(...) or map(...)"))
+    Err(format!("{text:?} is not default(...), map(...) or email"))
 }
 
 /// A literal: JSON when it reads as JSON (20, true, null), text otherwise.
@@ -200,9 +215,9 @@ impl Context<'_> {
         }
     }
 
-    fn evaluate(&self, e: &Expression) -> Option<Value> {
+    fn evaluate(&self, e: &Expression) -> Result<Option<Value>, String> {
         let found = self.lookup(&e.reference);
-        match &e.filter {
+        Ok(match &e.filter {
             None => found,
             Some(Filter::Default(d)) => found.or_else(|| Some(d.clone())),
             Some(Filter::Map(table, otherwise)) => {
@@ -213,7 +228,11 @@ impl Context<'_> {
                 key.and_then(|k| table.get(&k).cloned())
                     .or_else(|| otherwise.clone())
             }
-        }
+            Some(Filter::Email) => match found {
+                Some(message) => Some(Value::String(email::raw(&message)?)),
+                None => None,
+            },
+        })
     }
 }
 
@@ -222,7 +241,7 @@ impl Context<'_> {
 pub fn fill_str(text: &str, cx: &Context) -> Result<Option<Value>, String> {
     let t = parse(text)?;
     if let [Piece::Value(e)] = t.0.as_slice() {
-        return Ok(cx.evaluate(e));
+        return cx.evaluate(e);
     }
     fill_text(&t, cx).map(|s| Some(Value::String(s)))
 }
@@ -233,7 +252,7 @@ pub fn fill_text(t: &Template, cx: &Context) -> Result<String, String> {
     for piece in &t.0 {
         match piece {
             Piece::Text(s) => out.push_str(s),
-            Piece::Value(e) => match cx.evaluate(e) {
+            Piece::Value(e) => match cx.evaluate(e)? {
                 None => return Err(format!("{} is needed", e.reference)),
                 Some(Value::String(s)) => out.push_str(&s),
                 Some(v @ (Value::Number(_) | Value::Bool(_))) => out.push_str(&v.to_string()),
@@ -332,7 +351,8 @@ mod tests {
         for bad in [
             "{{secret.token}}",
             "{{env.HOME}}",
-            "{{input}}",
+            "{{input | email | email}}",
+            "{{setting}}",
             "{{input.a | upper}}",
             "{{input.a",
         ] {

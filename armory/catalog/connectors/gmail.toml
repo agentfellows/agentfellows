@@ -1,0 +1,69 @@
+# Gmail: sending an email from the signed-in account. The scope
+# gmail.send can send and nothing else: it cannot read, list or delete
+# a message, so an application that sends reports cannot read the inbox.
+
+[connector]
+name = "gmail"
+title = "Gmail"
+category = "email"
+provider = "google"
+secrets = ["google_tokens"]
+scopes = ["https://www.googleapis.com/auth/gmail.send"]
+hosts = ["gmail.googleapis.com"]
+base = "https://gmail.googleapis.com"
+# Google limits a personal account to about 500 recipients a day; stay
+# well under it, and a few a minute so a loop cannot flood anyone.
+limits = { per_minute = 10, per_day = 300 }
+
+[connector.errors]
+message = "/error/message"
+
+[[action]]
+name = "send"
+about = "Send an email"
+description = """Sends a plain-text email from the signed-in Gmail account. Give the \
+recipient or recipients in `to`, a `subject` and the `text`; `cc` and `reply_to` are optional. \
+A line break in any address or in the subject is refused. Answers the message's `id` and \
+`threadId`. It cannot be taken back once sent."""
+level = "write"
+input = { type = "object", properties = { to = { description = "One address, or a list of addresses." }, subject = { type = "string", maxLength = 300, description = "The subject line, on one line." }, text = { type = "string", maxLength = 50000, description = "The message, as plain text with its own line breaks." }, cc = { description = "One address, or a list of addresses, to copy." }, reply_to = { description = "One address, or a list of addresses, replies should go to." } }, required = ["to", "subject", "text"], additionalProperties = false }
+request = { method = "POST", path = "/gmail/v1/users/me/messages/send", json = { raw = "{{input | email}}" } }
+answer = { keep = ["/id", "/threadId"] }
+
+[[test]]
+action = "send"
+input = { to = ["a@example.com", "b@example.com"], subject = "Weekly pickup", text = "Hello,\nsee you.", cc = "c@example.com" }
+[[test.exchange]]
+method = "POST"
+url = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+json = { raw = "VG86IGFAZXhhbXBsZS5jb20sIGJAZXhhbXBsZS5jb20NCkNjOiBjQGV4YW1wbGUuY29tDQpTdWJqZWN0OiBXZWVrbHkgcGlja3VwDQpNSU1FLVZlcnNpb246IDEuMA0KQ29udGVudC1UeXBlOiB0ZXh0L3BsYWluOyBjaGFyc2V0PVVURi04DQpDb250ZW50LVRyYW5zZmVyLUVuY29kaW5nOiBiYXNlNjQNCg0KU0dWc2JHOHNDbk5sWlNCNWIzVXUNCg" }
+status = 200
+answer = { id = "18c1", threadId = "18c0", labelIds = ["SENT"] }
+[test.expect]
+id = "18c1"
+threadId = "18c0"
+
+[[test]]
+action = "send"
+input = { to = "a@example.com", subject = "Hi\r\nBcc: spy@example.com", text = "Body" }
+exchange = []
+[test.expect]
+error = "email: subject has a line break, which is refused"
+
+[[test]]
+action = "send"
+input = { to = "a@example.com", subject = "Hi" }
+exchange = []
+[test.expect]
+error = "text is needed"
+
+[[test]]
+action = "send"
+input = { to = "a@example.com", subject = "Hi", text = "Body" }
+[[test.exchange]]
+method = "POST"
+url = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+status = 403
+answer = { error = { code = 403, message = "Request had insufficient authentication scopes." } }
+[test.expect]
+error = "gmail: 403: Request had insufficient authentication scopes."
