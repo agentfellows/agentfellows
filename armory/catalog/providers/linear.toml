@@ -1,0 +1,8 @@
+# Linear: a personal API key, sent as the whole Authorization header with
+# no prefix, as Linear asks of personal keys (an OAuth token would take
+# `Bearer `).
+[provider]
+name = "linear"
+title = "Linear"
+kind = "api_key"
+header = "Authorization"
