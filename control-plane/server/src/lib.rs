@@ -2904,6 +2904,8 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             .iter()
             .map(|a| runtime::connectors::tool_name(&k.name, a))
             .collect();
+        let application_actions =
+            runtime::connectors::application_actions(&**conn, caller.project_id(), &k.name).await?;
         let actions: Vec<Value> = c
             .actions
             .iter()
@@ -2919,9 +2921,13 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             "actions": actions, "keys_from": k.keys_from,
             "secrets": secret_states(caller.project_id(), k.keys(), &c, &names),
             "settings": setting_states(&conn, caller.project_id(), &k.name, &c).await?,
-            "application_actions": runtime::connectors::application_actions(
-                &**conn, caller.project_id(), &k.name,
-            ).await?,
+            "application_actions": application_actions,
+            "application_proposed": c
+                .actions
+                .iter()
+                .filter(|a| a.needs_approval && application_actions.contains(&a.name.to_string()))
+                .map(|a| a.name)
+                .collect::<Vec<_>>(),
             "sign_in_lapsed": lapsed_of(&lapsed, k.keys()),
         }));
     }
@@ -3283,11 +3289,18 @@ struct ConnectorCall {
     action: String,
     #[serde(default)]
     input: Value,
+    /// Check everything and do nothing (RFC 0027).
+    #[serde(default)]
+    dry_run: bool,
+    /// Ask a person to approve the call, which is then done (RFC 0027).
+    #[serde(default)]
+    propose: bool,
 }
 
 /// An application's call of a connection's action, with its API key: only
-/// an action a person allowed, never one that needs approval. The answer
-/// is the action's own.
+/// an action a person allowed. The answer is the action's own. With
+/// `dry_run` it is checked and not made; with `propose` it waits as a
+/// proposal for a person, the only way to an action that needs approval.
 async fn call_connection(
     State(api): State<Api>,
     caller: Caller,
@@ -3295,18 +3308,45 @@ async fn call_connection(
     Json(req): Json<ConnectorCall>,
 ) -> Answer {
     caller.needs("connectors:call")?;
-    match runtime::connectors::call(
-        &api.pool,
-        &api.broker,
-        &caller.actor(),
-        caller.project_id(),
-        &name,
-        &req.action,
-        req.input,
-    )
-    .await
-    {
-        Ok(answer) => Ok(Json(answer).into_response()),
+    let outcome = if req.dry_run {
+        runtime::connectors::dry_run(
+            &api.pool,
+            &caller.actor(),
+            caller.project_id(),
+            &name,
+            &req.action,
+            req.input,
+            req.propose,
+        )
+        .await
+        .map(|answer| (StatusCode::OK, answer))
+    } else if req.propose {
+        runtime::connectors::propose(
+            &api.pool,
+            &caller.actor(),
+            caller.project_id(),
+            &name,
+            &req.action,
+            req.input,
+        )
+        .await
+        // 202: accepted, and waiting for a person.
+        .map(|made| (StatusCode::ACCEPTED, json!(made)))
+    } else {
+        runtime::connectors::call(
+            &api.pool,
+            &api.broker,
+            &caller.actor(),
+            caller.project_id(),
+            &name,
+            &req.action,
+            req.input,
+        )
+        .await
+        .map(|answer| (StatusCode::OK, answer))
+    };
+    match outcome {
+        Ok((status, answer)) => Ok((status, Json(answer)).into_response()),
         Err(runtime::connectors::CallError::Refused(e)) => Err(e.into()),
         Err(runtime::connectors::CallError::OverLimit(why)) => {
             Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "limit", why))
@@ -4505,22 +4545,24 @@ async fn open_brief(
     caller: Caller,
     Json(req): Json<runtime::briefs::NewBrief>,
 ) -> Answer {
-    let person = caller.person("open a brief")?;
-    let brief = runtime::briefs::open(&api.pool, &person.actor(), &person.project_id, &req).await?;
+    // A person, or an application's key with `briefs:write` (RFC 0027).
+    caller.needs("briefs:write")?;
+    let brief =
+        runtime::briefs::open(&api.pool, &caller.actor(), caller.project_id(), &req).await?;
     Ok((StatusCode::CREATED, Json(brief)).into_response())
 }
 
 async fn list_briefs(State(api): State<Api>, caller: Caller) -> Answer {
-    let person = caller.person("list briefs")?;
+    caller.needs("briefs:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let briefs = runtime::briefs::list(&**conn, &person.project_id).await?;
+    let briefs = runtime::briefs::list(&**conn, caller.project_id()).await?;
     Ok(Json(json!({ "briefs": briefs })).into_response())
 }
 
 async fn get_brief(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
-    let person = caller.person("read a brief")?;
+    caller.needs("briefs:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let brief = runtime::briefs::get(&**conn, &person.project_id, &id).await?;
+    let brief = runtime::briefs::get(&**conn, caller.project_id(), &id).await?;
     Ok(Json(brief).into_response())
 }
 
@@ -4535,9 +4577,9 @@ async fn brief_entries(
     Path(id): Path<String>,
     Query(q): Query<EntriesQuery>,
 ) -> Answer {
-    let person = caller.person("read a brief")?;
+    caller.needs("briefs:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let entries = runtime::briefs::entries(&**conn, &person.project_id, &id, q.after).await?;
+    let entries = runtime::briefs::entries(&**conn, caller.project_id(), &id, q.after).await?;
     Ok(Json(json!({ "entries": entries })).into_response())
 }
 
@@ -4603,8 +4645,8 @@ async fn decide_brief(
 }
 
 async fn stop_brief(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
-    let person = caller.person("stop a brief")?;
-    let brief = runtime::briefs::stop(&api.pool, &person.actor(), &person.project_id, &id).await?;
+    caller.needs("briefs:write")?;
+    let brief = runtime::briefs::stop(&api.pool, &caller.actor(), caller.project_id(), &id).await?;
     Ok(Json(brief).into_response())
 }
 

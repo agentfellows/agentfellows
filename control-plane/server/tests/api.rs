@@ -4788,6 +4788,639 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
     );
 }
 
+/// A person with a passkey signs in on `device`: their session.
+async fn sign_in_on(
+    addr: &str,
+    person: &str,
+    device: &mut webauthn_authenticator_rs::WebauthnAuthenticator<
+        webauthn_authenticator_rs::softpasskey::SoftPasskey,
+    >,
+) -> String {
+    let started: Value = http()
+        .post(format!("{addr}/v1/passkeys/sign-in/start"))
+        .json(&json!({ "person_id": person }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let options = serde_json::from_value(started["options"].clone()).unwrap();
+    let assertion = device
+        .do_authentication(url::Url::parse(ORIGIN).unwrap(), options)
+        .unwrap();
+    let signed: Value = http()
+        .post(format!("{addr}/v1/passkeys/sign-in/finish"))
+        .json(&json!({ "ceremony": started["ceremony"], "credential": assertion }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    signed["session"].as_str().unwrap().to_string()
+}
+
+/// RFC 0027: an application checks a call without making it (a dry run),
+/// and proposes one that needs a person's approval; nothing is done until
+/// a person approves, then the server does it and the application reads
+/// the outcome from the proposal. A declined one is never done.
+#[tokio::test]
+async fn an_application_proposes_a_call_and_reads_its_outcome() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+
+    let svc = services().await;
+    let s = start_with_engines("http://127.0.0.1:9/", &svc.deepseek).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let rosa = person_with_passkey(addr, key, "Rosa", &mut device).await;
+    let session = sign_in_on(addr, &rosa, &mut device).await;
+    for (secret, value) in [("bluesky_app_password", BLUESKY_PASSWORD)] {
+        let put = http()
+            .put(format!("{addr}/v1/connectors/bluesky/secrets/{secret}"))
+            .bearer_auth(&session)
+            .json(&json!({ "value": value }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(put.status(), StatusCode::NO_CONTENT);
+    }
+    let set = http()
+        .put(format!("{addr}/v1/connectors/bluesky/settings"))
+        .bearer_auth(&session)
+        .json(&json!({ "handle": "desk.bsky.social", "pds": svc.pds }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let (caller, caller_id) = key_with(
+        addr,
+        key,
+        "sync",
+        &["connectors:call", "proposals:read", "connectors:read"],
+    )
+    .await;
+    let (blind, _) = key_with(addr, key, "blind", &["connectors:call"]).await;
+    let post = |token: &str, body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/connections/bluesky/calls"))
+            .bearer_auth(token.to_string())
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let hello = json!({ "text": "Hello from the desk." });
+
+    // Not yet allowed for applications: a dry run says so too.
+    let (status, why) = post(
+        &caller,
+        json!({ "action": "bluesky.post", "input": hello, "dry_run": true, "propose": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{why}");
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("not allowed for applications")
+    );
+
+    // A person may allow an action that needs approval: it is then only
+    // ever proposed.
+    let allowed = http()
+        .put(format!("{addr}/v1/connections/bluesky/application-actions"))
+        .bearer_auth(&session)
+        .json(&json!({ "actions": ["bluesky.post"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(allowed.status(), StatusCode::OK);
+    let listed: Value = http()
+        .get(format!("{addr}/v1/connections"))
+        .bearer_auth(&caller)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let bluesky = listed["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "bluesky")
+        .unwrap();
+    assert_eq!(bluesky["application_actions"], json!(["bluesky.post"]));
+    assert_eq!(bluesky["application_proposed"], json!(["bluesky.post"]));
+
+    // A call that is not a proposal is refused, saying how.
+    let (status, why) = post(&caller, json!({ "action": "bluesky.post", "input": hello })).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{why}");
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("\"propose\": true"),
+        "{why}"
+    );
+
+    // The dry run checks as a call does, and does nothing.
+    let (status, dry) = post(
+        &caller,
+        json!({ "action": "bluesky.post", "input": hello, "dry_run": true, "propose": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{dry}");
+    assert_eq!(dry["dry_run"], true);
+    assert_eq!(dry["action"], "bluesky.post");
+    assert_eq!(dry["input"], hello);
+    assert_eq!(dry["level"], "write");
+    assert!(
+        dry["would"]
+            .as_str()
+            .unwrap()
+            .contains("ask a person to approve"),
+        "{dry}"
+    );
+    let (status, bad) = post(
+        &caller,
+        json!({ "action": "bluesky.post", "input": { "words": "x" }, "dry_run": true, "propose": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    let (status, _) = post(
+        &caller,
+        json!({ "action": "bluesky.nothing", "dry_run": true, "propose": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = post(
+        &blind,
+        json!({ "action": "bluesky.post", "input": hello, "propose": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "connectors:call is the scope");
+    assert!(
+        svc.posted.lock().unwrap().is_empty(),
+        "a dry run posts nothing"
+    );
+    let none: Value = http()
+        .get(format!("{addr}/v1/proposals"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        none["proposals"].as_array().unwrap().len(),
+        1,
+        "only the one proposed by the blind key, none by a dry run"
+    );
+    // The blind key may not read what it proposed.
+    let unread = http()
+        .get(format!(
+            "{addr}/v1/proposals/{}",
+            none["proposals"][0]["id"].as_str().unwrap()
+        ))
+        .bearer_auth(&blind)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unread.status(), StatusCode::FORBIDDEN);
+
+    // Proposing: nothing is posted, the proposal has no run and no agent.
+    let (status, made) = post(
+        &caller,
+        json!({ "action": "bluesky.post", "input": hello, "propose": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{made}");
+    let id = made["id"].as_str().unwrap().to_string();
+    assert_eq!(made["status"], "pending");
+    assert_eq!(made["tool"], "bluesky.post");
+    assert_eq!(made["arguments"], hello);
+    assert_eq!(made["run_id"], Value::Null);
+    assert_eq!(made["agent_id"], Value::Null);
+    assert_eq!(
+        made["proposed_by"],
+        json!({ "kind": "key", "id": caller_id })
+    );
+    assert_eq!(made["untrusted"], false);
+    assert!(svc.posted.lock().unwrap().is_empty());
+    let read: Value = http()
+        .get(format!("{addr}/v1/proposals/{id}"))
+        .bearer_auth(&caller)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(read["status"], "pending");
+    let pending: Value = http()
+        .get(format!("{addr}/v1/proposals?status=pending"))
+        .bearer_auth(&caller)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        pending["proposals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == id.as_str())
+    );
+
+    // Left waiting past the project's limit it is raised as stuck work,
+    // with no agent to name.
+    let checked = runtime::escalations::check(
+        &pool(&s.url).unwrap(),
+        chrono::Utc::now() + chrono::Duration::hours(30),
+    )
+    .await
+    .unwrap();
+    assert_eq!(checked.raised, 2, "the blind key's proposal and this one");
+    let stuck: Value = http()
+        .get(format!("{addr}/v1/escalations?kind=proposal"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        stuck["escalations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["subject_id"] == id.as_str()
+                && e["title"] == "An application asks to use bluesky.post, and waits"),
+        "{stuck}"
+    );
+
+    // A key never decides it.
+    let by_key = http()
+        .post(format!("{addr}/v1/proposals/{id}/decide"))
+        .bearer_auth(key)
+        .json(&json!({ "decision": "approve" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_key.status(), StatusCode::FORBIDDEN);
+
+    // A person approves with their passkey; the post is made.
+    let body = passkey_decision(addr, key, &id, &rosa, "approve", &mut device).await;
+    let done: Value = http()
+        .post(format!("{addr}/v1/proposals/{id}/decide/finish"))
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(done["status"], "approved", "{done}");
+    assert_eq!(
+        done["result"]["url"], "https://bsky.app/profile/desk.bsky.social/post/3k9",
+        "{done}"
+    );
+    assert_eq!(svc.posted.lock().unwrap().len(), 1);
+    let outcome: Value = http()
+        .get(format!("{addr}/v1/proposals/{id}"))
+        .bearer_auth(&caller)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(outcome["status"], "approved");
+    assert_eq!(outcome["failure"], "");
+    assert!(outcome["done_at"].is_string(), "{outcome}");
+    assert_eq!(outcome["result"]["url"], done["result"]["url"]);
+
+    // A declined proposal is never done, and nothing is in its result.
+    let (_, second) = post(
+        &caller,
+        json!({ "action": "bluesky.post", "input": { "text": "Not this." }, "propose": true }),
+    )
+    .await;
+    let second = second["id"].as_str().unwrap().to_string();
+    let body = passkey_decision(addr, key, &second, &rosa, "decline", &mut device).await;
+    let declined: Value = http()
+        .post(format!("{addr}/v1/proposals/{second}/decide/finish"))
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(declined["status"], "declined", "{declined}");
+    assert_eq!(declined["done_at"], Value::Null);
+    assert_eq!(svc.posted.lock().unwrap().len(), 1, "never posted");
+
+    // When a person stops allowing it before approving, the approval is
+    // recorded and the proposal says why it was not done.
+    let (_, third) = post(
+        &caller,
+        json!({ "action": "bluesky.post", "input": { "text": "Too late." }, "propose": true }),
+    )
+    .await;
+    let third = third["id"].as_str().unwrap().to_string();
+    let none_allowed = http()
+        .put(format!("{addr}/v1/connections/bluesky/application-actions"))
+        .bearer_auth(&session)
+        .json(&json!({ "actions": [] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(none_allowed.status(), StatusCode::OK);
+    let body = passkey_decision(addr, key, &third, &rosa, "approve", &mut device).await;
+    let late: Value = http()
+        .post(format!("{addr}/v1/proposals/{third}/decide/finish"))
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        late["failure"]
+            .as_str()
+            .unwrap()
+            .contains("no longer allowed for applications"),
+        "{late}"
+    );
+    assert_eq!(svc.posted.lock().unwrap().len(), 1);
+
+    // The chain: made by the key, decided by the person, done by the
+    // server, the call counted as the key's, the dry run its own event;
+    // never the text or a key.
+    let audit = http()
+        .get(format!("{addr}/v1/audit?limit=400"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!audit.contains("Hello from the desk") && !audit.contains(BLUESKY_PASSWORD));
+    let audit: Value = serde_json::from_str(&audit).unwrap();
+    let events = audit["events"].as_array().unwrap();
+    let of = |action: &str, target: &str| {
+        events
+            .iter()
+            .find(|e| e["action"] == action && e["target_id"] == target)
+            .unwrap_or_else(|| panic!("{action} for {target} in {events:?}"))
+    };
+    assert_eq!(of("proposal.made", &id)["actor"]["id"], caller_id.as_str());
+    assert_eq!(of("proposal.approved", &id)["actor"]["kind"], "person");
+    assert_eq!(of("proposal.done", &id)["actor"]["kind"], "system");
+    assert_eq!(of("proposal.declined", &second)["actor"]["kind"], "person");
+    let called = of("connector.called", "bluesky");
+    assert_eq!(called["actor"]["id"], caller_id.as_str());
+    assert_eq!(
+        data_of(called),
+        json!({ "action": "bluesky.post", "ok": true, "proposal": id })
+    );
+    let dry_runs = events
+        .iter()
+        .filter(|e| e["action"] == "connector.dry_run")
+        .count();
+    assert_eq!(dry_runs, 1, "only the dry run that passed its checks");
+    assert_eq!(
+        data_of(of("connector.dry_run", "bluesky")),
+        json!({ "action": "bluesky.post", "propose": true })
+    );
+}
+
+/// RFC 0027: a dry run of an ordinary call checks it and does not make
+/// it: nothing is searched, and it does not count against the limits.
+#[tokio::test]
+async fn a_dry_run_of_a_call_does_nothing() {
+    let (brave, searched) = fake_brave().await;
+    let s = start_with_broker(&brave).await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let (caller, _) = key_with(addr, key, "sync", &["connectors:call"]).await;
+    let allowed = http()
+        .put(format!("{addr}/v1/connections/web/application-actions"))
+        .bearer_auth(&session)
+        .json(&json!({ "actions": ["web.search"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(allowed.status(), StatusCode::OK);
+    let dry = |body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/connections/web/calls"))
+            .bearer_auth(caller.clone())
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    // No key is set for the connection: a real call would fail at the
+    // broker, and the dry run does not reach it.
+    let (status, answer) = dry(json!({
+        "action": "web.search", "input": { "query": "rust" }, "dry_run": true
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        answer,
+        json!({
+            "dry_run": true, "action": "web.search", "input": { "query": "rust" },
+            "level": "read", "would": answer["would"],
+        })
+    );
+    assert!(
+        answer["would"]
+            .as_str()
+            .unwrap()
+            .contains("nothing was done")
+    );
+    assert_eq!(searched.load(Ordering::Relaxed), 0);
+    let (status, _) = dry(json!({ "action": "web.search", "input": {}, "dry_run": true })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "the schema is checked");
+    let (status, _) = dry(json!({
+        "action": "web.fetch", "input": { "url": "http://x" }, "dry_run": true
+    }))
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "not allowed is not allowed");
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=100"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let actions: Vec<&str> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    assert!(actions.contains(&"connector.dry_run"));
+    assert!(!actions.contains(&"connector.called"));
+    assert!(!actions.contains(&"secret.used"));
+}
+
+/// RFC 0027: an application's key opens, reads and stops a brief, with the
+/// scopes `briefs:write` and `briefs:read`; its audit events name the key
+/// and the brief; deciding a brief's proposal stays a person's.
+#[tokio::test]
+async fn an_application_opens_reads_and_stops_a_brief_with_its_key() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let ben = agent_on(&addr, &key, &fake, 5.0).await;
+    let (writer, writer_id) = key_with(&addr, &key, "writer", &["briefs:write"]).await;
+    let (reader, _) = key_with(&addr, &key, "reader", &["briefs:read"]).await;
+    let (plain, _) = key_with(&addr, &key, "plain", &["runs:read"]).await;
+    let request = json!({ "title": "Launch", "request": "Plan the launch.", "lead_id": ben });
+    let open = |token: &str| {
+        let r = http()
+            .post(format!("{addr}/v1/briefs"))
+            .bearer_auth(token.to_string())
+            .json(&request)
+            .send();
+        async move { r.await.unwrap() }
+    };
+    for token in [&plain, &reader] {
+        let refused = open(token).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        let why: Value = refused.json().await.unwrap();
+        assert!(
+            why["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("briefs:write"),
+            "{why}"
+        );
+    }
+    let opened = open(&writer).await;
+    assert_eq!(opened.status(), StatusCode::CREATED);
+    let brief: Value = opened.json().await.unwrap();
+    let id = brief["id"].as_str().unwrap().to_string();
+    assert_eq!(brief["state"], "planning", "{brief}");
+
+    // Reading takes briefs:read.
+    let get = |token: &str, path: String| {
+        let r = http()
+            .get(format!("{addr}{path}"))
+            .bearer_auth(token.to_string())
+            .send();
+        async move { r.await.unwrap() }
+    };
+    for path in [
+        "/v1/briefs".to_string(),
+        format!("/v1/briefs/{id}"),
+        format!("/v1/briefs/{id}/entries"),
+    ] {
+        assert_eq!(
+            get(&writer, path.clone()).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            get(&plain, path.clone()).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(get(&reader, path).await.status(), StatusCode::OK);
+    }
+    let listed: Value = get(&reader, "/v1/briefs".into())
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["briefs"][0]["id"], id.as_str());
+    let entries: Value = get(&reader, format!("/v1/briefs/{id}/entries"))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(entries["entries"][0]["kind"], "request");
+    assert_eq!(entries["entries"][0]["by_kind"], "key");
+    assert_eq!(entries["entries"][0]["by_id"], writer_id.as_str());
+
+    // Deciding, and saying something, stay a person's, whatever the key.
+    for (path, body) in [
+        (
+            format!("/v1/briefs/{id}/decide"),
+            json!({ "decision": "approve" }),
+        ),
+        (format!("/v1/briefs/{id}/entries"), json!({ "text": "Hi" })),
+    ] {
+        let refused = http()
+            .post(format!("{addr}{path}"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+
+    // Stopping takes briefs:write.
+    let stop = |token: &str| {
+        let r = http()
+            .post(format!("{addr}/v1/briefs/{id}/stop"))
+            .bearer_auth(token.to_string())
+            .json(&json!({}))
+            .send();
+        async move { r.await.unwrap() }
+    };
+    assert_eq!(stop(&reader).await.status(), StatusCode::FORBIDDEN);
+    let stopped = stop(&writer).await;
+    assert_eq!(stopped.status(), StatusCode::OK);
+    let stopped: Value = stopped.json().await.unwrap();
+    assert_eq!(stopped["state"], "stopped");
+    assert_eq!(stopped["stopped_reason"], "stopped by an application");
+    assert_eq!(stop(&writer).await.status(), StatusCode::BAD_REQUEST);
+
+    // The chain names the key as the actor and the brief as the target, so
+    // the event webhook lets the application follow it.
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=100"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    for action in ["brief.opened", "brief.stopped"] {
+        let event = audit["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["action"] == action)
+            .unwrap_or_else(|| panic!("{action}"));
+        assert_eq!(event["target_kind"], "brief");
+        assert_eq!(event["target_id"], id.as_str());
+        assert_eq!(event["actor"], json!({ "kind": "key", "id": writer_id }));
+    }
+}
+
 /// A project's id, as its key reads it.
 async fn project_id_of(addr: &str, key: &str) -> String {
     let project: Value = http()
@@ -4853,6 +5486,8 @@ async fn two_bluesky_accounts_live_side_by_side() {
             "bluesky",
             "github",
             "google_drive",
+            "gmail",
+            "google_sheets",
             "elevenlabs",
             "fal",
             "models"
@@ -5295,8 +5930,8 @@ async fn an_application_calls_only_what_a_person_allowed() {
         .unwrap();
     assert_eq!(
         put.status(),
-        StatusCode::BAD_REQUEST,
-        "a post needs a person's approval"
+        StatusCode::OK,
+        "a post needs a person's approval, so it is only ever proposed (RFC 0027)"
     );
     let (status, set) = allow(&session, json!(["web.search", "web.search"])).await;
     assert_eq!(
@@ -5377,7 +6012,11 @@ async fn an_application_calls_only_what_a_person_allowed() {
         json!({ "action": "bluesky.post", "input": { "text": "hi" } }),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "a post needs approval");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "a post is proposed, never called"
+    );
 
     // The list is shown, and a grant lived only for its call.
     let listed: Value = http()
@@ -5393,7 +6032,14 @@ async fn an_application_calls_only_what_a_person_allowed() {
         listed["connections"][0]["application_actions"],
         json!(["web.search"])
     );
-    assert_eq!(listed["connections"][1]["application_actions"], json!([]));
+    assert_eq!(
+        listed["connections"][1]["application_actions"],
+        json!(["bluesky.post"])
+    );
+    assert_eq!(
+        listed["connections"][1]["application_proposed"],
+        json!(["bluesky.post"])
+    );
     let db = connect(&s.url).await;
     let holder = format!("key:{caller_id}");
     let row = db
@@ -5660,6 +6306,7 @@ async fn an_application_works_a_repositorys_issues_through_github() {
         json!([
             "github.issues",
             "github.comment",
+            "github.open_issue",
             "github.edit_comment",
             "github.delete_comment",
             "github.set_state",
@@ -5678,13 +6325,14 @@ async fn an_application_works_a_repositorys_issues_through_github() {
         [
             ("github.issues", "read"),
             ("github.comment", "write"),
+            ("github.open_issue", "write"),
             ("github.edit_comment", "write"),
             ("github.delete_comment", "destructive"),
             ("github.set_state", "write"),
             ("github.releases", "read"),
         ]
     );
-    assert_eq!(gh["actions"][3]["about"], "Delete a comment");
+    assert_eq!(gh["actions"][4]["about"], "Delete a comment");
     assert_eq!(
         gh["secrets"],
         json!([{ "name": "github_token", "set": false }])
@@ -7892,7 +8540,7 @@ async fn a_person_signs_in_to_google_drive() {
     let (_, apps) = send(reqwest::Method::GET, "/v1/sign-in-apps", key, None).await;
     assert_eq!(
         apps["apps"][0],
-        json!({ "provider": "google", "title": "Google", "connectors": ["google_drive"],
+        json!({ "provider": "google", "title": "Google", "connectors": ["google_drive", "gmail", "google_sheets"],
                 "own": false, "application": true, "using": "application" })
     );
     let (status, _) = send(
@@ -10618,9 +11266,10 @@ async fn a_lead_and_two_members_carry_a_brief_to_a_proposal() {
 
     let request = json!({ "title": "Launch", "request": "Plan the launch: audience and channels.",
                           "lead_id": ben, "members": [ada, cy] });
+    let (plain, _) = key_with(&addr, &key, "plain", &["runs:read"]).await;
     let refused = http()
         .post(format!("{addr}/v1/briefs"))
-        .bearer_auth(&key)
+        .bearer_auth(&plain)
         .json(&request)
         .send()
         .await
@@ -10628,7 +11277,7 @@ async fn a_lead_and_two_members_carry_a_brief_to_a_proposal() {
     assert_eq!(
         refused.status(),
         StatusCode::FORBIDDEN,
-        "a person's, never a key's"
+        "a key needs briefs:write (RFC 0027)"
     );
     let opened = http()
         .post(format!("{addr}/v1/briefs"))

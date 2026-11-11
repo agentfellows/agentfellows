@@ -17,12 +17,12 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 34;
+pub const SCHEMA_VERSION: i32 = 35;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
 /// older release uses (ADR 0001).
-pub const OLDEST_READER: i32 = 1;
+pub const OLDEST_READER: i32 = 35;
 
 /// The `search_path` a program using these tables connects with, so the
 /// modules that name their tables without a schema find these.
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34,
+    V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -871,6 +871,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS uploads_given ON agent_runtime.uploads (run_id
 ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS inputs_token_hash bytea;
 CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (inputs_token_hash)
     WHERE inputs_token_hash IS NOT NULL;
+"#;
+
+/// Version 35: an application's proposal (RFC 0027). A proposal made by an
+/// application's key has no run and no agent, so those columns may be
+/// empty, and `proposed_by_*` says who made it. A release before this one
+/// reads `run_id` and `member_id` as always there, so it may not use a
+/// database that holds such a row: `OLDEST_READER` is raised to 35.
+const V35: &str = r#"
+ALTER TABLE agent_runtime.proposals ALTER COLUMN run_id DROP NOT NULL;
+ALTER TABLE agent_runtime.proposals ALTER COLUMN member_id DROP NOT NULL;
+ALTER TABLE agent_runtime.proposals ADD COLUMN IF NOT EXISTS proposed_by_kind text;
+ALTER TABLE agent_runtime.proposals ADD COLUMN IF NOT EXISTS proposed_by_id text;
+-- An agent's proposal has both its run and its agent; the rest are an
+-- application's, which names the key that proposed it.
+ALTER TABLE agent_runtime.proposals DROP CONSTRAINT IF EXISTS proposals_proposer_check;
+ALTER TABLE agent_runtime.proposals ADD CONSTRAINT proposals_proposer_check CHECK (
+    (run_id IS NOT NULL AND member_id IS NOT NULL)
+    OR (run_id IS NULL AND member_id IS NULL
+        AND proposed_by_kind IS NOT NULL AND proposed_by_id IS NOT NULL)
+);
 "#;
 
 /// Version 34: a brief waits on a person, for the lead's question or when
