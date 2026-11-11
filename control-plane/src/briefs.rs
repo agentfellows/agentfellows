@@ -113,7 +113,8 @@ pub struct Entry {
     /// `request`, `said`, `plan`, `assigned`, `result`, `cannot`, `asked`,
     /// `proposal`, `approved`, `returned`, `stopped` or `note`.
     pub kind: String,
-    /// `person`, `agent` or `system`, the server itself.
+    /// `person`, `agent`, `key` (an application's) or `system`, the server
+    /// itself.
     pub by_kind: String,
     pub by_id: String,
     pub by_name: String,
@@ -436,6 +437,7 @@ async fn entry_of<C: GenericClient>(
             .await?
             .map(|r| r.get(0))
             .unwrap_or_else(|| "a person".into()),
+        "key" => "An application".into(),
         _ => "Server".into(),
     };
     let at: chrono::DateTime<chrono::Utc> = r.get(6);
@@ -637,7 +639,9 @@ async fn stop_in(
     }
     set_state(tx, id, "stopped", why).await?;
     add_entry(tx, id, "stopped", actor, None, why).await?;
-    if actor.kind == "person" {
+    // Whoever asked for the stop knows of it: a person, or an application's
+    // key. Only a stop by the server itself needs telling to people.
+    if actor.kind == "person" || actor.kind == "key" {
         answered(tx, id).await?;
     } else {
         notify(
@@ -666,7 +670,8 @@ async fn stop_in(
     Ok(())
 }
 
-/// A person stops a brief: no agent is woken for it again.
+/// A person, or an application's key, stops a brief: no agent is woken
+/// for it again.
 pub async fn stop(pool: &Pool, actor: &Actor, project_id: &str, id: &str) -> Result<Brief, Error> {
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
@@ -674,7 +679,12 @@ pub async fn stop(pool: &Pool, actor: &Actor, project_id: &str, id: &str) -> Res
     if ended(&h.state) {
         return Err(Error::Invalid(format!("the brief is already {}", h.state)));
     }
-    stop_in(&tx, actor, project_id, id, "stopped by a person").await?;
+    let why = if actor.kind == "key" {
+        "stopped by an application"
+    } else {
+        "stopped by a person"
+    };
+    stop_in(&tx, actor, project_id, id, why).await?;
     tx.commit().await?;
     get(&**conn, project_id, id).await
 }

@@ -1192,22 +1192,30 @@ pub async fn check(pool: &Pool, now: DateTime<Utc>) -> Result<Checked, Error> {
         )
         .await?;
     for r in &waiting {
-        let (project, id, tool, agent): (String, String, String, String) =
+        let (project, id, tool, agent): (String, String, String, Option<String>) =
             (r.get(0), r.get(1), r.get(2), r.get(3));
         let (since, hours): (DateTime<Utc>, i16) = (r.get(4), r.get(5));
-        let m = org::member(&*tx, &project, &agent).await?;
+        // An application's proposal (RFC 0027) has no agent: it belongs to
+        // no group, and no member's chain of command is walked for it.
+        let m = match &agent {
+            Some(agent) => Some(org::member(&*tx, &project, agent).await?),
+            None => None,
+        };
+        let who = m
+            .as_ref()
+            .map_or("An application".to_string(), |m| m.place.name.clone());
         let s = Stuck {
             kind: PROPOSAL.into(),
             subject_kind: "proposal".into(),
             subject_id: id,
-            title: format!("{} asks to use {tool}, and waits", m.place.name),
+            title: format!("{who} asks to use {tool}, and waits"),
             reason: format!(
                 "The proposal has waited {} hours, past the {hours} hours allowed",
                 (now - since).num_hours()
             ),
             link: String::new(),
-            group_id: m.place.group_id.clone(),
-            member_id: Some(m.id),
+            group_id: m.as_ref().and_then(|m| m.place.group_id.clone()),
+            member_id: m.map(|m| m.id),
         };
         done.raised += usize::from(raise(&tx, &actor(), &project, &s).await?.is_some());
     }

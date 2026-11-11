@@ -11,6 +11,11 @@
 //! tools the grade's `may_decide` names (`*` for every one); a person with
 //! no grade, such as the project's owner, may decide any.
 //!
+//! An application can propose a call too (RFC 0027): a connector's action a
+//! person allowed for applications, with no run and no agent, the API key
+//! that proposed it named in `proposed_by`. It is decided as any other, and
+//! the application reads its outcome from the proposal.
+//!
 //! An approved proposal is then done: a webhook tool is posted the call as
 //! the gateway would, with the proposal's id and who approved it, so the
 //! application can tell a repeated delivery after a crash; a connector
@@ -36,8 +41,12 @@ use crate::runs::Run;
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Proposal {
     pub id: String,
-    pub run_id: String,
-    pub agent_id: String,
+    /// The run that proposed it; none when an application did.
+    pub run_id: Option<String>,
+    /// The agent that proposed it; none when an application did.
+    pub agent_id: Option<String>,
+    /// Who proposed it: an `agent`, or the `key` of an application.
+    pub proposed_by: Actor,
     /// The tool, which is the proposal's kind.
     pub tool: String,
     pub arguments: Value,
@@ -60,15 +69,27 @@ pub struct Proposal {
 }
 
 const COLUMNS: &str = "id::text, run_id::text, member_id::text, tool, arguments, untrusted, status,
-     expires_at, created_at, decided_by_kind, decided_by_id, decided_at, result, failure, done_at";
+     expires_at, created_at, decided_by_kind, decided_by_id, decided_at, result, failure, done_at,
+     proposed_by_kind, proposed_by_id";
 
 fn scan(r: &tokio_postgres::Row) -> Proposal {
     let kind: Option<String> = r.get(9);
     let id: Option<String> = r.get(10);
+    let agent_id: Option<String> = r.get(2);
+    // An agent's proposal does not store who made it: its agent did.
+    let by: (Option<String>, Option<String>) = (r.get(15), r.get(16));
+    let proposed_by = match by {
+        (Some(kind), Some(id)) => Actor { kind, id },
+        _ => Actor {
+            kind: "agent".into(),
+            id: agent_id.clone().unwrap_or_default(),
+        },
+    };
     Proposal {
         id: r.get(0),
         run_id: r.get(1),
-        agent_id: r.get(2),
+        agent_id,
+        proposed_by,
         tool: r.get(3),
         arguments: r.get(4),
         untrusted: r.get(5),
@@ -113,6 +134,7 @@ pub(crate) async fn create(
         )
         .await?;
     let p = scan(&row);
+    let run_id = p.run_id.clone();
     audit::append(
         tx,
         &run.project_id,
@@ -124,7 +146,56 @@ pub(crate) async fn create(
             action: "proposal.made".into(),
             target_kind: "proposal".into(),
             target_id: p.id.clone(),
-            data: audit::data(&json!({ "tool": p.tool, "run": p.run_id, "untrusted": untrusted })),
+            data: audit::data(&json!({ "tool": p.tool, "run": run_id, "untrusted": untrusted })),
+        },
+    )
+    .await?;
+    Ok(p)
+}
+
+/// Keeps an application's call of a connector's action as a proposal,
+/// recorded as `proposal.made` by the key (RFC 0027). It has no run and no
+/// agent, and nothing it read from outside, so it is not `untrusted`: an
+/// application's own words are its own. It waits as long as the tool's
+/// catalog entry says, or 48 hours when the project never added the tool.
+pub(crate) async fn create_for_application(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    tool: &str,
+    arguments: &Value,
+) -> Result<Proposal, Error> {
+    let hours: i32 = tx
+        .query_opt(
+            "SELECT approval_hours FROM agent_runtime.tools
+             WHERE project_id = $1::text::uuid AND name = $2",
+            &[&project_id, &tool],
+        )
+        .await?
+        .map_or(48, |r| r.get(0));
+    let row = tx
+        .query_one(
+            &format!(
+                "INSERT INTO agent_runtime.proposals (project_id, tool, arguments, untrusted, status,
+                     expires_at, proposed_by_kind, proposed_by_id)
+                 VALUES ($1::text::uuid, $2, $3, false, 'pending',
+                     now() + make_interval(hours => $4), $5, $6)
+                 RETURNING {COLUMNS}"
+            ),
+            &[&project_id, &tool, arguments, &hours, &actor.kind, &actor.id],
+        )
+        .await?;
+    let p = scan(&row);
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "proposal.made".into(),
+            target_kind: "proposal".into(),
+            target_id: p.id.clone(),
+            // Never the arguments, as for an agent's.
+            data: audit::data(&json!({ "tool": p.tool, "run": null, "untrusted": false })),
         },
     )
     .await?;
@@ -313,6 +384,9 @@ pub async fn carry_out(
             .find(|t| t.name == p.tool)
     };
     let answer = match tool {
+        // An application's: a connector's action, which the project need
+        // not have added as a tool for agents.
+        _ if p.run_id.is_none() => carry_out_for_application(pool, broker, project_id, &p).await?,
         None => Err(format!("{} is no longer in the tool catalog", p.tool)),
         Some(t) if t.kind == "webhook" => {
             let body = json!({
@@ -391,6 +465,78 @@ pub async fn carry_out(
     )
     .await?;
     tx.commit().await?;
+    Ok(done)
+}
+
+/// Does an application's approved proposal: the connector's action, if a
+/// person still allows applications it, as the broker does it for an
+/// agent's, on a grant made for the proposal alone. It is recorded as
+/// `connector.called` by the key that proposed it, so the connection's
+/// limits count it as they count the application's own calls. What it
+/// answers, or why it failed, is the proposal's outcome.
+async fn carry_out_for_application(
+    pool: &Pool,
+    broker: &broker::Client,
+    project_id: &str,
+    p: &Proposal,
+) -> Result<Result<Value, String>, Error> {
+    let (resolved, settings, allowed) = {
+        let conn = pool.get().await?;
+        let Some(r) = connectors::resolve(&**conn, project_id, &p.tool).await? else {
+            return Ok(Err(format!("{} is no longer a connector action", p.tool)));
+        };
+        let settings =
+            connectors::settings_of(&**conn, project_id, &r.connection, &r.connector).await?;
+        let allowed = connectors::application_actions(&**conn, project_id, &r.connection).await?;
+        (r, settings, allowed)
+    };
+    if !allowed.iter().any(|a| a.as_str() == resolved.action.name) {
+        return Ok(Err(format!(
+            "{} is no longer allowed for applications on {}",
+            resolved.action.name, resolved.connection
+        )));
+    }
+    let holder = connectors::proposal_holder(&p.id);
+    if resolved.action.uses_key {
+        connectors::grant_proposal(pool, project_id, &p.id, &p.tool).await?;
+    }
+    let done = broker
+        .perform(&Perform {
+            project_id: project_id.to_string(),
+            holder: holder.clone(),
+            tool: p.tool.clone(),
+            arguments: p.arguments.clone(),
+            settings,
+        })
+        .await;
+    connectors::revoke(pool, &holder, "the proposal was done").await?;
+    {
+        let mut conn = pool.get().await?;
+        let tx = conn.transaction().await?;
+        audit::append(
+            &tx,
+            project_id,
+            Entry {
+                actor: p.proposed_by.clone(),
+                action: "connector.called".into(),
+                target_kind: "connection".into(),
+                target_id: resolved.connection.clone(),
+                data: audit::data(
+                    &json!({ "action": resolved.action.name, "ok": done.is_ok(), "proposal": p.id }),
+                ),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+    }
+    crate::upkeep::after_call(
+        pool,
+        project_id,
+        &resolved.connection,
+        resolved.connector.title,
+        &done,
+    )
+    .await?;
     Ok(done)
 }
 

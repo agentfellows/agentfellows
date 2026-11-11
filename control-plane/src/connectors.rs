@@ -20,9 +20,11 @@
 //!
 //! An application may call an action itself, with its API key ([`call`],
 //! RFC 0009), for work no agent does: only an action a person allowed for
-//! applications on that connection ([`set_application_actions`]), never
-//! one that needs approval, on a grant of one minute to the key, revoked
-//! when the call ends.
+//! applications on that connection ([`set_application_actions`]), on a
+//! grant of one minute to the key, revoked when the call ends. One that
+//! needs a person's approval is never called, only proposed ([`propose`],
+//! RFC 0027), and done when a person approves. [`dry_run`] checks a call
+//! as a real one is checked and does nothing.
 //!
 //! Keys are the project's own: a key's name in the store is the project's
 //! id, the connection's name and the manifest's name ([`secret_name`]).
@@ -851,7 +853,8 @@ pub async fn application_actions<C: GenericClient>(
 /// Replaces the actions of `connection` that applications may call,
 /// recorded as `connection.application_actions_set` with the list. Each is
 /// one of the connector's, by the manifest's name, and none may need
-/// approval: an application proposes those as an agent does.
+/// approval: an application can only propose those ([`propose`]), and they
+/// are never run without a person.
 pub async fn set_application_actions(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -862,12 +865,8 @@ pub async fn set_application_actions(
 ) -> Result<Vec<String>, Error> {
     let mut problems = Vec::new();
     for name in actions {
-        match connector.actions.iter().find(|a| a.name == name) {
-            None => problems.push(format!("{} has no action {name}", connector.title)),
-            Some(a) if a.needs_approval => problems.push(format!(
-                "{name} needs a person's approval, so an application cannot call it"
-            )),
-            Some(_) => {}
+        if !connector.actions.iter().any(|a| a.name == name) {
+            problems.push(format!("{} has no action {name}", connector.title));
         }
     }
     if !problems.is_empty() {
@@ -918,21 +917,29 @@ impl From<Error> for CallError {
     }
 }
 
-/// One call of an action by an application (RFC 0009): `actor` is its API
-/// key. The action is the manifest's name (`github.issues`), or the
-/// connection's tool name for it. The key's holder gets a grant for the
-/// action's keys for one minute, the broker does the action, and the
-/// grants are revoked however it went. Recorded as `connector.called`
-/// with how it went, never the input or the answer.
-pub async fn call(
+/// An application's call, checked and ready: the action exists, a person
+/// allowed it for applications, the input fits its schema, and the
+/// connection is within its limits.
+struct Checked {
+    connection: String,
+    connector: Connector,
+    settings: Map<String, Value>,
+    action: Action,
+    tool: String,
+    input: Value,
+}
+
+/// Checks a call of `action` on `connection` as every way of making one
+/// is checked. An action that needs approval is refused unless `propose`,
+/// which only asks a person.
+async fn check_call(
     pool: &Pool,
-    broker: &broker::Client,
-    actor: &Actor,
     project_id: &str,
     connection: &str,
     action: &str,
     input: Value,
-) -> Result<Value, CallError> {
+    propose: bool,
+) -> Result<Checked, CallError> {
     let (conn_name, connector, settings, allowed) = {
         let conn = pool.get().await.map_err(Error::from)?;
         let (k, connector) = self::connection(&**conn, project_id, connection).await?;
@@ -946,9 +953,9 @@ pub async fn call(
     let Some(manifest) = connector.actions.iter().find(|a| a.name == wanted) else {
         return Err(Error::NotFound(format!("{} has no action {action}", conn_name)).into());
     };
-    if manifest.needs_approval {
+    if manifest.needs_approval && !propose {
         return Err(Error::Forbidden(format!(
-            "{} needs a person's approval: propose it as an agent does",
+            "{} needs a person's approval: propose it with \"propose\": true",
             manifest.name
         ))
         .into());
@@ -978,6 +985,126 @@ pub async fn call(
             return Err(CallError::OverLimit(o.why(connector.title)));
         }
     }
+    let action = manifest.clone();
+    Ok(Checked {
+        connection: conn_name,
+        connector,
+        settings,
+        action,
+        tool,
+        input,
+    })
+}
+
+/// What a dry run of a call would do, in one sentence.
+fn would(c: &Checked, propose: bool) -> String {
+    let level = match c.action.level {
+        Level::Read => "read",
+        Level::Write => "write",
+        Level::Destructive => "destructive",
+    };
+    if propose {
+        format!(
+            "It would ask a person to approve \"{}\" ({}) on the {} connection, a {level} action, \
+             and do it once they approve; nothing was proposed and no key was used.",
+            c.action.about, c.action.name, c.connection
+        )
+    } else {
+        format!(
+            "It would do \"{}\" ({}) on the {} connection now, a {level} action, with this input; \
+             nothing was done and no key was used.",
+            c.action.about, c.action.name, c.connection
+        )
+    }
+}
+
+/// A call checked in full and not made (RFC 0027): the same checks as
+/// [`call`], or as [`propose`] when `propose` is set, then no grant, no
+/// request to the service and no proposal. Answers what it would do.
+/// Recorded as `connector.dry_run` with the action, never the input; it is
+/// not `connector.called`, so it does not count against the limits.
+pub async fn dry_run(
+    pool: &Pool,
+    actor: &Actor,
+    project_id: &str,
+    connection: &str,
+    action: &str,
+    input: Value,
+    propose: bool,
+) -> Result<Value, CallError> {
+    let c = check_call(pool, project_id, connection, action, input, propose).await?;
+    let mut conn = pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "connector.dry_run".into(),
+            target_kind: "connection".into(),
+            target_id: c.connection.clone(),
+            data: audit::data(&json!({ "action": c.action.name, "propose": propose })),
+        },
+    )
+    .await
+    .map_err(CallError::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(json!({
+        "dry_run": true,
+        "action": c.action.name,
+        "input": c.input,
+        "level": c.action.level,
+        "would": would(&c, propose),
+    }))
+}
+
+/// An application proposes a call (RFC 0027): checked as a call is, then
+/// kept as a proposal for a person to decide, with no run and no agent and
+/// the key as its proposer. It is allowed for any action a person allowed
+/// for applications, one that needs approval included; nothing is done
+/// until a person approves it, and then the server does it as it does an
+/// approved agent's proposal. The application reads the outcome from the
+/// proposal.
+pub async fn propose(
+    pool: &Pool,
+    actor: &Actor,
+    project_id: &str,
+    connection: &str,
+    action: &str,
+    input: Value,
+) -> Result<crate::proposals::Proposal, CallError> {
+    let c = check_call(pool, project_id, connection, action, input, true).await?;
+    let mut conn = pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let made =
+        crate::proposals::create_for_application(&tx, actor, project_id, &c.tool, &c.input).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(made)
+}
+
+/// One call of an action by an application (RFC 0009): `actor` is its API
+/// key. The action is the manifest's name (`github.issues`), or the
+/// connection's tool name for it. The key's holder gets a grant for the
+/// action's keys for one minute, the broker does the action, and the
+/// grants are revoked however it went. Recorded as `connector.called`
+/// with how it went, never the input or the answer.
+pub async fn call(
+    pool: &Pool,
+    broker: &broker::Client,
+    actor: &Actor,
+    project_id: &str,
+    connection: &str,
+    action: &str,
+    input: Value,
+) -> Result<Value, CallError> {
+    let Checked {
+        connection: conn_name,
+        connector,
+        settings,
+        action: manifest,
+        tool,
+        input,
+    } = check_call(pool, project_id, connection, action, input, false).await?;
     let holder = format!("{}:{}", actor.kind, actor.id);
     let grants = if manifest.uses_key {
         grant(pool, project_id, &holder, &tool, CALL_GRANT).await?
