@@ -375,6 +375,10 @@ pub struct NewWake {
     pub prepare: bool,
     #[serde(skip_serializing_if = "Value::is_null")]
     pub data: Value,
+    /// A person waits on it: its shift is not held by the hours for woken
+    /// work.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub present: bool,
 }
 
 impl NewWake {
@@ -404,6 +408,13 @@ impl NewWake {
 
     pub fn key(mut self, key: &str) -> NewWake {
         self.key = Some(key.to_string());
+        self
+    }
+
+    /// A person waits on this wake, as on a room's answer: it runs outside
+    /// the hours for woken work, within the switch and the caps.
+    pub fn present(mut self) -> NewWake {
+        self.present = true;
         self
     }
 }
