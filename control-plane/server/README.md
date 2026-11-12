@@ -69,6 +69,8 @@ An application may propose a call too ([RFC 0027](../docs/rfcs/0027-an-applicati
 
 An application's key opens, reads and stops briefs ([RFC 0027](../docs/rfcs/0027-an-applications-calls-and-briefs.md)): `POST /v1/briefs` and `POST /v1/briefs/{id}/stop` with the scope `briefs:write`, `GET /v1/briefs`, `GET /v1/briefs/{id}` and `GET /v1/briefs/{id}/entries` with `briefs:read`, the key the actor recorded. Saying something on a brief and deciding its proposal stay a signed-in person's.
 
+An application learns what happens on a connection by reading its events ([RFC 0028](../docs/rfcs/0028-connection-events.md)): `POST /v1/connections/{name}/event-subscriptions` (`connection_events:write`) subscribes to a kind (`email.received`, `sheet.row_added`, `issue.opened`, `webhook.received`), `GET .../event-subscriptions` lists them, `DELETE .../event-subscriptions/{id}` ends one, and `GET /v1/connections/{name}/events?after=<cursor>&kind=...` (`connection_events:read`) reads the events oldest first, answering `next` to keep as the next `after`. The server polls by read actions a person allowed for applications, and a `webhook.received` subscription has an address, `POST /v1/hooks/<secret>`, shown once. Schema version 36 only adds tables, so `OLDEST_READER` stays 35.
+
 ## Developing
 
 The tests need the control plane's Postgres: `docker compose up -d --wait` in `control-plane/`, then `cargo test -p agentfellows-server`.

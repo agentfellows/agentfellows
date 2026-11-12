@@ -31,6 +31,7 @@ pub mod bluesky;
 pub mod briefs;
 pub mod broker;
 pub mod budgets;
+pub mod connection_events;
 pub mod connectors;
 pub mod conversation;
 pub mod core_notes;
