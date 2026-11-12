@@ -46,3 +46,7 @@ Answered on 2026-10-25, each as recommended.
 1. **The hook at shift time, or the application deciding at wake time?** Recommended: at shift time. A shift may start hours after its wakes (outside the hours, a cap reset), and only then is it known whether the work is still there.
 2. **Caps counted from the label `woken`,** not a budget the application sets? Recommended: a setting, with the label so lists and budgets can see the runs too.
 3. **Off refuses, outside the hours defers?** Recommended: yes. Wakes sent while woken work is off are not wanted later; wakes outside the hours are.
+
+## Later
+
+On 2026-11-12, a wake may say a person waits on it (`present` on `POST /v1/wakes`), as one pressing a button that runs an agent now does. Its shift is not held by the hours for woken work, as a room's answer is not; the switch and the caps still hold it. A shift is one run, so the agent's wakes put off before it go with it.
