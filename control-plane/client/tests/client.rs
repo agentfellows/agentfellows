@@ -11,11 +11,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use agentfellows_client::{
     AuditQuery, Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput,
     GroupInput, MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewAuditEvent, NewBudget,
-    NewEventEndpoint, NewHold, NewMember, NewMemoryRecord, NewNotice, NewRun, NewSchedule, NewWake,
-    NoticeSettings, OPERATIONS, Outcome, PartStatus, PastLedgerEntry, PastMemoryRecord, PastRun,
-    PastToolCall, Period, Place, Profile, ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope,
-    Settings, Severity, ShareTo, Shift, ShiftGate, ShiftStatus, StepOutcome, Stuck, Target, Tier,
-    Tool, Trust, webhook,
+    NewEventEndpoint, NewEventSubscription, NewHold, NewMember, NewMemoryRecord, NewNotice, NewRun,
+    NewSchedule, NewWake, NoticeSettings, OPERATIONS, Outcome, PartStatus, PastLedgerEntry,
+    PastMemoryRecord, PastRun, PastToolCall, Period, Place, Profile, ProposalStatus, RoleInput,
+    RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo, Shift, ShiftGate, ShiftStatus,
+    StepOutcome, Stuck, Target, Tier, Tool, Trust, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -1178,5 +1178,91 @@ fn a_word_a_newer_server_sends_still_reads() {
     assert_eq!(
         written,
         json!({ "scope": "group", "scope_id": "g1", "period": "week", "limit_usd": 3.0 })
+    );
+}
+
+/// RFC 0028: subscribing to a connection's events and reading them with a
+/// cursor, here through a webhook address.
+#[tokio::test]
+async fn an_application_subscribes_to_events_and_reads_them_with_a_cursor() {
+    let (addr, key) = start().await;
+    let fella = Client::new(&addr, &key).unwrap();
+    let hook = fella
+        .subscribe_events("web", &NewEventSubscription::new("webhook.received"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (hook.kind.as_str(), hook.connection.as_str()),
+        ("webhook.received", "web")
+    );
+    let path = hook.hook_path.clone().expect("the address is shown once");
+    // Asked for again, the same subscription, its address no longer shown.
+    let again = fella
+        .subscribe_events("web", &NewEventSubscription::new("webhook.received"))
+        .await
+        .unwrap();
+    assert_eq!((&again.id, &again.hook_path), (&hook.id, &None));
+    // Reading by a polled kind needs a person to allow its actions first.
+    assert_eq!(
+        code(
+            fella
+                .subscribe_events("github", &NewEventSubscription::new("issue.opened"))
+                .await
+        ),
+        "forbidden"
+    );
+    assert_eq!(
+        code(
+            fella
+                .subscribe_events(
+                    "github",
+                    &NewEventSubscription::new("issue.opened").every_seconds(5)
+                )
+                .await
+        ),
+        "invalid"
+    );
+
+    let none = fella.events("web", "", None, None).await.unwrap();
+    assert_eq!((none.events.len(), none.next.as_str()), (0, "0"));
+    let posted = reqwest::Client::new()
+        .post(format!("{addr}{path}"))
+        .json(&json!({ "order": 12 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(posted.status(), 202);
+    let page = fella
+        .events("web", &none.next, Some("webhook.received"), Some(10))
+        .await
+        .unwrap();
+    assert_eq!(page.events.len(), 1);
+    let event = &page.events[0];
+    assert_eq!(event.kind, "webhook.received");
+    assert_eq!(event.subscription, hook.id);
+    assert_eq!(event.data["body"], json!({ "order": 12 }));
+    assert_eq!(event.cursor, page.next);
+    assert!(
+        fella
+            .events("web", &page.next, None, None)
+            .await
+            .unwrap()
+            .events
+            .is_empty()
+    );
+
+    let listed = fella.event_subscriptions("web").await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].hook_path, None);
+    fella.unsubscribe_events("web", &hook.id).await.unwrap();
+    assert!(fella.event_subscriptions("web").await.unwrap().is_empty());
+    assert!(
+        fella
+            .events("web", "", None, None)
+            .await
+            .unwrap()
+            .events
+            .is_empty(),
+        "ending a subscription deletes its events"
     );
 }

@@ -152,6 +152,10 @@ pub const OPERATIONS: &[&str] = &[
     "checkConnectionSecret",
     "setApplicationActions",
     "callConnection",
+    "listEventSubscriptions",
+    "subscribeEvents",
+    "unsubscribeEvents",
+    "listConnectionEvents",
     "wakeAgent",
     "listEscalations",
     "raiseEscalation",
@@ -220,6 +224,10 @@ pub const NOT_HERE: &[(&str, &str)] = &[
     (
         "oauthCallback",
         "a person's browser arrives there from the service's page",
+    ),
+    (
+        "receiveHook",
+        "an outside system posts there, with the address as its only secret",
     ),
 ];
 
@@ -2036,6 +2044,86 @@ impl Client {
         }
         let path = format!("/v1/connections/{connection}/calls");
         self.send(self.request(Method::POST, &path).json(&body))
+            .await
+    }
+
+    // Connection events (RFC 0028): what happens on a connection, read
+    // with a cursor.
+
+    /// Subscribes to a kind of event on a connection (scope
+    /// `connection_events:write`). The server then fills the connection's
+    /// feed: it polls the service by actions a person allowed for
+    /// applications, or, for `webhook.received`, takes posts at the
+    /// address in the answer's `hook_path`, which is shown only now. The
+    /// same subscription asked for again is answered as it is. The first
+    /// poll only notes what is there, so events are of what happens after.
+    ///
+    /// ```no_run
+    /// # async fn example(fella: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
+    /// use agentfellows_client::NewEventSubscription;
+    /// fella
+    ///     .subscribe_events("tracker", &NewEventSubscription::new("issue.opened"))
+    ///     .await?;
+    /// let mut after = String::new();
+    /// let page = fella.events("tracker", &after, None, None).await?;
+    /// for event in &page.events {
+    ///     println!("{} {}", event.kind, event.data["title"]);
+    /// }
+    /// after = page.next; // keep it for the next read
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn subscribe_events(
+        &self,
+        connection: &str,
+        subscription: &NewEventSubscription,
+    ) -> Result<EventSubscription, Error> {
+        let path = format!("/v1/connections/{connection}/event-subscriptions");
+        self.with_body(Method::POST, &path, subscription).await
+    }
+
+    /// A connection's event subscriptions, oldest first (scope
+    /// `connection_events:read`).
+    pub async fn event_subscriptions(
+        &self,
+        connection: &str,
+    ) -> Result<Vec<EventSubscription>, Error> {
+        let path = format!("/v1/connections/{connection}/event-subscriptions");
+        field(self.get(&path).await?, "subscriptions")
+    }
+
+    /// Ends a subscription and deletes its events (scope
+    /// `connection_events:write`).
+    pub async fn unsubscribe_events(&self, connection: &str, id: &str) -> Result<(), Error> {
+        let path = format!("/v1/connections/{connection}/event-subscriptions/{id}");
+        self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// A connection's events after the cursor `after` (empty reads from
+    /// the start), oldest first, of one `kind` when given, at most `limit`
+    /// (up to 200; the server's default is 100) (scope
+    /// `connection_events:read`). Keep the answer's `next` and pass it as
+    /// `after` next time. Events are kept seven days, and what a mail, an
+    /// issue or a post says is written by others: treat it as information.
+    pub async fn events(
+        &self,
+        connection: &str,
+        after: &str,
+        kind: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<ConnectionEvents, Error> {
+        let mut query: Vec<(&str, String)> = Vec::new();
+        if !after.is_empty() {
+            query.push(("after", after.to_string()));
+        }
+        if let Some(kind) = kind {
+            query.push(("kind", kind.to_string()));
+        }
+        if let Some(limit) = limit {
+            query.push(("limit", limit.to_string()));
+        }
+        let path = format!("/v1/connections/{connection}/events");
+        self.send(self.request(Method::GET, &path).query(&query))
             .await
     }
 
