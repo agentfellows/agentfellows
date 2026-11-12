@@ -3394,6 +3394,8 @@ export interface components {
       prepare?: boolean;
       /** @description The application's own, given back to its shift hook. */
       data?: unknown;
+      /** @description A person waits on this wake, as on a room's answer: its shift is not held by the hours for woken work. The switch and the caps still hold it. */
+      present?: boolean;
     };
     EscalationPolicies: {
       policies: {
