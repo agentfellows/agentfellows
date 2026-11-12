@@ -958,6 +958,88 @@ pub struct Proposal {
     pub done_at: Option<DateTime<Utc>>,
 }
 
+/// A wish to hear of one kind of event on a connection (RFC 0028).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct EventSubscription {
+    pub id: String,
+    pub connection: String,
+    /// `email.received`, `sheet.row_added`, `issue.opened` or
+    /// `webhook.received`.
+    pub kind: String,
+    /// What narrows the kind, such as a sheet's id and range.
+    pub config: Value,
+    pub every_seconds: u32,
+    pub last_polled_at: Option<DateTime<Utc>>,
+    /// Polls that failed in a row.
+    pub failures: u32,
+    /// Why the last poll failed or was held back; empty after one works.
+    pub last_error: String,
+    pub created_at: DateTime<Utc>,
+    /// A webhook subscription's address, such as `/v1/hooks/afh_...`:
+    /// present only in the answer that made it, as the server keeps its
+    /// hash alone.
+    #[serde(default)]
+    pub hook_path: Option<String>,
+}
+
+/// A subscription to ask for. `config` is a sheet's `spreadsheet_id` and
+/// `range`; the other kinds take none.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct NewEventSubscription {
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub config: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub every_seconds: Option<u32>,
+}
+
+impl NewEventSubscription {
+    /// A subscription to `kind`, polled as often as the server's default.
+    pub fn new(kind: &str) -> NewEventSubscription {
+        NewEventSubscription {
+            kind: kind.to_string(),
+            config: None,
+            every_seconds: None,
+        }
+    }
+
+    /// Narrows it, as a sheet's range is.
+    pub fn config(mut self, config: Value) -> NewEventSubscription {
+        self.config = Some(config);
+        self
+    }
+
+    /// Polls every `seconds` (at least 30).
+    pub fn every_seconds(mut self, seconds: u32) -> NewEventSubscription {
+        self.every_seconds = Some(seconds);
+        self
+    }
+}
+
+/// One thing that happened on a connection.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ConnectionEvent {
+    /// Read on from here: pass it as `after`.
+    pub cursor: String,
+    pub subscription: String,
+    pub connection: String,
+    pub kind: String,
+    /// The thing's own id: a message's, an issue's, a row's number.
+    pub key: String,
+    /// When the server stored it.
+    pub at: DateTime<Utc>,
+    /// The details, as the kind has them.
+    pub data: Value,
+}
+
+/// A page of a connection's events and where to read on from.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ConnectionEvents {
+    pub events: Vec<ConnectionEvent>,
+    /// Keep it and ask `after = next` again.
+    pub next: String,
+}
+
 /// What a dry run of an application's call answers (RFC 0027): the call was
 /// checked in full and nothing was done.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
