@@ -76,6 +76,11 @@ pub struct NewWake {
     pub prepare: bool,
     #[serde(default)]
     pub data: Value,
+    /// A person waits on this wake, as they wait on a room's answer: its
+    /// shift is not held by the hours for woken work, which are for work
+    /// the agents do on their own. The switch and the caps still hold it.
+    #[serde(default)]
+    pub present: bool,
 }
 
 /// What a wake carries to its shift, in agent-shift's `reason`.
@@ -93,6 +98,9 @@ pub struct Reason {
     /// The application's own, given back to it at shift time.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub data: Value,
+    /// A person waits on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub present: bool,
 }
 
 /// Wakes an agent, in the caller's transaction, recorded as `agent.woken`
@@ -130,6 +138,7 @@ pub async fn wake(
         escalation_id: escalation_id.map(String::from),
         prepare: w.prepare,
         data: w.data.clone(),
+        present: w.present,
     };
     let mut shift_wake = Wake::new(&agent.member.id, source)
         .reason(serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?);
@@ -275,12 +284,15 @@ impl Gatekeeper {
         let conn = self.pool.get().await?;
         let project_id = project_of(&**conn, &shift.agent).await?;
         let now = SystemTime::now();
-        // A person waits on a shift that only answers them in rooms.
-        let present = !shift.wakes.is_empty()
+        // A person waits on a shift that only answers them in rooms, or
+        // on one with a wake sent as theirs: the shift is one run, so the
+        // agent's other wakes waiting with it go too.
+        let present = (!shift.wakes.is_empty()
             && shift
                 .wakes
                 .iter()
-                .all(|w| w.source == crate::rooms::SOURCE || crate::briefs::is_source(&w.source));
+                .all(|w| w.source == crate::rooms::SOURCE || crate::briefs::is_source(&w.source)))
+            || reasons(shift).iter().any(|r| r.present);
         // The project's settings for woken work first (RFC 0006): off is
         // no, outside its hours or past a cap is not yet.
         match wake_settings::hold(&**conn, &project_id, now, present).await? {

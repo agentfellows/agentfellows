@@ -3757,6 +3757,95 @@ async fn new_hours_start_work_put_off_under_the_old() {
     assert!(ran, "the new hours did not start the work put off");
 }
 
+/// A wake a person waits on, such as one they sent by pressing a button,
+/// is not held by the hours for woken work, and takes the agent's wakes
+/// put off before it along.
+#[tokio::test]
+async fn a_wake_a_person_waits_on_runs_outside_the_hours() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let send = |method: reqwest::Method, path: &str, body: Option<Value>| {
+        let mut req = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(&key);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let r = req.send();
+        async move { r.await.unwrap() }
+    };
+    let hour = |h: i64| {
+        (chrono::Utc::now() + chrono::Duration::hours(h))
+            .format("%H:00")
+            .to_string()
+    };
+    let later = json!({ "from": hour(2), "to": hour(3) });
+    let set = send(reqwest::Method::PUT, "/v1/wake-settings", Some(later)).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let runs = || async {
+        send(
+            reqwest::Method::GET,
+            &format!("/v1/runs?agent_id={agent}"),
+            None,
+        )
+        .await
+        .json::<Value>()
+        .await
+        .unwrap()["runs"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+
+    // An ordinary wake waits for the hours.
+    let w = send(
+        reqwest::Method::POST,
+        "/v1/wakes",
+        Some(json!({ "agent_id": agent, "task": "Draft a post.", "key": "draft" })),
+    )
+    .await;
+    assert!(w.status().is_success(), "{}", w.text().await.unwrap());
+    let mut put_off = false;
+    for _ in 0..100 {
+        let shifts: Value = send(reqwest::Method::GET, "/v1/shifts", None)
+            .await
+            .json()
+            .await
+            .unwrap();
+        if shifts["shifts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["status"] == "deferred")
+        {
+            put_off = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(put_off, "the shift was not put off");
+    assert_eq!(runs().await, 0);
+
+    // One a person waits on runs now, with the one put off.
+    let w = send(
+        reqwest::Method::POST,
+        "/v1/wakes",
+        Some(json!({ "agent_id": agent, "task": "Check the post.", "present": true })),
+    )
+    .await;
+    assert!(w.status().is_success(), "{}", w.text().await.unwrap());
+    let mut ran = false;
+    for _ in 0..200 {
+        if runs().await > 0 {
+            ran = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(ran, "the wake a person waits on was held by the hours");
+}
+
 /// RFC 0006's schedules and shift hook: a schedule is set, listed and
 /// removed; a wake that prepares asks the application's hook, signed, what
 /// to run, and its run carries the application's labels; a hook that

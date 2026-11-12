@@ -11401,6 +11401,10 @@
           },
           "data": {
             "description": "The application's own, given back to its shift hook."
+          },
+          "present": {
+            "type": "boolean",
+            "description": "A person waits on this wake, as on a room's answer: its shift is not held by the hours for woken work. The switch and the caps still hold it."
           }
         }
       },

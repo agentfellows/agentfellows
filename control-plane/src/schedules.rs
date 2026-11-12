@@ -113,6 +113,7 @@ pub async fn put(
         escalation_id: None,
         prepare: s.prepare,
         data: s.data.clone(),
+        present: false,
     };
     let shift = ShiftSchedule::cron(
         &s.agent_id,
