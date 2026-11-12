@@ -238,7 +238,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 169);
+    assert_eq!(operations, 174);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -5487,6 +5487,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
             "github",
             "google_drive",
             "gmail",
+            "gmail_inbox",
             "google_sheets",
             "elevenlabs",
             "fal",
@@ -6311,6 +6312,7 @@ async fn an_application_works_a_repositorys_issues_through_github() {
             "github.edit_comment",
             "github.delete_comment",
             "github.set_state",
+            "github.recent_issues",
             "github.releases"
         ])
     );
@@ -6330,6 +6332,7 @@ async fn an_application_works_a_repositorys_issues_through_github() {
             ("github.edit_comment", "write"),
             ("github.delete_comment", "destructive"),
             ("github.set_state", "write"),
+            ("github.recent_issues", "read"),
             ("github.releases", "read"),
         ]
     );
@@ -8541,7 +8544,7 @@ async fn a_person_signs_in_to_google_drive() {
     let (_, apps) = send(reqwest::Method::GET, "/v1/sign-in-apps", key, None).await;
     assert_eq!(
         apps["apps"][0],
-        json!({ "provider": "google", "title": "Google", "connectors": ["google_drive", "gmail", "google_sheets"],
+        json!({ "provider": "google", "title": "Google", "connectors": ["google_drive", "gmail", "gmail_inbox", "google_sheets"],
                 "own": false, "application": true, "using": "application" })
     );
     let (status, _) = send(
@@ -12026,4 +12029,288 @@ async fn a_person_and_two_agents_talk_in_a_room() {
         .unwrap();
     assert_eq!(rooms["rooms"][0]["unread"], 0, "{rooms}");
     assert_eq!(rooms["rooms"][0]["posts"], 5, "{rooms}");
+}
+
+/// A stand-in for the code host's issue list of `desk/work`, newest first,
+/// that a test adds issues to; it answers only the token.
+async fn fake_issue_list() -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    use axum::extract::{Request, State};
+    use axum::http::HeaderMap;
+    use axum::response::IntoResponse;
+    let issues: Arc<std::sync::Mutex<Vec<Value>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = axum::Router::new()
+        .fallback(
+            |State(issues): State<Arc<std::sync::Mutex<Vec<Value>>>>,
+             headers: HeaderMap,
+             req: Request| async move {
+                let authorised = headers.get("authorization").and_then(|v| v.to_str().ok())
+                    == Some(&format!("Bearer {GITHUB_TOKEN}"));
+                if !authorised {
+                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                }
+                match req.uri().path() {
+                    "/repos/desk/work/issues" => {
+                        axum::Json(Value::Array(issues.lock().unwrap().clone())).into_response()
+                    }
+                    _ => axum::Json(json!({ "permissions": { "push": true } })).into_response(),
+                }
+            },
+        )
+        .with_state(issues.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, issues)
+}
+
+/// RFC 0028: an application learns of a new issue and of a post to a
+/// webhook address by reading a connection's events with a cursor.
+#[tokio::test]
+async fn an_application_reads_a_connections_events_with_a_cursor() {
+    let (host, issues) = fake_issue_list().await;
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let (app, _) = key_with(
+        addr,
+        key,
+        "intake",
+        &["connection_events:read", "connection_events:write"],
+    )
+    .await;
+    let (reader, _) = key_with(addr, key, "reader", &["connection_events:read"]).await;
+    let (caller, _) = key_with(addr, key, "caller", &["connectors:call"]).await;
+    let person_put = |path: &str, body: Value| {
+        let r = http()
+            .put(format!("{addr}{path}"))
+            .bearer_auth(session.clone())
+            .json(&body);
+        async move { r.send().await.unwrap().status() }
+    };
+    assert_eq!(
+        person_put(
+            "/v1/connections/github/settings",
+            json!({ "repo": "desk/work", "api": host })
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        person_put(
+            "/v1/connections/github/secrets/github_token",
+            json!({ "value": GITHUB_TOKEN })
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    let subscribe = |key: &str, body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/connections/github/event-subscriptions"))
+            .bearer_auth(key.to_string())
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let events = |key: &str, query: &str| {
+        let r = http()
+            .get(format!("{addr}/v1/connections/github/events{query}"))
+            .bearer_auth(key.to_string());
+        async move {
+            let r = r.send().await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+
+    // Polling reads through an action a person must have allowed.
+    let (status, why) = subscribe(&app, json!({ "kind": "issue.opened" })).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{why}");
+    assert!(
+        why["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("github.recent_issues")
+    );
+    assert_eq!(
+        person_put(
+            "/v1/connections/github/application-actions",
+            json!({ "actions": ["github.recent_issues"] })
+        )
+        .await,
+        StatusCode::OK
+    );
+    // The kind must be one the connector gives, and a poll no faster than
+    // 30 seconds.
+    let (status, why) = subscribe(&app, json!({ "kind": "email.received" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    let (status, _) = subscribe(&app, json!({ "kind": "issue.opened", "every_seconds": 5 })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = subscribe(&caller, json!({ "kind": "issue.opened" })).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a scope is needed");
+
+    // One issue is there already; the first poll only notes it.
+    let issue = |n: i64, title: &str, url: &str| {
+        json!({ "number": n, "title": title, "state": "open",
+            "html_url": format!("https://github.com/desk/work/{url}/{n}"),
+            "created_at": "2026-11-12T08:00:00Z", "user": { "login": "ada" } })
+    };
+    issues.lock().unwrap().push(issue(1, "Old", "issues"));
+    let (status, made) = subscribe(&app, json!({ "kind": "issue.opened" })).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (status, again) = subscribe(&app, json!({ "kind": "issue.opened" })).await;
+    assert_eq!((status, &again["id"]), (StatusCode::OK, &made["id"]));
+    let db = connect(&s.url).await;
+    // A poll is done when the subscription's next one is a minute away.
+    let polled = || async {
+        for _ in 0..200 {
+            let done: i64 = db
+                .query_one(
+                    "SELECT count(*) FROM agent_runtime.connection_event_subscriptions
+                     WHERE kind = 'issue.opened' AND last_polled_at IS NOT NULL
+                       AND next_poll_at > now() + interval '20 seconds'",
+                    &[],
+                )
+                .await
+                .unwrap()
+                .get(0);
+            if done == 1 {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the poll did not run");
+    };
+    polled().await;
+    let (status, page) = events(&reader, "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page, json!({ "events": [], "next": "0" }));
+
+    // Two issues and a pull request arrive; the pull request is not an
+    // issue.
+    {
+        let mut all = issues.lock().unwrap();
+        all.insert(0, issue(2, "Pickup missed", "issues"));
+        all.insert(0, issue(3, "A fix", "pull"));
+        all.insert(0, issue(4, "Glass not taken", "issues"));
+    }
+    db.batch_execute(
+        "UPDATE agent_runtime.connection_event_subscriptions
+         SET next_poll_at = now() - interval '1 second'",
+    )
+    .await
+    .unwrap();
+    let page = loop {
+        let (_, page) = events(&reader, "").await;
+        if !page["events"].as_array().unwrap().is_empty() {
+            break page;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    let found = page["events"].as_array().unwrap();
+    assert_eq!(found.len(), 2, "{page}");
+    assert_eq!(found[0]["kind"], "issue.opened");
+    assert_eq!(found[0]["key"], "2", "oldest first");
+    assert_eq!(found[1]["key"], "4");
+    assert_eq!(found[0]["subscription"], made["id"]);
+    assert_eq!(found[0]["connection"], "github");
+    assert_eq!(
+        found[0]["data"],
+        json!({ "number": 2, "title": "Pickup missed", "state": "open",
+            "url": "https://github.com/desk/work/issues/2",
+            "author": "ada", "created_at": "2026-11-12T08:00:00Z" })
+    );
+    // Read on from the cursor: nothing is new, and the cursor stays.
+    let next = page["next"].as_str().unwrap().to_string();
+    assert_eq!(next, found[1]["cursor"]);
+    let (_, rest) = events(&reader, &format!("?after={next}")).await;
+    assert_eq!(rest, json!({ "events": [], "next": next }));
+    let first = found[0]["cursor"].as_str().unwrap();
+    let (_, one) = events(&reader, &format!("?after={first}&limit=1")).await;
+    assert_eq!(one["events"][0]["key"], "4");
+    let (_, none) = events(&reader, "?kind=webhook.received").await;
+    assert_eq!(none["events"], json!([]));
+    let (status, _) = events(&reader, "?after=soon").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = events(&caller, "").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "reading needs its scope");
+
+    // Polled again with the same issues, nothing is stored twice.
+    db.batch_execute(
+        "UPDATE agent_runtime.connection_event_subscriptions
+         SET next_poll_at = now() - interval '1 second', last_polled_at = NULL",
+    )
+    .await
+    .unwrap();
+    polled().await;
+    let stored: i64 = db
+        .query_one("SELECT count(*) FROM agent_runtime.connection_events", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(stored, 2);
+
+    // A webhook: its address is shown once and is the only secret.
+    let (status, hook) = subscribe(&app, json!({ "kind": "webhook.received" })).await;
+    assert_eq!(status, StatusCode::CREATED, "{hook}");
+    let path = hook["hook_path"].as_str().unwrap().to_string();
+    assert!(path.starts_with("/v1/hooks/afh_"));
+    let (_, again) = subscribe(&app, json!({ "kind": "webhook.received" })).await;
+    assert!(again.get("hook_path").is_none());
+    let posted = http()
+        .post(format!("{addr}{path}"))
+        .json(&json!({ "name": "Ada", "bags": 3 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(posted.status(), StatusCode::ACCEPTED);
+    let wrong = http()
+        .post(format!("{addr}/v1/hooks/afh_nope"))
+        .body("x")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+    let (_, hooked) = events(&reader, "?kind=webhook.received").await;
+    assert_eq!(hooked["events"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        hooked["events"][0]["data"],
+        json!({ "content_type": "application/json", "body": { "name": "Ada", "bags": 3 } })
+    );
+    let (_, all) = events(&reader, "").await;
+    assert_eq!(all["events"].as_array().unwrap().len(), 3, "one feed");
+
+    // Listing shows how polling stands, never the webhook's secret; ending
+    // a subscription deletes its events.
+    let listed: Value = http()
+        .get(format!("{addr}/v1/connections/github/event-subscriptions"))
+        .bearer_auth(&reader)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["subscriptions"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["subscriptions"][0]["failures"], 0);
+    assert!(!listed.to_string().contains("afh_"));
+    let ended = http()
+        .delete(format!(
+            "{addr}/v1/connections/github/event-subscriptions/{}",
+            made["id"].as_str().unwrap()
+        ))
+        .bearer_auth(&app)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ended.status(), StatusCode::NO_CONTENT);
+    let (_, left) = events(&reader, "").await;
+    assert_eq!(left["events"].as_array().unwrap().len(), 1);
+    let missing = http()
+        .get(format!("{addr}/v1/connections/nowhere/events"))
+        .bearer_auth(&reader)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }

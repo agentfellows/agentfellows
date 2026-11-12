@@ -57,6 +57,8 @@ pub const SCOPES: &[&str] = &[
     "settings:read",
     "briefs:read",
     "briefs:write",
+    "connection_events:read",
+    "connection_events:write",
 ];
 
 /// The scope that is every scope, those to come included: the project's

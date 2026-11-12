@@ -37,7 +37,7 @@ use runtime::people::{self, Person};
 use runtime::profiles::{self, KeyLookup, Profile};
 use runtime::runs::{self, NewHold};
 use runtime::tiers::{self, Tier};
-use runtime::{Error, budgets, events, gateway, memory, proposals, schema};
+use runtime::{Error, budgets, connection_events, events, gateway, memory, proposals, schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -402,6 +402,22 @@ pub fn router(api: Api) -> Router {
             put(set_application_actions),
         )
         .route("/v1/connections/{name}/calls", post(call_connection))
+        .route(
+            "/v1/connections/{name}/event-subscriptions",
+            get(list_event_subscriptions).post(subscribe_events),
+        )
+        .route(
+            "/v1/connections/{name}/event-subscriptions/{id}",
+            delete(unsubscribe_events),
+        )
+        .route("/v1/connections/{name}/events", get(connection_events_page))
+        // A webhook's address is its secret: no key comes with the post.
+        .route(
+            "/v1/hooks/{secret}",
+            post(receive_hook).layer(axum::extract::DefaultBodyLimit::max(
+                connection_events::MAX_HOOK_BODY,
+            )),
+        )
         .route(
             "/v1/connections/{name}/settings",
             put(set_connector_settings),
@@ -3352,6 +3368,118 @@ async fn call_connection(
             Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "limit", why))
         }
         Err(runtime::connectors::CallError::Failed(why)) => Err(broker_error(why)),
+    }
+}
+
+/// Subscribes to a kind of event on a connection (RFC 0028): 201 for a
+/// new subscription, 200 for one that already existed. A webhook's address
+/// is in the answer once.
+async fn subscribe_events(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(req): Json<connection_events::NewSubscription>,
+) -> Answer {
+    caller.needs("connection_events:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let made =
+        connection_events::subscribe(&tx, &caller.actor(), caller.project_id(), &name, req).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let status = if made.created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(made)).into_response())
+}
+
+async fn list_event_subscriptions(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+) -> Answer {
+    caller.needs("connection_events:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let found = connection_events::subscriptions(&**conn, caller.project_id(), &name).await?;
+    Ok(Json(json!({ "subscriptions": found })).into_response())
+}
+
+async fn unsubscribe_events(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((name, id)): Path<(String, String)>,
+) -> Answer {
+    caller.needs("connection_events:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    connection_events::unsubscribe(&tx, &caller.actor(), caller.project_id(), &name, &id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize)]
+struct EventsQuery {
+    /// The cursor to read after; none reads from the start.
+    #[serde(default)]
+    after: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+/// A connection's events after a cursor, oldest first.
+async fn connection_events_page(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Query(q): Query<EventsQuery>,
+) -> Answer {
+    caller.needs("connection_events:read")?;
+    let after = match q.after.as_deref() {
+        None | Some("") => 0,
+        Some(c) => c
+            .parse::<i64>()
+            .map_err(|_| Error::Invalid("after is a cursor an earlier answer gave".into()))?,
+    };
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    // A connection that does not exist is not found, rather than empty.
+    runtime::connectors::connection(&**conn, caller.project_id(), &name).await?;
+    let page = connection_events::events(
+        &**conn,
+        caller.project_id(),
+        &name,
+        after,
+        q.kind.as_deref(),
+        q.limit.unwrap_or(100),
+    )
+    .await?;
+    Ok(Json(page).into_response())
+}
+
+/// A post to a webhook address. The address is the secret, so a wrong one
+/// is only "not found".
+async fn receive_hook(
+    State(api): State<Api>,
+    Path(secret): Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Answer {
+    let content_type = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("text/plain");
+    match connection_events::receive(&api.pool, &secret, content_type, &body).await {
+        Ok(()) => Ok(StatusCode::ACCEPTED.into_response()),
+        // 401, not 404: the address is a secret, and a wrong one is
+        // refused as a wrong key is.
+        Err(Error::NotFound(_)) => Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "this webhook address is not valid, or its subscription ended".to_string(),
+        )),
+        Err(e) => Err(e.into()),
     }
 }
 

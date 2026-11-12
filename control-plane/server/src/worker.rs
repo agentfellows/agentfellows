@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use runtime::{connectors, escalations, events, memory, proposals, sessions};
+use runtime::{connection_events, connectors, escalations, events, memory, proposals, sessions};
 
 use crate::{Api, Counters};
 
@@ -91,6 +91,16 @@ pub async fn run_worker(api: Api, every: Duration) {
             eprintln!("fella-server: worker: delivering events: {e}");
         } else {
             Counters::beat(&api.counters.events_beat);
+        }
+        // Connections' events (RFC 0028): the subscriptions that are due
+        // are polled; old events are deleted now and then.
+        if let Err(e) = connection_events::poll_due(&api.pool, &api.broker).await {
+            eprintln!("fella-server: worker: polling connections: {e}");
+        }
+        if cycle.is_multiple_of(ESCALATION_CYCLES)
+            && let Err(e) = connection_events::prune(&api.pool).await
+        {
+            eprintln!("fella-server: worker: deleting old connection events: {e}");
         }
         if let Err(e) = connectors::revoke_ended(&api.pool).await {
             eprintln!("fella-server: worker: revoking ended runs' grants: {e}");
