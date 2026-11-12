@@ -1438,7 +1438,10 @@ mod tests {
             .filter(|(_, _, sends)| *sends)
             .map(|(c, s, _)| (c, s))
             .collect();
-        assert_eq!(sends, [("bluesky", "pds"), ("github", "api")]);
+        assert_eq!(
+            sends,
+            [("bluesky", "pds"), ("github", "api"), ("linear", "api")]
+        );
     }
 
     #[test]
