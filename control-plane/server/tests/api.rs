@@ -92,6 +92,7 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
     let n = MADE.fetch_add(1, Ordering::Relaxed);
     let name = format!("fella_server_test_{}_{nanos}_{n}", std::process::id());
     let server = server_url();
+    common::sweep_left_behind(&server).await;
     connect(&server)
         .await
         .batch_execute(&format!("CREATE DATABASE {name}"))

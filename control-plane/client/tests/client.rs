@@ -88,6 +88,7 @@ async fn start() -> (String, String) {
         .as_nanos();
     let n = MADE.fetch_add(1, Ordering::Relaxed);
     let name = format!("fella_client_test_{}_{nanos}_{n}", std::process::id());
+    sweep_left_behind(&server).await;
     connect(&server)
         .await
         .batch_execute(&format!("CREATE DATABASE {name}"))
@@ -1265,4 +1266,44 @@ async fn an_application_subscribes_to_events_and_reads_them_with_a_cursor() {
             .is_empty(),
         "ending a subscription deletes its events"
     );
+}
+
+/// Drops the test databases earlier runs left behind, once a process.
+/// Tests never drop their own, so each run clears those of runs whose
+/// process is gone (the id is in each name); a run going on beside this
+/// one keeps its databases.
+#[allow(dead_code)]
+pub async fn sweep_left_behind(server: &str) {
+    static SWEPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if SWEPT.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let Ok((admin, conn)) = tokio_postgres::connect(server, tokio_postgres::NoTls).await else {
+        return;
+    };
+    tokio::spawn(conn);
+    let Ok(rows) = admin
+        .query(
+            "SELECT datname, substring(datname from '_([0-9]+)_')::int8 FROM pg_database
+             WHERE datname ~ '^(control_plane_(test|rt|rb)|fella_server_(test|plain)|fella_client_test)_[0-9]+_'",
+            &[],
+        )
+        .await
+    else {
+        return;
+    };
+    for r in rows {
+        let (name, pid): (String, i64) = (r.get(0), r.get(1));
+        let running = pid == i64::from(std::process::id())
+            || std::process::Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+        if !running {
+            let _ = admin
+                .batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+                .await;
+        }
+    }
 }
