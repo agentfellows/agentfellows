@@ -18,7 +18,7 @@ use crate::audit::{self, Actor, Entry};
 pub const MAX_TIER: i16 = 5;
 
 /// The agent harnesses agent-workspace runs.
-pub const HARNESSES: &[&str] = &["pi", "opencode", "claude-code"];
+pub const HARNESSES: &[&str] = &["pi", "opencode", "claude-code", "talk"];
 
 /// One tier's mapping.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
