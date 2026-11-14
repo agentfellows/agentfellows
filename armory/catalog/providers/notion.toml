@@ -1,0 +1,6 @@
+# Notion: an internal integration's secret, sent as a bearer token. The
+# integration reaches only the pages and databases a person shares with it.
+[provider]
+name = "notion"
+title = "Notion"
+kind = "bearer"
