@@ -88,7 +88,10 @@ pub fn manifest(
         "version": 1,
         "name": format!("run-{short}"),
         "duration": format!("{}m", settings.run_minutes),
-        "workspace": { "name": format!("agent-{}", run.agent_id) },
+        // A talk session has no files (agent-workspace's RFC 0019): no
+        // workspace of the agent's to hold, so its conversations never wait
+        // on each other.
+        "workspace": if run.harness.as_deref() == Some(TALK) { json!({}) } else { json!({ "name": format!("agent-{}", run.agent_id) }) },
         "agent": agent,
         "budget": { "cost_usd": run.budget_usd },
         "network": { "egress": "deny", "allow": settings.hosts },
@@ -627,6 +630,10 @@ pub async fn step(
     }
 }
 
+/// The harness of a talk session (agent-workspace's RFC 0019): no sandbox
+/// and no harness, for an agent that only talks and uses tools.
+pub const TALK: &str = "talk";
+
 /// The harness's final reply, from its stream-json output.
 pub fn answer(harness: &str, out: &[u8]) -> String {
     texts(harness, out).join("\n\n")
@@ -648,6 +655,13 @@ pub fn texts(harness: &str, out: &[u8]) -> Vec<String> {
             }
             "opencode" if e["type"] == "text" => {
                 if let Some(s) = e["part"]["text"].as_str() {
+                    texts.push(s.to_string());
+                }
+            }
+            TALK if e["type"] == "text" => {
+                if let Some(s) = e["text"].as_str()
+                    && !s.trim().is_empty()
+                {
                     texts.push(s.to_string());
                 }
             }
@@ -697,5 +711,7 @@ mod tests {
             "Done."
         );
         assert_eq!(answer("pi", b"not json\n"), "");
+        let talk = b"{\"type\":\"text\",\"text\":\"Let me look.\"}\n{\"type\":\"text\",\"text\":\"One story waits.\"}\n";
+        assert_eq!(texts(TALK, talk), ["Let me look.", "One story waits."]);
     }
 }
