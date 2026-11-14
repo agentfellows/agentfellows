@@ -16,6 +16,18 @@ limits = { per_minute = 30, per_day = 2000 }
 [connector.errors]
 message = "/error/message"
 
+# A spreadsheet the person already has, chosen in Google's picker as they
+# sign in: drive.file then reaches it, and signing in again with the picker
+# adds another.
+[connector.pick]
+setting = "spreadsheet"
+returned = "picked_file_ids"
+query = { trigger_onepick = "true", mimetypes = "application/vnd.google-apps.spreadsheet" }
+
+[[setting]]
+name = "spreadsheet"
+description = "The id of the spreadsheet last chosen in Google's picker. An action names the spreadsheet it uses; this one is reachable once chosen."
+
 [[action]]
 name = "append_row"
 about = "Add a row to a sheet"
