@@ -5582,6 +5582,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
             "elevenlabs",
             "fal",
             "linear",
+            "notion",
             "models"
         ],
         "{listed}"

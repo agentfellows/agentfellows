@@ -1440,7 +1440,12 @@ mod tests {
             .collect();
         assert_eq!(
             sends,
-            [("bluesky", "pds"), ("github", "api"), ("linear", "api")]
+            [
+                ("bluesky", "pds"),
+                ("github", "api"),
+                ("linear", "api"),
+                ("notion", "api")
+            ]
         );
     }
 

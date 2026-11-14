@@ -55,6 +55,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../catalog/providers/linear.toml"),
         include_str!("../catalog/connectors/linear.toml"),
     ),
+    (
+        include_str!("../catalog/providers/notion.toml"),
+        include_str!("../catalog/connectors/notion.toml"),
+    ),
 ];
 
 /// Every built-in connector.
