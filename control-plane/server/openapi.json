@@ -10567,6 +10567,21 @@
             ],
             "description": "pi when not given."
           },
+          "effort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              null
+            ],
+            "description": "How hard its model thinks, as the Messages API's output_config.effort. Given only to a model that takes it; null leaves it to the harness."
+          },
           "daily_budget_usd": {
             "type": "number",
             "exclusiveMinimum": 0,

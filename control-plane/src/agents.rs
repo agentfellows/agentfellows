@@ -18,6 +18,10 @@ use crate::audit::{self, Actor, Entry};
 use crate::org::{self, Grade, Member};
 use crate::tiers::HARNESSES;
 
+/// How hard a model may be asked to think, from the least to the most: the
+/// words of the Messages API's `output_config.effort` (RFC 0030).
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
 /// An agent's settings, as one revision keeps them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -34,6 +38,12 @@ pub struct Settings {
     pub tier: Option<i16>,
     #[serde(default)]
     pub harness: String,
+    /// How hard its model thinks: low, medium, high, xhigh or max, the
+    /// Messages API's `output_config.effort` (RFC 0030). None leaves it to
+    /// the harness. Sent to agent-workspace, whose gateway gives it only
+    /// to a model that takes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub daily_budget_usd: f64,
     /// A run's time limit; 15 minutes when not given.
     #[serde(default)]
@@ -124,6 +134,11 @@ pub async fn check_settings<C: GenericClient>(
     }
     if s.run_minutes == 0 {
         s.run_minutes = 15;
+    }
+    if let Some(e) = &s.effort
+        && !EFFORTS.contains(&e.as_str())
+    {
+        problems.push(format!("the effort is one of {}", EFFORTS.join(", ")));
     }
     if !(1..=240).contains(&s.run_minutes) {
         problems.push("a run's time limit is 1 to 240 minutes".into());

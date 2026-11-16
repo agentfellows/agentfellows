@@ -1694,7 +1694,7 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
         .bearer_auth(&key)
         .json(
             &json!({ "instructions": "Draft posts.", "profile_id": profile, "model": "qwen2.5:7b",
-                        "daily_budget_usd": 5.0, "tools": ["posts.draft"] }),
+                        "effort": "low", "daily_budget_usd": 5.0, "tools": ["posts.draft"] }),
         )
         .send()
         .await
@@ -1715,6 +1715,9 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
     let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
     let session = started["session_id"].as_str().unwrap();
     let manifest = fake.manifest(session);
+    // The agent's effort goes to agent-workspace, whose gateway decides
+    // which models take it.
+    assert_eq!(manifest["agent"]["effort"], "low");
     let service = &manifest["tools"]["services"][0];
     assert_eq!(service["name"], "project");
     let (url, token) = (
