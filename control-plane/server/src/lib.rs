@@ -2092,7 +2092,10 @@ async fn save_file_text(
         &req.text,
     )
     .await?;
-    Ok(Json(json!({ "path": file.path, "bytes": file.size })).into_response())
+    Ok(
+        Json(json!({ "path": file.path, "bytes": file.size, "modified": file.modified }))
+            .into_response(),
+    )
 }
 
 /// A run's `n`th input, for its session to fetch before its sandbox

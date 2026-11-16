@@ -2069,6 +2069,15 @@ pub struct FileEntry {
     pub trust: String,
 }
 
+/// A file a person saved (RFC 0029): where it is, its size, and when it
+/// was changed, in seconds since 1970.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedFile {
+    pub path: String,
+    pub bytes: u64,
+    pub modified: u64,
+}
+
 /// What a folder holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FileListing {

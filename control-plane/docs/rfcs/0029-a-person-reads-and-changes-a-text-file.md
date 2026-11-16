@@ -22,7 +22,7 @@ This RFC adds two calls:
 
 ## Saving
 
-`PUT /v1/files/text` with `{"path": "Notes/plan.md", "text": "..."}` answers `{"path": "...", "bytes": 123}`.
+`PUT /v1/files/text` with `{"path": "Notes/plan.md", "text": "..."}` answers `{"path": "...", "bytes": 123, "modified": 1794859200}`, the time in seconds since 1970, as a listing gives it.
 
 - The path ends in `.md`: what a person writes here is Markdown, as what an agent saves is.
 - A file already there is kept first under `.versions/`, with the time in its name, exactly as an agent's `knowledge_save` keeps it. Nothing a person or an agent wrote is lost to a save.
