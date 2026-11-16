@@ -10914,6 +10914,53 @@ async fn a_task_is_given_files_and_a_person_adds_one() {
         .filter_map(|f| f["name"].as_str())
         .collect();
     assert_eq!(names, ["plan (2).md", "plan.md"], "{listed}");
+
+    // A person reads a text file's words, changes them and saves them
+    // over it; a note is made by saving it (RFC 0029).
+    let text = |path: &str| {
+        http()
+            .get(format!("{addr}/v1/files/text"))
+            .query(&[("path", path)])
+            .bearer_auth(session.to_string())
+            .send()
+    };
+    let r = text("Shared/Launch/plan.md").await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["text"],
+        "# Plan\nShip it.\n"
+    );
+    let save = |path: &str, words: &str| {
+        http()
+            .put(format!("{addr}/v1/files/text"))
+            .bearer_auth(session.to_string())
+            .json(&json!({ "path": path, "text": words }))
+            .send()
+    };
+    let r = save("Shared/Launch/plan.md", "# Plan\nShip it on Friday.\n")
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK, "{}", r.text().await.unwrap());
+    let r = text("Shared/Launch/plan.md").await.unwrap();
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["text"],
+        "# Plan\nShip it on Friday.\n"
+    );
+    let r = save("Notes/first.md", "# First\n").await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.json::<Value>().await.unwrap()["path"], "Notes/first.md");
+    let r = text("Notes/first.md").await.unwrap();
+    assert_eq!(r.json::<Value>().await.unwrap()["text"], "# First\n");
+    // What is not there, what is the store's own and what leaves the
+    // folder are refused.
+    assert_eq!(
+        text("Shared/Launch/none.md").await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    for bad in ["plan.md", ".versions/Shared/x.md", "Shared/../etc/x.md"] {
+        let r = save(bad, "x").await.unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
 }
 
 /// One request with a bearer token and an optional body: its status and

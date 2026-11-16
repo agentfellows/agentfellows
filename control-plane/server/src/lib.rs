@@ -268,6 +268,7 @@ pub fn router(api: Api) -> Router {
                 runtime::broker::FILE_BYTES + 1,
             )),
         )
+        .route("/v1/files/text", get(file_text).put(save_file_text))
         .route("/v1/files/sharing", get(file_sharing))
         .route("/v1/files/shares", put(share_files))
         .route("/v1/files/restricted", put(restrict_files))
@@ -2047,6 +2048,51 @@ async fn upload_to_folder(
         Json(json!({ "path": file.path, "bytes": file.size })),
     )
         .into_response())
+}
+
+#[derive(Deserialize)]
+struct FileTextQuery {
+    path: String,
+}
+
+/// A text file's words (RFC 0029). A person's, or a key's with
+/// `files:write`: a key that may add to the files may read them.
+async fn file_text(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<FileTextQuery>,
+) -> Answer {
+    caller.needs("files:write")?;
+    let file =
+        runtime::uploads::read_text(&api.pool, &api.broker, caller.project_id(), &q.path).await?;
+    Ok(Json(file).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveFileText {
+    path: String,
+    text: String,
+}
+
+/// Saves a Markdown file a person wrote or changed (RFC 0029), making it
+/// when it is not there; what was there is kept as a version.
+async fn save_file_text(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<SaveFileText>,
+) -> Answer {
+    caller.needs("files:write")?;
+    let file = runtime::uploads::save_text(
+        &api.pool,
+        &api.broker,
+        &caller.actor(),
+        caller.project_id(),
+        &req.path,
+        &req.text,
+    )
+    .await?;
+    Ok(Json(json!({ "path": file.path, "bytes": file.size })).into_response())
 }
 
 /// A run's `n`th input, for its session to fetch before its sandbox

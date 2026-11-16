@@ -1,5 +1,6 @@
-//! Files given with a task (RFC 0022), and files a person adds to the
-//! project's folders (RFC 0023).
+//! Files given with a task (RFC 0022), files a person adds to the
+//! project's folders (RFC 0023), and a text file a person reads and
+//! changes there (RFC 0029).
 //!
 //! An upload is a file a person gives an agent for its next run. The file
 //! itself goes into the agent's own folder, under `Added/`, through the
@@ -17,7 +18,7 @@ use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
-use crate::broker::{self, FILE_BYTES, FileAdd, FileGet, KnownFile};
+use crate::broker::{self, FILE_BYTES, FileAdd, FileGet, KnowledgeWrite, KnownFile};
 use crate::files;
 use crate::knowledge;
 
@@ -294,6 +295,121 @@ pub async fn add_to_folder(
             target_kind: "file".into(),
             target_id: file.path.clone(),
             data: audit::data(&json!({ "bytes": file.size, "sha256": sha256 })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(file)
+}
+
+/// The most bytes of a file a person reads as text.
+pub const TEXT_BYTES: usize = 1 << 20;
+
+/// A text file of the project's files, as a person reads it.
+#[derive(Clone, Debug, Serialize)]
+pub struct FileText {
+    pub path: String,
+    pub text: String,
+}
+
+/// A file's path as a person names it to read or change it: inside a
+/// folder, each part a name the folders allow, never the store's own.
+fn text_path(path: &str) -> Result<String, Error> {
+    let path = path.trim().trim_matches('/');
+    let (folder, name) = path
+        .rsplit_once('/')
+        .ok_or_else(|| Error::Invalid("a file is inside a folder, such as Shared".into()))?;
+    let folder = files::checked_folder(folder)?;
+    if folder.is_empty() || name.starts_with('.') || file_name(name) != name {
+        return Err(Error::Invalid(format!("{path} is not a file's path")));
+    }
+    Ok(format!("{folder}/{name}"))
+}
+
+/// A text file's words, for a person to read (RFC 0029): at most
+/// [`TEXT_BYTES`], and only text. Not recorded: reading changes nothing.
+pub async fn read_text(
+    pool: &Pool,
+    broker: &broker::Client,
+    project_id: &str,
+    path: &str,
+) -> Result<FileText, Error> {
+    let path = text_path(path)?;
+    let place = {
+        let conn = pool.get().await?;
+        place(&**conn, project_id).await?
+    };
+    let read = broker
+        .file_get(&FileGet {
+            project_id: project_id.into(),
+            place,
+            path: path.clone(),
+            max: TEXT_BYTES,
+        })
+        .await;
+    let bytes = match read {
+        Ok(bytes) => bytes,
+        Err(why) => {
+            // The index says whether there is such a file at all.
+            let conn = pool.get().await?;
+            let known = conn
+                .query_opt(
+                    "SELECT 1 FROM agent_runtime.knowledge_files
+                     WHERE project_id::text = $1 AND path = $2",
+                    &[&project_id, &path],
+                )
+                .await?
+                .is_some();
+            return Err(if known {
+                Error::Invalid(format!("{path} cannot be read: {why}"))
+            } else {
+                Error::NotFound(format!("file {path}"))
+            });
+        }
+    };
+    let text =
+        String::from_utf8(bytes).map_err(|_| Error::Invalid(format!("{path} is not text")))?;
+    Ok(FileText { path, text })
+}
+
+/// Saves a Markdown file a person wrote or changed (RFC 0029), making it
+/// when it is not there. What was there is kept under `.versions/`, as an
+/// agent's save keeps it. Indexed at once; recorded as `files.file_saved`,
+/// with its size and digest, never what it says.
+pub async fn save_text(
+    pool: &Pool,
+    broker: &broker::Client,
+    actor: &Actor,
+    project_id: &str,
+    path: &str,
+    text: &str,
+) -> Result<KnownFile, Error> {
+    let path = text_path(path)?;
+    let place = {
+        let conn = pool.get().await?;
+        place(&**conn, project_id).await?
+    };
+    let file = broker
+        .knowledge_write(&KnowledgeWrite {
+            project_id: project_id.into(),
+            place,
+            path: path.clone(),
+            text: text.into(),
+        })
+        .await
+        .map_err(|why| Error::Invalid(format!("{path} could not be saved: {why}")))?;
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    knowledge::index_file(&tx, project_id, &file, text, None).await?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "files.file_saved".into(),
+            target_kind: "file".into(),
+            target_id: file.path.clone(),
+            data: audit::data(&json!({ "bytes": file.size, "sha256": digest(text.as_bytes()) })),
         },
     )
     .await?;
