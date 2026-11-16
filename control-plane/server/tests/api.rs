@@ -10948,7 +10948,10 @@ async fn a_task_is_given_files_and_a_person_adds_one() {
     );
     let r = save("Notes/first.md", "# First\n").await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
-    assert_eq!(r.json::<Value>().await.unwrap()["path"], "Notes/first.md");
+    let made = r.json::<Value>().await.unwrap();
+    assert_eq!(made["path"], "Notes/first.md");
+    assert_eq!(made["bytes"], 8);
+    assert!(made["modified"].as_u64().unwrap() > 0, "{made}");
     let r = text("Notes/first.md").await.unwrap();
     assert_eq!(r.json::<Value>().await.unwrap()["text"], "# First\n");
     // What is not there, what is the store's own and what leaves the

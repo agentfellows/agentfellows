@@ -1806,17 +1806,14 @@ impl Client {
     }
 
     /// Saves a Markdown file a person wrote or changed (RFC 0029), making
-    /// it when it is not there; answers where it is.
-    pub async fn save_file_text(&self, path: &str, text: &str) -> Result<String, Error> {
-        field(
-            self.with_body(
-                Method::PUT,
-                "/v1/files/text",
-                &json!({ "path": path, "text": text }),
-            )
-            .await?,
-            "path",
+    /// it when it is not there; answers where it is, its size, and when it
+    /// was changed.
+    pub async fn save_file_text(&self, path: &str, text: &str) -> Result<SavedFile, Error> {
+        self.send(
+            self.request(Method::PUT, "/v1/files/text")
+                .json(&json!({ "path": path, "text": text })),
         )
+        .await
     }
 
     /// Records a folder, so it is listed and shared before it holds a file.
