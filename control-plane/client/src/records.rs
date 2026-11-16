@@ -723,6 +723,10 @@ pub struct Settings {
     pub tier: Option<i64>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub harness: String,
+    /// How hard its model thinks: low, medium, high, xhigh or max. None
+    /// leaves it to the harness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub daily_budget_usd: f64,
     /// A run's time limit; 0 sends the server's default, 15.
     #[serde(default, skip_serializing_if = "is_zero")]

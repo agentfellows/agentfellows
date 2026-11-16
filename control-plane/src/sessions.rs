@@ -83,6 +83,9 @@ pub fn manifest(
     if let Some(model) = &run.model {
         agent["model"] = json!(model);
     }
+    if let Some(effort) = &settings.effort {
+        agent["effort"] = json!(effort);
+    }
     let short = run.id.split('-').next().unwrap_or(&run.id);
     let mut m = json!({
         "version": 1,

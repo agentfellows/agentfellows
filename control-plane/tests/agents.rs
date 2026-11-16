@@ -287,6 +287,14 @@ async fn the_grade_and_the_catalog_refuse_what_they_do_not_allow() {
             "runs on a tier, or on a provider profile",
         ),
         (
+            "an effort the Messages API does not have",
+            Settings {
+                effort: Some("deep".into()),
+                ..on_tier(1)
+            },
+            "the effort is one of low, medium, high, xhigh, max",
+        ),
+        (
             "a bad host",
             Settings {
                 hosts: vec!["127.0.0.1".into()],

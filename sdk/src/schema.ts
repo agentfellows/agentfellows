@@ -3129,6 +3129,11 @@ export interface components {
        * @enum {string}
        */
       harness?: "pi" | "opencode" | "claude-code";
+      /**
+       * @description How hard its model thinks, as the Messages API's output_config.effort. Given only to a model that takes it; null leaves it to the harness.
+       * @enum {string|null}
+       */
+      effort?: "low" | "medium" | "high" | "xhigh" | "max" | null;
       daily_budget_usd: number;
       /** @description 15 when 0 or not given. */
       run_minutes?: number;
