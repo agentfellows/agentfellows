@@ -1794,6 +1794,31 @@ impl Client {
         field(answer, "path")
     }
 
+    /// A text file's words, as a person reads it (RFC 0029).
+    pub async fn file_text(&self, path: &str) -> Result<String, Error> {
+        let answer: Value = self
+            .send(
+                self.request(Method::GET, "/v1/files/text")
+                    .query(&[("path", path)]),
+            )
+            .await?;
+        field(answer, "text")
+    }
+
+    /// Saves a Markdown file a person wrote or changed (RFC 0029), making
+    /// it when it is not there; answers where it is.
+    pub async fn save_file_text(&self, path: &str, text: &str) -> Result<String, Error> {
+        field(
+            self.with_body(
+                Method::PUT,
+                "/v1/files/text",
+                &json!({ "path": path, "text": text }),
+            )
+            .await?,
+            "path",
+        )
+    }
+
     /// Records a folder, so it is listed and shared before it holds a file.
     pub async fn make_folder(&self, folder: &str) -> Result<String, Error> {
         field(
