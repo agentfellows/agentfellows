@@ -2079,6 +2079,14 @@ pub struct FileEntry {
     pub trust: String,
 }
 
+/// An earlier copy of a text file (RFC 0034), named by when it was kept.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileVersion {
+    pub version: String,
+    pub kept_at: String,
+    pub bytes: u64,
+}
+
 /// A file a person saved (RFC 0029): where it is, its size, and when it
 /// was changed, in seconds since 1970.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

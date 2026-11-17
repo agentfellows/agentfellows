@@ -154,6 +154,24 @@ pub struct KnowledgeWrite {
     pub text: String,
 }
 
+/// A file of a knowledge folder whose earlier copies are asked for.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KnowledgeVersions {
+    pub project_id: String,
+    pub place: String,
+    pub path: String,
+}
+
+/// A file of a knowledge folder to move, with its earlier copies; `to`
+/// must not be there.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KnowledgeMove {
+    pub project_id: String,
+    pub place: String,
+    pub from: String,
+    pub to: String,
+}
+
 /// The most bytes of a file added to a knowledge folder whole, such as an
 /// upload (RFC 0022) or a file a person adds (RFC 0023).
 pub const FILE_BYTES: usize = 20 << 20;
@@ -369,6 +387,25 @@ impl Client {
     pub async fn make(&self, m: &Make) -> Result<Map<String, Value>, String> {
         let req = self.http.post(format!("{BASE}/v1/make")).json(m);
         self.call::<Result<Map<String, Value>, String>>(req).await?
+    }
+
+    /// The earlier copies of a Markdown file, newest first: each as the
+    /// path it is kept at under `.versions/`.
+    pub async fn knowledge_versions(
+        &self,
+        k: &KnowledgeVersions,
+    ) -> Result<Vec<KnownFile>, String> {
+        let req = self
+            .http
+            .post(format!("{BASE}/v1/knowledge/versions"))
+            .json(k);
+        self.call::<Result<Vec<KnownFile>, String>>(req).await?
+    }
+
+    /// Moves a file of a knowledge folder, its earlier copies with it.
+    pub async fn knowledge_move(&self, k: &KnowledgeMove) -> Result<KnownFile, String> {
+        let req = self.http.post(format!("{BASE}/v1/knowledge/move")).json(k);
+        self.call::<Result<KnownFile, String>>(req).await?
     }
 
     /// Every Markdown and text file of a knowledge folder, with its size
