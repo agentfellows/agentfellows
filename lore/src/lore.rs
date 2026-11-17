@@ -383,7 +383,21 @@ impl<S: Store> Lore<S> {
                     }
                 }
             }
-            for candidate in self.candidates(scopes, request, &chosen).await? {
+            // Within the scopes asked for, never beyond them.
+            let relevant: Vec<Scope> = match &request.relevant_from {
+                Some(from) => scopes
+                    .iter()
+                    .filter(|s| from.contains(s))
+                    .cloned()
+                    .collect(),
+                None => scopes.to_vec(),
+            };
+            let candidates = if relevant.is_empty() {
+                Vec::new()
+            } else {
+                self.candidates(&relevant, request, &chosen).await?
+            };
+            for candidate in candidates {
                 chosen.push(Packed {
                     part: Part::Relevant,
                     record: candidate,

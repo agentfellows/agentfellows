@@ -572,6 +572,7 @@ fn request(task: &str, thread: Option<&str>, budget: usize, run: Option<&str>) -
         thread: thread.map(str::to_string),
         budget,
         run: run.map(str::to_string),
+        relevant_from: None,
     }
 }
 
@@ -885,6 +886,15 @@ pub async fn packs_respect_scopes<S: Store>(lore: &Lore<S>) {
         "the agent's own first"
     );
     assert!(!pack.records.iter().any(|p| p.record.id == hidden));
+
+    // An application keeping the agent's own notes elsewhere draws only
+    // on what the team shares; never on a scope it did not ask to read.
+    let shared_only = PackRequest {
+        relevant_from: Some(vec![team.clone(), other.clone()]),
+        ..request("Write the weekly summary", None, 600, None)
+    };
+    let pack = lore.pack(&both, &shared_only).await.unwrap();
+    assert_eq!(ids(&pack, Part::Relevant), vec![shared]);
 
     assert!(
         lore.pack_of(std::slice::from_ref(&team), "run-3")
