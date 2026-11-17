@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 36;
+pub const SCHEMA_VERSION: i32 = 37;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -31,7 +31,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36,
+    V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -873,6 +873,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
     WHERE inputs_token_hash IS NOT NULL;
 "#;
 
+/// Version 37: a project's notes (RFC 0031), the standing notes every run
+/// of every agent in the project is given. Only adds, so `OLDEST_READER`
+/// stays 35.
+const V37: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.project_notes (
+    project_id uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    text       text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    by_kind    text NOT NULL,
+    by_id      text NOT NULL
+);
+"#;
+
 /// Version 36: connection events (RFC 0028). A subscription says which
 /// kind of event an application wants from a connection and keeps where
 /// polling stands; an event is one thing that happened there. Both only
@@ -1242,6 +1255,7 @@ pub fn grant_sql(role: &str) -> String {
              ON agent_runtime.briefs TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.brief_pieces TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.connection_event_subscriptions TO {role};
-         GRANT INSERT, DELETE ON agent_runtime.connection_events TO {role};"
+         GRANT INSERT, DELETE ON agent_runtime.connection_events TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.project_notes TO {role};"
     )
 }

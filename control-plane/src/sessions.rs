@@ -426,14 +426,25 @@ pub async fn start_with(
     };
     // The agent's core notes, given to every run but a summary run's
     // (RFC 0014 step 3).
+    // The project's notes come first (RFC 0031): they are the same for
+    // every agent.
     let notes = if summary_run {
         String::new()
     } else {
         let conn = pool.get().await?;
-        crate::core_notes::of(&**conn, &run.project_id, &run.agent_id)
+        let project = crate::core_notes::project(&**conn, &run.project_id)
+            .await
+            .map(|n| crate::core_notes::project_text(&n.text))
+            .unwrap_or_default();
+        let own = crate::core_notes::of(&**conn, &run.project_id, &run.agent_id)
             .await
             .map(|n| crate::core_notes::text(&n.text))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        [project, own]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n")
     };
     let prompt = if summary_run {
         run.task.clone()
