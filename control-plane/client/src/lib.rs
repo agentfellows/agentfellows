@@ -200,6 +200,9 @@ pub const OPERATIONS: &[&str] = &[
     "listRooms",
     "openRoom",
     "getRoom",
+    "setRoomLead",
+    "addRoomAgent",
+    "removeRoomAgent",
     "roomPosts",
     "sayInRoom",
     "listBriefs",
@@ -2430,14 +2433,45 @@ impl Client {
     }
 
     /// Opens a room titled `title` with the person and `agents`, 1 to 8 of
-    /// the project's.
-    pub async fn open_room(&self, title: &str, agents: &[String]) -> Result<Room, Error> {
+    /// the project's, and `lead` among them if one answers first.
+    pub async fn open_room(
+        &self,
+        title: &str,
+        agents: &[String],
+        lead: Option<&str>,
+    ) -> Result<Room, Error> {
         self.with_body(
             Method::POST,
             "/v1/rooms",
-            &json!({ "title": title, "agents": agents }),
+            &json!({ "title": title, "agents": agents, "lead": lead }),
         )
         .await
+    }
+
+    /// Chooses a room's lead, or none so that every agent answers.
+    pub async fn set_room_lead(&self, id: &str, lead: Option<&str>) -> Result<Room, Error> {
+        self.with_body(
+            Method::PUT,
+            &format!("/v1/rooms/{id}/lead"),
+            &json!({ "lead": lead }),
+        )
+        .await
+    }
+
+    /// Adds an agent of the project to a room.
+    pub async fn add_room_agent(&self, id: &str, agent: &str) -> Result<Room, Error> {
+        self.with_body(
+            Method::POST,
+            &format!("/v1/rooms/{id}/members"),
+            &json!({ "agent": agent }),
+        )
+        .await
+    }
+
+    /// Takes an agent out of a room; the last one stays.
+    pub async fn remove_room_agent(&self, id: &str, agent: &str) -> Result<Room, Error> {
+        self.send(self.request(Method::DELETE, &format!("/v1/rooms/{id}/members/{agent}")))
+            .await
     }
 
     /// One room the person is in.

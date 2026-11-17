@@ -279,8 +279,29 @@ async fn events(
     Json(json!({ "events": page, "next": next })).into_response()
 }
 
-async fn output(Path(_id): Path<String>) -> Response {
-    r#"{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":"Here is the draft."}]}]}"#.into_response()
+/// The harness's answer: "Here is the draft.", or, for a prompt with a
+/// line saying "Say exactly: <words>", those words, so a test can choose
+/// what an agent says.
+async fn output(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
+    let prompt = fake
+        .inner
+        .lock()
+        .unwrap()
+        .prompts
+        .get(&id)
+        .cloned()
+        .unwrap_or_default();
+    let text = prompt
+        .lines()
+        .find_map(|l| {
+            l.split_once("Say exactly: ")
+                .map(|(_, w)| w.trim().to_string())
+        })
+        .unwrap_or_else(|| "Here is the draft.".to_string());
+    json!({ "type": "agent_end",
+            "messages": [{ "role": "assistant", "content": [{ "type": "text", "text": text }] }] })
+    .to_string()
+    .into_response()
 }
 
 async fn revoke(State(fake): State<Fake>, Path(id): Path<String>) -> Response {

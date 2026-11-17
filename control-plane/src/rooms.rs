@@ -12,6 +12,12 @@
 //! the room so far, what it had not read marked new ([`context`]), and its
 //! answer is posted in the room as it ([`answered`]).
 //!
+//! A room may have a lead (RFC 0032): then only the lead is woken by what
+//! a person says, with the agents the person names as `@Name`; the lead
+//! answers first and says who takes what, and the agents it names are
+//! woken in turn. Without a lead every agent answers. The person adds and
+//! removes the room's agents.
+//!
 //! The audit chain records each room opened and each message said, with
 //! its size, never its text, which is the room's.
 
@@ -62,6 +68,9 @@ pub struct Room {
     /// The agents answering in it now, each with its run, which can be
     /// followed as it goes.
     pub answering: Vec<Answering>,
+    /// The agent that answers first and shares out the work (RFC 0032),
+    /// if the person chose one.
+    pub lead_id: Option<String>,
 }
 
 /// An agent answering in a room now.
@@ -124,7 +133,9 @@ fn post_error(e: agent_post::Error) -> Error {
 }
 
 /// Opens a room titled `title` for `person` with `agent_ids` of the
-/// project, recorded as `room.opened`.
+/// project, and `lead` among them if one is chosen, recorded as
+/// `room.opened`.
+#[allow(clippy::too_many_arguments)]
 pub async fn open(
     store: &Store,
     pool: &Pool,
@@ -133,6 +144,7 @@ pub async fn open(
     person_id: &str,
     title: &str,
     agent_ids: &[String],
+    lead: Option<&str>,
 ) -> Result<Room, Error> {
     let title = title.trim();
     if title.is_empty() || title.chars().count() > 120 {
@@ -150,6 +162,13 @@ pub async fn open(
         return Err(Error::Invalid(format!(
             "a room has 1 to {MAX_AGENTS} agents"
         )));
+    }
+    if let Some(l) = lead
+        && !ids.iter().any(|a| a == l)
+    {
+        return Err(Error::Invalid(
+            "the lead is one of the room's agents".into(),
+        ));
     }
     {
         let conn = pool.get().await?;
@@ -195,10 +214,13 @@ pub async fn open(
             action: "room.opened".into(),
             target_kind: "room".into(),
             target_id: id.clone(),
-            data: audit::data(&json!({ "title": title, "agents": ids })),
+            data: audit::data(&json!({ "title": title, "agents": ids, "lead": lead })),
         },
     )
     .await?;
+    if let Some(l) = lead {
+        put_lead(&*tx, project_id, &id, Some(l)).await?;
+    }
     tx.commit().await?;
     get(store, pool, project_id, person_id, &id).await
 }
@@ -236,6 +258,7 @@ pub async fn list(
             unread: info.unread.unwrap_or(0),
             created_at: info.created_at.clone(),
             answering: answering(&**conn, project_id, id).await?,
+            lead_id: lead_of(&**conn, project_id, id).await?,
         });
     }
     rooms.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -346,9 +369,32 @@ pub async fn say(
         },
     )
     .await?;
-    // Every agent in the room answers; agent-shift merges what comes
+    // Without a lead every agent in the room answers; with one, the lead
+    // and the agents the person named. agent-shift merges what comes
     // together and runs an agent once more after a run that was going.
-    for agent in room.members.iter().filter(|m| m.kind == "agent") {
+    let agents: Vec<&RoomMember> = room.members.iter().filter(|m| m.kind == "agent").collect();
+    let woken: Vec<(&RoomMember, String)> = match &room.lead_id {
+        None => agents
+            .iter()
+            .map(|a| (*a, answer_task(&room.title)))
+            .collect(),
+        Some(lead) => {
+            let named = named_in(text, &agents);
+            agents
+                .iter()
+                .filter_map(|a| {
+                    if &a.id == lead {
+                        Some((*a, lead_task(&room.title, &agents, lead)))
+                    } else if named.contains(&a.id) {
+                        Some((*a, named_task(&room.title)))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        }
+    };
+    for (agent, task) in woken {
         wakes::wake(
             &tx,
             actor,
@@ -356,7 +402,7 @@ pub async fn say(
             SOURCE,
             &NewWake {
                 agent_id: agent.id.clone(),
-                task: answer_task(&room.title),
+                task,
                 labels: vec![label(id)],
                 key: Some(format!("{}:{}", message.id, agent.id)),
                 ..NewWake::default()
@@ -375,6 +421,244 @@ fn answer_task(title: &str) -> String {
     format!(
         "Answer in the room \u{201c}{title}\u{201d}: reply to what is new for you there, as one message to the room. Say only what moves the talk on; if nothing needs you, say so in a line."
     )
+}
+
+/// The task the lead is woken with: answer first, and share out the work
+/// by naming the others.
+fn lead_task(title: &str, agents: &[&RoomMember], lead: &str) -> String {
+    let others: Vec<String> = agents
+        .iter()
+        .filter(|a| a.id != lead)
+        .map(|a| format!("@{}", a.name))
+        .collect();
+    let share = if others.is_empty() {
+        "You are the only agent here: answer it yourself.".to_string()
+    } else {
+        format!(
+            "If others should take part, say who takes what, naming each as {}: only those you name answer.",
+            others.join(", ")
+        )
+    };
+    format!(
+        "You lead the room \u{201c}{title}\u{201d}: reply to what is new for you there, as one message to the room. {share} Say only what moves the talk on."
+    )
+}
+
+/// The task an agent named in a led room is woken with.
+fn named_task(title: &str) -> String {
+    format!(
+        "You were named in the room \u{201c}{title}\u{201d}: do what was asked of you there, and reply as one message to the room. Say only what moves the talk on."
+    )
+}
+
+/// The agents `text` names, as `@Name` or `@` and the first word of the
+/// name, ignoring case.
+fn named_in(text: &str, agents: &[&RoomMember]) -> Vec<String> {
+    let text = text.to_lowercase();
+    agents
+        .iter()
+        .filter(|a| {
+            let name = a.name.to_lowercase();
+            let first = name
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            let at = |n: &str| {
+                text.match_indices(&format!("@{n}")).any(|(i, m)| {
+                    // `@Bel` is not `@Bella`: the name ends where a word does.
+                    text[i + m.len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| !c.is_alphanumeric())
+                })
+            };
+            !name.is_empty() && (at(&name) || (!first.is_empty() && at(&first)))
+        })
+        .map(|a| a.id.clone())
+        .collect()
+}
+
+/// The room's lead, if it has one.
+async fn lead_of<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    room_id: &str,
+) -> Result<Option<String>, Error> {
+    Ok(c.query_opt(
+        "SELECT lead_id::text FROM agent_runtime.room_leads
+         WHERE project_id::text = $1 AND room_id = $2",
+        &[&project_id, &room_id],
+    )
+    .await?
+    .map(|r| r.get(0)))
+}
+
+async fn put_lead<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    room_id: &str,
+    lead: Option<&str>,
+) -> Result<(), Error> {
+    match lead {
+        Some(l) => {
+            c.execute(
+                "INSERT INTO agent_runtime.room_leads (project_id, room_id, lead_id)
+                 VALUES ($1::text::uuid, $2, $3::text::uuid)
+                 ON CONFLICT (project_id, room_id) DO UPDATE SET lead_id = EXCLUDED.lead_id",
+                &[&project_id, &room_id, &l],
+            )
+            .await?;
+        }
+        None => {
+            c.execute(
+                "DELETE FROM agent_runtime.room_leads WHERE project_id::text = $1 AND room_id = $2",
+                &[&project_id, &room_id],
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Chooses the room's lead, one of its agents, or none so that every
+/// agent answers. Recorded as `room.lead_set`.
+#[allow(clippy::too_many_arguments)]
+pub async fn set_lead(
+    store: &Store,
+    pool: &Pool,
+    actor: &Actor,
+    project_id: &str,
+    person_id: &str,
+    id: &str,
+    lead: Option<&str>,
+) -> Result<Room, Error> {
+    let room = get(store, pool, project_id, person_id, id).await?;
+    if let Some(l) = lead
+        && !room.members.iter().any(|m| m.kind == "agent" && m.id == l)
+    {
+        return Err(Error::Invalid(
+            "the lead is one of the room's agents".into(),
+        ));
+    }
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    put_lead(&*tx, project_id, id, lead).await?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "room.lead_set".into(),
+            target_kind: "room".into(),
+            target_id: id.to_string(),
+            data: audit::data(&json!({ "lead": lead, "before": room.lead_id })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    get(store, pool, project_id, person_id, id).await
+}
+
+/// Adds an agent of the project to the room, which then reads its whole
+/// history. Recorded as `room.member_added`.
+pub async fn add_agent(
+    store: &Store,
+    pool: &Pool,
+    actor: &Actor,
+    project_id: &str,
+    person_id: &str,
+    id: &str,
+    agent_id: &str,
+) -> Result<Room, Error> {
+    let room = get(store, pool, project_id, person_id, id).await?;
+    let agents = room.members.iter().filter(|m| m.kind == "agent").count();
+    if room
+        .members
+        .iter()
+        .any(|m| m.kind == "agent" && m.id == agent_id)
+    {
+        return Ok(room);
+    }
+    if agents >= MAX_AGENTS {
+        return Err(Error::Invalid(format!(
+            "a room has 1 to {MAX_AGENTS} agents"
+        )));
+    }
+    {
+        let conn = pool.get().await?;
+        agents::get(&**conn, project_id, agent_id).await?;
+    }
+    let address = agent_address(agent_id);
+    store
+        .put_address(project_id, &address)
+        .await
+        .map_err(post_error)?;
+    store
+        .add_room_member(project_id, &room_name(id), &address)
+        .await
+        .map_err(post_error)?;
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "room.member_added".into(),
+            target_kind: "room".into(),
+            target_id: id.to_string(),
+            data: audit::data(&json!({ "agent": agent_id })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    get(store, pool, project_id, person_id, id).await
+}
+
+/// Takes an agent out of the room; it no longer reads it, and stops
+/// leading it if it led. The last agent stays. Recorded as
+/// `room.member_removed`.
+pub async fn remove_agent(
+    store: &Store,
+    pool: &Pool,
+    actor: &Actor,
+    project_id: &str,
+    person_id: &str,
+    id: &str,
+    agent_id: &str,
+) -> Result<Room, Error> {
+    let room = get(store, pool, project_id, person_id, id).await?;
+    let agents: Vec<&RoomMember> = room.members.iter().filter(|m| m.kind == "agent").collect();
+    if !agents.iter().any(|m| m.id == agent_id) {
+        return Err(Error::NotFound(format!("agent {agent_id} in room {id}")));
+    }
+    if agents.len() == 1 {
+        return Err(Error::Invalid("a room keeps at least one agent".into()));
+    }
+    store
+        .remove_room_member(project_id, &room_name(id), &agent_address(agent_id))
+        .await
+        .map_err(post_error)?;
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    if room.lead_id.as_deref() == Some(agent_id) {
+        put_lead(&*tx, project_id, id, None).await?;
+    }
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "room.member_removed".into(),
+            target_kind: "room".into(),
+            target_id: id.to_string(),
+            data: audit::data(&json!({ "agent": agent_id })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    get(store, pool, project_id, person_id, id).await
 }
 
 /// The room a run answers in, from its labels.
@@ -466,8 +750,10 @@ pub async fn context(store: &Store, pool: &Pool, run: &Run) -> Result<Option<Str
 }
 
 /// After a room run ended: its answer said in the room as the agent. A run
-/// that did not end done, or answered nothing, says nothing.
-pub async fn answered(store: &Store, run: &Run) -> Result<Option<Message>, Error> {
+/// that did not end done, or answered nothing, says nothing. The lead's
+/// answer wakes the agents it names (RFC 0032); no other agent's answer
+/// wakes anyone, so agents never answer each other in a loop.
+pub async fn answered(store: &Store, pool: &Pool, run: &Run) -> Result<Option<Message>, Error> {
     let Some(id) = room_of(run) else {
         return Ok(None);
     };
@@ -513,6 +799,46 @@ pub async fn answered(store: &Store, run: &Run) -> Result<Option<Message>, Error
         )
         .await
         .map_err(post_error)?;
+    let mut conn = pool.get().await?;
+    if lead_of(&**conn, &run.project_id, id).await?.as_deref() == Some(run.agent_id.as_str()) {
+        let info = store
+            .rooms(&run.project_id, Some(&agent_address(&run.agent_id)), None)
+            .await
+            .map_err(post_error)?
+            .into_iter()
+            .find(|r| r.name == room_name(id));
+        if let Some(info) = info {
+            let members = members(&**conn, &run.project_id, &info.members).await?;
+            let others: Vec<&RoomMember> = members
+                .iter()
+                .filter(|m| m.kind == "agent" && m.id != run.agent_id)
+                .collect();
+            let named = named_in(text, &others);
+            let lead = Actor {
+                kind: "agent".into(),
+                id: run.agent_id.clone(),
+            };
+            let tx = conn.transaction().await?;
+            for agent in named {
+                wakes::wake(
+                    &tx,
+                    &lead,
+                    &run.project_id,
+                    SOURCE,
+                    &NewWake {
+                        agent_id: agent.clone(),
+                        task: named_task(&info.topic),
+                        labels: vec![label(id)],
+                        key: Some(format!("{}:{}", message.id, agent)),
+                        ..NewWake::default()
+                    },
+                    None,
+                )
+                .await?;
+            }
+            tx.commit().await?;
+        }
+    }
     Ok(Some(message))
 }
 
