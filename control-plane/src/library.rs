@@ -102,6 +102,24 @@ pub fn all() -> Vec<LibraryTool> {
             }),
         },
         LibraryTool {
+            name: "note_save",
+            description: "Keeps one of your notes, a Markdown file in your folder of notes listed \
+                      under \"Your notes\": write the whole file, beginning with a # title, one \
+                      subject a file, such as customers.md. Lines you add are dated. Read a note \
+                      with knowledge_read before changing it. From a run that read outside \
+                      content it waits for a person.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "The note's file name, such as customers.md." },
+                    "text": { "type": "string", "maxLength": 20000, "description": "The whole note, in Markdown." },
+                    "why": { "type": "string", "maxLength": 500, "description": "What changed, for a person who may be asked to approve it." },
+                },
+                "required": ["name", "text"],
+                "additionalProperties": false,
+            }),
+        },
+        LibraryTool {
             name: "project_notes_set",
             description: "Proposes a change to the project's notes, the block every agent of the \
                       project is given about the people you work for. Write the whole block, at \
@@ -205,7 +223,7 @@ pub fn always_waits(name: &str) -> bool {
 /// outside content, instead of being refused: a change given to every
 /// later run of the agent (RFC 0034).
 pub fn waits_when_tainted(name: &str) -> bool {
-    name == "core_notes_set"
+    matches!(name, "core_notes_set" | "note_save")
 }
 
 /// Whether the server's tool `name` changes notes a person may write with
@@ -261,7 +279,8 @@ pub async fn call(
                 Err(e) => Err(e),
             }
         }
-        "memory_remember" => memory::remember(pool, run, arguments).await,
+        "memory_remember" => memory::remember(pool, broker, run, arguments).await,
+        "note_save" => crate::notes::save(pool, broker, run, arguments).await,
         "memory_recall" => memory::recall(pool, run, arguments).await,
         "memory_forget" => memory::forget(pool, run, arguments).await,
         "core_notes_set" => crate::core_notes::set_by_run(pool, run, arguments).await,
@@ -293,9 +312,17 @@ struct Notes {
 /// done on approval is the proposal's failure.
 pub async fn carry_out(
     pool: &Pool,
+    broker: &broker::Client,
     project_id: &str,
     p: &crate::proposals::Proposal,
 ) -> Result<Result<Value, String>, Error> {
+    if p.tool == "note_save" {
+        let (Some(agent), Some(run)) = (&p.agent_id, &p.run_id) else {
+            return Ok(Err("note_save was proposed by no agent's run".into()));
+        };
+        return crate::notes::save_approved(pool, broker, project_id, agent, run, &p.arguments)
+            .await;
+    }
     let notes: Notes = match serde_json::from_value(p.arguments.clone()) {
         Ok(n) => n,
         Err(e) => return Ok(Err(format!("{}'s arguments: {e}", p.tool))),

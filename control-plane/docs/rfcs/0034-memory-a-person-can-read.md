@@ -1,6 +1,6 @@
 # RFC 0034: Memory a person can read
 
-**Status:** Proposed, 2026-11-17. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
+**Status:** Proposed, 2026-11-17; steps 1 and 2 built, except step 2's history, move and file share, which follow. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
 
 ## Summary
 

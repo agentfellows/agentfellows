@@ -425,7 +425,9 @@ pub async fn carry_out(
             connectors::revoke(pool, &holder, "the proposal was done").await?;
             done
         }
-        Some(t) if t.kind == "library" => crate::library::carry_out(pool, project_id, &p).await?,
+        Some(t) if t.kind == "library" => {
+            crate::library::carry_out(pool, broker, project_id, &p).await?
+        }
         Some(t) => Err(format!(
             "{} is a {} tool, which is not done on approval yet",
             t.name, t.kind

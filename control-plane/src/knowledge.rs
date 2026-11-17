@@ -871,15 +871,8 @@ pub async fn save(
         Ok(p) => p,
         Err(why) => return Ok(Err(why)),
     };
-    let (place, tainted, existing) = {
+    let (tainted, existing) = {
         let conn = pool.get().await?;
-        let place: String = conn
-            .query_one(
-                "SELECT place FROM agent_runtime.knowledge WHERE project_id::text = $1",
-                &[&run.project_id],
-            )
-            .await?
-            .get(0);
         let existing: Option<Option<String>> = conn
             .query_opt(
                 "SELECT made_by FROM agent_runtime.knowledge_files
@@ -888,7 +881,7 @@ pub async fn save(
             )
             .await?
             .map(|r| r.get(0));
-        (place, crate::memory::tainted(&**conn, run).await?, existing)
+        (crate::memory::tainted(&**conn, run).await?, existing)
     };
     let made_it = matches!(&existing, Some(Some(by)) if *by == run.agent_id);
     if !access.may_write(&path, existing.is_some(), made_it) {
@@ -906,20 +899,73 @@ pub async fn save(
         )));
     }
     let trust = if tainted { "outside" } else { "trusted" };
-    // The agent's own header, if it wrote one, is replaced by the server's.
-    let (_, body) = header(&s.text);
+    write_as(
+        pool,
+        broker,
+        &Writer {
+            project_id: &run.project_id,
+            agent_id: &run.agent_id,
+            run_id: &run.id,
+        },
+        &path,
+        &s.text,
+        trust,
+        existing.is_none(),
+    )
+    .await
+}
+
+/// Who a file is written as: an agent, in a run or for one.
+pub(crate) struct Writer<'a> {
+    pub project_id: &'a str,
+    pub agent_id: &'a str,
+    pub run_id: &'a str,
+}
+
+/// Writes a Markdown file as an agent, the caller having checked it may:
+/// the server's header names the agent, the run and its trust, replacing
+/// any the text has; the file is indexed at once, its maker kept when it
+/// is new, and the write recorded as `knowledge.saved`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn write_as(
+    pool: &Pool,
+    broker: &broker::Client,
+    w: &Writer<'_>,
+    path: &str,
+    text: &str,
+    trust: &str,
+    new_file: bool,
+) -> ToolAnswer {
+    let place: String = {
+        let conn = pool.get().await?;
+        match conn
+            .query_opt(
+                "SELECT place FROM agent_runtime.knowledge WHERE project_id::text = $1",
+                &[&w.project_id],
+            )
+            .await?
+        {
+            Some(r) => r.get(0),
+            None => {
+                return Ok(Err(
+                    "this project has no knowledge store yet: a person chooses its folder".into(),
+                ));
+            }
+        }
+    };
+    let (_, body) = header(text);
     let text = format!(
         "---\nwritten_by: {}\nrun: {}\ntrust: {trust}\nwritten_at: {}\n---\n{}",
-        run.agent_id,
-        run.id,
+        w.agent_id,
+        w.run_id,
         Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         body.trim_start()
     );
     let written = broker
         .knowledge_write(&KnowledgeWrite {
-            project_id: run.project_id.clone(),
+            project_id: w.project_id.to_string(),
             place,
-            path: path.clone(),
+            path: path.to_string(),
             text: text.clone(),
         })
         .await;
@@ -930,24 +976,20 @@ pub async fn save(
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
     // Who made a file stays its first maker when another agent changes it.
-    let maker = if existing.is_some() {
-        None
-    } else {
-        Some(run.agent_id.as_str())
-    };
-    index_file(&tx, &run.project_id, &file, &text, maker).await?;
+    let maker = new_file.then_some(w.agent_id);
+    index_file(&tx, w.project_id, &file, &text, maker).await?;
     audit::append(
         &tx,
-        &run.project_id,
+        w.project_id,
         Entry {
             actor: Actor {
                 kind: "agent".into(),
-                id: run.agent_id.clone(),
+                id: w.agent_id.to_string(),
             },
             action: "knowledge.saved".into(),
             target_kind: "knowledge_file".into(),
-            target_id: path.clone(),
-            data: audit::data(&json!({ "run": run.id, "bytes": file.size, "trust": trust })),
+            target_id: path.to_string(),
+            data: audit::data(&json!({ "run": w.run_id, "bytes": file.size, "trust": trust })),
         },
     )
     .await?;
@@ -955,6 +997,55 @@ pub async fn save(
     Ok(Ok(
         json!({ "path": path, "bytes": file.size, "trust": trust }),
     ))
+}
+
+/// A text file's words without the server's header, or `None` when the
+/// store has no such file. The caller has checked who may read it.
+pub(crate) async fn read_text(
+    pool: &Pool,
+    broker: &broker::Client,
+    project_id: &str,
+    path: &str,
+) -> Result<Result<Option<String>, String>, Error> {
+    let place: Option<String> = {
+        let conn = pool.get().await?;
+        let known = conn
+            .query_opt(
+                "SELECT 1 FROM agent_runtime.knowledge_files WHERE project_id::text = $1 AND path = $2",
+                &[&project_id, &path],
+            )
+            .await?
+            .is_some();
+        if !known {
+            return Ok(Ok(None));
+        }
+        conn.query_opt(
+            "SELECT place FROM agent_runtime.knowledge WHERE project_id::text = $1",
+            &[&project_id],
+        )
+        .await?
+        .map(|r| r.get(0))
+    };
+    let Some(place) = place else {
+        return Ok(Ok(None));
+    };
+    let got = broker
+        .knowledge_read(&KnowledgeRead {
+            project_id: project_id.to_string(),
+            place,
+            paths: vec![path.to_string()],
+        })
+        .await;
+    match got.map(|mut g| g.pop()) {
+        Ok(Some(g)) => match g.text {
+            Some(text) => Ok(Ok(Some(header(&text).1.to_string()))),
+            None => Ok(Err(g
+                .why
+                .unwrap_or_else(|| format!("{path} cannot be read")))),
+        },
+        Ok(None) => Ok(Ok(None)),
+        Err(why) => Ok(Err(format!("the files cannot be read: {why}"))),
+    }
 }
 
 #[cfg(test)]

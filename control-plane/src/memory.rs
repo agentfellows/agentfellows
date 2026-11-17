@@ -333,7 +333,7 @@ pub async fn set_tokens(
 /// `with_thread` false leaves the thread's recent episodes out: the run is
 /// given its conversation itself instead (RFC 0014).
 pub async fn pack(pool: &Pool, run: &Run, with_thread: bool) -> Result<String, Error> {
-    let (built, budget, scopes) = {
+    let (built, budget, scopes, files) = {
         let conn = pool.get().await?;
         let built: Option<i32> = conn
             .query_one(
@@ -344,7 +344,8 @@ pub async fn pack(pool: &Pool, run: &Run, with_thread: bool) -> Result<String, E
             .get(0);
         let budget = tokens(&**conn, &run.project_id).await?;
         let scopes = reads(&**conn, &run.project_id, &run.agent_id).await?;
-        (built, budget, scopes)
+        let files = crate::notes::has_store(&**conn, &run.project_id).await?;
+        (built, budget, scopes, files)
     };
     let lore = Lore::new(PgStore::new(pool.clone()));
     if built.is_some() {
@@ -356,6 +357,16 @@ pub async fn pack(pool: &Pool, run: &Run, with_thread: bool) -> Result<String, E
             thread: thread_of(run).filter(|_| with_thread),
             budget: budget as usize,
             run: Some(run.id.clone()),
+            // Its own notes are files, listed in the prompt (RFC 0034):
+            // what its group and project share is still recalled.
+            relevant_from: files.then(|| {
+                let own = agent_scope(&run.agent_id).ok();
+                scopes
+                    .iter()
+                    .filter(|s| Some(*s) != own.as_ref())
+                    .cloned()
+                    .collect()
+            }),
             ..PackRequest::new(&run.task)
         };
         let pack = lore.pack(&scopes, &request).await.map_err(lore_error)?;
@@ -531,7 +542,12 @@ fn refused(e: agent_lore::Error) -> ToolAnswer {
 
 /// `memory_remember`: a note in the agent's own memory, labelled by the
 /// server, at most [`MAX_NOTES_PER_RUN`] a run.
-pub async fn remember(pool: &Pool, run: &Run, arguments: &Value) -> ToolAnswer {
+pub async fn remember(
+    pool: &Pool,
+    broker: &crate::broker::Client,
+    run: &Run,
+    arguments: &Value,
+) -> ToolAnswer {
     let note: Note = match serde_json::from_value(arguments.clone()) {
         Ok(n) => n,
         Err(e) => return Ok(Err(format!("memory_remember's arguments: {e}"))),
@@ -562,6 +578,19 @@ pub async fn remember(pool: &Pool, run: &Run, arguments: &Value) -> ToolAnswer {
         return Ok(Err(format!(
             "a run writes at most {MAX_NOTES_PER_RUN} notes; keep the ones that matter most"
         )));
+    }
+    // Notes are files once the project keeps files (RFC 0034 step 2).
+    let folder = {
+        let conn = pool.get().await?;
+        crate::notes::folder(&**conn, &run.project_id, &run.agent_id).await?
+    };
+    if let Some(folder) = folder {
+        if note.replaces.is_some() {
+            return Ok(Err(
+                "your notes are files now: change one with note_save, the whole file".into(),
+            ));
+        }
+        return crate::notes::remember(pool, broker, run, &folder, kind, &note.text, tainted).await;
     }
     let write = Write {
         trust: trust_of(tainted),

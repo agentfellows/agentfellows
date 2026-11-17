@@ -12954,3 +12954,207 @@ async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
     assert_eq!(his["text"], "Rosa wants a website.");
     assert_eq!(his["updated_by"]["id"], agent.as_str());
 }
+
+/// RFC 0034 step 2: once the project keeps files, an agent's notes are
+/// Markdown files in `Memory/` of its own folder. Its old records are
+/// written into them once; `memory_remember` adds a dated line; `note_save`
+/// keeps a whole note, dating what it adds, and waits for a person after
+/// an outside read; every run is given the index, and no longer its own
+/// records as memory.
+#[tokio::test]
+async fn an_agents_notes_are_files_it_keeps_and_is_shown() {
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    let secret = send(Method::POST, "/v1/webhook-secret", key, None).await.1;
+    let (app, _) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    let tools = ["note_save", "knowledge_read", "memory_remember", "web.read"];
+    for t in tools {
+        let tool = if t == "web.read" {
+            json!({ "name": t, "kind": "webhook", "url": app, "outside": true })
+        } else {
+            json!({ "name": t, "kind": "library" })
+        };
+        let (status, _) = send(Method::POST, "/v1/tools", key, Some(tool)).await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let profile = send(Method::GET, &format!("/v1/agents/{agent}"), key, None)
+        .await
+        .1["settings"]["profile_id"]
+        .clone();
+    let (status, why) = send(
+        Method::PUT,
+        &format!("/v1/agents/{agent}/settings"),
+        key,
+        Some(
+            json!({ "instructions": "Keep notes.", "profile_id": profile, "model": "qwen2.5:7b",
+                     "daily_budget_usd": 5.0, "tools": tools }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+
+    // A preference kept as a record before the project kept files.
+    let path = format!("/v1/agents/{agent}/memory");
+    let old =
+        json!({ "kind": "preference", "text": "Rosa wants no hashtags.", "trust": "trusted" });
+    let (status, _) = send(Method::POST, &path, key, Some(old)).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // The project's files are set up.
+    let folder = st.socket.parent().unwrap().join("user/Files");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let (_, me) = send(Method::GET, "/v1/project", key, None).await;
+    let project = me["id"].as_str().unwrap().to_string();
+    {
+        let pool = pool(&st.url).unwrap();
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        runtime::mcp::add_program(
+            &tx,
+            &Actor::owner(),
+            &project,
+            "kb",
+            "Files",
+            "documents",
+            &runtime::mcp::Program {
+                command: vec!["fella-fs".into()],
+                env: Vec::new(),
+                read: Vec::new(),
+                change: vec![folder.to_string_lossy().into()],
+                network: false,
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let (status, store) = send(
+        Method::PUT,
+        "/v1/knowledge",
+        &session,
+        Some(json!({ "place": "kb" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{store}");
+
+    // The worker writes the old preference into her notes, dated.
+    let memory = folder.join("Agents/Ben/Memory");
+    let mut moved = String::new();
+    for _ in 0..200 {
+        if let Ok(text) = std::fs::read_to_string(memory.join("preferences.md")) {
+            moved = text;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(
+        moved.contains("# Preferences\n- Rosa wants no hashtags. (20"),
+        "{moved}"
+    );
+
+    let run = ask_run(addr, key, &agent, "Keep notes; hang on.").await;
+    let run = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = run["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&session_id)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let call = |name: &str, arguments: Value| {
+        let params = json!({ "name": name, "arguments": arguments });
+        let (url, token, session_id) = (url.clone(), token.clone(), session_id.clone());
+        async move {
+            let r = mcp(&url, &token, &session_id, "tools/call", params).await.1["result"].clone();
+            (
+                r["isError"] == true,
+                r["structuredContent"].clone(),
+                r.to_string(),
+            )
+        }
+    };
+    let prompt = fake.prompt(&session_id);
+    assert!(
+        prompt.contains("## Your notes")
+            && prompt.contains("Agents/Ben/Memory/preferences.md: Preferences"),
+        "{prompt}"
+    );
+    assert!(
+        !prompt.contains("Rosa wants no hashtags"),
+        "her own records are no longer packed: {prompt}"
+    );
+
+    // A fact becomes a dated line; a note is kept whole, its new lines dated.
+    let (refused, _, said) = call(
+        "memory_remember",
+        json!({ "kind": "fact", "text": "Acme pays in 30 days." }),
+    )
+    .await;
+    assert!(!refused, "{said}");
+    let facts = std::fs::read_to_string(memory.join("facts.md")).unwrap();
+    assert!(
+        facts.contains("# Facts\n- Acme pays in 30 days. (20"),
+        "{facts}"
+    );
+    let (refused, saved, said) = call(
+        "note_save",
+        json!({ "name": "customers", "text": "# Customers\n- Acme is the biggest\n" }),
+    )
+    .await;
+    assert!(!refused, "{said}");
+    assert_eq!(saved["path"], "Agents/Ben/Memory/customers.md");
+    let customers = std::fs::read_to_string(memory.join("customers.md")).unwrap();
+    assert!(
+        customers.contains("- Acme is the biggest (20"),
+        "{customers}"
+    );
+    let (refused, _, said) = call("note_save", json!({ "name": "../escape", "text": "x" })).await;
+    assert!(refused && said.contains("plain name"), "{said}");
+
+    // After an outside read, a note waits for a person.
+    call("web.read", json!({ "text": "the news" })).await;
+    let (refused, waiting, said) = call(
+        "note_save",
+        json!({ "name": "customers", "text": "# Customers\n- Acme is the biggest (2026-01-01)\n- Bree buys yearly\n", "why": "Bree said so." }),
+    )
+    .await;
+    assert!(!refused, "{said}");
+    assert_eq!(waiting["status"], "pending", "{waiting}");
+    let proposal = waiting["proposal_id"].as_str().unwrap();
+    let (status, decided) = send(
+        Method::POST,
+        &format!("/v1/proposals/{proposal}/decide"),
+        &session,
+        Some(json!({ "decision": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided["failure"], "", "{decided}");
+    let customers = std::fs::read_to_string(memory.join("customers.md")).unwrap();
+    assert!(customers.contains("- Bree buys yearly (20"), "{customers}");
+    assert!(
+        decided["result"]["before"]
+            .as_str()
+            .unwrap()
+            .contains("Acme is the biggest"),
+        "{decided}"
+    );
+}

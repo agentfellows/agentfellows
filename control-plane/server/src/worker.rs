@@ -24,6 +24,9 @@ const ESCALATION_CYCLES: u64 = 30;
 /// How often agents' memory is tidied.
 const TIDY_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How often agents' notes waiting to become files are looked for.
+const MOVE_NOTES_EVERY: Duration = Duration::from_secs(5);
+
 /// Runs the worker until the program ends.
 pub async fn run_worker(api: Api, every: Duration) {
     // The runs being followed, so each has one follower.
@@ -52,6 +55,7 @@ pub async fn run_worker(api: Api, every: Duration) {
     }
     let mut cycle: u64 = 0;
     let mut tidied: Option<Instant> = None;
+    let mut moved: Option<Instant> = None;
     loop {
         cycle += 1;
         // Memory at start, then daily.
@@ -59,6 +63,20 @@ pub async fn run_worker(api: Api, every: Duration) {
             tidied = Some(Instant::now());
             if let Err(e) = memory::tidy_all(&api.pool).await {
                 eprintln!("fella-server: worker: tidying memory: {e}");
+            }
+        }
+        // Notes into files, once for each agent of a project that keeps
+        // files (RFC 0034 step 2): looked at every few seconds, so a store set
+        // up now moves them soon.
+        if moved.is_none_or(|t| t.elapsed() >= MOVE_NOTES_EVERY) {
+            moved = Some(Instant::now());
+            match runtime::notes::move_all(&api.pool, &api.broker).await {
+                Ok((_, failed)) => {
+                    for why in failed {
+                        eprintln!("fella-server: worker: moving notes into files: {why}");
+                    }
+                }
+                Err(e) => eprintln!("fella-server: worker: moving notes into files: {e}"),
             }
         }
         match sessions::claim(&api.pool, BATCH).await {
