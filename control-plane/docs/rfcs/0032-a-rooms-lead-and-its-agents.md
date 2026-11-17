@@ -1,6 +1,6 @@
 # RFC 0032: A room's lead, and who is in the room
 
-**Status:** Proposed and built, 2026-11-17. Builds on [RFC 0021](0021-rooms.md) (rooms).
+**Status:** Proposed and built, 2026-11-17. Builds on [RFC 0021](0021-agents-talking-to-each-other.md) (rooms).
 
 ## Summary
 
