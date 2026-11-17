@@ -1449,6 +1449,8 @@ pub enum Target {
     GroupLead,
     /// The member the group's lead answers to.
     LeadManager,
+    /// The member the stuck member answers to.
+    Manager,
     /// The people among the members of a grade at or above `level`; with
     /// none, the most senior such agent.
     GradeAtLeast { level: i64 },
