@@ -12087,6 +12087,26 @@ async fn a_led_room_wakes_its_lead_and_the_agents_it_names() {
         more.push(id);
     }
     let (ada, cleo) = (more[0].clone(), more[1].clone());
+    // Ben, who will lead, answers by naming Ada.
+    let ben_now: Value = http()
+        .get(format!("{addr}/v1/agents/{ben}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut settings = ben_now["settings"].clone();
+    settings["instructions"] = json!("Lead the team.\nSay exactly: @Ada, please check the price.");
+    let set = http()
+        .put(format!("{addr}/v1/agents/{ben}/settings"))
+        .bearer_auth(&key)
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
     let session = signed_in_person(&addr, &key, "Rosa").await;
     let call = |method: reqwest::Method, path: String, body: Value| {
         let r = http()
@@ -12123,7 +12143,7 @@ async fn a_led_room_wakes_its_lead_and_the_agents_it_names() {
     let (status, _) = call(
         reqwest::Method::POST,
         format!("/v1/rooms/{id}/posts"),
-        json!({ "text": "Check the price.\nSay exactly: @Ada, please check the price." }),
+        json!({ "text": "Is the price right?" }),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -12160,6 +12180,53 @@ async fn a_led_room_wakes_its_lead_and_the_agents_it_names() {
     let prompt = fake.prompt(adas[0]["session_id"].as_str().unwrap());
     assert!(prompt.contains("You were named in the room"), "{prompt}");
     assert_eq!(runs_of(cleo.clone()).await.as_array().unwrap().len(), 0);
+
+    // Without a lead, a message naming Cleo asks Cleo alone.
+    let (_, room) = call(
+        reqwest::Method::PUT,
+        format!("/v1/rooms/{id}/lead"),
+        json!({ "lead": null }),
+    )
+    .await;
+    assert_eq!(room["lead_id"], Value::Null);
+    let (status, _) = call(
+        reqwest::Method::POST,
+        format!("/v1/rooms/{id}/posts"),
+        json!({ "text": "@Cleo, a word on the label?" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    for _ in 0..600 {
+        if runs_of(cleo.clone())
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["status"] == "ended")
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    assert_eq!(runs_of(cleo.clone()).await.as_array().unwrap().len(), 1);
+    assert_eq!(
+        runs_of(ben.clone()).await.as_array().unwrap().len(),
+        1,
+        "Ben not asked"
+    );
+    assert_eq!(
+        runs_of(ada.clone()).await.as_array().unwrap().len(),
+        1,
+        "Ada not asked"
+    );
+    let (_, room) = call(
+        reqwest::Method::PUT,
+        format!("/v1/rooms/{id}/lead"),
+        json!({ "lead": ben }),
+    )
+    .await;
+    assert_eq!(room["lead_id"], ben.as_str());
 
     // Cleo out, then Ben out, who stops leading; Ada stays the last.
     let (status, room) = call(

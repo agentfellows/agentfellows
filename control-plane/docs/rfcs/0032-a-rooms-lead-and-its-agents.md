@@ -17,7 +17,7 @@ A room answers with its lead in `lead_id`.
 
 ## Who answers
 
-- **Without a lead,** as before: every agent in the room is woken by what a person says.
+- **Without a lead,** as before: every agent in the room is woken by what a person says, unless the message names agents, as `@Name`: then only they are.
 - **With a lead,** what a person says wakes the lead, and the agents the person names, as `@Name` or `@` and the first word of the name. The lead is told it leads, and the names of the others to call on.
 - **The lead's answer wakes the agents it names,** each told it was named and to do what was asked of it. No other agent's answer wakes anyone, so agents never answer each other in a loop.
 

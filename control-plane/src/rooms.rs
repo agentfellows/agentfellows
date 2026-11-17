@@ -12,10 +12,11 @@
 //! the room so far, what it had not read marked new ([`context`]), and its
 //! answer is posted in the room as it ([`answered`]).
 //!
-//! A room may have a lead (RFC 0032): then only the lead is woken by what
-//! a person says, with the agents the person names as `@Name`; the lead
-//! answers first and says who takes what, and the agents it names are
-//! woken in turn. Without a lead every agent answers. The person adds and
+//! A message naming agents as `@Name` asks them (RFC 0032). A room may
+//! have a lead: then what a person says wakes the lead, with the agents
+//! the person names; the lead answers first and says who takes what, and
+//! the agents it names are woken in turn. Without a lead every agent
+//! answers a message that names no one. The person adds and
 //! removes the room's agents.
 //!
 //! The audit chain records each room opened and each message said, with
@@ -369,30 +370,30 @@ pub async fn say(
         },
     )
     .await?;
-    // Without a lead every agent in the room answers; with one, the lead
-    // and the agents the person named. agent-shift merges what comes
-    // together and runs an agent once more after a run that was going.
+    // A message naming agents asks them alone. Otherwise, without a lead
+    // every agent in the room answers; with one, the lead. agent-shift
+    // merges what comes together and runs an agent once more after a run
+    // that was going.
     let agents: Vec<&RoomMember> = room.members.iter().filter(|m| m.kind == "agent").collect();
+    let named = named_in(text, &agents);
     let woken: Vec<(&RoomMember, String)> = match &room.lead_id {
         None => agents
             .iter()
+            .filter(|a| named.is_empty() || named.contains(&a.id))
             .map(|a| (*a, answer_task(&room.title)))
             .collect(),
-        Some(lead) => {
-            let named = named_in(text, &agents);
-            agents
-                .iter()
-                .filter_map(|a| {
-                    if &a.id == lead {
-                        Some((*a, lead_task(&room.title, &agents, lead)))
-                    } else if named.contains(&a.id) {
-                        Some((*a, named_task(&room.title)))
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        }
+        Some(lead) => agents
+            .iter()
+            .filter_map(|a| {
+                if &a.id == lead {
+                    Some((*a, lead_task(&room.title, &agents, lead)))
+                } else if named.contains(&a.id) {
+                    Some((*a, named_task(&room.title)))
+                } else {
+                    None
+                }
+            })
+            .collect(),
     };
     for (agent, task) in woken {
         wakes::wake(
