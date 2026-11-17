@@ -58,6 +58,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/project/notes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's notes
+     * @description The standing notes every run of every agent in the project is given, before the agent's own core notes (RFC 0031).
+     */
+    get: operations["getProjectNotes"];
+    /**
+     * Replace the project's notes
+     * @description A person's session only: every agent is told them. Empty clears them. Recorded as project_notes.set, with sizes, never the text.
+     */
+    put: operations["setProjectNotes"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/keys": {
     parameters: {
       query?: never;
@@ -4114,6 +4138,14 @@ export interface components {
       /** @description The event's details; its shape depends on the kind (RFC 0028). */
       data: unknown;
     };
+    ProjectNotes: {
+      /** @description Markdown, at most 2,000 characters; empty when none. */
+      text: string;
+      /** Format: date-time */
+      updated_at?: string | null;
+      /** @description The actor who last changed them. */
+      updated_by?: Record<string, never> | null;
+    };
   };
   responses: {
     /** @description The request is refused; the message says why. */
@@ -4234,6 +4266,57 @@ export interface operations {
           "application/json": components["schemas"]["Project"];
         };
       };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getProjectNotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The project's notes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectNotes"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  setProjectNotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          text: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The project's notes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectNotes"];
+        };
+      };
+      400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
     };

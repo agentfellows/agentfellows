@@ -208,6 +208,10 @@ pub fn router(api: Api) -> Router {
         )
         .route("/v1/metrics", get(metrics))
         .route("/v1/project", get(project))
+        .route(
+            "/v1/project/notes",
+            get(project_notes).put(set_project_notes),
+        )
         .route("/v1/keys", get(list_keys).post(create_key))
         .route("/v1/keys/{id}", delete(revoke_key))
         .route("/v1/audit", get(list_audit))
@@ -3171,6 +3175,30 @@ async fn agent_core_notes(
 #[serde(deny_unknown_fields)]
 struct CoreNotesReq {
     text: String,
+}
+
+/// The project's notes, given to every run of every agent (RFC 0031).
+async fn project_notes(State(api): State<Api>, caller: Caller) -> Answer {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let notes = runtime::core_notes::project(&**conn, caller.project_id()).await?;
+    Ok(Json(notes).into_response())
+}
+
+/// Replaces the project's notes: a person's alone, as every agent is told
+/// them.
+async fn set_project_notes(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<CoreNotesReq>,
+) -> Answer {
+    let person = caller.person("change the project's notes")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let notes =
+        runtime::core_notes::set_project(&tx, &person.actor(), &person.project_id, &req.text)
+            .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(notes).into_response())
 }
 
 /// Replaces an agent's core notes: a person's, as what every run of the

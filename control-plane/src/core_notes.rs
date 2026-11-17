@@ -103,6 +103,89 @@ pub async fn set(
     of(tx, project_id, agent_id).await
 }
 
+/// The project's notes (RFC 0031): one block every run of every agent in
+/// the project is given, before the agent's own core notes, such as who
+/// the people the agents work for are and how they like work done. Only a
+/// person writes them: they reach every agent. Empty when there are none.
+pub async fn project<C: GenericClient>(c: &C, project_id: &str) -> Result<CoreNotes, Error> {
+    let row = c
+        .query_opt(
+            "SELECT text, updated_at, by_kind, by_id FROM agent_runtime.project_notes
+             WHERE project_id::text = $1",
+            &[&project_id],
+        )
+        .await?;
+    Ok(match row {
+        Some(r) => CoreNotes {
+            text: r.get(0),
+            updated_at: Some(r.get(1)),
+            updated_by: Some(Actor {
+                kind: r.get(2),
+                id: r.get(3),
+            }),
+        },
+        None => CoreNotes {
+            text: String::new(),
+            updated_at: None,
+            updated_by: None,
+        },
+    })
+}
+
+/// Replaces the project's notes with `text`, empty to clear them.
+/// Recorded as `project_notes.set`, with the sizes before and after.
+pub async fn set_project(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    text: &str,
+) -> Result<CoreNotes, Error> {
+    let text = text.trim();
+    if text.chars().count() > MAX_CHARS {
+        return Err(Error::Invalid(format!(
+            "the project's notes are at most {MAX_CHARS} characters; keep what every run needs"
+        )));
+    }
+    let before = project(tx, project_id).await?;
+    tx.execute(
+        "INSERT INTO agent_runtime.project_notes (project_id, text, by_kind, by_id)
+         VALUES ($1::text::uuid, $2, $3, $4)
+         ON CONFLICT (project_id) DO UPDATE
+             SET text = EXCLUDED.text, by_kind = EXCLUDED.by_kind, by_id = EXCLUDED.by_id,
+                 updated_at = now()",
+        &[&project_id, &text, &actor.kind, &actor.id],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "project_notes.set".into(),
+            target_kind: "project".into(),
+            target_id: project_id.into(),
+            data: audit::data(&json!({
+                "chars_before": before.text.chars().count(),
+                "chars_after": text.chars().count(),
+            })),
+        },
+    )
+    .await?;
+    project(tx, project_id).await
+}
+
+/// The project's notes as a run's prompt carries them: empty when there
+/// are none.
+pub fn project_text(notes: &str) -> String {
+    let notes = notes.trim();
+    if notes.is_empty() {
+        return String::new();
+    }
+    format!(
+        "## About the people you work for\n\nWritten by them for every agent, given to every run:\n{notes}"
+    )
+}
+
 /// The core notes as a run's prompt carries them: empty when there are
 /// none.
 pub fn text(notes: &str) -> String {

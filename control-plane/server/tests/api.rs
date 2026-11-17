@@ -239,7 +239,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 174);
+    assert_eq!(operations, 176);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -10534,6 +10534,27 @@ async fn a_long_conversation_is_summarised_and_core_notes_are_given() {
     let notes = d.get(&path).await;
     assert_eq!(notes["updated_by"]["kind"], "person", "{notes}");
 
+    // The project's notes (RFC 0031): a person's too, given to every agent
+    // before its own.
+    let project = |auth: &str, text: &str| {
+        http()
+            .put(format!("{addr}/v1/project/notes"))
+            .bearer_auth(auth)
+            .json(&json!({ "text": text }))
+            .send()
+    };
+    let refused = project(key, "Anything.").await.unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let set = project(&d.rosa, "Rosa runs a bakery. Prices in euros.")
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let read = d.get("/v1/project/notes").await;
+    assert_eq!(
+        read["text"], "Rosa runs a bakery. Prices in euros.",
+        "{read}"
+    );
+
     // Seven exchanges: the oldest falls out of the six given verbatim.
     for n in 1..=7 {
         let run = ask_labelled(
@@ -10585,7 +10606,12 @@ async fn a_long_conversation_is_summarised_and_core_notes_are_given() {
     let next = ask_labelled(addr, key, &d.ben, "And now?", &["thread:long"]).await;
     let run = wait_run(addr, key, &next, |r| r["status"] == "ended").await;
     let prompt = fake.prompt(run["session_id"].as_str().unwrap());
+    let project_at = prompt
+        .find("## About the people you work for")
+        .expect("the project's notes");
+    assert!(prompt.contains("Rosa runs a bakery."), "{prompt}");
     let notes_at = prompt.find("## Your core notes").expect("core notes");
+    assert!(project_at < notes_at, "the project's first: {prompt}");
     let summary_at = prompt
         .find("Earlier in this conversation, in your own summary:\nHere is the draft.")
         .expect("the summary");
@@ -10599,6 +10625,8 @@ async fn a_long_conversation_is_summarised_and_core_notes_are_given() {
 
     let (_, audit) = ((), d.get("/v1/audit?limit=300").await.to_string());
     assert!(audit.contains("core_notes.set"));
+    assert!(audit.contains("project_notes.set"));
+    assert!(!audit.contains("bakery"), "nor the project's");
     assert!(
         !audit.contains("keep them short"),
         "the notes' text stays out of the chain"

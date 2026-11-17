@@ -46,6 +46,8 @@ pub const OPERATIONS: &[&str] = &[
     "openapi",
     "metrics",
     "getProject",
+    "getProjectNotes",
+    "setProjectNotes",
     "listKeys",
     "createKey",
     "revokeKey",
@@ -1715,6 +1717,18 @@ impl Client {
     /// An agent's core notes (RFC 0014 step 3), given to every run of it.
     pub async fn core_notes(&self, agent: &str) -> Result<CoreNotes, Error> {
         self.get(&format!("/v1/agents/{agent}/core-notes")).await
+    }
+
+    /// The project's notes, given to every run of every agent (RFC 0031).
+    pub async fn project_notes(&self) -> Result<CoreNotes, Error> {
+        self.get("/v1/project/notes").await
+    }
+
+    /// Replaces the project's notes, empty to clear them. Needs a person's
+    /// session.
+    pub async fn set_project_notes(&self, text: &str) -> Result<CoreNotes, Error> {
+        self.with_body(Method::PUT, "/v1/project/notes", &json!({ "text": text }))
+            .await
     }
 
     /// Replaces an agent's core notes, empty to clear them. Needs a

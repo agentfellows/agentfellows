@@ -172,6 +172,82 @@
         }
       }
     },
+    "/v1/project/notes": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "operationId": "getProjectNotes",
+        "summary": "The project's notes",
+        "description": "The standing notes every run of every agent in the project is given, before the agent's own core notes (RFC 0031).",
+        "responses": {
+          "200": {
+            "description": "The project's notes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectNotes"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "project"
+        ],
+        "operationId": "setProjectNotes",
+        "summary": "Replace the project's notes",
+        "description": "A person's session only: every agent is told them. Empty clears them. Recorded as project_notes.set, with sizes, never the text.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The project's notes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectNotes"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        }
+      }
+    },
     "/v1/keys": {
       "get": {
         "tags": [
@@ -13778,6 +13854,32 @@
           },
           "data": {
             "description": "The event's details; its shape depends on the kind (RFC 0028)."
+          }
+        }
+      },
+      "ProjectNotes": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Markdown, at most 2,000 characters; empty when none."
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The actor who last changed them."
           }
         }
       }
