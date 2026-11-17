@@ -44,6 +44,11 @@ pub struct Settings {
     /// to a model that takes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// `off` keeps nothing between its runs (RFC 0034 step 3): no notes,
+    /// no memory given, no episode written, no memory tools. None or `on`
+    /// is the default. Its core notes are still given: a person wrote them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
     pub daily_budget_usd: f64,
     /// A run's time limit; 15 minutes when not given.
     #[serde(default)]
@@ -139,6 +144,11 @@ pub async fn check_settings<C: GenericClient>(
         && !EFFORTS.contains(&e.as_str())
     {
         problems.push(format!("the effort is one of {}", EFFORTS.join(", ")));
+    }
+    if let Some(m) = &s.memory
+        && !["on", "off"].contains(&m.as_str())
+    {
+        problems.push("memory is on or off".to_string());
     }
     if !(1..=240).contains(&s.run_minutes) {
         problems.push("a run's time limit is 1 to 240 minutes".into());
