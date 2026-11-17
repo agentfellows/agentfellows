@@ -387,6 +387,11 @@ pub async fn carry_out(
         // An application's: a connector's action, which the project need
         // not have added as a tool for agents.
         _ if p.run_id.is_none() => carry_out_for_application(pool, broker, project_id, &p).await?,
+        // One of the server's own, given to a run outside the catalog, such
+        // as a daily pass's (RFC 0034 step 4).
+        None if crate::library::find(&p.tool).is_some() => {
+            crate::library::carry_out(pool, broker, project_id, &p).await?
+        }
         None => Err(format!("{} is no longer in the tool catalog", p.tool)),
         Some(t) if t.kind == "webhook" => {
             let body = json!({

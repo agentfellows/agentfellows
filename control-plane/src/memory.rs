@@ -504,7 +504,11 @@ fn trust_of(tainted: bool) -> Trust {
 /// task and outcome, and that record keeps its own label, so one untrusted
 /// record does not make every later episode untrusted.
 pub async fn episode(tx: &Transaction<'_>, run: &Run) -> Result<(), Error> {
-    if run.session_id.is_none() || is_private(run) || is_off(tx, run).await? {
+    if run.session_id.is_none()
+        || is_private(run)
+        || crate::memory_pass::is_pass(run)
+        || is_off(tx, run).await?
+    {
         return Ok(());
     }
     let said = [&run.answer, &run.reason]

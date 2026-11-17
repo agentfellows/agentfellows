@@ -168,7 +168,10 @@ pub fn index_text(folder: &str, notes: &[(String, i64, Option<String>)]) -> Stri
 /// A note's file: Markdown, directly in the folder of notes or below it,
 /// never a hidden name.
 fn is_note(path: &str) -> bool {
-    path.to_ascii_lowercase().ends_with(".md") && !path.split('/').any(|part| part.starts_with('.'))
+    path.to_ascii_lowercase().ends_with(".md")
+        && !path
+            .split('/')
+            .any(|part| part.starts_with('.') || part == ASIDE)
 }
 
 fn like_escaped(s: &str) -> String {
@@ -361,6 +364,73 @@ pub async fn save_approved(
     };
     write_note(pool, broker, &w, &format!("{folder}/{name}"), &s.text).await
 }
+
+#[derive(Deserialize)]
+struct Forget {
+    name: String,
+}
+
+/// `note_forget`: puts one of the agent's notes aside in `Put aside` of
+/// its folder of notes, kept with its history, never deleted (RFC 0034
+/// step 4); a taken name there is numbered. Answers where it went.
+pub async fn forget(
+    pool: &Pool,
+    broker: &broker::Client,
+    project_id: &str,
+    agent_id: &str,
+    arguments: &Value,
+) -> ToolAnswer {
+    let f: Forget = match serde_json::from_value(arguments.clone()) {
+        Ok(f) => f,
+        Err(e) => return Ok(Err(format!("note_forget's arguments: {e}"))),
+    };
+    let name = match note_name(&f.name) {
+        Ok(n) => n,
+        Err(why) => return Ok(Err(why)),
+    };
+    let (folder, taken) = {
+        let conn = pool.get().await?;
+        let Some(folder) = folder(&**conn, project_id, agent_id).await? else {
+            return Ok(Err("this project has no knowledge store yet".into()));
+        };
+        let taken: Vec<String> = conn
+            .query(
+                "SELECT path FROM agent_runtime.knowledge_files
+                 WHERE project_id::text = $1 AND path LIKE $2",
+                &[&project_id, &format!("{}/{ASIDE}/%", like_escaped(&folder))],
+            )
+            .await?
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+        (folder, taken)
+    };
+    let from = format!("{folder}/{name}");
+    let stem = name.trim_end_matches(".md");
+    let to = (1..)
+        .map(|n| {
+            if n == 1 {
+                format!("{folder}/{ASIDE}/{name}")
+            } else {
+                format!("{folder}/{ASIDE}/{stem} ({n}).md")
+            }
+        })
+        .find(|p| !taken.contains(p))
+        .unwrap_or_default();
+    let agent = crate::audit::Actor {
+        kind: "agent".into(),
+        id: agent_id.to_string(),
+    };
+    match crate::uploads::move_file(pool, broker, &agent, project_id, &from, &to).await {
+        Ok(file) => Ok(Ok(json!({ "path": file.path, "from": from }))),
+        Err(Error::NotFound(_)) => Ok(Err(format!("you have no note {name}"))),
+        Err(Error::Invalid(why)) => Ok(Err(why)),
+        Err(e) => Err(e),
+    }
+}
+
+/// Where an agent's notes it put aside are kept, inside its notes.
+pub const ASIDE: &str = "Put aside";
 
 /// The note a kind of memory record is kept in.
 fn file_of(kind: Kind) -> Option<(&'static str, &'static str)> {

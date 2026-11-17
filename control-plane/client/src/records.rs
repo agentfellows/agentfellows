@@ -730,6 +730,10 @@ pub struct Settings {
     /// `off` keeps nothing between its runs; None or `on` is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
+    /// The daily pass's proposals made from nothing outside are carried
+    /// out at once instead of waiting for a person (RFC 0034 step 4).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub memory_auto: bool,
     pub daily_budget_usd: f64,
     /// A run's time limit; 0 sends the server's default, 15.
     #[serde(default, skip_serializing_if = "is_zero")]
