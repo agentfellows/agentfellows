@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashSet};
 use agent_lore::{Filter, Kind, Lore, PgStore, Trust};
 use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_postgres::GenericClient;
 
@@ -431,6 +431,138 @@ pub async fn forget(
 
 /// Where an agent's notes it put aside are kept, inside its notes.
 pub const ASIDE: &str = "Put aside";
+
+/// An agent's memory taken out (RFC 0034 step 5): its core notes and every
+/// note, put-aside ones too, each by its path inside its folder of notes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct MemoryExport {
+    #[serde(default)]
+    pub profile: String,
+    #[serde(default)]
+    pub files: Vec<ExportedNote>,
+}
+
+/// One note taken out, by its path inside the folder of notes, such as
+/// `customers.md` or `Put aside/old-prices.md`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ExportedNote {
+    pub path: String,
+    pub text: String,
+}
+
+/// The most notes brought in at once.
+pub const MAX_IMPORT: usize = 500;
+
+/// Takes an agent's memory out: its core notes and the words of every note
+/// in its folder of notes, without the server's headers. Reading changes
+/// nothing, so nothing is recorded.
+pub async fn export(
+    pool: &Pool,
+    broker: &broker::Client,
+    project_id: &str,
+    agent_id: &str,
+) -> Result<MemoryExport, Error> {
+    let (profile, folder, paths) = {
+        let conn = pool.get().await?;
+        let profile = crate::core_notes::of(&**conn, project_id, agent_id)
+            .await?
+            .text;
+        let Some(folder) = folder(&**conn, project_id, agent_id).await? else {
+            return Ok(MemoryExport {
+                profile,
+                files: Vec::new(),
+            });
+        };
+        let paths: Vec<String> = conn
+            .query(
+                "SELECT path FROM agent_runtime.knowledge_files
+                 WHERE project_id::text = $1 AND path LIKE $2 ORDER BY path",
+                &[&project_id, &format!("{}/%", like_escaped(&folder))],
+            )
+            .await?
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+        (profile, folder, paths)
+    };
+    let mut files = Vec::new();
+    for path in paths {
+        if !path.to_ascii_lowercase().ends_with(".md")
+            || path.split('/').any(|p| p.starts_with('.'))
+        {
+            continue;
+        }
+        if let Ok(Some(text)) = knowledge::read_text(pool, broker, project_id, &path).await? {
+            files.push(ExportedNote {
+                path: path[folder.len() + 1..].to_string(),
+                text,
+            });
+        }
+    }
+    Ok(MemoryExport { profile, files })
+}
+
+/// Brings memory in, as a person's: the core notes replaced when given,
+/// and each note saved in the agent's folder of notes, the one there kept
+/// as a version. Answers how many notes were saved. Recorded as each save
+/// is, `core_notes.set` and `files.file_saved`.
+pub async fn import(
+    pool: &Pool,
+    broker: &broker::Client,
+    actor: &crate::audit::Actor,
+    project_id: &str,
+    agent_id: &str,
+    memory: &MemoryExport,
+) -> Result<usize, Error> {
+    if memory.files.len() > MAX_IMPORT {
+        return Err(Error::Invalid(format!(
+            "at most {MAX_IMPORT} notes are brought in at once"
+        )));
+    }
+    let folder = {
+        let conn = pool.get().await?;
+        folder(&**conn, project_id, agent_id).await?
+    };
+    if !memory.files.is_empty() && folder.is_none() {
+        return Err(Error::Invalid(
+            "this project has no files folder yet, so notes cannot be brought in".into(),
+        ));
+    }
+    // Every path is checked before anything is written.
+    for f in &memory.files {
+        let parts: Vec<&str> = f.path.split('/').collect();
+        let fine = f.path.to_ascii_lowercase().ends_with(".md")
+            && parts.len() <= 2
+            && parts.iter().all(|p| !p.is_empty() && !p.starts_with('.'));
+        if !fine {
+            return Err(Error::Invalid(format!(
+                "{} is not a note's path: a name ending .md, or one folder and a name",
+                f.path
+            )));
+        }
+    }
+    if !memory.profile.trim().is_empty() {
+        let mut conn = pool.get().await?;
+        let tx = conn.transaction().await?;
+        crate::core_notes::set(&tx, actor, project_id, agent_id, &memory.profile).await?;
+        tx.commit().await?;
+    }
+    let Some(folder) = folder else {
+        return Ok(0);
+    };
+    for f in &memory.files {
+        crate::uploads::save_text(
+            pool,
+            broker,
+            actor,
+            project_id,
+            &format!("{folder}/{}", f.path),
+            &f.text,
+        )
+        .await?;
+    }
+    Ok(memory.files.len())
+}
 
 /// The note a kind of memory record is kept in.
 fn file_of(kind: Kind) -> Option<(&'static str, &'static str)> {

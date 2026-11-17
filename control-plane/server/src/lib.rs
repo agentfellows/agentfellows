@@ -348,6 +348,8 @@ pub fn router(api: Api) -> Router {
             "/v1/agents/{id}/memory",
             get(list_agent_memory).post(write_agent_memory),
         )
+        .route("/v1/agents/{id}/memory/export", get(export_agent_memory))
+        .route("/v1/agents/{id}/memory/import", post(import_agent_memory))
         .route(
             "/v1/agents/{id}/memory/{record}",
             get(get_agent_memory).delete(forget_agent_memory),
@@ -5444,6 +5446,47 @@ async fn list_agent_memory(
     let conn = api.pool.get().await.map_err(Error::from)?;
     let records = memory::records(&**conn, &api.pool, caller.project_id(), &id, &listing).await?;
     Ok(Json(json!({ "records": records })).into_response())
+}
+
+/// An agent's memory taken out (RFC 0034 step 5): its core notes and its
+/// notes as files.
+async fn export_agent_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Answer {
+    caller.needs("memory:read")?;
+    {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::agents::get(&**conn, caller.project_id(), &id).await?;
+    }
+    let memory = runtime::notes::export(&api.pool, &api.broker, caller.project_id(), &id).await?;
+    Ok(Json(memory).into_response())
+}
+
+/// Brings an agent's memory in, as a person's saves: never a key's, since
+/// it changes what every later run is told.
+async fn import_agent_memory(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(memory): Json<runtime::notes::MemoryExport>,
+) -> Answer {
+    let person = caller.person("bring an agent's memory in")?;
+    {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::agents::get(&**conn, &person.project_id, &id).await?;
+    }
+    let saved = runtime::notes::import(
+        &api.pool,
+        &api.broker,
+        &person.actor(),
+        &person.project_id,
+        &id,
+        &memory,
+    )
+    .await?;
+    Ok(Json(json!({ "notes": saved })).into_response())
 }
 
 /// The application writes a record into an agent's memory, labelled as it

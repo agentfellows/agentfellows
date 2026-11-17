@@ -132,6 +132,10 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
     if crate::memory_pass::is_pass(run) {
         return Ok(crate::memory_pass::tools(settings.memory_auto));
     }
+    // A quiet turn before folding keeps what matters (RFC 0034 step 5).
+    if crate::conversation::is_save(run) {
+        return Ok(crate::conversation::save_tools(&settings.ask_first));
+    }
     let given = settings.tools.unwrap_or_default();
     let mut tools: Vec<Tool> = crate::agents::tools(c, &run.project_id)
         .await?

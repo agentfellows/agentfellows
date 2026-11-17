@@ -179,6 +179,8 @@ pub const OPERATIONS: &[&str] = &[
     "forgetAgentMemory",
     "relabelAgentMemory",
     "promoteAgentMemory",
+    "exportAgentMemory",
+    "importAgentMemory",
     "getRunMemory",
     "getRunEvents",
     "getRunOutput",
@@ -1831,6 +1833,24 @@ impl Client {
                 .json(&json!({ "path": path, "text": text })),
         )
         .await
+    }
+
+    /// An agent's memory taken out: its core notes and its notes.
+    pub async fn memory_export(&self, agent: &str) -> Result<MemoryExport, Error> {
+        self.send(self.request(Method::GET, &format!("/v1/agents/{agent}/memory/export")))
+            .await
+    }
+
+    /// Brings an agent's memory in, with a person's session; answers how
+    /// many notes were saved.
+    pub async fn memory_import(&self, agent: &str, memory: &MemoryExport) -> Result<i64, Error> {
+        let answer: Value = self
+            .send(
+                self.request(Method::POST, &format!("/v1/agents/{agent}/memory/import"))
+                    .json(memory),
+            )
+            .await?;
+        field(answer, "notes")
     }
 
     /// A text file's earlier copies, newest first (RFC 0034).

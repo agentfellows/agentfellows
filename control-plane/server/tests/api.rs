@@ -239,7 +239,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 179);
+    assert_eq!(operations, 181);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -13733,4 +13733,192 @@ async fn a_daily_pass_proposes_changes_to_memory() {
         about["status"], "pending",
         "About you always waits: {about}"
     );
+}
+
+/// RFC 0034 step 5: before a conversation's oldest exchanges are folded,
+/// the agent gets one quiet turn, given those exchanges and the tools to
+/// keep what matters; it leaves no episode.
+#[tokio::test]
+async fn a_quiet_turn_comes_before_folding() {
+    let fake = common::Fake::start().await;
+    let d = desk(&fake).await;
+    let (addr, key) = (d.s.addr.as_str(), d.s.key.as_str());
+    for n in 1..=7 {
+        let run = ask_labelled(
+            addr,
+            key,
+            &d.ben,
+            &format!("Message {n}."),
+            &["thread:long"],
+        )
+        .await;
+        wait_run(addr, key, &run, |r| r["status"] == "ended").await;
+    }
+    let saves = d.get("/v1/runs?label=save:long").await;
+    let save = saves["runs"][0]["id"]
+        .as_str()
+        .expect("a quiet turn")
+        .to_string();
+    let ended = wait_run(addr, key, &save, |r| r["status"] == "ended").await;
+    let asked = fake.prompt(ended["session_id"].as_str().unwrap());
+    assert!(asked.contains("about to be shortened"), "{asked}");
+    assert!(asked.contains("Asked: Message 1."), "{asked}");
+    let episodes = d
+        .get(&format!(
+            "/v1/agents/{}/memory?kind=episode&q=shortened",
+            d.ben
+        ))
+        .await;
+    assert_eq!(
+        episodes["records"].as_array().unwrap().len(),
+        0,
+        "{episodes}"
+    );
+}
+
+/// RFC 0034 step 5: an agent's memory is taken out, its core notes and
+/// notes, and brought into another agent as a person's saves; a bad path
+/// writes nothing.
+#[tokio::test]
+async fn memory_is_taken_out_and_brought_in() {
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+    let folder = st.socket.parent().unwrap().join("user/Files");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let (_, me) = send(Method::GET, "/v1/project", key, None).await;
+    let project = me["id"].as_str().unwrap().to_string();
+    {
+        let pool = pool(&st.url).unwrap();
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        runtime::mcp::add_program(
+            &tx,
+            &Actor::owner(),
+            &project,
+            "kb",
+            "Files",
+            "documents",
+            &runtime::mcp::Program {
+                command: vec!["fella-fs".into()],
+                env: Vec::new(),
+                read: Vec::new(),
+                change: vec![folder.to_string_lossy().into()],
+                network: false,
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    send(
+        Method::PUT,
+        "/v1/knowledge",
+        &session,
+        Some(json!({ "place": "kb" })),
+    )
+    .await;
+    let ben = agent_on(addr, key, &fake, 5.0).await;
+    send(
+        Method::PUT,
+        &format!("/v1/agents/{ben}/core-notes"),
+        &session,
+        Some(json!({ "text": "Short answers." })),
+    )
+    .await;
+    for (path, text) in [
+        ("Agents/Ben/Memory/customers.md", "# Customers\n- Acme\n"),
+        ("Agents/Ben/Memory/Put aside/old.md", "# Old\n"),
+    ] {
+        let (status, _) = send(
+            Method::PUT,
+            "/v1/files/text",
+            key,
+            Some(json!({ "path": path, "text": text })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (status, out) = send(
+        Method::GET,
+        &format!("/v1/agents/{ben}/memory/export"),
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(out["profile"], "Short answers.");
+    assert_eq!(
+        out["files"],
+        json!([
+            { "path": "Put aside/old.md", "text": "# Old\n" },
+            { "path": "customers.md", "text": "# Customers\n- Acme\n" },
+        ])
+    );
+
+    // Into a second agent, by a person only.
+    let (_, cleo) = send(
+        Method::POST,
+        "/v1/members",
+        key,
+        Some(json!({ "kind": "agent", "name": "Cleo" })),
+    )
+    .await;
+    let cleo = cleo["id"].as_str().unwrap().to_string();
+    let profile = send(Method::GET, &format!("/v1/agents/{ben}"), key, None)
+        .await
+        .1["settings"]["profile_id"]
+        .clone();
+    let (status, _) = send(
+        Method::PUT,
+        &format!("/v1/agents/{cleo}/settings"),
+        key,
+        Some(
+            json!({ "instructions": "Help.", "profile_id": profile, "model": "qwen2.5:7b",
+                     "daily_budget_usd": 5.0 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let path = format!("/v1/agents/{cleo}/memory/import");
+    let (status, _) = send(Method::POST, &path, key, Some(out.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
+    let bad = json!({ "files": [{ "path": "../escape.md", "text": "x" }, { "path": "fine.md", "text": "y" }] });
+    let (status, _) = send(Method::POST, &path, &session, Some(bad)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        !folder.join("Agents/Cleo/Memory/fine.md").exists(),
+        "nothing written"
+    );
+    let (status, brought) = send(Method::POST, &path, &session, Some(out)).await;
+    assert_eq!(status, StatusCode::OK, "{brought}");
+    assert_eq!(brought["notes"], 2);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("Agents/Cleo/Memory/customers.md")).unwrap(),
+        "# Customers\n- Acme\n"
+    );
+    let (_, notes) = send(
+        Method::GET,
+        &format!("/v1/agents/{cleo}/core-notes"),
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(notes["text"], "Short answers.");
 }
