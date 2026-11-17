@@ -1886,6 +1886,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/agents/{id}/memory/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Take an agent's memory out
+     * @description Needs `memory:read`. The agent's core notes, and the words of every note in its folder of notes once the project keeps files, put-aside ones too, without the server's headers (RFC 0034 step 5).
+     */
+    get: operations["exportAgentMemory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/agents/{id}/memory/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Bring an agent's memory in
+     * @description A person's session only. Replaces the core notes when given, and saves each note in the agent's folder of notes as the person's, the one there kept as a version. At most 500 notes; every path is checked before anything is written. Recorded as `core_notes.set` and `files.file_saved`.
+     */
+    post: operations["importAgentMemory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/agents/{id}/memory/{record}": {
     parameters: {
       query?: never;
@@ -7841,6 +7881,82 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MemoryRecord"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  exportAgentMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The memory. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The agent's core notes. */
+            profile?: string;
+            files?: {
+              /** @description The note's path inside the agent's folder of notes, such as customers.md or Put aside/old-prices.md. */
+              path: string;
+              text: string;
+            }[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  importAgentMemory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The agent's core notes. */
+          profile?: string;
+          files?: {
+            /** @description The note's path inside the agent's folder of notes, such as customers.md or Put aside/old-prices.md. */
+            path: string;
+            text: string;
+          }[];
+        };
+      };
+    };
+    responses: {
+      /** @description Brought in. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description How many notes were saved. */
+            notes: number;
+          };
         };
       };
       400: components["responses"]["Invalid"];
