@@ -13375,3 +13375,135 @@ async fn a_note_keeps_its_history_is_put_aside_and_is_shared_alone() {
         "{sharing}"
     );
 }
+
+/// RFC 0034 step 3: a private run may read memory but leaves nothing in
+/// it, and is part of no conversation but its own; an agent whose memory
+/// is off keeps nothing between runs, and is given none.
+#[tokio::test]
+async fn a_private_run_and_memory_off_keep_nothing() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    for t in ["memory_remember", "core_notes_set"] {
+        http()
+            .post(format!("{addr}/v1/tools"))
+            .bearer_auth(key)
+            .json(&json!({ "name": t, "kind": "library" }))
+            .send()
+            .await
+            .unwrap();
+    }
+    let ben = agent_on(addr, key, &fake, 5.0).await;
+    let get = |path: String| {
+        let r = http().get(format!("{addr}{path}")).bearer_auth(key).send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let profile = get(format!("/v1/agents/{ben}")).await["settings"]["profile_id"].clone();
+    let settings = |memory: &str| {
+        json!({ "instructions": "Help.", "profile_id": profile, "model": "qwen2.5:7b",
+                "daily_budget_usd": 5.0, "tools": ["memory_remember", "core_notes_set"],
+                "memory": memory })
+    };
+    let put = |body: Value| {
+        http()
+            .put(format!("{addr}/v1/agents/{ben}/settings"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+    };
+    assert_eq!(
+        put(settings("maybe")).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(put(settings("on")).await.unwrap().status(), StatusCode::OK);
+    let episodes = |q: &'static str| {
+        let get = get.clone();
+        let path = format!("/v1/agents/{ben}/memory?kind=episode&q={q}");
+        async move { get(path).await["records"].as_array().unwrap().len() }
+    };
+    let ended =
+        |run: String| async move { wait_run(addr, key, &run, |r| r["status"] == "ended").await };
+
+    // A private exchange, then an ordinary one in the same chat: the
+    // ordinary run is not given it, and no episode keeps it.
+    let private = ask_labelled(
+        addr,
+        key,
+        &ben,
+        "The gate code is 4721.",
+        &["thread:chat", "private"],
+    )
+    .await;
+    ended(private).await;
+    let ordinary = ask_labelled(addr, key, &ben, "What is new today?", &["thread:chat"]).await;
+    let run = ended(ordinary).await;
+    let prompt = fake.prompt(run["session_id"].as_str().unwrap());
+    assert!(!prompt.contains("4721"), "{prompt}");
+    assert_eq!(episodes("4721").await, 0, "a private run writes no episode");
+    assert_eq!(episodes("today").await, 1, "an ordinary one does");
+    // A later private run of the chat is given the private exchange.
+    let again = ask_labelled(
+        addr,
+        key,
+        &ben,
+        "And the code?",
+        &["thread:chat", "private"],
+    )
+    .await;
+    let run = ended(again).await;
+    assert!(
+        fake.prompt(run["session_id"].as_str().unwrap())
+            .contains("4721")
+    );
+
+    // A private run may not keep anything, not even as a proposal.
+    let hanging = ask_labelled(addr, key, &ben, "hang on", &["thread:side", "private"]).await;
+    let run = wait_run(addr, key, &hanging, |r| r["session_id"].is_string()).await;
+    let session = run["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&session)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    for (tool, args) in [
+        (
+            "memory_remember",
+            json!({ "kind": "fact", "text": "The gate code is 4721." }),
+        ),
+        ("core_notes_set", json!({ "text": "Gate code 4721." })),
+    ] {
+        let params = json!({ "name": tool, "arguments": args });
+        let said = mcp(&url, &token, &session, "tools/call", params).await.1["result"].clone();
+        assert_eq!(said["isError"], true, "{said}");
+        assert!(said.to_string().contains("private"), "{said}");
+    }
+    let proposals = get("/v1/proposals?status=pending".into()).await;
+    assert_eq!(
+        proposals["proposals"].as_array().unwrap().len(),
+        0,
+        "{proposals}"
+    );
+
+    // Memory off: no memory given or written, and the tools refuse.
+    assert_eq!(put(settings("off")).await.unwrap().status(), StatusCode::OK);
+    let off = ask_labelled(addr, key, &ben, "Plain work, nothing new.", &[]).await;
+    let run = ended(off).await;
+    assert!(
+        !fake
+            .prompt(run["session_id"].as_str().unwrap())
+            .contains("## Memory")
+    );
+    assert_eq!(episodes("Plain").await, 0, "no episode while memory is off");
+    let hanging = ask_labelled(addr, key, &ben, "hang on", &[]).await;
+    let run = wait_run(addr, key, &hanging, |r| r["session_id"].is_string()).await;
+    let session = run["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&session)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let params =
+        json!({ "name": "memory_remember", "arguments": { "kind": "fact", "text": "Anything." } });
+    let said = mcp(&url, &token, &session, "tools/call", params).await.1["result"].clone();
+    assert!(said.to_string().contains("switched off"), "{said}");
+}

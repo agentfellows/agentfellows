@@ -335,6 +335,9 @@ pub async fn set_tokens(
 pub async fn pack(pool: &Pool, run: &Run, with_thread: bool) -> Result<String, Error> {
     let (built, budget, scopes, files) = {
         let conn = pool.get().await?;
+        if is_off(&**conn, run).await? {
+            return Ok(String::new());
+        }
         let built: Option<i32> = conn
             .query_one(
                 "SELECT memory_tokens FROM agent_runtime.runs WHERE id::text = $1",
@@ -356,7 +359,8 @@ pub async fn pack(pool: &Pool, run: &Run, with_thread: bool) -> Result<String, E
         let request = PackRequest {
             thread: thread_of(run).filter(|_| with_thread),
             budget: budget as usize,
-            run: Some(run.id.clone()),
+            // A private run's pack is not logged: it leaves nothing behind.
+            run: (!is_private(run)).then(|| run.id.clone()),
             // Its own notes are files, listed in the prompt (RFC 0034):
             // what its group and project share is still recalled.
             relevant_from: files.then(|| {
@@ -400,6 +404,66 @@ pub async fn given<C: GenericClient>(
     Ok(logs.pop().map(Given::from))
 }
 
+/// The label of a private run (RFC 0034 step 3): it may read memory but
+/// leaves nothing in it.
+pub const PRIVATE_LABEL: &str = "private";
+
+/// Whether `run` is private: nothing from it is kept in memory.
+pub fn is_private(run: &Run) -> bool {
+    run.labels.iter().any(|l| l == PRIVATE_LABEL)
+}
+
+/// Whether `run`'s agent had its memory switched off at the run's
+/// revision: nothing is kept between its runs.
+pub async fn is_off<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Error> {
+    let row = c
+        .query_opt(
+            "SELECT settings->>'memory' FROM agent_runtime.agent_revisions
+             WHERE member_id::text = $1 AND revision = $2",
+            &[&run.agent_id, &run.revision],
+        )
+        .await?;
+    Ok(row.and_then(|r| r.get::<_, Option<String>>(0)).as_deref() == Some("off"))
+}
+
+/// The tools a run whose agent's memory is off may not call.
+const MEMORY_TOOLS: &[&str] = &[
+    "memory_remember",
+    "memory_recall",
+    "memory_forget",
+    "note_save",
+];
+
+/// The tools that keep something for later runs, which a private run may
+/// not call, even to propose.
+const KEEPING_TOOLS: &[&str] = &[
+    "memory_remember",
+    "memory_forget",
+    "note_save",
+    "core_notes_set",
+    "project_notes_set",
+];
+
+/// Why `run` may not call the memory tool `name`, if it may not: its
+/// agent's memory is off, or the run is private.
+pub async fn refusal<C: GenericClient>(
+    c: &C,
+    run: &Run,
+    name: &str,
+) -> Result<Option<String>, Error> {
+    if is_private(run) && KEEPING_TOOLS.contains(&name) {
+        return Ok(Some(
+            "this conversation is private: nothing from it is kept for later runs".into(),
+        ));
+    }
+    if MEMORY_TOOLS.contains(&name) && is_off(c, run).await? {
+        return Ok(Some(
+            "your memory is switched off: nothing is kept between your runs".into(),
+        ));
+    }
+    Ok(None)
+}
+
 /// Whether a note a run writes now is untrusted: its pack held an
 /// untrusted record, or it has read from outside.
 pub async fn tainted<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Error> {
@@ -440,7 +504,7 @@ fn trust_of(tainted: bool) -> Trust {
 /// task and outcome, and that record keeps its own label, so one untrusted
 /// record does not make every later episode untrusted.
 pub async fn episode(tx: &Transaction<'_>, run: &Run) -> Result<(), Error> {
-    if run.session_id.is_none() {
+    if run.session_id.is_none() || is_private(run) || is_off(tx, run).await? {
         return Ok(());
     }
     let said = [&run.answer, &run.reason]

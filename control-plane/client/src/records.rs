@@ -727,6 +727,9 @@ pub struct Settings {
     /// leaves it to the harness.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// `off` keeps nothing between its runs; None or `on` is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
     pub daily_budget_usd: f64,
     /// A run's time limit; 0 sends the server's default, 15.
     #[serde(default, skip_serializing_if = "is_zero")]

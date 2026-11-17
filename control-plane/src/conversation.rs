@@ -103,6 +103,7 @@ struct Past {
 /// The ended runs of `agent`'s `thread` up to `until` (or before it, when
 /// not `inclusive`), newest first, back to the last quiet gap; and when the
 /// conversation began.
+#[allow(clippy::too_many_arguments)]
 async fn earlier<C: GenericClient>(
     c: &C,
     project_id: &str,
@@ -110,13 +111,17 @@ async fn earlier<C: GenericClient>(
     thread: &str,
     until: DateTime<Utc>,
     inclusive: bool,
+    with_private: bool,
 ) -> Result<(Vec<Past>, DateTime<Utc>), Error> {
     let label = format!("{THREAD_LABEL}{thread}");
+    // A private run is part of the private conversation it was in, and of
+    // no other (RFC 0034 step 3).
     let rows = c
         .query(
             "SELECT id::text, created_at FROM agent_runtime.runs
              WHERE project_id::text = $1 AND member_id::text = $2 AND $3 = ANY(labels)
                AND (created_at < $4 OR ($5 AND created_at = $4)) AND status = 'ended'
+               AND ($7 OR NOT ($8 = ANY(labels)))
              ORDER BY created_at DESC LIMIT $6",
             &[
                 &project_id,
@@ -125,6 +130,8 @@ async fn earlier<C: GenericClient>(
                 &until,
                 &inclusive,
                 &MAX_RUNS,
+                &with_private,
+                &memory::PRIVATE_LABEL,
             ],
         )
         .await?;
@@ -213,6 +220,7 @@ pub async fn of<C: GenericClient>(c: &C, run: &Run) -> Result<Conversation, Erro
         &thread,
         run.created_at,
         false,
+        memory::is_private(run),
     )
     .await?;
     if newest_first.is_empty() {
@@ -248,7 +256,8 @@ pub async fn after_run_ended(tx: &Transaction<'_>, run: &Run) -> Result<(), Erro
     let Some(thread) = memory::thread_of(run) else {
         return Ok(());
     };
-    if is_summary(run) {
+    // A private run is never folded into a summary: it leaves nothing.
+    if is_summary(run) || memory::is_private(run) {
         return Ok(());
     }
     let (newest_first, began) = earlier(
@@ -258,6 +267,7 @@ pub async fn after_run_ended(tx: &Transaction<'_>, run: &Run) -> Result<(), Erro
         &thread,
         run.created_at,
         true,
+        false,
     )
     .await?;
     let before = row(tx, &run.project_id, &run.agent_id, &thread, began).await?;

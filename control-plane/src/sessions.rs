@@ -441,9 +441,13 @@ pub async fn start_with(
             .map(|n| crate::core_notes::text(&n.text))
             .unwrap_or_default();
         // The index of its notes (RFC 0034 step 2): never stops a run.
-        let index = crate::notes::index(&**conn, &run.project_id, &run.agent_id)
-            .await
-            .unwrap_or_default();
+        let index = if crate::memory::is_off(&**conn, run).await.unwrap_or(false) {
+            String::new()
+        } else {
+            crate::notes::index(&**conn, &run.project_id, &run.agent_id)
+                .await
+                .unwrap_or_default()
+        };
         [project, own, index]
             .into_iter()
             .filter(|t| !t.is_empty())

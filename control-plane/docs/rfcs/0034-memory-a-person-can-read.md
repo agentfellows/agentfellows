@@ -1,6 +1,6 @@
 # RFC 0034: Memory a person can read
 
-**Status:** Proposed, 2026-11-17; steps 1 and 2 built. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
+**Status:** Proposed, 2026-11-17; steps 1 to 3 built. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
 
 ## Summary
 
@@ -44,7 +44,7 @@ A member's notes live in `Agents/<name>/Memory/` in the project's knowledge stor
 ## 3. Memory off, and private runs
 
 - **A member's `memory` setting,** `on` (the default) or `off`. Off: no index, no episodes written, no memory tools and no daily pass. The profile is still given: a person wrote it.
-- **A private run,** labelled `private`: no episode, no pack log, not part of any later conversation and never folded into a summary; memory tools and `note_save` are refused; the run's record, costs and audit entries stay, because the audit chain only grows. A conversation whose newest run is private is private from that run on.
+- **A private run,** labelled `private`: it may read memory, but writes no episode and no pack log, is never folded into a summary, and is part of no conversation but other private runs of its thread; the tools that keep something (`memory_remember`, `memory_forget`, `note_save`, `core_notes_set`, `project_notes_set`) are refused, not even proposed; the run's record, costs and audit entries stay, because the audit chain only grows. An application keeps a chat private by labelling each of its runs.
 
 ## 4. A pass once a day
 

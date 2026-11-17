@@ -324,6 +324,17 @@ pub async fn call(
         let answer = refuse(format!("this agent may not use the tool {name}"));
         return record(pool, run, name, &arguments, answer, None).await;
     };
+    // An agent whose memory is off keeps nothing, and a private run leaves
+    // nothing for later runs, not even a proposal (RFC 0034 step 3).
+    if tool.kind == "library" {
+        let why = {
+            let conn = pool.get().await?;
+            crate::memory::refusal(&**conn, run, name).await?
+        };
+        if let Some(why) = why {
+            return record(pool, run, name, &arguments, refuse(why), None).await;
+        }
+    }
     // A change given to every later run waits for a person when this run
     // read outside content, rather than being refused (RFC 0034).
     let mut tainted = false;
