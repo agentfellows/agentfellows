@@ -25,9 +25,10 @@ use axum::{Json, Router};
 use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{
-    ChangesSince, Checked, FILE_BYTES, FileAdd, FileGet, Key, KnowledgePlace, KnowledgeRead,
-    KnowledgeText, KnowledgeWrite, KnownFile, Make, McpServer, McpSignInStart, Perform, SignInApp,
-    SignInFinish, SignInStart, SignInStarted, SignedIn, StoreStatus,
+    ChangesSince, Checked, FILE_BYTES, FileAdd, FileGet, Key, KnowledgeMove, KnowledgePlace,
+    KnowledgeRead, KnowledgeText, KnowledgeVersions, KnowledgeWrite, KnownFile, Make, McpServer,
+    McpSignInStart, Perform, SignInApp, SignInFinish, SignInStart, SignInStarted, SignedIn,
+    StoreStatus,
 };
 use runtime::secrets::SecretStore;
 use runtime::{bluesky, connectors, github, web};
@@ -1863,9 +1864,24 @@ impl Broker {
         }
         match place.info(&rel).await {
             Ok(_) => {
-                let stamp = chrono::Utc::now().format("%Y-%m-%d-%H%M%S");
+                // Named by the second it was kept; two saves in one second
+                // take the next free second, so neither is lost.
                 let stem = k.path.trim_end_matches(".md");
-                let old = Rel::parse(&format!(".versions/{stem}.{stamp}.md"))?;
+                let now = chrono::Utc::now();
+                let mut old = None;
+                for later in 0..120 {
+                    let stamp = (now + chrono::Duration::seconds(later)).format("%Y-%m-%d-%H%M%S");
+                    let candidate = Rel::parse(&format!(".versions/{stem}.{stamp}.md"))?;
+                    match place.info(&candidate).await {
+                        Err(Error::NotFound(_)) => {
+                            old = Some(candidate);
+                            break;
+                        }
+                        Ok(_) => continue,
+                        Err(e) => return Err(e.to_string()),
+                    }
+                }
+                let old = old.ok_or("too many saves of this file in two minutes")?;
                 if let Some(parent) = old.parent() {
                     place
                         .make_folder(&parent)
@@ -1884,6 +1900,74 @@ impl Broker {
         let e = place.info(&rel).await.map_err(|e| e.to_string())?;
         Ok(KnownFile {
             path: k.path.clone(),
+            size: e.size.unwrap_or(0),
+            modified: e.modified.unwrap_or(0),
+        })
+    }
+
+    /// The earlier copies of a Markdown file of a knowledge folder, newest
+    /// first: each `.versions/<stem>.<time>.md` that a write kept.
+    pub async fn knowledge_versions(
+        &self,
+        k: &KnowledgeVersions,
+    ) -> Result<Vec<KnownFile>, String> {
+        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        versions_of(&place, &k.path).await
+    }
+
+    /// Moves a file of a knowledge folder to a path not taken, its folders
+    /// made, and its earlier copies with it, so a moved note keeps its
+    /// history. Nothing is ever removed.
+    pub async fn knowledge_move(&self, k: &KnowledgeMove) -> Result<KnownFile, String> {
+        use agent_fs::{Backend, Error, Rel};
+        for p in [&k.from, &k.to] {
+            if p.split('/').any(|s| s.starts_with('.')) {
+                return Err("a name beginning with a dot is the store's own".into());
+            }
+        }
+        let (from, to) = (Rel::parse(&k.from)?, Rel::parse(&k.to)?);
+        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        match place.info(&to).await {
+            Ok(_) => return Err(format!("{} is taken", k.to)),
+            Err(Error::NotFound(_)) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        let versions = if k.from.ends_with(".md") && k.to.ends_with(".md") {
+            versions_of(&place, &k.from).await?
+        } else {
+            Vec::new()
+        };
+        if let Some(parent) = to.parent() {
+            place
+                .make_folder(&parent)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        place.rename(&from, &to).await.map_err(|e| e.to_string())?;
+        let (old_stem, new_stem) = (k.from.trim_end_matches(".md"), k.to.trim_end_matches(".md"));
+        for v in versions {
+            let Some(stamp) = v
+                .path
+                .strip_prefix(&format!(".versions/{old_stem}."))
+                .map(str::to_string)
+            else {
+                continue;
+            };
+            let moved = Rel::parse(&format!(".versions/{new_stem}.{stamp}"))?;
+            if let Some(parent) = moved.parent() {
+                place
+                    .make_folder(&parent)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            place
+                .rename(&Rel::parse(&v.path)?, &moved)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        let e = place.info(&to).await.map_err(|e| e.to_string())?;
+        Ok(KnownFile {
+            path: k.to.clone(),
             size: e.size.unwrap_or(0),
             modified: e.modified.unwrap_or(0),
         })
@@ -2269,6 +2353,8 @@ impl Broker {
             .route("/v1/knowledge/scan", post(knowledge_scan))
             .route("/v1/knowledge/read", post(knowledge_read))
             .route("/v1/knowledge/write", post(knowledge_write))
+            .route("/v1/knowledge/versions", post(knowledge_versions))
+            .route("/v1/knowledge/move", post(knowledge_move))
             .route(
                 "/v1/files/add",
                 post(file_add).layer(DefaultBodyLimit::max(FILE_BYTES + 1)),
@@ -2413,6 +2499,66 @@ async fn knowledge_write(
     Json(k): Json<KnowledgeWrite>,
 ) -> Json<Result<KnownFile, String>> {
     Json(b.knowledge_write(&k).await)
+}
+
+async fn knowledge_versions(
+    State(b): Shared,
+    Json(k): Json<KnowledgeVersions>,
+) -> Json<Result<Vec<KnownFile>, String>> {
+    Json(b.knowledge_versions(&k).await)
+}
+
+async fn knowledge_move(
+    State(b): Shared,
+    Json(k): Json<KnowledgeMove>,
+) -> Json<Result<KnownFile, String>> {
+    Json(b.knowledge_move(&k).await)
+}
+
+/// The earlier copies of the Markdown file `path` in `place`, newest
+/// first, as `knowledge_write` keeps them: `.versions/<stem>.<time>.md`,
+/// the time `YYYY-mm-dd-HHMMSS`.
+async fn versions_of(place: &agent_fs::Local, path: &str) -> Result<Vec<KnownFile>, String> {
+    use agent_fs::{Backend, Error, Rel};
+    let Some(stem) = path.strip_suffix(".md") else {
+        return Ok(Vec::new());
+    };
+    let (folder, name) = match stem.rsplit_once('/') {
+        Some((f, n)) => (format!(".versions/{f}"), n),
+        None => (".versions".to_string(), stem),
+    };
+    let entries = match place.list(&Rel::parse(&folder)?, KNOWLEDGE_FILES).await {
+        Ok((entries, _)) => entries,
+        Err(Error::NotFound(_)) => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let prefix = format!("{name}.");
+    let mut out: Vec<KnownFile> = entries
+        .into_iter()
+        .filter(|e| {
+            e.path
+                .name()
+                .and_then(|n| n.strip_prefix(&prefix))
+                .and_then(|rest| rest.strip_suffix(".md"))
+                .is_some_and(is_stamp)
+        })
+        .map(|e| KnownFile {
+            path: e.path.to_string(),
+            size: e.size.unwrap_or(0),
+            modified: e.modified.unwrap_or(0),
+        })
+        .collect();
+    out.sort_by(|a, b| b.path.cmp(&a.path));
+    Ok(out)
+}
+
+/// A version's time as `knowledge_write` writes it: `2026-11-17-213005`.
+fn is_stamp(s: &str) -> bool {
+    s.len() == 17
+        && s.chars().enumerate().all(|(i, c)| match i {
+            4 | 7 | 10 => c == '-',
+            _ => c.is_ascii_digit(),
+        })
 }
 
 async fn file_add(
