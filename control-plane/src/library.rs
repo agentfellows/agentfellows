@@ -11,6 +11,12 @@
 //!   `knowledge_save`: an agent searches, reads, lists and adds to the
 //!   project's files: its own folder and the folders shared with it
 //!   (`knowledge`, `files`, RFC 0023).
+//! - `core_notes_set` and `project_notes_set`: an agent changes its own
+//!   core notes, or proposes a change to the project's notes (RFC 0034).
+//!
+//! A library tool may wait for a person, as a connector's action does
+//! (RFC 0034): `project_notes_set` always, `core_notes_set` when the run
+//! read outside content. Approved, it is carried out by [`carry_out`].
 
 use deadpool_postgres::Pool;
 use serde::Deserialize;
@@ -83,11 +89,29 @@ pub fn all() -> Vec<LibraryTool> {
             description: "Replaces your core notes, the short block given to every run of yours: \
                       the preferences of the people you work for, your current focus, what \
                       every run must know. Write the whole block, at most 2,000 characters; \
-                      what you leave out is gone. Not from a run that read outside content.",
+                      what you leave out is gone. From a run that read outside content, or when \
+                      the people you work for asked to see changes first, it waits for a person.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "text": { "type": "string", "maxLength": 2000, "description": "The whole of your core notes." },
+                    "why": { "type": "string", "maxLength": 500, "description": "What changed, for a person who may be asked to approve it." },
+                },
+                "required": ["text"],
+                "additionalProperties": false,
+            }),
+        },
+        LibraryTool {
+            name: "project_notes_set",
+            description: "Proposes a change to the project's notes, the block every agent of the \
+                      project is given about the people you work for. Write the whole block, at \
+                      most 2,000 characters. It waits for a person, who sees what it replaces, \
+                      and is changed only if they approve it.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "text": { "type": "string", "maxLength": 2000, "description": "The whole of the project's notes, as they should be." },
+                    "why": { "type": "string", "maxLength": 500, "description": "What you learned that the notes should say, for the person deciding." },
                 },
                 "required": ["text"],
                 "additionalProperties": false,
@@ -171,6 +195,19 @@ pub fn all() -> Vec<LibraryTool> {
     ]
 }
 
+/// Whether the server's tool `name` always waits for a person: a change
+/// every agent of the project would be given.
+pub fn always_waits(name: &str) -> bool {
+    name == "project_notes_set"
+}
+
+/// Whether the server's tool `name` waits for a person when the run read
+/// outside content, instead of being refused: a change given to every
+/// later run of the agent (RFC 0034).
+pub fn waits_when_tainted(name: &str) -> bool {
+    name == "core_notes_set"
+}
+
 /// The server's tool called `name`, if it has one.
 pub fn find(name: &str) -> Option<LibraryTool> {
     all().into_iter().find(|t| t.name == name)
@@ -222,6 +259,9 @@ pub async fn call(
         "memory_recall" => memory::recall(pool, run, arguments).await,
         "memory_forget" => memory::forget(pool, run, arguments).await,
         "core_notes_set" => crate::core_notes::set_by_run(pool, run, arguments).await,
+        "project_notes_set" => Ok(Err(
+            "project_notes_set only proposes: it waits for a person's approval".into(),
+        )),
         "knowledge_search" => knowledge::search(pool, broker, run, arguments).await,
         "knowledge_read" => knowledge::read(pool, broker, run, arguments).await,
         "knowledge_list" => knowledge::list(pool, broker, run, arguments).await,
@@ -233,5 +273,63 @@ pub async fn call(
             "{other} is not one of the server's own tools; a library tool must be one of: {}",
             all().iter().map(|t| t.name).collect::<Vec<_>>().join(", ")
         ))),
+    }
+}
+
+#[derive(Deserialize)]
+struct Notes {
+    text: String,
+}
+
+/// Carries out an approved proposal of one of the server's tools: the
+/// change is the agent's, made because a person approved it (RFC 0034).
+/// Answers what was replaced, so the proposal keeps it. A tool that is not
+/// done on approval is the proposal's failure.
+pub async fn carry_out(
+    pool: &Pool,
+    project_id: &str,
+    p: &crate::proposals::Proposal,
+) -> Result<Result<Value, String>, Error> {
+    let notes: Notes = match serde_json::from_value(p.arguments.clone()) {
+        Ok(n) => n,
+        Err(e) => return Ok(Err(format!("{}'s arguments: {e}", p.tool))),
+    };
+    let Some(agent_id) = p.agent_id.clone() else {
+        return Ok(Err(format!("{} was proposed by no agent", p.tool)));
+    };
+    let agent = Actor {
+        kind: "agent".into(),
+        id: agent_id.clone(),
+    };
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    let done = match p.tool.as_str() {
+        "core_notes_set" => {
+            let before = crate::core_notes::of(&*tx, project_id, &agent_id).await?;
+            crate::core_notes::set(&tx, &agent, project_id, &agent_id, &notes.text)
+                .await
+                .map(|after| (before.text, after.text))
+        }
+        "project_notes_set" => {
+            let before = crate::core_notes::project(&*tx, project_id).await?;
+            crate::core_notes::set_project(&tx, &agent, project_id, &notes.text)
+                .await
+                .map(|after| (before.text, after.text))
+        }
+        other => {
+            return Ok(Err(format!(
+                "{other} is a library tool, which is not done on approval"
+            )));
+        }
+    };
+    match done {
+        Ok((before, after)) => {
+            tx.commit().await?;
+            Ok(Ok(
+                json!({ "before": before, "chars": after.chars().count() }),
+            ))
+        }
+        Err(Error::Invalid(why)) => Ok(Err(why)),
+        Err(e) => Err(e),
     }
 }
