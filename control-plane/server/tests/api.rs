@@ -13417,7 +13417,6 @@ async fn a_private_run_and_memory_off_keep_nothing() {
     );
     assert_eq!(put(settings("on")).await.unwrap().status(), StatusCode::OK);
     let episodes = |q: &'static str| {
-        let get = get.clone();
         let path = format!("/v1/agents/{ben}/memory?kind=episode&q={q}");
         async move { get(path).await["records"].as_array().unwrap().len() }
     };
