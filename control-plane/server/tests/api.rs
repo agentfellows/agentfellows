@@ -13922,3 +13922,131 @@ async fn memory_is_taken_out_and_brought_in() {
     .await;
     assert_eq!(notes["text"], "Short answers.");
 }
+
+/// RFC 0034 step 5: a room quiet after new messages gets a short account
+/// written by its lead into the project's files, once; new messages ask
+/// for another.
+#[tokio::test]
+async fn a_quiet_room_is_summed_up_in_the_files() {
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let folder = st.socket.parent().unwrap().join("user/Files");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let project = http()
+        .get(format!("{addr}/v1/project"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pool = pool(&st.url).unwrap();
+    {
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        runtime::mcp::add_program(
+            &tx,
+            &Actor::owner(),
+            &project,
+            "kb",
+            "Files",
+            "documents",
+            &runtime::mcp::Program {
+                command: vec!["fella-fs".into()],
+                env: Vec::new(),
+                read: Vec::new(),
+                change: vec![folder.to_string_lossy().into()],
+                network: false,
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    http()
+        .put(format!("{addr}/v1/knowledge"))
+        .bearer_auth(&session)
+        .json(&json!({ "place": "kb" }))
+        .send()
+        .await
+        .unwrap();
+    let ben = agent_on(addr, key, &fake, 5.0).await;
+    let room: Value = http()
+        .post(format!("{addr}/v1/rooms"))
+        .bearer_auth(&session)
+        .json(&json!({ "title": "Launch / week 1", "agents": [ben], "lead": ben }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = room["id"].as_str().unwrap().to_string();
+    http()
+        .post(format!("{addr}/v1/rooms/{id}/posts"))
+        .bearer_auth(&session)
+        .json(&json!({ "text": "We ship on Friday." }))
+        .send()
+        .await
+        .unwrap();
+    let store = agent_post::store::Store::open(&agent_post::store::in_schema(&st.url))
+        .await
+        .unwrap();
+    let broker = runtime::broker::Client::new(&st.socket).unwrap();
+    let now = chrono::Duration::zero();
+    // Ben answers the room first; then it is quiet.
+    let label = format!("room:{id}");
+    for _ in 0..200 {
+        let runs: Value = http()
+            .get(format!("{addr}/v1/runs?label={label}"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if runs["runs"]
+            .as_array()
+            .is_some_and(|r| r.iter().any(|r| r["status"] == "ended"))
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let (asked, failed) = runtime::rooms::summarise_quiet(&store, &pool, &broker, now)
+        .await
+        .unwrap();
+    assert_eq!((asked, failed.len()), (1, 0), "{failed:?}");
+    let summaries: Value = http()
+        .get(format!("{addr}/v1/runs?label=room-summary:{id}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let run = summaries["runs"][0]["id"].as_str().unwrap().to_string();
+    let ended = wait_run(addr, key, &run, |r| r["status"] == "ended").await;
+    assert_eq!(ended["agent_id"], ben.as_str(), "its lead writes it");
+    let asked_for = fake.prompt(ended["session_id"].as_str().unwrap());
+    assert!(
+        asked_for.contains("Rosa: We ship on Friday."),
+        "{asked_for}"
+    );
+    // The next look writes it, and asks for nothing new.
+    let (asked, _) = runtime::rooms::summarise_quiet(&store, &pool, &broker, now)
+        .await
+        .unwrap();
+    assert_eq!(asked, 0);
+    let written = std::fs::read_to_string(folder.join("Shared/Rooms/Launch - week 1.md")).unwrap();
+    assert!(written.contains("# Launch - week 1"), "{written}");
+}
