@@ -208,6 +208,12 @@ pub fn waits_when_tainted(name: &str) -> bool {
     name == "core_notes_set"
 }
 
+/// Whether the server's tool `name` changes notes a person may write with
+/// their session alone, so its proposals are decided with one.
+pub fn changes_notes(name: &str) -> bool {
+    always_waits(name) || waits_when_tainted(name)
+}
+
 /// The server's tool called `name`, if it has one.
 pub fn find(name: &str) -> Option<LibraryTool> {
     all().into_iter().find(|t| t.name == name)

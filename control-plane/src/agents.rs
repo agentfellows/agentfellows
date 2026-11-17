@@ -736,12 +736,17 @@ pub async fn tools<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Tool
 
 /// How the proposals of the project's tool `name` are decided, read in
 /// `c`'s transaction with the row locked against a change until it ends.
-/// A tool since removed from the catalog decides with a passkey.
+/// A tool since removed from the catalog decides with a passkey. A change
+/// to notes (RFC 0034) decides with a person's session: that session may
+/// write the same notes itself, so a passkey would guard nothing more.
 pub async fn decide_with<C: GenericClient>(
     c: &C,
     project_id: &str,
     name: &str,
 ) -> Result<DecideWith, Error> {
+    if crate::library::changes_notes(name) {
+        return Ok(DecideWith::Session);
+    }
     let row = c
         .query_opt(
             "SELECT decide_with FROM agent_runtime.tools

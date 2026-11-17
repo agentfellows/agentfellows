@@ -12915,7 +12915,9 @@ async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
         "Rosa likes short answers."
     );
 
-    // Approved, each is made as Ben's, keeping what it replaced.
+    // Approved, each is made as Ben's, keeping what it replaced: a key
+    // never decides, Rosa's session may, as it may write the notes itself.
+    let session = sign_in(&addr, &rosa, &mut device).await;
     for (proposal, before) in [
         (about["proposal_id"].as_str().unwrap(), ""),
         (
@@ -12923,11 +12925,18 @@ async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
             "Rosa likes short answers.",
         ),
     ] {
-        let approve = passkey_decision(&addr, &key, proposal, &rosa, "approve", &mut device).await;
-        let decided: Value = http()
-            .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+        let by_key = http()
+            .post(format!("{addr}/v1/proposals/{proposal}/decide"))
             .bearer_auth(&key)
-            .json(&approve)
+            .json(&json!({ "decision": "approve" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(by_key.status(), StatusCode::FORBIDDEN);
+        let decided: Value = http()
+            .post(format!("{addr}/v1/proposals/{proposal}/decide"))
+            .bearer_auth(&session)
+            .json(&json!({ "decision": "approve" }))
             .send()
             .await
             .unwrap()
