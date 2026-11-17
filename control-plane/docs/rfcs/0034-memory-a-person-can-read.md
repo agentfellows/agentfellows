@@ -25,7 +25,7 @@ A library tool is today either called or refused. It may now be proposed, as a c
 - `project_notes_set {text}` is a new library tool: a member proposes a change to the project's notes. It always waits (`needs_approval`), whatever the run read.
 - `note_save` (section 2) is proposed when the run is tainted.
 
-On approval, `proposals::carry_out` runs the library tool for the member, recorded as done by the member and approved by the person who decided. The proposal keeps the text before the change in its result, so a person reading it later sees what was replaced. A proposal for a profile or notes that changed since it was made is still carried out: the person approved the text they saw.
+On approval, `proposals::carry_out` runs the library tool for the member, recorded as done by the member and approved by the person who decided. The proposal keeps the text before the change in its result, so a person reading it later sees what was replaced. A proposal for a profile or notes that changed since it was made is still carried out: the person approved the text they saw. These proposals are decided with a person's session, never an API key: the same session may already write the notes itself, so a passkey would guard nothing more.
 
 ## 2. Notes as files
 
