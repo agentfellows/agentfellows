@@ -120,6 +120,21 @@ pub fn all() -> Vec<LibraryTool> {
             }),
         },
         LibraryTool {
+            name: "note_forget",
+            description: "Puts one of your notes aside when it is wrong or no longer useful: it \
+                      leaves your notes and is kept, never deleted, so a person can bring it \
+                      back. Say why. It waits for a person unless they let you go ahead.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "The note's file name, such as old-prices.md." },
+                    "why": { "type": "string", "maxLength": 500, "description": "Why it should go." },
+                },
+                "required": ["name", "why"],
+                "additionalProperties": false,
+            }),
+        },
+        LibraryTool {
             name: "project_notes_set",
             description: "Proposes a change to the project's notes, the block every agent of the \
                       project is given about the people you work for. Write the whole block, at \
@@ -223,7 +238,7 @@ pub fn always_waits(name: &str) -> bool {
 /// outside content, instead of being refused: a change given to every
 /// later run of the agent (RFC 0034).
 pub fn waits_when_tainted(name: &str) -> bool {
-    matches!(name, "core_notes_set" | "note_save")
+    matches!(name, "core_notes_set" | "note_save" | "note_forget")
 }
 
 /// Whether the server's tool `name` changes notes a person may write with
@@ -281,6 +296,9 @@ pub async fn call(
         }
         "memory_remember" => memory::remember(pool, broker, run, arguments).await,
         "note_save" => crate::notes::save(pool, broker, run, arguments).await,
+        "note_forget" => {
+            crate::notes::forget(pool, broker, &run.project_id, &run.agent_id, arguments).await
+        }
         "memory_recall" => memory::recall(pool, run, arguments).await,
         "memory_forget" => memory::forget(pool, run, arguments).await,
         "core_notes_set" => crate::core_notes::set_by_run(pool, run, arguments).await,
@@ -316,6 +334,12 @@ pub async fn carry_out(
     project_id: &str,
     p: &crate::proposals::Proposal,
 ) -> Result<Result<Value, String>, Error> {
+    if p.tool == "note_forget" {
+        let Some(agent) = &p.agent_id else {
+            return Ok(Err("note_forget was proposed by no agent".into()));
+        };
+        return crate::notes::forget(pool, broker, project_id, agent, &p.arguments).await;
+    }
     if p.tool == "note_save" {
         let (Some(agent), Some(run)) = (&p.agent_id, &p.run_id) else {
             return Ok(Err("note_save was proposed by no agent's run".into()));

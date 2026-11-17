@@ -1,6 +1,6 @@
 # RFC 0034: Memory a person can read
 
-**Status:** Proposed, 2026-11-17; steps 1 to 3 built. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
+**Status:** Proposed, 2026-11-17; steps 1 to 4 built. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
 
 ## Summary
 
@@ -51,7 +51,8 @@ A member's notes live in `Agents/<name>/Memory/` in the project's knowledge stor
 For each member with memory on and runs since its last pass, the worker asks once a day for a run labelled `memory-pass`, on the project's cheapest tier, counted in the member's budget, never while another of its runs is going.
 
 - **It is given** its profile, its index, the project's notes, and the episodes and conversation summaries since the last pass.
-- **Its only tools** propose: `note_save`, `core_notes_set`, `project_notes_set` and `note_forget {name, why}`, each always made a proposal in this run.
+- **Its only tools** are `knowledge_read` and four that propose: `note_save`, `core_notes_set`, `project_notes_set` and `note_forget {name, why}`, which puts a note aside in `Put aside` of the member's notes, never deleting it. Each waits for a person, decided with their session.
+- **It is looked for** every ten minutes; a pass is due when the member's last was over 24 hours ago, it has ended a run since that is not private, not a summary and not a pass, and none of its runs is going. The time is stored (`memory_passes`), and a pass refused, such as with the day's budget spent, waits for the next day. A pass writes no episode.
 - **Auto-accept.** A member's `memory_auto` setting, off by default, lets its pass's proposals be carried out at once when nothing in the pass came from outside content. A proposal from outside content always waits.
 - The time of the last pass is stored, so a restart does not run it twice.
 

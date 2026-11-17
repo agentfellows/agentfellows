@@ -127,6 +127,11 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
     };
     let settings: Settings =
         serde_json::from_value(row.get(0)).map_err(|e| Error::Invalid(e.to_string()))?;
+    // A daily pass reads its notes and proposes, whatever its own tools
+    // (RFC 0034 step 4).
+    if crate::memory_pass::is_pass(run) {
+        return Ok(crate::memory_pass::tools(settings.memory_auto));
+    }
     let given = settings.tools.unwrap_or_default();
     let mut tools: Vec<Tool> = crate::agents::tools(c, &run.project_id)
         .await?

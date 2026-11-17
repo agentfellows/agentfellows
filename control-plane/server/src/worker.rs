@@ -24,6 +24,9 @@ const ESCALATION_CYCLES: u64 = 30;
 /// How often agents' memory is tidied.
 const TIDY_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How often agents due a daily pass over their memory are looked for.
+const PASSES_EVERY: Duration = Duration::from_secs(10 * 60);
+
 /// How often agents' notes waiting to become files are looked for.
 const MOVE_NOTES_EVERY: Duration = Duration::from_secs(5);
 
@@ -56,6 +59,7 @@ pub async fn run_worker(api: Api, every: Duration) {
     let mut cycle: u64 = 0;
     let mut tidied: Option<Instant> = None;
     let mut moved: Option<Instant> = None;
+    let mut passed: Option<Instant> = None;
     loop {
         cycle += 1;
         // Memory at start, then daily.
@@ -77,6 +81,18 @@ pub async fn run_worker(api: Api, every: Duration) {
                     }
                 }
                 Err(e) => eprintln!("fella-server: worker: moving notes into files: {e}"),
+            }
+        }
+        // Each agent's daily pass over its memory (RFC 0034 step 4).
+        if passed.is_none_or(|t| t.elapsed() >= PASSES_EVERY) {
+            passed = Some(Instant::now());
+            match runtime::memory_pass::ask_all(&api.pool).await {
+                Ok((_, failed)) => {
+                    for why in failed {
+                        eprintln!("fella-server: worker: a daily memory pass: {why}");
+                    }
+                }
+                Err(e) => eprintln!("fella-server: worker: daily memory passes: {e}"),
             }
         }
         match sessions::claim(&api.pool, BATCH).await {

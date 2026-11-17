@@ -13506,3 +13506,231 @@ async fn a_private_run_and_memory_off_keep_nothing() {
     let said = mcp(&url, &token, &session, "tools/call", params).await.1["result"].clone();
     assert!(said.to_string().contains("switched off"), "{said}");
 }
+
+/// RFC 0034 step 4: once a day an agent that worked looks back over it
+/// and proposes changes to its notes; a person decides them, unless the
+/// agent may go ahead with what came from nothing outside. A pass leaves
+/// no episode and is not itself work that asks for another.
+#[tokio::test]
+async fn a_daily_pass_proposes_changes_to_memory() {
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    let folder = st.socket.parent().unwrap().join("user/Files");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let (_, me) = send(Method::GET, "/v1/project", key, None).await;
+    let project = me["id"].as_str().unwrap().to_string();
+    let pool = pool(&st.url).unwrap();
+    {
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        runtime::mcp::add_program(
+            &tx,
+            &Actor::owner(),
+            &project,
+            "kb",
+            "Files",
+            "documents",
+            &runtime::mcp::Program {
+                command: vec!["fella-fs".into()],
+                env: Vec::new(),
+                read: Vec::new(),
+                change: vec![folder.to_string_lossy().into()],
+                network: false,
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    send(
+        Method::PUT,
+        "/v1/knowledge",
+        &session,
+        Some(json!({ "place": "kb" })),
+    )
+    .await;
+
+    let ben = agent_on(addr, key, &fake, 5.0).await;
+    let profile = send(Method::GET, &format!("/v1/agents/{ben}"), key, None)
+        .await
+        .1["settings"]["profile_id"]
+        .clone();
+    let settings = |instructions: &str, auto: bool| {
+        json!({ "instructions": instructions, "profile_id": profile, "model": "qwen2.5:7b",
+                "daily_budget_usd": 5.0, "memory_auto": auto })
+    };
+    let set = |body: Value| {
+        send(
+            Method::PUT,
+            &format!("/v1/agents/{ben}/settings"),
+            key,
+            Some(body),
+        )
+    };
+
+    // Nothing done yet: no pass.
+    assert_eq!(runtime::memory_pass::ask_all(&pool).await.unwrap().0, 0);
+    let work = ask_run(addr, key, &ben, "Draft the launch post for Acme.").await;
+    wait_run(addr, key, &work, |r| r["status"] == "ended").await;
+
+    // His passes hang, so the test calls their tools.
+    set(settings("Help; hang on in each run.", false)).await;
+    assert_eq!(runtime::memory_pass::ask_all(&pool).await.unwrap().0, 1);
+    let pass_run = |n: usize| {
+        let get = send(Method::GET, "/v1/runs?label=memory-pass", key, None);
+        async move { get.await.1["runs"][n]["id"].as_str().unwrap().to_string() }
+    };
+    let first = pass_run(0).await;
+    let run = wait_run(addr, key, &first, |r| r["session_id"].is_string()).await;
+    let sid = run["session_id"].as_str().unwrap().to_string();
+    let prompt = fake.prompt(&sid);
+    assert!(prompt.contains("Once a day you look back"), "{prompt}");
+    assert!(
+        prompt.contains("Draft the launch post for Acme."),
+        "{prompt}"
+    );
+    let service = fake.manifest(&sid)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let (_, listed) = mcp(&url, &token, &sid, "tools/list", json!({})).await;
+    let mut names: Vec<String> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "core_notes_set",
+            "knowledge_read",
+            "note_forget",
+            "note_save",
+            "project_notes_set"
+        ],
+        "{listed}"
+    );
+    let call = |url: String, token: String, sid: String, name: &'static str, args: Value| async move {
+        mcp(
+            &url,
+            &token,
+            &sid,
+            "tools/call",
+            json!({ "name": name, "arguments": args }),
+        )
+        .await
+        .1["result"]["structuredContent"]
+            .clone()
+    };
+    let note = json!({ "name": "customers", "text": "# Customers\n- Acme wants drafts by Friday\n", "why": "Said twice." });
+    let waiting = call(url.clone(), token.clone(), sid.clone(), "note_save", note).await;
+    assert_eq!(waiting["status"], "pending", "{waiting}");
+    let proposal = waiting["proposal_id"].as_str().unwrap();
+    let (status, decided) = send(
+        Method::POST,
+        &format!("/v1/proposals/{proposal}/decide"),
+        &session,
+        Some(json!({ "decision": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    let memory = folder.join("Agents/Ben/Memory");
+    assert!(
+        std::fs::read_to_string(memory.join("customers.md"))
+            .unwrap()
+            .contains("Acme wants drafts by Friday (")
+    );
+    send(Method::POST, &format!("/v1/runs/{first}/stop"), key, None).await;
+    wait_run(addr, key, &first, |r| r["status"] == "ended").await;
+    let (_, episodes) = send(
+        Method::GET,
+        &format!("/v1/agents/{ben}/memory?kind=episode"),
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(
+        episodes["records"].as_array().unwrap().len(),
+        1,
+        "the pass writes none: {episodes}"
+    );
+    assert_eq!(
+        runtime::memory_pass::ask_all(&pool).await.unwrap().0,
+        0,
+        "once a day, and a pass is no work"
+    );
+
+    // A day later, after more work, with leave to go ahead: done at once.
+    set(settings("Help.", true)).await;
+    let work = ask_run(addr, key, &ben, "Answer Acme's question about prices.").await;
+    wait_run(addr, key, &work, |r| r["status"] == "ended").await;
+    pool.get()
+        .await
+        .unwrap()
+        .execute(
+            "UPDATE agent_runtime.memory_passes SET last_at = now() - interval '25 hours'",
+            &[],
+        )
+        .await
+        .unwrap();
+    set(settings("Help; hang on in each run.", true)).await;
+    assert_eq!(runtime::memory_pass::ask_all(&pool).await.unwrap().0, 1);
+    let second = pass_run(0).await;
+    assert_ne!(second, first);
+    let run = wait_run(addr, key, &second, |r| r["session_id"].is_string()).await;
+    let sid = run["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&sid)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let note = json!({ "name": "prices", "text": "# Prices\n- Acme pays per seat\n" });
+    let done = call(url.clone(), token.clone(), sid.clone(), "note_save", note).await;
+    assert_eq!(done["path"], "Agents/Ben/Memory/prices.md", "{done}");
+    let gone = call(
+        url.clone(),
+        token.clone(),
+        sid.clone(),
+        "note_forget",
+        json!({ "name": "customers", "why": "Acme left." }),
+    )
+    .await;
+    assert_eq!(
+        gone["path"], "Agents/Ben/Memory/Put aside/customers.md",
+        "{gone}"
+    );
+    assert!(memory.join("Put aside/customers.md").exists());
+    let about = call(
+        url,
+        token,
+        sid,
+        "project_notes_set",
+        json!({ "text": "Rosa sells prints." }),
+    )
+    .await;
+    assert_eq!(
+        about["status"], "pending",
+        "About you always waits: {about}"
+    );
+}
