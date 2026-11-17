@@ -13158,3 +13158,220 @@ async fn an_agents_notes_are_files_it_keeps_and_is_shown() {
         "{decided}"
     );
 }
+
+/// RFC 0034 step 2's second half: a note keeps its earlier copies, read
+/// and put back; it is put aside by moving it, its history and shares
+/// going with it; and one note shared with an agent is listed in its
+/// prompt and read, while the notes beside it stay closed to it.
+#[tokio::test]
+async fn a_note_keeps_its_history_is_put_aside_and_is_shared_alone() {
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    let folder = st.socket.parent().unwrap().join("user/Files");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let (_, me) = send(Method::GET, "/v1/project", key, None).await;
+    let project = me["id"].as_str().unwrap().to_string();
+    {
+        let pool = pool(&st.url).unwrap();
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        runtime::mcp::add_program(
+            &tx,
+            &Actor::owner(),
+            &project,
+            "kb",
+            "Files",
+            "documents",
+            &runtime::mcp::Program {
+                command: vec!["fella-fs".into()],
+                env: Vec::new(),
+                read: Vec::new(),
+                change: vec![folder.to_string_lossy().into()],
+                network: false,
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/knowledge",
+        &session,
+        Some(json!({ "place": "kb" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Three saves of a plan, two of them in the same second: none lost.
+    for text in ["# Plan\nOne.\n", "# Plan\nTwo.\n", "# Plan\nThree.\n"] {
+        let (status, saved) = send(
+            Method::PUT,
+            "/v1/files/text",
+            key,
+            Some(json!({ "path": "Notes/plan.md", "text": text })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+    }
+    send(
+        Method::PUT,
+        "/v1/files/text",
+        key,
+        Some(json!({ "path": "Notes/diary.md", "text": "# Diary\nPrivate.\n" })),
+    )
+    .await;
+    let (status, listed) = send(
+        Method::GET,
+        "/v1/files/versions?path=Notes/plan.md",
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let versions = listed["versions"].as_array().unwrap().clone();
+    assert_eq!(versions.len(), 2, "{listed}");
+    let oldest = versions[1]["version"].as_str().unwrap().to_string();
+    let (_, old) = send(
+        Method::GET,
+        &format!("/v1/files/text?path=Notes/plan.md&version={oldest}"),
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(old["text"], "# Plan\nOne.\n");
+
+    // Put back: what was there is kept as a version too.
+    let (status, _) = send(
+        Method::POST,
+        "/v1/files/restore",
+        key,
+        Some(json!({ "path": "Notes/plan.md", "version": oldest })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, now) = send(Method::GET, "/v1/files/text?path=Notes/plan.md", key, None).await;
+    assert_eq!(now["text"], "# Plan\nOne.\n");
+    let (_, listed) = send(
+        Method::GET,
+        "/v1/files/versions?path=Notes/plan.md",
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(listed["versions"].as_array().unwrap().len(), 3);
+
+    // Shared alone with Ben, who is told of it and reads it, not its
+    // neighbour.
+    let (status, _) = send(
+        Method::POST,
+        "/v1/tools",
+        key,
+        Some(json!({ "name": "knowledge_read", "kind": "library" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let profile = send(Method::GET, &format!("/v1/agents/{agent}"), key, None)
+        .await
+        .1["settings"]["profile_id"]
+        .clone();
+    send(
+        Method::PUT,
+        &format!("/v1/agents/{agent}/settings"),
+        key,
+        Some(
+            json!({ "instructions": "Plan.", "profile_id": profile, "model": "qwen2.5:7b",
+                     "daily_budget_usd": 5.0, "tools": ["knowledge_read"] }),
+        ),
+    )
+    .await;
+    let (status, shared) = send(
+        Method::PUT,
+        "/v1/files/shares",
+        &session,
+        Some(json!({ "folder": "Notes/plan.md", "member": { "kind": "agent", "id": agent }, "role": "read" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    let run = ask_run(addr, key, &agent, "Read the plan; hang on.").await;
+    let run = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = run["session_id"].as_str().unwrap().to_string();
+    let prompt = fake.prompt(&session_id);
+    assert!(
+        prompt.contains("## Notes shared with you") && prompt.contains("- Notes/plan.md: Plan ("),
+        "{prompt}"
+    );
+    let service = fake.manifest(&session_id)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let read = |path: &'static str| {
+        let (url, token, session_id) = (url.clone(), token.clone(), session_id.clone());
+        async move {
+            let params = json!({ "name": "knowledge_read", "arguments": { "path": path } });
+            mcp(&url, &token, &session_id, "tools/call", params).await.1["result"].clone()
+        }
+    };
+    let plan = read("Notes/plan.md").await;
+    assert_eq!(
+        plan["structuredContent"]["text"], "# Plan\nOne.\n",
+        "{plan}"
+    );
+    let diary = read("Notes/diary.md").await;
+    assert_eq!(diary["isError"], true, "{diary}");
+
+    // Put aside: moved with its history and its share; nothing removed.
+    let aside = json!({ "from": "Notes/plan.md", "to": "Notes/Put aside/plan.md" });
+    let (status, moved) = send(Method::POST, "/v1/files/move", key, Some(aside.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert!(!folder.join("Notes/plan.md").exists());
+    assert!(folder.join("Notes/Put aside/plan.md").exists());
+    let (_, listed) = send(
+        Method::GET,
+        "/v1/files/versions?path=Notes/Put%20aside/plan.md",
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(listed["versions"].as_array().unwrap().len(), 3, "{listed}");
+    let (status, _) = send(
+        Method::POST,
+        "/v1/files/move",
+        key,
+        Some(json!({ "from": "Notes/diary.md", "to": "Notes/Put aside/plan.md" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "never over a file");
+    let (_, sharing) = send(
+        Method::GET,
+        "/v1/files/sharing?folder=Notes/Put%20aside/plan.md",
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(
+        sharing["shares"][0]["member"]["id"],
+        agent.as_str(),
+        "{sharing}"
+    );
+}

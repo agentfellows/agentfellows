@@ -273,6 +273,9 @@ pub fn router(api: Api) -> Router {
             )),
         )
         .route("/v1/files/text", get(file_text).put(save_file_text))
+        .route("/v1/files/versions", get(file_versions))
+        .route("/v1/files/restore", post(restore_file))
+        .route("/v1/files/move", post(move_file))
         .route("/v1/files/sharing", get(file_sharing))
         .route("/v1/files/shares", put(share_files))
         .route("/v1/files/restricted", put(restrict_files))
@@ -2060,6 +2063,9 @@ async fn upload_to_folder(
 #[derive(Deserialize)]
 struct FileTextQuery {
     path: String,
+    /// One of its earlier copies, by the time it was kept (RFC 0034).
+    #[serde(default)]
+    version: Option<String>,
 }
 
 /// A text file's words (RFC 0029). A person's, or a key's with
@@ -2070,9 +2076,91 @@ async fn file_text(
     Query(q): Query<FileTextQuery>,
 ) -> Answer {
     caller.needs("files:write")?;
-    let file =
-        runtime::uploads::read_text(&api.pool, &api.broker, caller.project_id(), &q.path).await?;
+    let file = match &q.version {
+        Some(v) => {
+            runtime::uploads::read_version(&api.pool, &api.broker, caller.project_id(), &q.path, v)
+                .await?
+        }
+        None => {
+            runtime::uploads::read_text(&api.pool, &api.broker, caller.project_id(), &q.path)
+                .await?
+        }
+    };
     Ok(Json(file).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileVersionsQuery {
+    path: String,
+}
+
+/// A text file's earlier copies, newest first (RFC 0034).
+async fn file_versions(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<FileVersionsQuery>,
+) -> Answer {
+    caller.needs("files:write")?;
+    let versions =
+        runtime::uploads::versions(&api.pool, &api.broker, caller.project_id(), &q.path).await?;
+    Ok(Json(json!({ "path": q.path, "versions": versions })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RestoreFile {
+    path: String,
+    version: String,
+}
+
+/// Puts an earlier copy of a text file back, keeping what is there now as
+/// a version (RFC 0034).
+async fn restore_file(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<RestoreFile>,
+) -> Answer {
+    caller.needs("files:write")?;
+    let file = runtime::uploads::restore(
+        &api.pool,
+        &api.broker,
+        &caller.actor(),
+        caller.project_id(),
+        &req.path,
+        &req.version,
+    )
+    .await?;
+    Ok(
+        Json(json!({ "path": file.path, "bytes": file.size, "modified": file.modified }))
+            .into_response(),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MoveFile {
+    from: String,
+    to: String,
+}
+
+/// Moves a file with its earlier copies, as putting a note aside does
+/// (RFC 0034); nothing is removed.
+async fn move_file(State(api): State<Api>, caller: Caller, Json(req): Json<MoveFile>) -> Answer {
+    caller.needs("files:write")?;
+    let file = runtime::uploads::move_file(
+        &api.pool,
+        &api.broker,
+        &caller.actor(),
+        caller.project_id(),
+        &req.from,
+        &req.to,
+    )
+    .await?;
+    Ok(
+        Json(json!({ "path": file.path, "bytes": file.size, "modified": file.modified }))
+            .into_response(),
+    )
 }
 
 #[derive(Deserialize)]

@@ -1,6 +1,6 @@
 # RFC 0034: Memory a person can read
 
-**Status:** Proposed, 2026-11-17; steps 1 and 2 built, except step 2's history, move and file share, which follow. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
+**Status:** Proposed, 2026-11-17; steps 1 and 2 built. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
 
 ## Summary
 
@@ -36,7 +36,7 @@ A member's notes live in `Agents/<name>/Memory/` in the project's knowledge stor
 - **`memory_remember`** stays for members whose prompts name it: a fact, a lesson or a preference becomes a dated line added to `facts.md`, `lessons.md` or `preferences.md`.
 - **History.** Every save keeps the earlier file under `.versions/`, as RFC 0029 does. Two new calls read it: `GET /v1/files/versions?path=` lists a file's earlier copies with their times, and `GET /v1/files/text?path=&version=` reads one. `POST /v1/files/restore {path, version}` puts an earlier copy back as a new save, so an undo is itself undone.
 - **Putting aside.** `POST /v1/files/move {from, to}`, person only, moves a file within the store; the earlier copies move with it. Nothing is deleted. An application puts a note aside by moving it to a folder of its choosing.
-- **A file shared with a member.** A share may name a file, not only a folder, so a person lets a member read one note.
+- **A file shared with a member.** A share may name a file, not only a folder, so a person lets a member read one note. The member's prompt lists the notes shared with it this way, under `## Notes shared with you`.
 - **Where the records go.** On the first start after this step, each member's trusted facts, lessons and preferences are written once into those three files, dated by when each was written; the records stay in the memory library, marked as moved. Episodes stay records: they are the member's log of past runs, recalled with `memory_recall`, not notes.
 - **The pack** no longer holds records picked by matching words. A run with no conversation is still given its thread's newest episodes, as now.
 - **No store.** A project without a knowledge store keeps today's pack, and `note_save` answers that there is no store yet.

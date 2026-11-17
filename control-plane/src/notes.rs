@@ -88,7 +88,53 @@ pub async fn index<C: GenericClient>(
         .map(|r| (r.get(0), r.get(1), r.get(2)))
         .filter(|(path, _, _): &(String, i64, Option<String>)| is_note(path))
         .collect();
-    Ok(index_text(&folder, &notes))
+    // Notes a person shared with this agent one by one (RFC 0034): it reads
+    // them as part of its work.
+    let shared = c
+        .query(
+            "SELECT s.folder, f.modified,
+                    (SELECT p.heading FROM agent_runtime.knowledge_passages p
+                     WHERE p.project_id = f.project_id AND p.path = f.path AND p.heading <> ''
+                     ORDER BY p.id LIMIT 1)
+             FROM agent_runtime.file_shares s
+             JOIN agent_runtime.knowledge_files f
+               ON f.project_id = s.project_id AND f.path = s.folder
+             WHERE s.project_id::text = $1 AND s.member_kind = 'agent' AND s.member_id = $2
+             ORDER BY f.modified DESC, s.folder
+             LIMIT 20",
+            &[&project_id, &agent_id],
+        )
+        .await?;
+    let shared: Vec<(String, i64, Option<String>)> = shared
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .filter(|(path, _, _): &(String, i64, Option<String>)| is_note(path))
+        .collect();
+    Ok([index_text(&folder, &notes), shared_text(&shared)]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// The notes shared with the agent, as the prompt lists them.
+pub fn shared_text(notes: &[(String, i64, Option<String>)]) -> String {
+    if notes.is_empty() {
+        return String::new();
+    }
+    let mut out =
+        "## Notes shared with you\n\nThe people you work for shared these for your work. \
+                   Open one with knowledge_read when it bears on your task.\n"
+            .to_string();
+    for (path, modified, heading) in notes {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let title = heading
+            .as_deref()
+            .filter(|h| !h.trim().is_empty())
+            .unwrap_or_else(|| name.trim_end_matches(".md"));
+        out.push_str(&format!("- {path}: {title} ({})\n", day(*modified)));
+    }
+    out
 }
 
 /// The index as the prompt shows it, from each note's path, the time it

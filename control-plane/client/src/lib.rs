@@ -1833,6 +1833,47 @@ impl Client {
         .await
     }
 
+    /// A text file's earlier copies, newest first (RFC 0034).
+    pub async fn file_versions(&self, path: &str) -> Result<Vec<FileVersion>, Error> {
+        let answer: Value = self
+            .send(
+                self.request(Method::GET, "/v1/files/versions")
+                    .query(&[("path", path)]),
+            )
+            .await?;
+        field(answer, "versions")
+    }
+
+    /// The words of one earlier copy of a text file.
+    pub async fn file_version_text(&self, path: &str, version: &str) -> Result<String, Error> {
+        let answer: Value = self
+            .send(
+                self.request(Method::GET, "/v1/files/text")
+                    .query(&[("path", path), ("version", version)]),
+            )
+            .await?;
+        field(answer, "text")
+    }
+
+    /// Puts an earlier copy of a text file back; what is there now is kept
+    /// as a version.
+    pub async fn restore_file(&self, path: &str, version: &str) -> Result<SavedFile, Error> {
+        self.send(
+            self.request(Method::POST, "/v1/files/restore")
+                .json(&json!({ "path": path, "version": version })),
+        )
+        .await
+    }
+
+    /// Moves a file, with its earlier copies, to a path not taken.
+    pub async fn move_file(&self, from: &str, to: &str) -> Result<SavedFile, Error> {
+        self.send(
+            self.request(Method::POST, "/v1/files/move")
+                .json(&json!({ "from": from, "to": to })),
+        )
+        .await
+    }
+
     /// Records a folder, so it is listed and shared before it holds a file.
     pub async fn make_folder(&self, folder: &str) -> Result<String, Error> {
         field(

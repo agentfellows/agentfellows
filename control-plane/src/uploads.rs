@@ -18,7 +18,10 @@ use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
-use crate::broker::{self, FILE_BYTES, FileAdd, FileGet, KnowledgeWrite, KnownFile};
+use crate::broker::{
+    self, FILE_BYTES, FileAdd, FileGet, KnowledgeMove, KnowledgeRead, KnowledgeVersions,
+    KnowledgeWrite, KnownFile,
+};
 use crate::files;
 use crate::knowledge;
 
@@ -410,6 +413,209 @@ pub async fn save_text(
             target_kind: "file".into(),
             target_id: file.path.clone(),
             data: audit::data(&json!({ "bytes": file.size, "sha256": digest(text.as_bytes()) })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(file)
+}
+
+/// An earlier copy of a text file, kept when it was replaced (RFC 0034):
+/// named by when it was kept, `2026-11-17-213005`.
+#[derive(Clone, Debug, Serialize)]
+pub struct FileVersion {
+    pub version: String,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub kept_at: DateTime<Utc>,
+    pub bytes: u64,
+}
+
+/// A version's name as the time it was kept.
+fn kept_at(version: &str) -> Option<DateTime<Utc>> {
+    chrono::NaiveDateTime::parse_from_str(version, "%Y-%m-%d-%H%M%S")
+        .ok()
+        .map(|t| t.and_utc())
+}
+
+/// The earlier copies of the text file `path`, newest first (RFC 0034).
+/// Not recorded: reading changes nothing.
+pub async fn versions(
+    pool: &Pool,
+    broker: &broker::Client,
+    project_id: &str,
+    path: &str,
+) -> Result<Vec<FileVersion>, Error> {
+    let path = text_path(path)?;
+    let place = {
+        let conn = pool.get().await?;
+        place(&**conn, project_id).await?
+    };
+    let stem = path.trim_end_matches(".md");
+    let found = broker
+        .knowledge_versions(&KnowledgeVersions {
+            project_id: project_id.into(),
+            place,
+            path: path.clone(),
+        })
+        .await
+        .map_err(|why| Error::Invalid(format!("{path}'s versions: {why}")))?;
+    Ok(found
+        .into_iter()
+        .filter_map(|f| {
+            let version = f
+                .path
+                .strip_prefix(&format!(".versions/{stem}."))?
+                .strip_suffix(".md")?
+                .to_string();
+            Some(FileVersion {
+                kept_at: kept_at(&version)?,
+                version,
+                bytes: f.size,
+            })
+        })
+        .collect())
+}
+
+/// The words of one earlier copy of `path`.
+pub async fn read_version(
+    pool: &Pool,
+    broker: &broker::Client,
+    project_id: &str,
+    path: &str,
+    version: &str,
+) -> Result<FileText, Error> {
+    let path = text_path(path)?;
+    if kept_at(version).is_none() {
+        return Err(Error::Invalid(format!("{version} is not a version")));
+    }
+    let place = {
+        let conn = pool.get().await?;
+        place(&**conn, project_id).await?
+    };
+    let kept = format!(".versions/{}.{version}.md", path.trim_end_matches(".md"));
+    let got = broker
+        .knowledge_read(&KnowledgeRead {
+            project_id: project_id.into(),
+            place,
+            paths: vec![kept],
+        })
+        .await
+        .map_err(|why| Error::Invalid(format!("{path} cannot be read: {why}")))?;
+    match got.into_iter().next().and_then(|g| g.text) {
+        Some(text) => Ok(FileText { path, text }),
+        None => Err(Error::NotFound(format!("version {version} of {path}"))),
+    }
+}
+
+/// Puts an earlier copy of `path` back as a new save: what is there now is
+/// kept as a version, so a restore is undone the same way. Recorded as
+/// `files.file_saved` and `files.file_restored`.
+pub async fn restore(
+    pool: &Pool,
+    broker: &broker::Client,
+    actor: &Actor,
+    project_id: &str,
+    path: &str,
+    version: &str,
+) -> Result<KnownFile, Error> {
+    let old = read_version(pool, broker, project_id, path, version).await?;
+    let file = save_text(pool, broker, actor, project_id, &old.path, &old.text).await?;
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "files.file_restored".into(),
+            target_kind: "file".into(),
+            target_id: file.path.clone(),
+            data: audit::data(&json!({ "version": version })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(file)
+}
+
+/// Moves a file to `to`, a path not taken, with its earlier copies; who
+/// made it and the shares of it go with it (RFC 0034). Nothing is ever
+/// removed: putting a note aside is moving it. Recorded as
+/// `files.file_moved`.
+pub async fn move_file(
+    pool: &Pool,
+    broker: &broker::Client,
+    actor: &Actor,
+    project_id: &str,
+    from: &str,
+    to: &str,
+) -> Result<KnownFile, Error> {
+    let (from, to) = (text_path(from)?, text_path(to)?);
+    if from == to {
+        return Err(Error::Invalid(format!("{from} is there already")));
+    }
+    let (place, made_by) = {
+        let conn = pool.get().await?;
+        let made_by: Option<Option<String>> = conn
+            .query_opt(
+                "SELECT made_by FROM agent_runtime.knowledge_files
+                 WHERE project_id::text = $1 AND path = $2",
+                &[&project_id, &from],
+            )
+            .await?
+            .map(|r| r.get(0));
+        let Some(made_by) = made_by else {
+            return Err(Error::NotFound(format!("file {from}")));
+        };
+        (place(&**conn, project_id).await?, made_by)
+    };
+    let file = broker
+        .knowledge_move(&KnowledgeMove {
+            project_id: project_id.into(),
+            place: place.clone(),
+            from: from.clone(),
+            to: to.clone(),
+        })
+        .await
+        .map_err(|why| Error::Invalid(format!("{from} could not be moved: {why}")))?;
+    let text = if knowledge::is_text(&to) {
+        broker
+            .knowledge_read(&KnowledgeRead {
+                project_id: project_id.into(),
+                place,
+                paths: vec![to.clone()],
+            })
+            .await
+            .ok()
+            .and_then(|g| g.into_iter().next())
+            .and_then(|g| g.text)
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    tx.execute(
+        "DELETE FROM agent_runtime.knowledge_files WHERE project_id::text = $1 AND path = $2",
+        &[&project_id, &from],
+    )
+    .await?;
+    knowledge::index_file(&tx, project_id, &file, &text, made_by.as_deref()).await?;
+    tx.execute(
+        "UPDATE agent_runtime.file_shares SET folder = $3
+         WHERE project_id::text = $1 AND folder = $2",
+        &[&project_id, &from, &to],
+    )
+    .await?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "files.file_moved".into(),
+            target_kind: "file".into(),
+            target_id: to.clone(),
+            data: audit::data(&json!({ "from": from })),
         },
     )
     .await?;
