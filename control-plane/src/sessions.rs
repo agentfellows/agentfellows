@@ -440,7 +440,11 @@ pub async fn start_with(
             .await
             .map(|n| crate::core_notes::text(&n.text))
             .unwrap_or_default();
-        [project, own]
+        // The index of its notes (RFC 0034 step 2): never stops a run.
+        let index = crate::notes::index(&**conn, &run.project_id, &run.agent_id)
+            .await
+            .unwrap_or_default();
+        [project, own, index]
             .into_iter()
             .filter(|t| !t.is_empty())
             .collect::<Vec<_>>()

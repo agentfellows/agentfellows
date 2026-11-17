@@ -51,6 +51,7 @@ pub mod ledger;
 pub mod library;
 pub mod mcp;
 pub mod memory;
+pub mod notes;
 pub mod notices;
 pub mod org;
 pub mod people;
