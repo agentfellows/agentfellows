@@ -429,7 +429,7 @@ impl Starter {
             }
             // A room run's answer is said in the room, as the agent.
             if let Some(post) = &self.post
-                && let Err(e) = crate::rooms::answered(post, &run).await
+                && let Err(e) = crate::rooms::answered(post, &self.pool, &run).await
             {
                 eprintln!(
                     "fella-server: saying run {}'s answer in its room: {e}",

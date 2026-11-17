@@ -9105,6 +9105,14 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "lead": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid",
+                    "description": "One of agents, answering first (RFC 0032)."
                   }
                 }
               }
@@ -9165,6 +9173,190 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/rooms/{id}/lead": {
+      "put": {
+        "tags": [
+          "rooms"
+        ],
+        "operationId": "setRoomLead",
+        "summary": "Choose a room's lead, or none",
+        "description": "A person's session only. The lead is one of the room's agents; with none, every agent answers (RFC 0032). Recorded as room.lead_set.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "lead"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "lead": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The room.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/rooms/{id}/members": {
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "operationId": "addRoomAgent",
+        "summary": "Add an agent to a room",
+        "description": "A person's session only; at most 8 agents. The agent reads the room's whole history. Recorded as room.member_added.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "agent"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "agent": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The room.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/rooms/{id}/members/{agent}": {
+      "delete": {
+        "tags": [
+          "rooms"
+        ],
+        "operationId": "removeRoomAgent",
+        "summary": "Take an agent out of a room",
+        "description": "A person's session only. The last agent stays; an agent taken out stops leading. Recorded as room.member_removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agent",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -13480,6 +13672,14 @@
             "items": {
               "$ref": "#/components/schemas/RoomAnswering"
             }
+          },
+          "lead_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent woken first by what a person says, which names the others that answer (RFC 0032); null when every agent answers."
           }
         }
       },

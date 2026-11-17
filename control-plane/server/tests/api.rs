@@ -239,7 +239,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 176);
+    assert_eq!(operations, 179);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -12039,6 +12039,186 @@ async fn a_room_is_answered_outside_working_hours_and_told_when_not() {
         .await
         .unwrap();
     assert_eq!(rooms["rooms"][0]["answering"], json!([]), "{rooms}");
+}
+
+/// A room's lead (RFC 0032): what the person says wakes the lead alone;
+/// the lead's answer wakes the agent it names, whose answer wakes no one.
+/// Agents are added and taken out, the last one stays, and an agent taken
+/// out stops leading.
+#[tokio::test]
+async fn a_led_room_wakes_its_lead_and_the_agents_it_names() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let ben = agent_on(&addr, &key, &fake, 5.0).await;
+    let profile: Value = http()
+        .get(format!("{addr}/v1/profiles"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let profile_id = profile["profiles"][0]["id"].clone();
+    let mut more = Vec::new();
+    for name in ["Ada", "Cleo"] {
+        let made: Value = http()
+            .post(format!("{addr}/v1/members"))
+            .bearer_auth(&key)
+            .json(&json!({ "kind": "agent", "name": name }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let id = made["id"].as_str().unwrap().to_string();
+        let set = http()
+            .put(format!("{addr}/v1/agents/{id}/settings"))
+            .bearer_auth(&key)
+            .json(
+                &json!({ "instructions": "Help.", "profile_id": profile_id, "model": "qwen2.5:7b",
+                            "daily_budget_usd": 5.0 }),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(set.status(), StatusCode::OK);
+        more.push(id);
+    }
+    let (ada, cleo) = (more[0].clone(), more[1].clone());
+    let session = signed_in_person(&addr, &key, "Rosa").await;
+    let call = |method: reqwest::Method, path: String, body: Value| {
+        let r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(&session)
+            .json(&body)
+            .send();
+        async move {
+            let r = r.await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+
+    // A lead must be one of the room's agents.
+    let (status, _) = call(
+        reqwest::Method::POST,
+        "/v1/rooms".into(),
+        json!({ "title": "Prices", "agents": [ben], "lead": ada }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, room) = call(
+        reqwest::Method::POST,
+        "/v1/rooms".into(),
+        json!({ "title": "Prices", "agents": [ben, ada, cleo], "lead": ben }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{room}");
+    assert_eq!(room["lead_id"], ben.as_str());
+    let id = room["id"].as_str().unwrap().to_string();
+
+    // The person's words wake Ben, who leads and names Ada; Ada answers;
+    // Cleo, never named, does not.
+    let (status, _) = call(
+        reqwest::Method::POST,
+        format!("/v1/rooms/{id}/posts"),
+        json!({ "text": "Check the price.\nSay exactly: @Ada, please check the price." }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let runs_of = |agent: String| {
+        let r = http()
+            .get(format!("{addr}/v1/runs?agent_id={agent}"))
+            .bearer_auth(&key)
+            .send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap()["runs"].clone() }
+    };
+    for _ in 0..600 {
+        if runs_of(ada.clone())
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["status"] == "ended")
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    let bens = runs_of(ben.clone()).await;
+    assert_eq!(bens.as_array().unwrap().len(), 1, "{bens}");
+    let prompt = fake.prompt(bens[0]["session_id"].as_str().unwrap());
+    assert!(prompt.contains("You lead the room"), "{prompt}");
+    assert!(
+        prompt.contains("@Ada") && prompt.contains("@Cleo"),
+        "{prompt}"
+    );
+    let adas = runs_of(ada.clone()).await;
+    assert_eq!(adas.as_array().unwrap().len(), 1, "named once: {adas}");
+    let prompt = fake.prompt(adas[0]["session_id"].as_str().unwrap());
+    assert!(prompt.contains("You were named in the room"), "{prompt}");
+    assert_eq!(runs_of(cleo.clone()).await.as_array().unwrap().len(), 0);
+
+    // Cleo out, then Ben out, who stops leading; Ada stays the last.
+    let (status, room) = call(
+        reqwest::Method::DELETE,
+        format!("/v1/rooms/{id}/members/{cleo}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{room}");
+    let (_, room) = call(
+        reqwest::Method::DELETE,
+        format!("/v1/rooms/{id}/members/{ben}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(room["lead_id"], Value::Null, "{room}");
+    let (status, _) = call(
+        reqwest::Method::DELETE,
+        format!("/v1/rooms/{id}/members/{ada}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "the last agent stays");
+
+    // Cleo back, and made the lead; then none.
+    let (status, room) = call(
+        reqwest::Method::POST,
+        format!("/v1/rooms/{id}/members"),
+        json!({ "agent": cleo }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{room}");
+    let (_, room) = call(
+        reqwest::Method::PUT,
+        format!("/v1/rooms/{id}/lead"),
+        json!({ "lead": cleo }),
+    )
+    .await;
+    assert_eq!(room["lead_id"], cleo.as_str());
+    let (_, room) = call(
+        reqwest::Method::PUT,
+        format!("/v1/rooms/{id}/lead"),
+        json!({ "lead": null }),
+    )
+    .await;
+    assert_eq!(room["lead_id"], Value::Null);
+
+    let audit = http()
+        .get(format!("{addr}/v1/audit?limit=300"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    for action in ["room.lead_set", "room.member_added", "room.member_removed"] {
+        assert!(audit.contains(action), "{action}");
+    }
 }
 
 /// Rooms (RFC 0021 step 2): a person and two agents talk in one room. Three

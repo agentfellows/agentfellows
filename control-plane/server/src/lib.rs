@@ -366,6 +366,9 @@ pub fn router(api: Api) -> Router {
         .route("/v1/notices/feed", get(notice_feed))
         .route("/v1/rooms", get(list_rooms).post(open_room))
         .route("/v1/rooms/{id}", get(get_room))
+        .route("/v1/rooms/{id}/lead", put(set_room_lead))
+        .route("/v1/rooms/{id}/members", post(add_room_agent))
+        .route("/v1/rooms/{id}/members/{agent}", delete(remove_room_agent))
         .route("/v1/rooms/{id}/posts", get(room_posts).post(say_in_room))
         .route("/v1/briefs", get(list_briefs).post(open_brief))
         .route("/v1/briefs/{id}", get(get_brief))
@@ -4649,6 +4652,9 @@ fn rooms_store(api: &Api) -> Result<&agent_post::store::Store, ApiError> {
 struct OpenRoom {
     title: String,
     agents: Vec<String>,
+    /// One of `agents`, answering first (RFC 0032).
+    #[serde(default)]
+    lead: Option<String>,
 }
 
 async fn open_room(State(api): State<Api>, caller: Caller, Json(req): Json<OpenRoom>) -> Answer {
@@ -4661,9 +4667,84 @@ async fn open_room(State(api): State<Api>, caller: Caller, Json(req): Json<OpenR
         &person.id,
         &req.title,
         &req.agents,
+        req.lead.as_deref(),
     )
     .await?;
     Ok((StatusCode::CREATED, Json(room)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoomLead {
+    lead: Option<String>,
+}
+
+/// Chooses a room's lead, or none (RFC 0032).
+async fn set_room_lead(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<RoomLead>,
+) -> Answer {
+    let person = caller.person("choose a room's lead")?;
+    let room = runtime::rooms::set_lead(
+        rooms_store(&api)?,
+        &api.pool,
+        &person.actor(),
+        &person.project_id,
+        &person.id,
+        &id,
+        req.lead.as_deref(),
+    )
+    .await?;
+    Ok(Json(room).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoomAgent {
+    agent: String,
+}
+
+/// Adds an agent to a room (RFC 0032).
+async fn add_room_agent(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<RoomAgent>,
+) -> Answer {
+    let person = caller.person("add an agent to a room")?;
+    let room = runtime::rooms::add_agent(
+        rooms_store(&api)?,
+        &api.pool,
+        &person.actor(),
+        &person.project_id,
+        &person.id,
+        &id,
+        &req.agent,
+    )
+    .await?;
+    Ok(Json(room).into_response())
+}
+
+/// Takes an agent out of a room (RFC 0032).
+async fn remove_room_agent(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((id, agent)): Path<(String, String)>,
+) -> Answer {
+    let person = caller.person("take an agent out of a room")?;
+    let room = runtime::rooms::remove_agent(
+        rooms_store(&api)?,
+        &api.pool,
+        &person.actor(),
+        &person.project_id,
+        &person.id,
+        &id,
+        &agent,
+    )
+    .await?;
+    Ok(Json(room).into_response())
 }
 
 async fn list_rooms(State(api): State<Api>, caller: Caller) -> Answer {

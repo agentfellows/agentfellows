@@ -2140,6 +2140,9 @@ pub struct Room {
     /// The agents answering in it now, each with its run.
     #[serde(default)]
     pub answering: Vec<RoomAnswering>,
+    /// The agent answering first, if one was chosen (RFC 0032).
+    #[serde(default)]
+    pub lead_id: Option<String>,
 }
 
 /// An agent answering in a room now, and the run it answers in.

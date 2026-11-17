@@ -2698,6 +2698,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/rooms/{id}/lead": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Choose a room's lead, or none
+     * @description A person's session only. The lead is one of the room's agents; with none, every agent answers (RFC 0032). Recorded as room.lead_set.
+     */
+    put: operations["setRoomLead"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/rooms/{id}/members": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add an agent to a room
+     * @description A person's session only; at most 8 agents. The agent reads the room's whole history. Recorded as room.member_added.
+     */
+    post: operations["addRoomAgent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/rooms/{id}/members/{agent}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Take an agent out of a room
+     * @description A person's session only. The last agent stays; an agent taken out stops leading. Recorded as room.member_removed.
+     */
+    delete: operations["removeRoomAgent"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/rooms/{id}/posts": {
     parameters: {
       query?: never;
@@ -4020,6 +4080,11 @@ export interface components {
       created_at: string;
       /** @description The agents answering in it now, each with its run, which can be followed as it goes. */
       answering: components["schemas"]["RoomAnswering"][];
+      /**
+       * Format: uuid
+       * @description The agent woken first by what a person says, which names the others that answer (RFC 0032); null when every agent answers.
+       */
+      lead_id?: string | null;
     };
     RoomAnswering: {
       agent_id: string;
@@ -9253,6 +9318,11 @@ export interface operations {
         "application/json": {
           title: string;
           agents: string[];
+          /**
+           * Format: uuid
+           * @description One of agents, answering first (RFC 0032).
+           */
+          lead?: string | null;
         };
       };
     };
@@ -9292,6 +9362,99 @@ export interface operations {
           "application/json": components["schemas"]["Room"];
         };
       };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  setRoomLead: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: uuid */
+          lead: string | null;
+        };
+      };
+    };
+    responses: {
+      /** @description The room. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Room"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  addRoomAgent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: uuid */
+          agent: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The room. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Room"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  removeRoomAgent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        agent: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The room. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Room"];
+        };
+      };
+      400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
