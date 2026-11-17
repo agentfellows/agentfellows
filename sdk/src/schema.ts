@@ -3430,10 +3430,16 @@ export interface components {
       policies: {
         name: string;
         steps: {
-          /** @description `member` (with `member_id`), `group_lead`, `lead_manager`, `grade_at_least` (with `level`), or `person` (with an optional `person_id`, none for the project's people, and `urgent`). */
+          /** @description `member` (with `member_id`), `group_lead`, `lead_manager`, `manager` (the stuck member's), `grade_at_least` (with `level`), or `person` (with an optional `person_id`, none for the project's people, and `urgent`). */
           target: {
             /** @enum {string} */
-            kind: "member" | "group_lead" | "lead_manager" | "grade_at_least" | "person";
+            kind:
+              | "member"
+              | "group_lead"
+              | "lead_manager"
+              | "manager"
+              | "grade_at_least"
+              | "person";
             member_id?: string;
             level?: number;
             person_id?: string | null;

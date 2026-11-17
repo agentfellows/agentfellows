@@ -4353,6 +4353,74 @@ async fn failing_runs_go_to_the_lead_then_the_person() {
     let _ = d.group;
 }
 
+/// RFC 0033: a step may wake the member the stuck member answers to,
+/// whatever group either is in; with no such member it is passed over.
+#[tokio::test]
+async fn a_step_wakes_the_stuck_members_manager() {
+    let fake = common::Fake::start().await;
+    let d = desk(&fake).await;
+    let (addr, key) = (d.s.addr.as_str(), d.s.key.as_str());
+    let policies = json!({
+        "policies": [
+            { "name": "Manager, then the person", "steps": [{ "target": { "kind": "manager" }, "act_within_hours": 1 }, { "target": { "kind": "person" } }] },
+        ],
+        "default": "Manager, then the person",
+    });
+    let set = http()
+        .put(format!("{addr}/v1/escalation-policies"))
+        .bearer_auth(key)
+        .json(&policies)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+
+    // Ben answers to no one yet: the step is passed over, to the person.
+    let raise = |subject: &str| {
+        http()
+            .post(format!("{addr}/v1/escalations"))
+            .bearer_auth(key)
+            .json(
+                &json!({ "kind": "blocked", "subject_kind": "story", "subject_id": subject,
+                           "title": "Ben is stuck", "reason": "No access to the sheet",
+                           "member_id": d.ben }),
+            )
+            .send()
+    };
+    let first: Value = raise("story:1").await.unwrap().json().await.unwrap();
+    let first = first["escalation"]["id"].as_str().unwrap().to_string();
+    let steps = d.steps(&first).await;
+    assert!(
+        steps
+            .iter()
+            .any(|(_, why)| why.contains("answers to no one")),
+        "{steps:?}"
+    );
+
+    // Ben answers to Cleo now: she is woken first.
+    let ben = d.get(&format!("/v1/agents/{}", d.ben)).await;
+    let moved = http()
+        .put(format!("{addr}/v1/members/{}", d.ben))
+        .bearer_auth(key)
+        .json(
+            &json!({ "name": "Ben", "group_id": ben["member"]["group_id"], "manager_id": d.cleo }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(moved.status(), StatusCode::OK);
+    let second: Value = raise("story:2").await.unwrap().json().await.unwrap();
+    let second = second["escalation"]["id"].as_str().unwrap().to_string();
+    let woken = loop {
+        let runs = d.get(&format!("/v1/runs?label=escalation:{second}")).await;
+        if let Some(r) = runs["runs"].as_array().unwrap().first() {
+            break r.clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    assert_eq!(woken["agent_id"], d.cleo.as_str(), "{woken}");
+}
+
 /// RFC 0004's exit, its second half: an application's own kind follows
 /// a policy that repeats; the woken lead answers it with the server's
 /// tool; and a proposal waiting too long passes over every agent.
