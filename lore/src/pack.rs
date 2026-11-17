@@ -50,6 +50,10 @@ pub struct PackRequest {
     /// The run, as the application names runs. When given, the pack is
     /// logged, and [`Lore::pack_of`](crate::Lore::pack_of) can read it back.
     pub run: Option<String>,
+    /// The scopes the second part, the records that fit the task, is drawn
+    /// from; `None` for all of them. An application that keeps a member's
+    /// own notes elsewhere still recalls what its group and project share.
+    pub relevant_from: Option<Vec<Scope>>,
 }
 
 impl PackRequest {
@@ -60,6 +64,7 @@ impl PackRequest {
             thread: None,
             budget: DEFAULT_BUDGET,
             run: None,
+            relevant_from: None,
         }
     }
 }
