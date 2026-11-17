@@ -12856,9 +12856,11 @@ async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
     http()
         .put(format!("{addr}/v1/agents/{agent}/settings"))
         .bearer_auth(&key)
-        .json(&json!({ "instructions": "Keep notes.", "profile_id": profile, "model": "qwen2.5:7b",
+        .json(
+            &json!({ "instructions": "Keep notes.", "profile_id": profile, "model": "qwen2.5:7b",
                         "daily_budget_usd": 5.0,
-                        "tools": ["web.read", "core_notes_set", "project_notes_set"] }))
+                        "tools": ["web.read", "core_notes_set", "project_notes_set"] }),
+        )
         .send()
         .await
         .unwrap();
@@ -12902,7 +12904,11 @@ async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
     let (_, proposed) = call("core_notes_set", "Rosa wants a website.").await;
     let own = proposed["result"]["structuredContent"].clone();
     assert_eq!(own["status"], "pending", "{proposed}");
-    let waiting = get(format!("/v1/proposals/{}", own["proposal_id"].as_str().unwrap())).await;
+    let waiting = get(format!(
+        "/v1/proposals/{}",
+        own["proposal_id"].as_str().unwrap()
+    ))
+    .await;
     assert_eq!(waiting["untrusted"], true, "{waiting}");
     assert_eq!(
         get(format!("/v1/agents/{agent}/core-notes")).await["text"],
@@ -12912,10 +12918,12 @@ async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
     // Approved, each is made as Ben's, keeping what it replaced.
     for (proposal, before) in [
         (about["proposal_id"].as_str().unwrap(), ""),
-        (own["proposal_id"].as_str().unwrap(), "Rosa likes short answers."),
+        (
+            own["proposal_id"].as_str().unwrap(),
+            "Rosa likes short answers.",
+        ),
     ] {
-        let approve =
-            passkey_decision(&addr, &key, proposal, &rosa, "approve", &mut device).await;
+        let approve = passkey_decision(&addr, &key, proposal, &rosa, "approve", &mut device).await;
         let decided: Value = http()
             .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
             .bearer_auth(&key)
