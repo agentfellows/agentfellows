@@ -135,7 +135,9 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
         .map(|mut t| {
             // The agent's own policy may make a tool ask first, never the
             // opposite.
-            t.needs_approval = t.needs_approval || settings.ask_first.contains(&t.name);
+            t.needs_approval = t.needs_approval
+                || settings.ask_first.contains(&t.name)
+                || (t.kind == "library" && crate::library::always_waits(&t.name));
             t
         })
         .collect();
@@ -318,10 +320,18 @@ pub async fn call(
         result: Err(why),
         stopped: false,
     };
-    let Some(tool) = tool else {
+    let Some(mut tool) = tool else {
         let answer = refuse(format!("this agent may not use the tool {name}"));
         return record(pool, run, name, &arguments, answer, None).await;
     };
+    // A change given to every later run waits for a person when this run
+    // read outside content, rather than being refused (RFC 0034).
+    let mut tainted = false;
+    if tool.kind == "library" && crate::library::waits_when_tainted(name) {
+        let conn = pool.get().await?;
+        tainted = crate::memory::tainted(&**conn, run).await?;
+        tool.needs_approval = tool.needs_approval || tainted;
+    }
     if let Err(why) = conforms(&tool.input_schema, &arguments) {
         let answer = refuse(format!("the arguments do not fit {name}'s schema: {why}"));
         return record(pool, run, name, &arguments, answer, None).await;
@@ -348,7 +358,7 @@ pub async fn call(
                 result: Ok(Value::Null),
                 stopped: false,
             };
-            let untrusted = read_outside(&history, &given);
+            let untrusted = tainted || read_outside(&history, &given);
             return record(
                 pool,
                 run,

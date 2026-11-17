@@ -12801,3 +12801,139 @@ async fn an_application_reads_a_connections_events_with_a_cursor() {
         .unwrap();
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }
+
+/// RFC 0034 step 1: a change every later run would be given waits for a
+/// person. A change to the project's notes always waits; an agent's own
+/// core notes wait when the run read outside content. Approved, the change
+/// is made as the agent's, and the proposal keeps what it replaced.
+#[tokio::test]
+async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, _) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    for tool in [
+        json!({ "name": "web.read", "kind": "webhook", "url": app, "outside": true }),
+        json!({ "name": "core_notes_set", "kind": "library" }),
+        json!({ "name": "project_notes_set", "kind": "library" }),
+    ] {
+        let added: Value = http()
+            .post(format!("{addr}/v1/tools"))
+            .bearer_auth(&key)
+            .json(&tool)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if tool["name"] == "project_notes_set" {
+            assert_eq!(added["needs_approval"], true, "always waits: {added}");
+        }
+    }
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(&json!({ "instructions": "Keep notes.", "profile_id": profile, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0,
+                        "tools": ["web.read", "core_notes_set", "project_notes_set"] }))
+        .send()
+        .await
+        .unwrap();
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let rosa = person_with_passkey(&addr, &key, "Rosa", &mut device).await;
+
+    let run = ask_run(&addr, &key, &agent, "hang around").await;
+    let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap();
+    let service = fake.manifest(session)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let call = |name: &'static str, text: &'static str| {
+        mcp(
+            url,
+            token,
+            session,
+            "tools/call",
+            json!({ "name": name, "arguments": { "text": text } }),
+        )
+    };
+    let get = |path: String| {
+        let request = http().get(format!("{addr}{path}")).bearer_auth(&key).send();
+        async move { request.await.unwrap().json::<Value>().await.unwrap() }
+    };
+
+    // Before reading outside, Ben writes his own notes at once.
+    let (_, wrote) = call("core_notes_set", "Rosa likes short answers.").await;
+    assert_eq!(wrote["result"]["structuredContent"]["chars"], 25, "{wrote}");
+
+    // The project's notes wait, whatever the run read.
+    let (_, proposed) = call("project_notes_set", "Rosa runs a bakery in Leeds.").await;
+    let about = proposed["result"]["structuredContent"].clone();
+    assert_eq!(about["status"], "pending", "{proposed}");
+    assert_eq!(get("/v1/project/notes".into()).await["text"], "");
+
+    // After an outside read, his own notes wait too, marked untrusted.
+    call("web.read", "the news").await;
+    let (_, proposed) = call("core_notes_set", "Rosa wants a website.").await;
+    let own = proposed["result"]["structuredContent"].clone();
+    assert_eq!(own["status"], "pending", "{proposed}");
+    let waiting = get(format!("/v1/proposals/{}", own["proposal_id"].as_str().unwrap())).await;
+    assert_eq!(waiting["untrusted"], true, "{waiting}");
+    assert_eq!(
+        get(format!("/v1/agents/{agent}/core-notes")).await["text"],
+        "Rosa likes short answers."
+    );
+
+    // Approved, each is made as Ben's, keeping what it replaced.
+    for (proposal, before) in [
+        (about["proposal_id"].as_str().unwrap(), ""),
+        (own["proposal_id"].as_str().unwrap(), "Rosa likes short answers."),
+    ] {
+        let approve =
+            passkey_decision(&addr, &key, proposal, &rosa, "approve", &mut device).await;
+        let decided: Value = http()
+            .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+            .bearer_auth(&key)
+            .json(&approve)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(decided["status"], "approved", "{decided}");
+        assert_eq!(decided["failure"], "", "{decided}");
+        assert_eq!(decided["result"]["before"], before, "{decided}");
+    }
+    let project = get("/v1/project/notes".into()).await;
+    assert_eq!(project["text"], "Rosa runs a bakery in Leeds.");
+    assert_eq!(project["updated_by"]["kind"], "agent");
+    let his = get(format!("/v1/agents/{agent}/core-notes")).await;
+    assert_eq!(his["text"], "Rosa wants a website.");
+    assert_eq!(his["updated_by"]["id"], agent.as_str());
+}

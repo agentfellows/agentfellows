@@ -574,6 +574,7 @@ fn checked(mut t: Tool, connector: Option<crate::connectors::Described>) -> Resu
     {
         t.description = own.description.to_string();
         t.input_schema = own.input_schema;
+        t.needs_approval = t.needs_approval || crate::library::always_waits(&t.name);
     }
     if t.input_schema.is_null() {
         t.input_schema = json!({ "type": "object" });
