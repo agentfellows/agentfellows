@@ -55,6 +55,9 @@ pub enum Target {
     GroupLead,
     /// The member the group's lead answers to.
     LeadManager,
+    /// The member the stuck member answers to (RFC 0033), whatever group
+    /// either is in.
+    Manager,
     /// The people among the members of a grade at or above `level`; with
     /// none, the most senior such agent.
     GradeAtLeast { level: i64 },
@@ -638,6 +641,13 @@ async fn reach(
     let member = match target {
         Target::Member { member_id } => members.iter().find(|m| &m.id == member_id).cloned(),
         Target::GroupLead => group_lead(tx, project_id, e, &members).await?,
+        Target::Manager => e
+            .member_id
+            .as_ref()
+            .and_then(|id| members.iter().find(|m| &m.id == id))
+            .and_then(|m| m.place.manager_id.as_ref())
+            .and_then(|id| members.iter().find(|m| &m.id == id))
+            .cloned(),
         Target::LeadManager => match group_lead(tx, project_id, e, &members).await? {
             Some(l) => l
                 .place
@@ -697,6 +707,8 @@ async fn reach(
             }
             Target::GroupLead => "the group has no lead".into(),
             Target::LeadManager => "the group's lead answers to no one".into(),
+            Target::Manager if e.member_id.is_none() => "the work is no member's".into(),
+            Target::Manager => "the member answers to no one".into(),
             Target::GradeAtLeast { level } => {
                 format!("no member is of grade level {level} or above")
             }
