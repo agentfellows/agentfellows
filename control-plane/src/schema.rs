@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 40;
+pub const SCHEMA_VERSION: i32 = 41;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -32,6 +32,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
+    V41,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -873,6 +874,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
     WHERE inputs_token_hash IS NOT NULL;
 "#;
 
+/// Version 41: each room's summary (RFC 0034 step 5): the file it is kept
+/// in, how far it reaches, and the run writing the next. Only adds, so
+/// `OLDEST_READER` stays 35.
+const V41: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.room_summaries (
+    project_id       uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    room_id          text NOT NULL,
+    path             text NOT NULL,
+    summarised_until timestamptz,
+    pending_run_id   uuid,
+    pending_until    timestamptz,
+    PRIMARY KEY (project_id, room_id)
+);
+"#;
+
 /// Version 40: each agent's last daily pass over its memory (RFC 0034 step
 /// 4), so a restart never runs one twice. Only adds, so `OLDEST_READER`
 /// stays 35.
@@ -1296,6 +1312,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, UPDATE ON agent_runtime.project_notes TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.room_leads TO {role};
          GRANT INSERT ON agent_runtime.notes_moved TO {role};
-         GRANT INSERT, UPDATE ON agent_runtime.memory_passes TO {role};"
+         GRANT INSERT, UPDATE ON agent_runtime.memory_passes TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.room_summaries TO {role};"
     )
 }

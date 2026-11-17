@@ -111,8 +111,9 @@ pub async fn caller<C: GenericClient>(
 /// The tools a run may call: those its agent's settings gave it at the
 /// run's revision, as the catalog has them.
 pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, Error> {
-    // A summary run only writes: it is given no tools (RFC 0014).
-    if crate::conversation::is_summary(run) {
+    // A summary run only writes: it is given no tools (RFC 0014), a room's
+    // neither (RFC 0034 step 5).
+    if crate::conversation::is_summary(run) || crate::rooms::is_summary(run) {
         return Ok(Vec::new());
     }
     let row = c

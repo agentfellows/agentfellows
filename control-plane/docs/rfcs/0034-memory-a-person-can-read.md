@@ -1,6 +1,6 @@
 # RFC 0034: Memory a person can read
 
-**Status:** Proposed, 2026-11-17; steps 1 to 5 built, except a room's summary. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
+**Status:** Proposed, 2026-11-17; built, steps 1 to 5. Builds on [RFC 0014](0014-conversations.md) (conversations, core notes), [RFC 0020](0020-a-projects-knowledge.md) (a project's knowledge), [RFC 0029](0029-a-person-reads-and-changes-a-text-file.md) (a person reads and changes a text file) and [RFC 0031](0031-a-projects-notes.md) (a project's notes).
 
 ## Summary
 
@@ -59,7 +59,7 @@ For each member with memory on and runs since its last pass, the worker asks onc
 ## 5. Before folding, and after a room
 
 - **The quiet turn.** When a conversation's older exchanges are about to be folded into a summary, the server also asks for a run labelled `save:<thread>`, given the exchanges that are falling out, with `knowledge_read`, `note_save`, `memory_remember` and `core_notes_set` only, `core_notes_set` asking first as the member's `ask_first` says. It reads the same exchanges as the summary run, so neither waits for the other. It writes no episode, and what it keeps after outside content waits for a person. A member whose memory is off, and a private conversation, have none.
-- **A room's summary.** When a room has been quiet for 6 hours after new messages, a summary run of its lead, or of the member that answered most, writes `Shared/Rooms/<room>.md`, a short account of what was decided. Not built yet.
+- **A room's summary.** When a room has been quiet for 6 hours after new messages, a summary run of its lead, or of the member that answered most, writes `Shared/Rooms/<room>.md`, a short account of what was decided; the run is given no tools, and the server writes its answer to the file when it ends, a room's file kept by its title (`room_summaries`, schema 41). Rooms are looked at every ten minutes, and only in a project that keeps files.
 
 ## 6. Taking memory out and bringing it in
 

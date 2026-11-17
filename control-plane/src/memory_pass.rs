@@ -89,7 +89,8 @@ pub async fn ask_all(pool: &Pool) -> Result<(usize, Vec<String>), Error> {
                              AND r.created_at > coalesce(p.last_at, '-infinity'::timestamptz)
                              AND NOT ($2 = ANY(r.labels)) AND NOT ($3 = ANY(r.labels))
                              AND NOT EXISTS (SELECT 1 FROM unnest(r.labels) l
-                                             WHERE l LIKE 'summary:%' OR l LIKE 'save:%'))
+                                             WHERE l LIKE 'summary:%' OR l LIKE 'save:%'
+                                                OR l LIKE 'room-summary:%'))
                AND NOT EXISTS (SELECT 1 FROM agent_runtime.runs r
                                WHERE r.member_id = m.id AND r.status <> 'ended')",
             &[&(EVERY_HOURS as i32), &LABEL, &crate::memory::PRIVATE_LABEL],

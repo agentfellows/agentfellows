@@ -24,6 +24,9 @@ const ESCALATION_CYCLES: u64 = 30;
 /// How often agents' memory is tidied.
 const TIDY_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How often rooms quiet long enough for a summary are looked for.
+const ROOMS_EVERY: Duration = Duration::from_secs(10 * 60);
+
 /// How often agents due a daily pass over their memory are looked for.
 const PASSES_EVERY: Duration = Duration::from_secs(10 * 60);
 
@@ -60,6 +63,7 @@ pub async fn run_worker(api: Api, every: Duration) {
     let mut tidied: Option<Instant> = None;
     let mut moved: Option<Instant> = None;
     let mut passed: Option<Instant> = None;
+    let mut summed: Option<Instant> = None;
     loop {
         cycle += 1;
         // Memory at start, then daily.
@@ -93,6 +97,21 @@ pub async fn run_worker(api: Api, every: Duration) {
                     }
                 }
                 Err(e) => eprintln!("fella-server: worker: daily memory passes: {e}"),
+            }
+        }
+        // Rooms quiet a while get a summary in the files (RFC 0034 step 5).
+        if let Some(store) = api.post.as_ref()
+            && summed.is_none_or(|t| t.elapsed() >= ROOMS_EVERY)
+        {
+            summed = Some(Instant::now());
+            let quiet = chrono::Duration::hours(runtime::rooms::QUIET_HOURS);
+            match runtime::rooms::summarise_quiet(store, &api.pool, &api.broker, quiet).await {
+                Ok((_, failed)) => {
+                    for why in failed {
+                        eprintln!("fella-server: worker: a room's summary: {why}");
+                    }
+                }
+                Err(e) => eprintln!("fella-server: worker: rooms' summaries: {e}"),
             }
         }
         match sessions::claim(&api.pool, BATCH).await {
