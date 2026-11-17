@@ -6286,6 +6286,166 @@
         }
       }
     },
+    "/v1/agents/{id}/memory/export": {
+      "get": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "exportAgentMemory",
+        "summary": "Take an agent's memory out",
+        "description": "Needs `memory:read`. The agent's core notes, and the words of every note in its folder of notes once the project keeps files, put-aside ones too, without the server's headers (RFC 0034 step 5).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The memory.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "profile": {
+                      "type": "string",
+                      "description": "The agent's core notes."
+                    },
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "path",
+                          "text"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "description": "The note's path inside the agent's folder of notes, such as customers.md or Put aside/old-prices.md."
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/memory/import": {
+      "post": {
+        "tags": [
+          "memory"
+        ],
+        "operationId": "importAgentMemory",
+        "summary": "Bring an agent's memory in",
+        "description": "A person's session only. Replaces the core notes when given, and saves each note in the agent's folder of notes as the person's, the one there kept as a version. At most 500 notes; every path is checked before anything is written. Recorded as `core_notes.set` and `files.file_saved`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "profile": {
+                    "type": "string",
+                    "description": "The agent's core notes."
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "path",
+                        "text"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "description": "The note's path inside the agent's folder of notes, such as customers.md or Put aside/old-prices.md."
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Brought in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "notes"
+                  ],
+                  "properties": {
+                    "notes": {
+                      "type": "integer",
+                      "description": "How many notes were saved."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/v1/agents/{id}/memory/{record}": {
       "get": {
         "tags": [

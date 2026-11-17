@@ -507,6 +507,7 @@ pub async fn episode(tx: &Transaction<'_>, run: &Run) -> Result<(), Error> {
     if run.session_id.is_none()
         || is_private(run)
         || crate::memory_pass::is_pass(run)
+        || crate::conversation::is_save(run)
         || is_off(tx, run).await?
     {
         return Ok(());

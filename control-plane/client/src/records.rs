@@ -2086,6 +2086,23 @@ pub struct FileEntry {
     pub trust: String,
 }
 
+/// An agent's memory taken out (RFC 0034 step 5): its core notes and every
+/// note, by its path inside its folder of notes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MemoryExport {
+    #[serde(default)]
+    pub profile: String,
+    #[serde(default)]
+    pub files: Vec<ExportedNote>,
+}
+
+/// One note taken out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExportedNote {
+    pub path: String,
+    pub text: String,
+}
+
 /// An earlier copy of a text file (RFC 0034), named by when it was kept.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FileVersion {
