@@ -739,6 +739,10 @@ pub struct Settings {
     pub tools: Option<Vec<String>>,
     #[serde(default)]
     pub hosts: Vec<String>,
+    /// Tools it may call only with a person's approval, whatever the
+    /// project allows: an agent's policy only tightens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ask_first: Vec<String>,
 }
 
 /// An agent: its member and its current settings.
