@@ -94,13 +94,23 @@ pub struct Run {
     /// shift asked for, or one from before lanes.
     #[serde(default)]
     pub lane: Option<String>,
+    /// Whether its lane's shift has let it start (RFC 0035): a queued run
+    /// not admitted is waiting for its lane or a limit.
+    #[serde(skip)]
+    pub admitted: bool,
+    /// Why a queued run has not started, when it waits: `lane` while the
+    /// run before it on its lane is still going, or the limit that is
+    /// full, such as `agent:<id> 3 of 3` (RFC 0036). Filled in from the
+    /// scheduler by [`crate::wakes::waiting`]; none otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_for: Option<String>,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
      budget_usd, model, profile_id::text, harness, session_id, created_at, started_at, ended_at,
      project_id::text, last_seq, answer,
      (SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
-      WHERE l.run_id = agent_runtime.runs.id), labels, lane";
+      WHERE l.run_id = agent_runtime.runs.id), labels, lane, admitted";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -125,6 +135,8 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         cost_usd: r.get(18),
         labels: r.get(19),
         lane: r.get(20),
+        admitted: r.get(21),
+        waiting_for: None,
     }
 }
 
@@ -558,7 +570,7 @@ async fn run_budget<C: GenericClient>(
 
 /// The model, profile and harness a run uses: the tier asked for, its
 /// own tier's, or its own.
-async fn model_of<C: GenericClient>(
+pub(crate) async fn model_of<C: GenericClient>(
     c: &C,
     project_id: &str,
     agent: &Agent,
@@ -683,6 +695,7 @@ pub async fn list<C: GenericClient>(
     project_id: &str,
     agent_id: Option<&str>,
     label: Option<&str>,
+    status: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Run>, Error> {
     let rows = c
@@ -691,9 +704,10 @@ pub async fn list<C: GenericClient>(
                 "SELECT {RUN_COLUMNS} FROM agent_runtime.runs
                  WHERE project_id = $1::text::uuid AND ($2::text IS NULL OR member_id::text = $2)
                    AND ($3::text IS NULL OR $3 = ANY(labels))
+                   AND ($5::text IS NULL OR status = $5)
                  ORDER BY created_at DESC, id LIMIT $4"
             ),
-            &[&project_id, &agent_id, &label, &limit],
+            &[&project_id, &agent_id, &label, &limit, &status],
         )
         .await?;
     Ok(rows.iter().map(scan_run).collect())

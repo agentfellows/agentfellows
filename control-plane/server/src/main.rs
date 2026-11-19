@@ -292,17 +292,30 @@ async fn serve() -> Result<(), String> {
         max_runs: number("FELLA_MAX_RUNS")?.unwrap_or(runtime::wakes::MAX_SHIFTS),
         per_agent: number("FELLA_AGENT_PLACES")?,
     };
-    api.wakes = Some(
-        runtime::wakes::start_with(
-            &database_url()?,
-            api.pool.clone(),
-            api.post.clone(),
-            places,
-            std::future::pending(),
-        )
-        .await
-        .map_err(|e| e.to_string())?,
-    );
+    let wakes = runtime::wakes::start_with(
+        &database_url()?,
+        api.pool.clone(),
+        api.post.clone(),
+        places,
+        std::future::pending(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    // No new run starts while the machine's free memory, out of 100, is
+    // below FELLA_MIN_FREE_MEMORY (RFC 0036); 0 turns the watch off.
+    let floor = match var("FELLA_MIN_FREE_MEMORY") {
+        None => runtime::limits::MIN_FREE_MEMORY,
+        Some(v) => v
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|n| *n < 100)
+            .ok_or_else(|| format!("FELLA_MIN_FREE_MEMORY is 0 to 99, not {v:?}"))?,
+    };
+    if floor > 0 {
+        tokio::spawn(runtime::limits::watch_memory(wakes.clone(), floor));
+    }
+    api.wakes = Some(wakes);
     // Notices are routed and sent beside the API, every second.
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await?);
     // Runs are started and followed beside the API, every second.

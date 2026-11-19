@@ -49,6 +49,7 @@ pub mod keys;
 pub mod knowledge;
 pub mod ledger;
 pub mod library;
+pub mod limits;
 pub mod mcp;
 pub mod memory;
 pub mod memory_pass;

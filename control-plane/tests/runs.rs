@@ -216,7 +216,7 @@ async fn a_run_waits_for_its_session_with_its_model_and_revision() {
     assert_eq!(run.model.as_deref(), Some("qwen2.5:7b"), "the tier's model");
     assert_eq!(run.harness.as_deref(), Some("pi"));
     assert_eq!(
-        runs::list(&c, &d.project, Some(&d.agent), None, 10)
+        runs::list(&c, &d.project, Some(&d.agent), None, None, 10)
             .await
             .unwrap()
             .len(),

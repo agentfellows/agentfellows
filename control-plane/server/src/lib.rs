@@ -306,6 +306,8 @@ pub fn router(api: Api) -> Router {
         .route("/v1/budgets", get(list_budgets).put(set_budget))
         .route("/v1/budgets/{id}", delete(remove_budget))
         .route("/v1/wakes", get(list_wakes).post(wake_agent))
+        .route("/v1/limits", get(list_limits))
+        .route("/v1/limits/{key}", put(set_limit).delete(remove_limit))
         .route("/v1/shifts", get(list_shifts))
         .route(
             "/v1/wake-settings",
@@ -2259,28 +2261,43 @@ async fn run_input(
 struct RunsQuery {
     agent_id: Option<String>,
     label: Option<String>,
+    /// `queued`, `running` or `ended`.
+    status: Option<String>,
     limit: Option<i64>,
 }
 
 async fn list_runs(State(api): State<Api>, caller: Caller, Query(q): Query<RunsQuery>) -> Answer {
     caller.needs("runs:read")?;
+    if let Some(s) = q.status.as_deref()
+        && !matches!(s, "queued" | "running" | "ended")
+    {
+        return Err(Error::Invalid("status is queued, running or ended".into()).into());
+    }
     let conn = api.pool.get().await.map_err(Error::from)?;
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
-    let list = runs::list(
+    let mut list = runs::list(
         &**conn,
         caller.project_id(),
         q.agent_id.as_deref(),
         q.label.as_deref(),
+        q.status.as_deref(),
         limit,
     )
     .await?;
+    if let Some(rt) = &api.wakes {
+        runtime::limits::waiting(rt, &mut list).await?;
+    }
     Ok(Json(json!({ "runs": list })).into_response())
 }
 
 async fn get_run(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     caller.needs("runs:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    Ok(Json(runs::get(&**conn, caller.project_id(), &id).await?).into_response())
+    let mut run = runs::get(&**conn, caller.project_id(), &id).await?;
+    if let Some(rt) = &api.wakes {
+        runtime::limits::waiting(rt, std::slice::from_mut(&mut run)).await?;
+    }
+    Ok(Json(run).into_response())
 }
 
 async fn stop_run(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
@@ -5130,6 +5147,59 @@ async fn list_wakes(State(api): State<Api>, caller: Caller, Query(q): Query<Wake
     )
     .await?;
     Ok(Json(json!({ "wakes": list })).into_response())
+}
+
+// Limits: how many of the project's runs at once under one of its keys
+// (RFC 0036).
+
+/// The project's limits, with how many runs hold a place in each.
+async fn list_limits(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("wakes:read")?;
+    let rt = shift_runtime(&api)?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = runtime::limits::list(&**conn, rt, caller.project_id()).await?;
+    Ok(Json(json!({ "limits": list })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetLimit {
+    places: i32,
+}
+
+/// Sets one of the project's limits.
+async fn set_limit(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(key): Path<String>,
+    Json(req): Json<SetLimit>,
+) -> Answer {
+    caller.needs("wakes:write")?;
+    let rt = shift_runtime(&api)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let limit = runtime::limits::set(
+        &tx,
+        rt,
+        &caller.actor(),
+        caller.project_id(),
+        &key,
+        req.places,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(limit).into_response())
+}
+
+/// Removes one of the project's limits.
+async fn remove_limit(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
+    caller.needs("wakes:write")?;
+    let rt = shift_runtime(&api)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    runtime::limits::remove(&tx, rt, &caller.actor(), caller.project_id(), &key).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 // Escalations: stuck work, stepped through the project's policy to the

@@ -2137,6 +2137,19 @@
             "description": "Only runs with this label."
           },
           {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "ended"
+              ]
+            },
+            "description": "Only runs in this state: `queued` lists those waiting to start, each saying why in `waiting_for`."
+          },
+          {
             "name": "limit",
             "in": "query",
             "schema": {
@@ -2168,6 +2181,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -4507,6 +4523,174 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/limits": {
+      "get": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "listLimits",
+        "summary": "The project's limits",
+        "description": "Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many hold a place now (RFC 0036). Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.",
+        "responses": {
+          "200": {
+            "description": "The limits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "limits"
+                  ],
+                  "properties": {
+                    "limits": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Limit"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "The server's wakes are not running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/limits/{key}": {
+      "put": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "setLimit",
+        "summary": "Set a limit",
+        "description": "Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "`project:<this project>`, `agent:<one of its agents>` or `profile:<one of its profiles>`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "places"
+                ],
+                "properties": {
+                  "places": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Limit"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "The server's wakes are not running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "removeLimit",
+        "summary": "Remove a limit",
+        "description": "Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "`project:<this project>`, `agent:<one of its agents>` or `profile:<one of its profiles>`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "The server's wakes are not running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -11253,6 +11437,13 @@
               "null"
             ],
             "description": "The lane it was queued on (RFC 0035); null for a run a shift asked for."
+          },
+          "waiting_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why a queued run has not started, while it waits (RFC 0036): `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise."
           }
         }
       },
@@ -14270,6 +14461,30 @@
               "null"
             ],
             "description": "The actor who last changed them."
+          }
+        }
+      },
+      "Limit": {
+        "type": "object",
+        "required": [
+          "key",
+          "places",
+          "running"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Such as `profile:<id>`."
+          },
+          "places": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "running": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many runs hold a place in it now."
           }
         }
       }
