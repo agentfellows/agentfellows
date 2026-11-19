@@ -6,6 +6,13 @@ Every change worth knowing about, newest first. The format follows [Keep a Chang
 
 Nothing is released yet. What exists, by milestone:
 
+### Lanes (M5)
+
+- `Wake::lane`: a wake names the piece of the agent's work it belongs to. At most one shift runs per lane, an agent's lanes run side by side, and a wake with no lane uses the agent's own, as before (RFC 0003).
+- Waits, `WaitUntil` timers, and timers and schedules (`Timer::lane`, `Schedule::lane`) wake their lane; pause and resume, and `recheck`, cover every lane.
+- `Shift::lane`, `ShiftRecord::lane` and `WakeRecord::lane`; `AgentRecord::running` lists every running shift.
+- Schema version 3: `agent_shift.lanes`, a `lane` column on wakes, shifts, waits, timers and schedules, and the one-running index on `(agent, lane)`. `OLDEST_READER` is 3.
+
 ### Control (M3)
 
 - `Runtime::pause` and `Runtime::resume`: a paused agent keeps its wakes and runs no shift; resuming runs one shift answering them all.
