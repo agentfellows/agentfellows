@@ -22,87 +22,119 @@
   ],
   "tags": [
     {
-      "name": "server",
-      "description": "The server itself."
+      "name": "agents",
+      "x-displayName": "Agents that run in a sandbox",
+      "description": "Define an agent once, with its model, harness, tools and budget, and run it in a fresh sandbox each time, with every event of the run to read or stream.",
+      "x-built-by": [
+        "agent-workspace",
+        "the server"
+      ]
     },
     {
-      "name": "project",
-      "description": "The project a key belongs to."
+      "name": "wakes",
+      "x-displayName": "Wake agents on events, schedules and answers",
+      "description": "Turn a webhook, a service's event, a schedule or a person's answer into a run; bursts merge into one run, and waits survive restarts.",
+      "x-built-by": [
+        "agent-shift"
+      ]
+    },
+    {
+      "name": "at-once",
+      "x-displayName": "Many runs at once, within limits",
+      "description": "Run an agent's pieces of work side by side, each on its own lane, held to limits per agent, per model, per project and per machine, the most urgent first.",
+      "x-built-by": [
+        "agent-shift"
+      ]
     },
     {
       "name": "keys",
-      "description": "The application's API keys."
-    },
-    {
-      "name": "audit",
-      "description": "The project's tamper-evident audit chain."
-    },
-    {
-      "name": "people",
-      "description": "The people who decide what a key alone may not, and their passkeys."
-    },
-    {
-      "name": "org",
-      "description": "The organisation: grades and roles the application defines, groups, and members with their reporting lines."
-    },
-    {
-      "name": "agents",
-      "description": "Agents' settings, and what they are checked against: the tool catalog, provider profiles and compute tiers."
-    },
-    {
-      "name": "runs",
-      "description": "Runs, and the holds that keep them from starting."
+      "x-displayName": "Keys agents never hold",
+      "description": "People give keys and sign in to services once; agents use them through short grants and never see them.",
+      "x-built-by": [
+        "agent-coffer",
+        "the key broker"
+      ]
     },
     {
       "name": "tools",
-      "description": "The tool gateway: the policy every call is checked against, webhook signing, and the agents' door."
+      "x-displayName": "Tools, connectors and MCP servers",
+      "description": "Give agents services' actions as tools, from connectors described as data, any remote MCP server, a program on the machine, or your own webhooks.",
+      "x-built-by": [
+        "agent-armory"
+      ]
     },
     {
-      "name": "proposals",
-      "description": "Tool calls waiting for a person, decided only with their passkey."
-    },
-    {
-      "name": "connectors",
-      "description": "The outside services whose actions are tools, and their keys, which only a person gives and only fella-broker reads."
-    },
-    {
-      "name": "notices",
-      "description": "What the project's people are told, on each person's own feed, through agent-herald's rules."
-    },
-    {
-      "name": "escalations",
-      "description": "Stuck work, one escalation per stuck thing, stepped through the project's policy to the agents and people who can move it."
+      "name": "approvals",
+      "x-displayName": "A person approves what matters",
+      "description": "Actions that matter wait as proposals a person decides with a passkey; policy, budgets and holds are checked on every call.",
+      "x-built-by": [
+        "agent-guard"
+      ]
     },
     {
       "name": "memory",
-      "description": "Agents' memory between runs, kept by agent-lore: a pack in each run's prompt, an episode when it ends, notes the agent keeps with the memory tools, and what people read, relabel, forget and share."
-    },
-    {
-      "name": "events",
-      "description": "The project's audit chain delivered to the application as it grows, so it learns what changed on the server's side."
-    },
-    {
-      "name": "rooms",
-      "description": "Rooms where people and agents talk (RFC 0021)."
-    },
-    {
-      "name": "briefs",
-      "description": "Requests a team of agents carries to a proposal (RFC 0025)."
-    },
-    {
-      "name": "knowledge",
-      "description": "The project's knowledge store, kept in one folder connection, and the areas of it agents are given (RFC 0020)."
+      "x-displayName": "Memory",
+      "description": "Agents remember between runs, as records and notes a person can read, correct, share and take out.",
+      "x-built-by": [
+        "agent-lore"
+      ]
     },
     {
       "name": "files",
-      "description": "The project's files: folders, who may reach them, and the files a person adds, reads and changes (RFC 0022, RFC 0023, RFC 0029, RFC 0034)."
+      "x-displayName": "Files",
+      "description": "Folders agents and people share, with versions, moves and who may see what.",
+      "x-built-by": [
+        "agent-fs"
+      ]
+    },
+    {
+      "name": "together",
+      "x-displayName": "Agents working together",
+      "description": "Rooms where people and agents talk, and briefs a team of agents carries to one proposal.",
+      "x-built-by": [
+        "agent-post"
+      ]
+    },
+    {
+      "name": "telling",
+      "x-displayName": "Telling people",
+      "description": "Notices on each person's feed, and stuck work escalated step by step to whoever can move it.",
+      "x-built-by": [
+        "agent-herald"
+      ]
+    },
+    {
+      "name": "people",
+      "x-displayName": "People, roles and teams",
+      "description": "People sign in with passkeys; grades, roles and groups give agents and people their place and their reporting lines.",
+      "x-built-by": [
+        "the server"
+      ]
+    },
+    {
+      "name": "audit",
+      "x-displayName": "A log no one can rewrite",
+      "description": "Every change, by a key, an agent, a person or the server, in a hash chain anyone can verify, with your application's own events beside them.",
+      "x-built-by": [
+        "the control plane"
+      ]
+    },
+    {
+      "name": "project",
+      "x-displayName": "Your project",
+      "description": "Keys for your application, settings as one document, health and metrics."
+    },
+    {
+      "name": "internal",
+      "x-displayName": "Inside a run",
+      "description": "Called by agents inside their sandbox, not by applications."
     }
   ],
   "paths": {
     "/v1/health": {
       "get": {
         "tags": [
-          "server"
+          "project"
         ],
         "operationId": "health",
         "summary": "Whether the server is up",
@@ -132,7 +164,7 @@
     "/v1/openapi.json": {
       "get": {
         "tags": [
-          "server"
+          "project"
         ],
         "operationId": "openapi",
         "summary": "This description",
@@ -183,7 +215,7 @@
     "/v1/project/notes": {
       "get": {
         "tags": [
-          "project"
+          "memory"
         ],
         "operationId": "getProjectNotes",
         "summary": "The project's notes",
@@ -209,7 +241,7 @@
       },
       "put": {
         "tags": [
-          "project"
+          "memory"
         ],
         "operationId": "setProjectNotes",
         "summary": "Replace the project's notes",
@@ -259,7 +291,7 @@
     "/v1/keys": {
       "get": {
         "tags": [
-          "keys"
+          "project"
         ],
         "operationId": "listKeys",
         "summary": "The project's keys, newest first, revoked ones included",
@@ -296,7 +328,7 @@
       },
       "post": {
         "tags": [
-          "keys"
+          "project"
         ],
         "operationId": "createKey",
         "summary": "Make a key",
@@ -372,7 +404,7 @@
     "/v1/keys/{id}": {
       "delete": {
         "tags": [
-          "keys"
+          "project"
         ],
         "operationId": "revokeKey",
         "summary": "Revoke a key, at once",
@@ -1012,7 +1044,7 @@
     "/v1/grades": {
       "get": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "listGrades",
         "summary": "The project's grades",
@@ -1049,7 +1081,7 @@
       },
       "post": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "createGrade",
         "summary": "Define a grade",
@@ -1098,7 +1130,7 @@
     "/v1/grades/{id}": {
       "put": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "replaceGrade",
         "summary": "Replace a grade",
@@ -1156,7 +1188,7 @@
     "/v1/roles": {
       "get": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "listRoles",
         "summary": "The project's roles",
@@ -1193,7 +1225,7 @@
       },
       "post": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "createRole",
         "summary": "Define a role",
@@ -1242,7 +1274,7 @@
     "/v1/roles/{id}": {
       "put": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "replaceRole",
         "summary": "Replace a role",
@@ -1300,7 +1332,7 @@
     "/v1/groups": {
       "get": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "listGroups",
         "summary": "The project's groups",
@@ -1337,7 +1369,7 @@
       },
       "post": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "createGroup",
         "summary": "Make a group",
@@ -1386,7 +1418,7 @@
     "/v1/groups/{id}": {
       "put": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "replaceGroup",
         "summary": "Replace a group",
@@ -1444,7 +1476,7 @@
     "/v1/members": {
       "get": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "listMembers",
         "summary": "The project's members",
@@ -1481,7 +1513,7 @@
       },
       "post": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "addMember",
         "summary": "Add a member",
@@ -1530,7 +1562,7 @@
     "/v1/members/{id}": {
       "put": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "moveMember",
         "summary": "Move a member",
@@ -1588,7 +1620,7 @@
     "/v1/tools": {
       "get": {
         "tags": [
-          "agents"
+          "tools"
         ],
         "operationId": "listTools",
         "summary": "The project's tool catalog",
@@ -1625,7 +1657,7 @@
       },
       "post": {
         "tags": [
-          "agents"
+          "tools"
         ],
         "operationId": "addTool",
         "summary": "Add a tool to the catalog",
@@ -2098,7 +2130,7 @@
     "/v1/metrics": {
       "get": {
         "tags": [
-          "server"
+          "project"
         ],
         "operationId": "metrics",
         "summary": "Counters, in Prometheus' text format",
@@ -2121,7 +2153,7 @@
     "/v1/runs": {
       "get": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "listRuns",
         "summary": "The project's runs, newest first",
@@ -2203,7 +2235,7 @@
       },
       "post": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "requestRun",
         "summary": "Ask for a run",
@@ -2299,7 +2331,7 @@
     "/v1/runs/{id}": {
       "get": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "getRun",
         "summary": "One run",
@@ -2341,7 +2373,7 @@
     "/v1/runs/{id}/stop": {
       "post": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "stopRun",
         "summary": "Stop one run, leaving its agent as it is",
@@ -2383,7 +2415,7 @@
     "/v1/holds": {
       "get": {
         "tags": [
-          "runs"
+          "at-once"
         ],
         "operationId": "listHolds",
         "summary": "The holds in force",
@@ -2420,7 +2452,7 @@
       },
       "post": {
         "tags": [
-          "runs"
+          "at-once"
         ],
         "operationId": "setHold",
         "summary": "Set a hold",
@@ -2464,7 +2496,7 @@
     "/v1/holds/{id}": {
       "delete": {
         "tags": [
-          "runs"
+          "at-once"
         ],
         "operationId": "clearHold",
         "summary": "Clear a hold",
@@ -2499,7 +2531,7 @@
     "/v1/policy": {
       "get": {
         "tags": [
-          "tools"
+          "approvals"
         ],
         "operationId": "getPolicy",
         "summary": "The guardrail policy",
@@ -2525,7 +2557,7 @@
       },
       "put": {
         "tags": [
-          "tools"
+          "approvals"
         ],
         "operationId": "setPolicy",
         "summary": "Replace the guardrail policy",
@@ -2814,7 +2846,7 @@
     "/v1/tools/mcp": {
       "post": {
         "tags": [
-          "tools"
+          "internal"
         ],
         "operationId": "toolsMcp",
         "summary": "The agents' door to their tools (MCP)",
@@ -2909,7 +2941,7 @@
     "/v1/proposals": {
       "get": {
         "tags": [
-          "proposals"
+          "approvals"
         ],
         "operationId": "listProposals",
         "summary": "The proposals, newest first",
@@ -2972,7 +3004,7 @@
     "/v1/proposals/{id}": {
       "get": {
         "tags": [
-          "proposals"
+          "approvals"
         ],
         "operationId": "getProposal",
         "summary": "One proposal",
@@ -3014,7 +3046,7 @@
     "/v1/proposals/{id}/decide": {
       "post": {
         "tags": [
-          "proposals"
+          "approvals"
         ],
         "operationId": "decideProposal",
         "summary": "Decide a proposal with a person's session",
@@ -3082,7 +3114,7 @@
     "/v1/proposals/{id}/decide/start": {
       "post": {
         "tags": [
-          "proposals"
+          "approvals"
         ],
         "operationId": "startDecision",
         "summary": "Start deciding a proposal with a passkey",
@@ -3154,7 +3186,7 @@
     "/v1/proposals/{id}/decide/finish": {
       "post": {
         "tags": [
-          "proposals"
+          "approvals"
         ],
         "operationId": "finishDecision",
         "summary": "Decide a proposal with the person's passkey",
@@ -3232,7 +3264,7 @@
     "/v1/connectors": {
       "get": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "listConnectors",
         "summary": "The connectors, and which keys are set",
@@ -3297,7 +3329,7 @@
     "/v1/connections": {
       "get": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "listConnections",
         "summary": "The project's connections",
@@ -3360,7 +3392,7 @@
       },
       "post": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "addConnection",
         "summary": "Add a connection",
@@ -3433,7 +3465,7 @@
     "/v1/connections/{name}": {
       "delete": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "removeConnection",
         "summary": "Remove a connection",
@@ -3481,7 +3513,7 @@
     "/v1/connectors/{name}/secrets/{secret}": {
       "put": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "putConnectorSecret",
         "summary": "Give the project a connector's key",
@@ -3553,7 +3585,7 @@
       },
       "delete": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "removeConnectorSecret",
         "summary": "Remove the project's key",
@@ -3607,7 +3639,7 @@
     "/v1/connections/{name}/secrets/{secret}": {
       "put": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "putConnectionSecret",
         "summary": "Give the project a connector's key",
@@ -3679,7 +3711,7 @@
       },
       "delete": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "removeConnectionSecret",
         "summary": "Remove the project's key",
@@ -3733,7 +3765,7 @@
     "/v1/connectors/{name}/secrets/{secret}/check": {
       "post": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "checkConnectorSecret",
         "summary": "Try the project's key against its service",
@@ -3806,7 +3838,7 @@
     "/v1/connections/{name}/secrets/{secret}/check": {
       "post": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "checkConnectionSecret",
         "summary": "Try the project's key against its service",
@@ -3879,7 +3911,7 @@
     "/v1/members/{id}/status": {
       "put": {
         "tags": [
-          "org"
+          "people"
         ],
         "operationId": "setMemberStatus",
         "summary": "Pause, resume or retire a member",
@@ -3951,7 +3983,7 @@
     "/v1/budgets": {
       "get": {
         "tags": [
-          "runs"
+          "approvals"
         ],
         "operationId": "listBudgets",
         "summary": "The budgets, with what each has spent",
@@ -3988,7 +4020,7 @@
       },
       "put": {
         "tags": [
-          "runs"
+          "approvals"
         ],
         "operationId": "setBudget",
         "summary": "Set a budget",
@@ -4032,7 +4064,7 @@
     "/v1/budgets/{id}": {
       "delete": {
         "tags": [
-          "runs"
+          "approvals"
         ],
         "operationId": "removeBudget",
         "summary": "Remove a budget",
@@ -4067,7 +4099,7 @@
     "/v1/notices": {
       "get": {
         "tags": [
-          "notices"
+          "telling"
         ],
         "operationId": "listNotices",
         "summary": "A person's notices",
@@ -4114,7 +4146,7 @@
       },
       "post": {
         "tags": [
-          "notices"
+          "telling"
         ],
         "operationId": "sendNotice",
         "summary": "Tell the project's people of something",
@@ -4167,7 +4199,7 @@
     "/v1/notices/acknowledge": {
       "post": {
         "tags": [
-          "notices"
+          "telling"
         ],
         "operationId": "acknowledgeNotices",
         "summary": "Clear the notices of a key",
@@ -4226,7 +4258,7 @@
     "/v1/notices/settings": {
       "get": {
         "tags": [
-          "notices"
+          "telling"
         ],
         "operationId": "getNoticeSettings",
         "summary": "A person's notice settings",
@@ -4252,7 +4284,7 @@
       },
       "put": {
         "tags": [
-          "notices"
+          "telling"
         ],
         "operationId": "setNoticeSettings",
         "summary": "Set a person's notice settings",
@@ -4293,7 +4325,7 @@
     "/v1/notices/feed": {
       "get": {
         "tags": [
-          "notices"
+          "telling"
         ],
         "operationId": "noticeFeed",
         "summary": "A person's feed",
@@ -4357,7 +4389,7 @@
     "/v1/notices/{id}/seen": {
       "post": {
         "tags": [
-          "notices"
+          "telling"
         ],
         "operationId": "markNoticeSeen",
         "summary": "Mark a notice seen",
@@ -4485,7 +4517,7 @@
       },
       "post": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "wakeAgent",
         "summary": "Wake an agent",
@@ -4538,7 +4570,7 @@
     "/v1/limits": {
       "get": {
         "tags": [
-          "wakes"
+          "at-once"
         ],
         "operationId": "listLimits",
         "summary": "The project's limits",
@@ -4587,7 +4619,7 @@
     "/v1/limits/{key}": {
       "put": {
         "tags": [
-          "wakes"
+          "at-once"
         ],
         "operationId": "setLimit",
         "summary": "Set a limit",
@@ -4658,7 +4690,7 @@
       },
       "delete": {
         "tags": [
-          "wakes"
+          "at-once"
         ],
         "operationId": "removeLimit",
         "summary": "Remove a limit",
@@ -4706,7 +4738,7 @@
     "/v1/wake-settings": {
       "get": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "getWakeSettings",
         "summary": "When woken work may start, and what it may spend",
@@ -4735,7 +4767,7 @@
       },
       "put": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "setWakeSettings",
         "summary": "Set when woken work may start, and what it may spend",
@@ -4776,7 +4808,7 @@
     "/v1/shift-hook": {
       "get": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "getShiftHook",
         "summary": "The shift hook",
@@ -4808,7 +4840,7 @@
       },
       "put": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "setShiftHook",
         "summary": "Set where the application is asked what a shift runs",
@@ -4847,7 +4879,7 @@
       },
       "delete": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "removeShiftHook",
         "summary": "Remove the shift hook",
@@ -4874,7 +4906,7 @@
     "/v1/schedules": {
       "get": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "listSchedules",
         "summary": "A project's schedules",
@@ -4916,7 +4948,7 @@
     "/v1/schedules/{key}": {
       "get": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "getSchedule",
         "summary": "One schedule",
@@ -4959,7 +4991,7 @@
       },
       "put": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "putSchedule",
         "summary": "Set a schedule",
@@ -5012,7 +5044,7 @@
       },
       "delete": {
         "tags": [
-          "runs"
+          "wakes"
         ],
         "operationId": "removeSchedule",
         "summary": "Remove a schedule",
@@ -5050,7 +5082,7 @@
     "/v1/escalations": {
       "get": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "listEscalations",
         "summary": "The project's escalations",
@@ -5125,7 +5157,7 @@
       },
       "post": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "raiseEscalation",
         "summary": "Raise one of the application's escalations",
@@ -5200,7 +5232,7 @@
     "/v1/escalations/{id}": {
       "get": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "getEscalation",
         "summary": "One escalation, with its steps",
@@ -5242,7 +5274,7 @@
     "/v1/escalations/{id}/end": {
       "post": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "endEscalation",
         "summary": "End an escalation: the work moved",
@@ -5306,7 +5338,7 @@
     "/v1/escalations/{id}/answer": {
       "post": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "answerEscalation",
         "summary": "Answer an escalation as a person",
@@ -5371,7 +5403,7 @@
     "/v1/escalations/{id}/seen": {
       "post": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "markEscalationSeen",
         "summary": "Mark an escalation seen",
@@ -5413,7 +5445,7 @@
     "/v1/escalation-policies": {
       "get": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "getEscalationPolicies",
         "summary": "The escalation policies and their rules",
@@ -5439,7 +5471,7 @@
       },
       "put": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "setEscalationPolicies",
         "summary": "Replace the escalation policies",
@@ -5480,7 +5512,7 @@
     "/v1/escalation-limits": {
       "get": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "getEscalationLimits",
         "summary": "When the server's own kinds are stuck",
@@ -5506,7 +5538,7 @@
       },
       "put": {
         "tags": [
-          "escalations"
+          "telling"
         ],
         "operationId": "setEscalationLimits",
         "summary": "Set the limits",
@@ -5547,7 +5579,7 @@
     "/v1/connectors/{name}/settings": {
       "put": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "setConnectorSettings",
         "summary": "Set a connector's settings",
@@ -5608,7 +5640,7 @@
     "/v1/connections/{name}/settings": {
       "put": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "setConnectionSettings",
         "summary": "Set a connection's settings",
@@ -5669,7 +5701,7 @@
     "/v1/connections/{name}/application-actions": {
       "put": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "setApplicationActions",
         "summary": "Allow applications to call some of a connection's actions",
@@ -5747,7 +5779,7 @@
     "/v1/connections/{name}/calls": {
       "post": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "callConnection",
         "summary": "Call a connection's action as the application",
@@ -5853,7 +5885,7 @@
     "/v1/connections/{name}/event-subscriptions": {
       "get": {
         "tags": [
-          "connectors"
+          "wakes"
         ],
         "operationId": "listEventSubscriptions",
         "summary": "A connection's event subscriptions",
@@ -5904,7 +5936,7 @@
       },
       "post": {
         "tags": [
-          "connectors"
+          "wakes"
         ],
         "operationId": "subscribeEvents",
         "summary": "Subscribe to a kind of event on a connection",
@@ -5988,7 +6020,7 @@
     "/v1/connections/{name}/event-subscriptions/{id}": {
       "delete": {
         "tags": [
-          "connectors"
+          "wakes"
         ],
         "operationId": "unsubscribeEvents",
         "summary": "End an event subscription",
@@ -6032,7 +6064,7 @@
     "/v1/connections/{name}/events": {
       "get": {
         "tags": [
-          "connectors"
+          "wakes"
         ],
         "operationId": "listConnectionEvents",
         "summary": "A connection's events after a cursor",
@@ -6119,7 +6151,7 @@
     "/v1/hooks/{secret}": {
       "post": {
         "tags": [
-          "connectors"
+          "wakes"
         ],
         "operationId": "receiveHook",
         "summary": "Post to a webhook subscription",
@@ -6956,7 +6988,7 @@
     "/v1/event-endpoint": {
       "get": {
         "tags": [
-          "events"
+          "audit"
         ],
         "operationId": "getEventEndpoint",
         "summary": "Where the project's events go",
@@ -6985,7 +7017,7 @@
       },
       "put": {
         "tags": [
-          "events"
+          "audit"
         ],
         "operationId": "setEventEndpoint",
         "summary": "Set where the project's events go",
@@ -7024,7 +7056,7 @@
       },
       "delete": {
         "tags": [
-          "events"
+          "audit"
         ],
         "operationId": "removeEventEndpoint",
         "summary": "Stop delivering the project's events",
@@ -7048,7 +7080,7 @@
     "/v1/runs/{id}/events": {
       "get": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "getRunEvents",
         "summary": "A run's session events",
@@ -7141,7 +7173,7 @@
     "/v1/runs/{id}/output": {
       "get": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "getRunOutput",
         "summary": "What a run's harness printed",
@@ -7186,7 +7218,7 @@
     "/v1/imports/runs": {
       "post": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "importRun",
         "summary": "Import a run that ended elsewhere",
@@ -7297,7 +7329,7 @@
     "/v1/tools/{name}": {
       "put": {
         "tags": [
-          "agents"
+          "tools"
         ],
         "operationId": "replaceTool",
         "summary": "Replace a tool of the catalog",
@@ -7349,7 +7381,7 @@
       },
       "delete": {
         "tags": [
-          "agents"
+          "tools"
         ],
         "operationId": "removeTool",
         "summary": "Remove a tool from the catalog",
@@ -7383,7 +7415,7 @@
     "/v1/tools/{name}/decide-with": {
       "put": {
         "tags": [
-          "agents"
+          "approvals"
         ],
         "operationId": "requirePasskey",
         "summary": "Have a tool's proposals decided with a passkey",
@@ -7450,7 +7482,7 @@
     "/v1/tools/{name}/decide-with/start": {
       "post": {
         "tags": [
-          "agents"
+          "approvals"
         ],
         "operationId": "startDecideWith",
         "summary": "Start setting how a tool is decided, with a passkey",
@@ -7517,7 +7549,7 @@
     "/v1/tools/{name}/decide-with/finish": {
       "post": {
         "tags": [
-          "agents"
+          "approvals"
         ],
         "operationId": "finishDecideWith",
         "summary": "Set how a tool is decided with the person's passkey",
@@ -7834,7 +7866,7 @@
     "/v1/confirm/start": {
       "post": {
         "tags": [
-          "people"
+          "approvals"
         ],
         "operationId": "startConfirm",
         "summary": "Start confirming the application's own words with a passkey",
@@ -7893,7 +7925,7 @@
     "/v1/confirm/finish": {
       "post": {
         "tags": [
-          "people"
+          "approvals"
         ],
         "operationId": "finishConfirm",
         "summary": "Confirm the application's own words with the person's passkey",
@@ -8080,7 +8112,7 @@
     "/v1/runs/{id}/prompt": {
       "get": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "getRunPrompt",
         "summary": "The prompt a run was given",
@@ -8206,7 +8238,7 @@
     "/v1/health/parts": {
       "get": {
         "tags": [
-          "server"
+          "project"
         ],
         "operationId": "healthParts",
         "summary": "Each part of the server, and whether it is well",
@@ -8320,7 +8352,7 @@
     "/v1/connections/{name}/sign-in": {
       "post": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "signInConnection",
         "summary": "Begin signing a connection in to its service",
@@ -8394,7 +8426,7 @@
     "/v1/connections/{name}/make": {
       "post": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "makeConnection",
         "summary": "Make what a connection needs once signed in",
@@ -8473,7 +8505,7 @@
     "/v1/oauth/callback": {
       "get": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "oauthCallback",
         "summary": "Where a service sends a person back after they approve",
@@ -8525,7 +8557,7 @@
     "/v1/sign-in-apps": {
       "get": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "listSignInApps",
         "summary": "List the providers people sign in to, and their apps",
@@ -8608,7 +8640,7 @@
     "/v1/sign-in-apps/{provider}/{source}": {
       "put": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "setSignInApp",
         "summary": "Set a provider's sign-in app",
@@ -8681,7 +8713,7 @@
       },
       "delete": {
         "tags": [
-          "connectors"
+          "keys"
         ],
         "operationId": "removeSignInApp",
         "summary": "Remove a provider's sign-in app",
@@ -8729,7 +8761,7 @@
     "/v1/mcp-servers": {
       "get": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "listMcpServers",
         "summary": "List the project's MCP servers",
@@ -8894,7 +8926,7 @@
       },
       "post": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "addMcpServer",
         "summary": "Add an MCP server as a connection",
@@ -8959,7 +8991,7 @@
     "/v1/mcp-programs": {
       "post": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "addMcpProgram",
         "summary": "Add a program on this machine as an MCP server",
@@ -9122,7 +9154,7 @@
     "/v1/mcp-servers/{name}": {
       "delete": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "removeMcpServer",
         "summary": "Remove an MCP server",
@@ -9157,7 +9189,7 @@
     "/v1/mcp-servers/{name}/sign-in": {
       "post": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "signInMcpServer",
         "summary": "Begin signing in to an MCP server",
@@ -9227,7 +9259,7 @@
     "/v1/mcp-servers/{name}/tools/refresh": {
       "post": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "refreshMcpTools",
         "summary": "List an MCP server's tools again",
@@ -9284,7 +9316,7 @@
     "/v1/runs/{id}/ag-ui": {
       "get": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "runAgUi",
         "summary": "A run as AG-UI events",
@@ -9369,7 +9401,7 @@
     "/v1/connections/{name}/limits": {
       "get": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "getConnectionLimits",
         "summary": "A connection's limits on calls",
@@ -9409,7 +9441,7 @@
       },
       "put": {
         "tags": [
-          "connectors"
+          "tools"
         ],
         "operationId": "setConnectionLimits",
         "summary": "Set a connection's limits on calls",
@@ -9481,7 +9513,7 @@
     "/v1/rooms": {
       "get": {
         "tags": [
-          "rooms"
+          "together"
         ],
         "operationId": "listRooms",
         "summary": "A person's rooms",
@@ -9518,7 +9550,7 @@
       },
       "post": {
         "tags": [
-          "rooms"
+          "together"
         ],
         "operationId": "openRoom",
         "summary": "Open a room",
@@ -9590,7 +9622,7 @@
     "/v1/rooms/{id}": {
       "get": {
         "tags": [
-          "rooms"
+          "together"
         ],
         "operationId": "getRoom",
         "summary": "A room",
@@ -9631,7 +9663,7 @@
     "/v1/rooms/{id}/lead": {
       "put": {
         "tags": [
-          "rooms"
+          "together"
         ],
         "operationId": "setRoomLead",
         "summary": "Choose a room's lead, or none",
@@ -9698,7 +9730,7 @@
     "/v1/rooms/{id}/members": {
       "post": {
         "tags": [
-          "rooms"
+          "together"
         ],
         "operationId": "addRoomAgent",
         "summary": "Add an agent to a room",
@@ -9762,7 +9794,7 @@
     "/v1/rooms/{id}/members/{agent}": {
       "delete": {
         "tags": [
-          "rooms"
+          "together"
         ],
         "operationId": "removeRoomAgent",
         "summary": "Take an agent out of a room",
@@ -9815,7 +9847,7 @@
     "/v1/rooms/{id}/posts": {
       "get": {
         "tags": [
-          "rooms"
+          "together"
         ],
         "operationId": "roomPosts",
         "summary": "A room's messages",
@@ -9883,7 +9915,7 @@
       },
       "post": {
         "tags": [
-          "rooms"
+          "together"
         ],
         "operationId": "sayInRoom",
         "summary": "Say something in a room",
@@ -9948,7 +9980,7 @@
     "/v1/briefs": {
       "get": {
         "tags": [
-          "briefs"
+          "together"
         ],
         "operationId": "listBriefs",
         "summary": "The project's briefs",
@@ -9985,7 +10017,7 @@
       },
       "post": {
         "tags": [
-          "briefs"
+          "together"
         ],
         "operationId": "openBrief",
         "summary": "Open a brief",
@@ -10067,7 +10099,7 @@
     "/v1/briefs/{id}": {
       "get": {
         "tags": [
-          "briefs"
+          "together"
         ],
         "operationId": "getBrief",
         "summary": "A brief",
@@ -10108,7 +10140,7 @@
     "/v1/briefs/{id}/entries": {
       "get": {
         "tags": [
-          "briefs"
+          "together"
         ],
         "operationId": "briefEntries",
         "summary": "What happened on a brief",
@@ -10166,7 +10198,7 @@
       },
       "post": {
         "tags": [
-          "briefs"
+          "together"
         ],
         "operationId": "sayOnBrief",
         "summary": "Say something on a brief",
@@ -10231,7 +10263,7 @@
     "/v1/briefs/{id}/decide": {
       "post": {
         "tags": [
-          "briefs"
+          "together"
         ],
         "operationId": "decideBrief",
         "summary": "Decide a brief's proposal",
@@ -10302,7 +10334,7 @@
     "/v1/briefs/{id}/stop": {
       "post": {
         "tags": [
-          "briefs"
+          "together"
         ],
         "operationId": "stopBrief",
         "summary": "Stop a brief",
@@ -10346,7 +10378,7 @@
     "/v1/knowledge": {
       "get": {
         "tags": [
-          "knowledge"
+          "memory"
         ],
         "operationId": "getKnowledgeStore",
         "summary": "The project's knowledge store",
@@ -10369,7 +10401,7 @@
       },
       "put": {
         "tags": [
-          "knowledge"
+          "memory"
         ],
         "operationId": "setKnowledgePlace",
         "summary": "Keep the knowledge store in a folder connection",
@@ -10420,7 +10452,7 @@
     "/v1/knowledge/rebuild": {
       "post": {
         "tags": [
-          "knowledge"
+          "memory"
         ],
         "operationId": "rebuildKnowledge",
         "summary": "Forget the index so it is built again",
@@ -10441,7 +10473,7 @@
     "/v1/agents/{id}/knowledge-areas": {
       "get": {
         "tags": [
-          "knowledge"
+          "memory"
         ],
         "operationId": "getAgentKnowledgeAreas",
         "summary": "The areas of the store an agent was given",
@@ -10487,7 +10519,7 @@
       },
       "put": {
         "tags": [
-          "knowledge"
+          "memory"
         ],
         "operationId": "setAgentKnowledgeAreas",
         "summary": "Give an agent exactly these areas",
@@ -10566,7 +10598,7 @@
     "/v1/agents/{id}/core-notes": {
       "get": {
         "tags": [
-          "agents"
+          "memory"
         ],
         "operationId": "getAgentCoreNotes",
         "summary": "An agent's core notes",
@@ -10601,7 +10633,7 @@
       },
       "put": {
         "tags": [
-          "agents"
+          "memory"
         ],
         "operationId": "setAgentCoreNotes",
         "summary": "Replace an agent's core notes",
@@ -11411,7 +11443,7 @@
     "/v1/runs/{id}/inputs/{n}": {
       "get": {
         "tags": [
-          "runs"
+          "agents"
         ],
         "operationId": "getRunInput",
         "summary": "A run's nth input",
