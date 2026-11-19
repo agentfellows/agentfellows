@@ -22,6 +22,8 @@ pub struct Timer {
     /// What the shift is told when the timer fires: for an agent's own
     /// timer, its note to itself.
     pub reason: Value,
+    /// The lane its wake goes to. Empty, the default, is the agent's own.
+    pub lane: String,
 }
 
 impl Timer {
@@ -31,11 +33,18 @@ impl Timer {
             key: key.to_string(),
             at,
             reason: Value::Null,
+            lane: String::new(),
         }
     }
 
     pub fn reason(mut self, reason: Value) -> Timer {
         self.reason = reason;
+        self
+    }
+
+    /// Sets the lane its wake goes to.
+    pub fn lane(mut self, lane: &str) -> Timer {
+        self.lane = lane.to_string();
         self
     }
 }
@@ -92,6 +101,9 @@ pub struct Schedule {
     pub count: Option<u32>,
     /// Tick no later than this, then end.
     pub until: Option<SystemTime>,
+    /// The lane its wakes go to, so that a tick still being answered holds
+    /// back the next. Empty, the default, is the agent's own.
+    pub lane: String,
 }
 
 impl Schedule {
@@ -121,11 +133,18 @@ impl Schedule {
             reason: Value::Null,
             count: None,
             until: None,
+            lane: String::new(),
         }
     }
 
     pub fn reason(mut self, reason: Value) -> Schedule {
         self.reason = reason;
+        self
+    }
+
+    /// Sets the lane its wakes go to.
+    pub fn lane(mut self, lane: &str) -> Schedule {
+        self.lane = lane.to_string();
         self
     }
 

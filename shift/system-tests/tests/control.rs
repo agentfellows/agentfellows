@@ -276,7 +276,7 @@ async fn the_records_say_what_each_shift_answered_and_how_it_ended() {
     let agent = rt.agent("support-1").await.unwrap().unwrap();
     assert!(!agent.paused);
     assert_eq!(agent.unanswered, 0);
-    assert_eq!(agent.running, None);
+    assert!(agent.running.is_empty());
     assert!(rt.agent("nobody").await.unwrap().is_none());
     db.drop().await;
 }

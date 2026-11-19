@@ -12,7 +12,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release of agent-shift expects.
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Migrations only add tables, columns and indexes, so the
@@ -21,10 +21,14 @@ pub const SCHEMA_VERSION: i32 = 2;
 /// it only with a migration that takes away something an older release
 /// uses, a release after the code stopped using it. Releases before this
 /// rule refuse any newer schema, so it starts at this release's version.
-pub const OLDEST_READER: i32 = 2;
+///
+/// Version 3 raised it, before any tagged release: lanes move when an
+/// agent is due from `agents` to `lanes`, and a release that reads
+/// `agents.due_at` would never start a lane's shift.
+pub const OLDEST_READER: i32 = 3;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3];
 
 /// Version 1: agents, shifts and wakes (RFC 0002).
 const V1: &str = r#"
@@ -131,6 +135,41 @@ CREATE TABLE agent_shift.schedules (
     CHECK ((cron IS NULL) <> (interval_ms IS NULL))
 );
 CREATE INDEX schedules_due ON agent_shift.schedules (next_at);
+"#;
+
+/// Version 3: lanes (RFC 0003). A lane is one piece of an agent's work,
+/// such as one conversation, and has one shift at a time; an agent's lanes
+/// run side by side. The lane '' is the agent's own, which every wake used
+/// before, so an application that names no lane keeps one shift per agent.
+const V3: &str = r#"
+CREATE TABLE agent_shift.lanes (
+    agent         text NOT NULL REFERENCES agent_shift.agents (id),
+    lane          text NOT NULL,
+    -- When the lane's oldest unanswered wake arrived. Cleared when a shift claims it.
+    pending_since timestamptz,
+    -- When the lane's next shift may start. NULL: nothing to do.
+    due_at        timestamptz,
+    PRIMARY KEY (agent, lane)
+);
+CREATE INDEX lanes_due ON agent_shift.lanes (due_at) WHERE due_at IS NOT NULL;
+
+ALTER TABLE agent_shift.wakes ADD COLUMN lane text NOT NULL DEFAULT '';
+ALTER TABLE agent_shift.shifts ADD COLUMN lane text NOT NULL DEFAULT '';
+ALTER TABLE agent_shift.waits ADD COLUMN lane text NOT NULL DEFAULT '';
+ALTER TABLE agent_shift.timers ADD COLUMN lane text NOT NULL DEFAULT '';
+ALTER TABLE agent_shift.schedules ADD COLUMN lane text NOT NULL DEFAULT '';
+
+-- What was due on an agent is due on its own lane.
+INSERT INTO agent_shift.lanes (agent, lane, pending_since, due_at)
+    SELECT id, '', pending_since, due_at FROM agent_shift.agents
+    WHERE pending_since IS NOT NULL OR due_at IS NOT NULL;
+UPDATE agent_shift.agents SET pending_since = NULL, due_at = NULL
+    WHERE pending_since IS NOT NULL OR due_at IS NOT NULL;
+
+-- The database itself refuses a second running shift on one lane.
+DROP INDEX agent_shift.shifts_one_running;
+CREATE UNIQUE INDEX shifts_one_running ON agent_shift.shifts (agent, lane) WHERE status = 'running';
+CREATE INDEX wakes_unanswered_lane ON agent_shift.wakes (agent, lane, id) WHERE shift_id IS NULL;
 "#;
 
 /// The statements that create the schema, the table recording its version,

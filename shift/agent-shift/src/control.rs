@@ -44,6 +44,8 @@ pub enum GateAnswer {
 pub struct ShiftRecord {
     pub key: String,
     pub agent: String,
+    /// The lane it ran on: empty for the agent's own.
+    pub lane: String,
     pub status: Status,
     pub attempt: i32,
     /// `None` until the gate has answered.
@@ -71,6 +73,8 @@ pub struct WakeRecord {
     pub created_at: SystemTime,
     /// The key of the shift that answered it, `None` while it waits.
     pub shift: Option<String>,
+    /// The lane it was for: empty for the agent's own.
+    pub lane: String,
 }
 
 /// One agent, as agent-shift sees it.
@@ -79,12 +83,13 @@ pub struct AgentRecord {
     pub id: String,
     pub paused: bool,
     pub paused_reason: Option<String>,
-    /// When its next shift may start, if it has wakes waiting.
+    /// When its next shift may start, on whichever lane is due first, if
+    /// it has wakes waiting.
     pub due_at: Option<SystemTime>,
     /// How many of its wakes no shift has answered yet.
     pub unanswered: i64,
-    /// The key of its running shift, if one is running.
-    pub running: Option<String>,
+    /// The keys of its running shifts, one at most per lane, oldest first.
+    pub running: Vec<String>,
 }
 
 impl<G: Gate, E: Executor> Runtime<G, E> {
@@ -105,20 +110,27 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         Ok(())
     }
 
-    /// Resumes a paused agent (T13). If wakes arrived while it was paused, its
-    /// next shift is due at once and answers all of them. Returns whether it
-    /// was paused.
+    /// Resumes a paused agent (T13). If wakes arrived while it was paused,
+    /// the next shift of each lane they are on is due at once and answers
+    /// all of them. Returns whether it was paused.
     pub async fn resume(&self, agent: &str) -> Result<bool, Error> {
         let mut conn = self.inner.pool.get().await?;
         let tx = conn.transaction().await?;
         let n = tx
             .execute(
-                "UPDATE agent_shift.agents SET paused = false, paused_reason = NULL,
-                     due_at = CASE WHEN pending_since IS NULL THEN due_at ELSE clock_timestamp() END
+                "UPDATE agent_shift.agents SET paused = false, paused_reason = NULL
                  WHERE id = $1 AND paused",
                 &[&agent],
             )
             .await?;
+        if n == 1 {
+            tx.execute(
+                "UPDATE agent_shift.lanes SET due_at = clock_timestamp()
+                 WHERE agent = $1 AND pending_since IS NOT NULL",
+                &[&agent],
+            )
+            .await?;
+        }
         tx.execute("SELECT pg_notify('agent_shift', $1)", &[&agent])
             .await?;
         tx.commit().await?;
@@ -129,15 +141,19 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
     /// waiting and are not paused, so the gate is asked again now. For when
     /// what the gate would answer has changed, such as the hours it allows
     /// work in: a shift the gate put off waits for the time the gate gave
-    /// then, which may no longer be right. Returns how many agents are due.
+    /// then, which may no longer be right. Every lane of theirs with wakes
+    /// waiting is due. Returns how many agents are due.
     pub async fn recheck(&self, agents: &[String]) -> Result<u64, Error> {
         let mut conn = self.inner.pool.get().await?;
         let tx = conn.transaction().await?;
         let due = tx
             .query(
-                "UPDATE agent_shift.agents SET due_at = clock_timestamp()
-                 WHERE id = ANY($1) AND pending_since IS NOT NULL AND NOT paused
-                 RETURNING id",
+                "WITH due AS (
+                     UPDATE agent_shift.lanes l SET due_at = clock_timestamp()
+                     FROM agent_shift.agents a
+                     WHERE a.id = l.agent AND l.agent = ANY($1) AND l.pending_since IS NOT NULL AND NOT a.paused
+                     RETURNING l.agent)
+                 SELECT DISTINCT agent FROM due",
                 &[&agents],
             )
             .await?;
@@ -210,7 +226,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let conn = self.inner.pool.get().await?;
         let rows = conn
             .query(
-                "SELECT id, source, reason, dedup_key, created_at, shift_id FROM agent_shift.wakes
+                "SELECT id, source, reason, dedup_key, created_at, shift_id, lane FROM agent_shift.wakes
                  WHERE agent = $1 ORDER BY id DESC LIMIT $2",
                 &[&agent, &limit],
             )
@@ -224,6 +240,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 key: w.get(3),
                 created_at: w.get(4),
                 shift: w.get(5),
+                lane: w.get(6),
             })
             .collect())
     }
@@ -234,9 +251,11 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let conn = self.inner.pool.get().await?;
         let row = conn
             .query_opt(
-                "SELECT a.id, a.paused, a.paused_reason, a.due_at,
+                "SELECT a.id, a.paused, a.paused_reason,
+                     (SELECT min(l.due_at) FROM agent_shift.lanes l WHERE l.agent = a.id),
                      (SELECT count(*) FROM agent_shift.wakes w WHERE w.agent = a.id AND w.shift_id IS NULL),
-                     (SELECT s.id FROM agent_shift.shifts s WHERE s.agent = a.id AND s.status = 'running')
+                     coalesce((SELECT array_agg(s.id ORDER BY s.started_at, s.id) FROM agent_shift.shifts s
+                               WHERE s.agent = a.id AND s.status = 'running'), '{}')
                  FROM agent_shift.agents a WHERE a.id = $1",
                 &[&agent],
             )
@@ -260,7 +279,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let conn = self.inner.pool.get().await?;
         let wakes = conn
             .query(
-                "SELECT shift_id, id, source, reason, dedup_key, created_at FROM agent_shift.wakes
+                "SELECT shift_id, id, source, reason, dedup_key, created_at, lane FROM agent_shift.wakes
                  WHERE shift_id = ANY($1) ORDER BY id",
                 &[&keys],
             )
@@ -275,6 +294,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                     key: w.get(4),
                     created_at: w.get(5),
                     shift: Some(shift_id),
+                    lane: w.get(6),
                 });
             }
         }
@@ -284,7 +304,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
 
 const SHIFT_COLUMNS: &str =
     "SELECT id, agent, status, attempt, gate_decision, gate_reason, outcome, wait_key,
-     started_at, ended_at FROM agent_shift.shifts";
+     started_at, ended_at, lane FROM agent_shift.shifts";
 
 fn shift_record(r: &Row) -> Result<ShiftRecord, Error> {
     let status: String = r.get(2);
@@ -318,6 +338,7 @@ fn shift_record(r: &Row) -> Result<ShiftRecord, Error> {
         wait_key: r.get(7),
         started_at: r.get(8),
         ended_at: r.get(9),
+        lane: r.get(10),
         wakes: Vec::new(),
     })
 }

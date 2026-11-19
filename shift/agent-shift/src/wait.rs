@@ -49,14 +49,14 @@ pub async fn signal(
         .query_opt(
             "UPDATE agent_shift.waits SET status = 'signalled', ended_at = clock_timestamp()
              WHERE key = $1 AND status = 'open'
-             RETURNING id, agent",
+             RETURNING id, agent, lane",
             &[&key],
         )
         .await?;
     let delivery = match closed {
         Some(row) => {
-            let agent: String = row.get(1);
-            wake_for_signal(tx, merge, row.get(0), &agent, key, payload).await?;
+            let (agent, lane): (String, String) = (row.get(1), row.get(2));
+            wake_for_signal(tx, merge, row.get(0), &agent, &lane, key, payload).await?;
             Delivery::Delivered { agent }
         }
         None => {
@@ -79,12 +79,14 @@ pub async fn signal(
 }
 
 /// Opens a wait for a shift that is ending (T9), in the transaction that
-/// ends it, and takes a signal already kept for its key. Returns `false`,
-/// writing nothing, if another agent already waits on the key.
+/// ends it, and takes a signal already kept for its key. The signal wakes
+/// the shift's own lane. Returns `false`, writing nothing, if another agent
+/// already waits on the key.
 pub(crate) async fn open(
     tx: &Transaction<'_>,
     merge: &Merge,
     agent: &str,
+    lane: &str,
     shift_id: &str,
     key: &str,
     timeout_ms: Option<i64>,
@@ -94,13 +96,13 @@ pub(crate) async fn open(
     // write nothing and return no row.
     let Some(row) = tx
         .query_opt(
-            "INSERT INTO agent_shift.waits (key, agent, shift_id, timeout_at)
-             VALUES ($1, $2, $3, clock_timestamp() + $4::bigint * interval '1 millisecond')
+            "INSERT INTO agent_shift.waits (key, agent, shift_id, timeout_at, lane)
+             VALUES ($1, $2, $3, clock_timestamp() + $4::bigint * interval '1 millisecond', $5)
              ON CONFLICT (key) WHERE status = 'open'
-             DO UPDATE SET shift_id = excluded.shift_id, timeout_at = excluded.timeout_at
+             DO UPDATE SET shift_id = excluded.shift_id, timeout_at = excluded.timeout_at, lane = excluded.lane
                  WHERE waits.agent = excluded.agent
              RETURNING id",
-            &[&key, &agent, &shift_id, &timeout_ms],
+            &[&key, &agent, &shift_id, &timeout_ms, &lane],
         )
         .await?
     else {
@@ -120,7 +122,7 @@ pub(crate) async fn open(
         )
         .await?;
         let payload: Value = kept.get(0);
-        wake_for_signal(tx, merge, id, agent, key, &payload).await?;
+        wake_for_signal(tx, merge, id, agent, lane, key, &payload).await?;
     }
     Ok(true)
 }
@@ -130,12 +132,14 @@ async fn wake_for_signal(
     merge: &Merge,
     wait_id: i64,
     agent: &str,
+    lane: &str,
     key: &str,
     payload: &Value,
 ) -> Result<(), Error> {
     let w = Wake::new(agent, "signal")
         .reason(json!({ "wait": key, "payload": payload }))
-        .key(&format!("wait:{wait_id}"));
+        .key(&format!("wait:{wait_id}"))
+        .lane(lane);
     wake(tx, merge, &w).await?;
     Ok(())
 }
