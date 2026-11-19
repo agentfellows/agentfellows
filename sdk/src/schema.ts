@@ -67,7 +67,7 @@ export interface paths {
     };
     /**
      * The project's notes
-     * @description The standing notes every run of every agent in the project is given, before the agent's own core notes (RFC 0031).
+     * @description The standing notes every run of every agent in the project is given, before the agent's own core notes (RFC 0031). A person's session, or a key with `project:read`.
      */
     get: operations["getProjectNotes"];
     /**
@@ -3003,7 +3003,7 @@ export interface paths {
     };
     /**
      * The project's knowledge store
-     * @description Any key, or a person's session. Where the store is kept, how many files and passages are indexed, and when the folder was last asked what changed (RFC 0020).
+     * @description Where the store is kept, how many files and passages are indexed, and when the folder was last asked what changed (RFC 0020). A person's session, or a key with `memory:read`.
      */
     get: operations["getKnowledgeStore"];
     /**
@@ -3047,7 +3047,7 @@ export interface paths {
     };
     /**
      * The areas of the store an agent was given
-     * @description Any key, or a person's session. The folders shared with the agent by name, `*` for the whole store, `change` for a role that may change (RFC 0020). Its other shares are in its files (`/v1/agents/{id}/files`). An unknown agent has none.
+     * @description The folders shared with the agent by name, `*` for the whole store, `change` for a role that may change (RFC 0020). Its other shares are in its files (`/v1/agents/{id}/files`). A person's session, or a key with `memory:read`.
      */
     get: operations["getAgentKnowledgeAreas"];
     /**
@@ -3071,7 +3071,7 @@ export interface paths {
     };
     /**
      * An agent's core notes
-     * @description Any key, or a person's session. The short block always in the agent's prompt, which the agent and a person may edit (RFC 0014). Empty when it has none, also for an agent that does not exist.
+     * @description The short block always in the agent's prompt, which the agent and a person may edit (RFC 0014). Empty when it has none. A person's session, or a key with `memory:read`.
      */
     get: operations["getAgentCoreNotes"];
     /**
@@ -3095,7 +3095,7 @@ export interface paths {
     };
     /**
      * What a folder of the project's files holds
-     * @description Any key, or a person's session. The folder is asked what changed first, as an agent's use would, unless it was asked in the last minute; `note` says why it could not be asked (RFC 0023). Every kind of file is listed. Nothing is recorded.
+     * @description The folder is asked what changed first, as an agent's use would, unless it was asked in the last minute; `note` says why it could not be asked (RFC 0023). Every kind of file is listed. Nothing is recorded. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["listFiles"];
     put?: never;
@@ -3155,7 +3155,7 @@ export interface paths {
     };
     /**
      * A text file's words
-     * @description Needs the scope `files:write`, or a person's session. At most 1 MiB, and only text. With `version`, one of its earlier copies. A key that may add to the files may read them; there is no read scope. Nothing is recorded (RFC 0029, RFC 0034).
+     * @description At most 1 MiB, and only text. With `version`, one of its earlier copies. A key that may add to the files may also read them. Nothing is recorded (RFC 0029, RFC 0034). A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["getFileText"];
     /**
@@ -3179,7 +3179,7 @@ export interface paths {
     };
     /**
      * A text file's earlier copies
-     * @description Needs the scope `files:write`, or a person's session. Newest first. Nothing is recorded (RFC 0034).
+     * @description Newest first. Nothing is recorded (RFC 0034). A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["listFileVersions"];
     put?: never;
@@ -3239,7 +3239,7 @@ export interface paths {
     };
     /**
      * A folder's shares
-     * @description Any key, or a person's session. The shares on the folder and those it takes from the folders above, up to the first restricted one (RFC 0023).
+     * @description The shares on the folder and those it takes from the folders above, up to the first restricted one (RFC 0023). A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["getFileSharing"];
     put?: never;
@@ -3299,7 +3299,7 @@ export interface paths {
     };
     /**
      * The folders an agent reaches
-     * @description Any key, or a person's session. Its own folder, made the first time it is asked for, and each share naming the agent, a group it is in or everyone (RFC 0023).
+     * @description Its own folder, made the first time it is asked for, and each share naming the agent, a group it is in or everyone (RFC 0023). A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["getAgentFiles"];
     put?: never;
@@ -3386,6 +3386,7 @@ export interface components {
       | "agents:write"
       | "runs:read"
       | "runs:start"
+      | "files:read"
       | "files:write"
       | "runs:stop"
       | "holds:read"
@@ -3408,6 +3409,7 @@ export interface components {
       | "wakes:write"
       | "notices:write"
       | "audit:write"
+      | "settings:read"
       | "briefs:read"
       | "briefs:write"
       | "connection_events:read"
@@ -6194,6 +6196,11 @@ export interface operations {
           lane?: string;
           /** @description How urgent its lane is when places are short: a higher number starts first. */
           priority?: number;
+          /** @description Files given with the task (RFC 0022), in order; the run's session fetches each before its sandbox starts. */
+          inputs?: {
+            /** @description An upload's id, from `POST /v1/agents/{id}/uploads`. */
+            upload: string;
+          }[];
         };
       };
     };
@@ -10662,6 +10669,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
   setKnowledgePlace: {
@@ -10738,6 +10746,8 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
   setAgentKnowledgeAreas: {
@@ -10797,6 +10807,8 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
   setAgentCoreNotes: {
@@ -10856,6 +10868,7 @@ export interface operations {
       };
       400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
   makeFileFolder: {
@@ -11111,6 +11124,7 @@ export interface operations {
       };
       400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
   shareFiles: {
@@ -11204,6 +11218,7 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
     };
   };
