@@ -406,6 +406,9 @@ pub async fn say(
                 task,
                 labels: vec![label(id)],
                 key: Some(format!("{}:{}", message.id, agent.id)),
+                // A room is one conversation, and a person waits in it.
+                lane: Some(label(id)),
+                priority: Some(wakes::PERSON_WAITING),
                 ..NewWake::default()
             },
             None,
@@ -831,6 +834,8 @@ pub async fn answered(store: &Store, pool: &Pool, run: &Run) -> Result<Option<Me
                         task: named_task(&info.topic),
                         labels: vec![label(id)],
                         key: Some(format!("{}:{}", message.id, agent)),
+                        lane: Some(label(id)),
+                        priority: Some(wakes::PERSON_WAITING),
                         ..NewWake::default()
                     },
                     None,
@@ -1287,6 +1292,7 @@ async fn summarise_one(
         &[],
     ))
     .await?;
+    crate::wakes::queue(&tx, &asked, None, None).await?;
     let path = summary_path(room_id, title);
     tx.execute(
         "INSERT INTO agent_runtime.room_summaries

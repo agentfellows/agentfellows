@@ -114,6 +114,7 @@ pub async fn put(
         prepare: s.prepare,
         data: s.data.clone(),
         present: false,
+        admit: None,
     };
     let shift = ShiftSchedule::cron(
         &s.agent_id,

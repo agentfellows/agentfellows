@@ -181,6 +181,7 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
             &url,
             api.pool.clone(),
             api.post.clone(),
+            runtime::wakes::Places::default(),
             std::future::pending(),
         )
         .await
@@ -1517,6 +1518,68 @@ async fn a_run_is_started_followed_and_ended_with_its_exact_cost() {
         "{held}"
     );
     assert_eq!(fake.created(), 2, "a held run starts no session");
+}
+
+/// RFC 0035: every run is admitted by agent-shift. An agent's runs on two
+/// lanes run at once, each in a workspace of its own; a run asked for on a
+/// busy lane waits, queued, and starts when the run before it ends.
+#[tokio::test]
+async fn runs_on_one_lane_take_turns_and_on_two_lanes_run_at_once() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let ask = |task: &'static str, lane: &'static str| {
+        let (addr, key, agent) = (addr.clone(), key.clone(), agent.clone());
+        async move {
+            let r: Value = http()
+                .post(format!("{addr}/v1/runs"))
+                .bearer_auth(&key)
+                .json(&json!({ "agent_id": agent, "task": task, "lane": lane, "priority": 3 }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(r["lane"], lane, "{r}");
+            r["id"].as_str().unwrap().to_string()
+        }
+    };
+    let chat = ask("hang in the chat", "chat:1").await;
+    let task = ask("hang on the task", "task:2").await;
+    let first = wait_run(&addr, &key, &chat, |r| r["session_id"].is_string()).await;
+    let other = wait_run(&addr, &key, &task, |r| r["session_id"].is_string()).await;
+    for run in [&first, &other] {
+        let session = run["session_id"].as_str().unwrap();
+        assert_eq!(
+            fake.manifest(session)["workspace"],
+            json!({}),
+            "a workspace of its own"
+        );
+    }
+
+    // A second message in the chat waits for the first.
+    let next = ask("answer the second message", "chat:1").await;
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    let waiting = wait_run(&addr, &key, &next, |_| true).await;
+    assert_eq!(waiting["status"], "queued", "{waiting}");
+    assert_eq!(fake.created(), 2);
+
+    let stopped = http()
+        .post(format!("{addr}/v1/runs/{chat}/stop"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert!(stopped.status().is_success());
+    let after = wait_run(&addr, &key, &next, |r| r["status"] == "ended").await;
+    assert_eq!(after["outcome"], "done", "{after}");
+    http()
+        .post(format!("{addr}/v1/runs/{task}/stop"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
 }
 
 /// Stopping a running run stops its session too; the kill switch does it

@@ -801,6 +801,9 @@ pub struct Run {
     pub answer: String,
     pub cost_usd: f64,
     pub labels: Vec<String>,
+    /// The lane it was queued on: runs on one lane run one at a time.
+    #[serde(default)]
+    pub lane: Option<String>,
 }
 
 /// A run that ended elsewhere, for [`crate::Client::import_run`]: kept

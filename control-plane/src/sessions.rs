@@ -91,10 +91,11 @@ pub fn manifest(
         "version": 1,
         "name": format!("run-{short}"),
         "duration": format!("{}m", settings.run_minutes),
-        // A talk session has no files (agent-workspace's RFC 0019): no
-        // workspace of the agent's to hold, so its conversations never wait
-        // on each other.
-        "workspace": if run.harness.as_deref() == Some(TALK) { json!({}) } else { json!({ "name": format!("agent-{}", run.agent_id) }) },
+        // A workspace of the run's own, fresh and thrown away after it
+        // (RFC 0035): an agent's runs on different lanes run at once, and
+        // a folder shared between them would let one wait on, or undo,
+        // another. What lasts is kept outside it: memory, outputs, files.
+        "workspace": {},
         "agent": agent,
         "budget": { "cost_usd": run.budget_usd },
         "network": { "egress": "deny", "allow": settings.hosts },
@@ -151,13 +152,14 @@ pub fn prompt(
 
 /// Takes up to `limit` queued runs of any project for starting: each is
 /// marked running, with no session yet, in one statement, and two servers
-/// never take the same run.
+/// never take the same run. A run waits until agent-shift has admitted it
+/// (RFC 0035): its lane free and its limits with room.
 pub async fn claim(pool: &Pool, limit: i64) -> Result<Vec<Run>, Error> {
     let conn = pool.get().await?;
     let rows = conn
         .query(
             "UPDATE agent_runtime.runs SET status = 'running', started_at = now()
-             WHERE id IN (SELECT id FROM agent_runtime.runs WHERE status = 'queued'
+             WHERE id IN (SELECT id FROM agent_runtime.runs WHERE status = 'queued' AND admitted
                           ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED)
              RETURNING id::text, project_id::text",
             &[&limit],

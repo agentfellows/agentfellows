@@ -1245,6 +1245,7 @@ mod tests {
             answer: String::new(),
             cost_usd: 0.0,
             labels: labels.iter().map(|l| l.to_string()).collect(),
+            lane: None,
         }
     }
 

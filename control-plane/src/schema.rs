@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 41;
+pub const SCHEMA_VERSION: i32 = 42;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -32,7 +32,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
-    V41,
+    V41, V42,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -872,6 +872,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS uploads_given ON agent_runtime.uploads (run_id
 ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS inputs_token_hash bytea;
 CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (inputs_token_hash)
     WHERE inputs_token_hash IS NOT NULL;
+"#;
+
+/// Version 42: runs admitted by agent-shift (RFC 0035). A run asked for
+/// directly waits, queued and not admitted, until its lane's shift admits
+/// it; `lane` is the piece of the agent's work it belongs to. Only adds,
+/// so `OLDEST_READER` stays 35: a release before this one starts every
+/// queued run, as it always did.
+const V42: &str = r#"
+ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS admitted boolean NOT NULL DEFAULT true;
+ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS lane text;
 "#;
 
 /// Version 41: each room's summary (RFC 0034 step 5): the file it is kept

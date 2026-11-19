@@ -70,6 +70,17 @@ fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
+/// A whole number of at least 1 from the environment, if set.
+fn number(name: &str) -> Result<Option<i64>, String> {
+    match var(name) {
+        None => Ok(None),
+        Some(v) => match v.trim().parse::<i64>() {
+            Ok(n) if n >= 1 => Ok(Some(n)),
+            _ => Err(format!("{name} is a whole number of at least 1, not {v:?}")),
+        },
+    }
+}
+
 /// Where the pages a person signs in from are served: passkeys belong to
 /// this origin's host name.
 fn origin() -> String {
@@ -274,12 +285,19 @@ async fn serve() -> Result<(), String> {
             .map_err(|e| format!("rooms: {e}"))?,
     );
     // Agents' wakes become shifts, each a run, beside the API; a room
-    // run's answer is said in its room.
+    // run's answer is said in its room. Every run is admitted there
+    // (RFC 0035): FELLA_MAX_RUNS at once across the server, and
+    // FELLA_AGENT_PLACES at once for one agent when set.
+    let places = runtime::wakes::Places {
+        max_runs: number("FELLA_MAX_RUNS")?.unwrap_or(runtime::wakes::MAX_SHIFTS),
+        per_agent: number("FELLA_AGENT_PLACES")?,
+    };
     api.wakes = Some(
         runtime::wakes::start_with(
             &database_url()?,
             api.pool.clone(),
             api.post.clone(),
+            places,
             std::future::pending(),
         )
         .await

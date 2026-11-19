@@ -89,13 +89,18 @@ pub struct Run {
     pub cost_usd: f64,
     /// The labels the application gave it.
     pub labels: Vec<String>,
+    /// The piece of the agent's work it belongs to, such as `chat:42`
+    /// (RFC 0035): runs on one lane run one at a time. `None` for a run a
+    /// shift asked for, or one from before lanes.
+    #[serde(default)]
+    pub lane: Option<String>,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
      budget_usd, model, profile_id::text, harness, session_id, created_at, started_at, ended_at,
      project_id::text, last_seq, answer,
      (SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
-      WHERE l.run_id = agent_runtime.runs.id), labels";
+      WHERE l.run_id = agent_runtime.runs.id), labels, lane";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -119,6 +124,7 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         answer: r.get(17),
         cost_usd: r.get(18),
         labels: r.get(19),
+        lane: r.get(20),
     }
 }
 

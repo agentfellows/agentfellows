@@ -619,6 +619,7 @@ async fn wake(
             task: task.to_string(),
             labels: vec![label(id)],
             key: Some(key.to_string()),
+            lane: Some(label(id)),
             ..NewWake::default()
         },
         None,
