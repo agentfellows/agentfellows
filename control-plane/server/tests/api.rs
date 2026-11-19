@@ -217,6 +217,7 @@ async fn every_operation_in_the_description_answers() {
                 "{addr}{}",
                 path.replace("/v1/notices/{id}", "/v1/notices/1")
                     .replace("{id}", "0196f6a2-0000-7000-8000-000000000001")
+                    .replace("{n}", "0")
                     .replace("{tier}", "1")
                     .replace("/v1/tools/{name}", "/v1/tools/posts.draft")
                     .replace("{name}", "web")
@@ -240,7 +241,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 184);
+    assert_eq!(operations, 206);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -250,6 +251,75 @@ async fn every_operation_in_the_description_answers() {
         .await
         .unwrap();
     assert_eq!(served, spec);
+}
+
+/// Every route the router serves, read from `src/lib.rs` itself: axum can
+/// not list the routes of a built `Router`, so this reads the
+/// `.route("path", get(..).put(..))` calls of `router` as text. Each is a
+/// path and the methods chained after it, such as `("/v1/files/text",
+/// "put")`.
+fn served_routes() -> Vec<(String, String)> {
+    let source = include_str!("../src/lib.rs");
+    let from = source
+        .find("pub fn router(")
+        .expect("lib.rs has the router");
+    // The function ends at the first closing brace in the first column.
+    let body = &source[from..][..source[from..].find("\n}\n").expect("router ends")];
+    let mut routes = Vec::new();
+    for call in body.split(".route(").skip(1) {
+        let path = call
+            .trim_start()
+            .strip_prefix('"')
+            .and_then(|rest| rest.split('"').next())
+            .expect("a route starts with its path")
+            .to_string();
+        // The methods are the names at depth 0 of the handler chain, which
+        // ends where the route call's own parenthesis closes; nested calls
+        // (`.layer(..)`) are at deeper depths and skipped.
+        let after_path = &call[call.find(',').expect("a route has handlers") + 1..];
+        let (mut depth, mut name) = (0_i32, String::new());
+        for c in after_path.chars() {
+            match c {
+                '(' => {
+                    if depth == 0
+                        && ["get", "post", "put", "delete", "patch"].contains(&name.as_str())
+                    {
+                        routes.push((path.clone(), name.clone()));
+                    }
+                    depth += 1;
+                    name.clear();
+                }
+                ')' => {
+                    depth -= 1;
+                    name.clear();
+                    if depth < 0 {
+                        break;
+                    }
+                }
+                c if c.is_ascii_alphanumeric() || c == '_' => name.push(c),
+                _ => name.clear(),
+            }
+        }
+    }
+    routes
+}
+
+#[test]
+fn every_route_is_in_the_description() {
+    let spec: Value = serde_json::from_str(OPENAPI).unwrap();
+    let routes = served_routes();
+    // A reader that finds nothing would pass for the wrong reason.
+    assert!(routes.len() > 150, "found only {} routes", routes.len());
+    let missing: Vec<String> = routes
+        .iter()
+        .filter(|(path, method)| spec["paths"][path.as_str()][method.as_str()].is_null())
+        .map(|(path, method)| format!("{} {path}", method.to_uppercase()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "served but not in openapi.json: {}",
+        missing.join(", ")
+    );
 }
 
 #[tokio::test]
