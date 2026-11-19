@@ -1382,6 +1382,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's limits
+     * @description Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many hold a place now (RFC 0036). Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
+     */
+    get: operations["listLimits"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/limits/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set a limit
+     * @description Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`.
+     */
+    put: operations["setLimit"];
+    post?: never;
+    /**
+     * Remove a limit
+     * @description Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`.
+     */
+    delete: operations["removeLimit"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/wake-settings": {
     parameters: {
       query?: never;
@@ -3327,6 +3371,8 @@ export interface components {
       labels: string[];
       /** @description The lane it was queued on (RFC 0035); null for a run a shift asked for. */
       lane?: string | null;
+      /** @description Why a queued run has not started, while it waits (RFC 0036): `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. */
+      waiting_for?: string | null;
     };
     Hold: {
       /** Format: uuid */
@@ -4262,6 +4308,13 @@ export interface components {
       updated_at?: string | null;
       /** @description The actor who last changed them. */
       updated_by?: Record<string, never> | null;
+    };
+    Limit: {
+      /** @description Such as `profile:<id>`. */
+      key: string;
+      places: number;
+      /** @description How many runs hold a place in it now. */
+      running: number;
     };
   };
   responses: {
@@ -5517,6 +5570,8 @@ export interface operations {
         agent_id?: string;
         /** @description Only runs with this label. */
         label?: string;
+        /** @description Only runs in this state: `queued` lists those waiting to start, each saying why in `waiting_for`. */
+        status?: "queued" | "running" | "ended";
         limit?: number;
       };
       header?: never;
@@ -5536,6 +5591,7 @@ export interface operations {
           };
         };
       };
+      400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
     };
@@ -6866,6 +6922,114 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  listLimits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The limits. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            limits: components["schemas"]["Limit"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The server's wakes are not running. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  setLimit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `project:<this project>`, `agent:<one of its agents>` or `profile:<one of its profiles>`. */
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          places: number;
+        };
+      };
+    };
+    responses: {
+      /** @description The limit. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Limit"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The server's wakes are not running. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  removeLimit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `project:<this project>`, `agent:<one of its agents>` or `profile:<one of its profiles>`. */
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The server's wakes are not running. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
     };
   };
   getWakeSettings: {
