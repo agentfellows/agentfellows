@@ -20,4 +20,4 @@ Schema version 42 only adds `runs.admitted` (default true) and `runs.lane`, so a
 
 ## Not built
 
-Limits set through the API (a project's own number, a model's), and a run's waiting reason in its record: next, with the application that sets them. A saved copy of a lane's workspace, for work that needs files across runs.
+Limits set through the API, and a run's waiting reason: [RFC 0036](0036-limits-for-models-and-the-machine.md). A saved copy of a lane's workspace, for work that needs files across runs.
