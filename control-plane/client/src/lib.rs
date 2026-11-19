@@ -239,6 +239,94 @@ pub const NOT_HERE: &[(&str, &str)] = &[
         "receiveHook",
         "an outside system posts there, with the address as its only secret",
     ),
+    (
+        "getRunInput",
+        "a run's session fetches its inputs there, with the run's own token",
+    ),
+    (
+        "makeConnection",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "getKnowledgeStore",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "setKnowledgePlace",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "rebuildKnowledge",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "getAgentKnowledgeAreas",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "setAgentKnowledgeAreas",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "getAgentCoreNotes",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "setAgentCoreNotes",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "listFiles",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "makeFileFolder",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "uploadFile",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "getFileText",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "saveFileText",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "listFileVersions",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "restoreFile",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "moveFile",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "getFileSharing",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "shareFiles",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "restrictFiles",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "getAgentFiles",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
+    (
+        "uploadAgentFile",
+        "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
+    ),
 ];
 
 /// How long a request may take, unless the client was given its own
