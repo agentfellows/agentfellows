@@ -38,6 +38,7 @@ mod control;
 mod cron;
 mod error;
 mod hooks;
+mod limits;
 mod runtime;
 mod schedule;
 mod schema;
@@ -45,8 +46,9 @@ mod shift;
 mod wait;
 mod wake;
 
-pub use control::{AgentRecord, GateAnswer, ShiftRecord, Status, WakeRecord};
+pub use control::{AgentRecord, GateAnswer, LaneRecord, ShiftRecord, Status, WakeRecord};
 pub use error::Error;
+pub use limits::{KeyedLimit, agent_key};
 pub use runtime::{Config, Runtime};
 pub use schedule::{Backfill, Every, Limit, Planned, Schedule, SelfLimits, Timer};
 pub use schema::{

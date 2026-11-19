@@ -12,7 +12,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release of agent-shift expects.
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Migrations only add tables, columns and indexes, so the
@@ -28,7 +28,7 @@ pub const SCHEMA_VERSION: i32 = 3;
 pub const OLDEST_READER: i32 = 3;
 
 /// The schema's changes, in order. Version n is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
 
 /// Version 1: agents, shifts and wakes (RFC 0002).
 const V1: &str = r#"
@@ -170,6 +170,28 @@ UPDATE agent_shift.agents SET pending_since = NULL, due_at = NULL
 DROP INDEX agent_shift.shifts_one_running;
 CREATE UNIQUE INDEX shifts_one_running ON agent_shift.shifts (agent, lane) WHERE status = 'running';
 CREATE INDEX wakes_unanswered_lane ON agent_shift.wakes (agent, lane, id) WHERE shift_id IS NULL;
+"#;
+
+/// Version 4: keyed limits and priority (RFC 0003). Only adds: a release
+/// that knows version 3 runs on it, without the limits.
+const V4: &str = r#"
+-- A limit: at most `places` shifts at once among those that fall under `key`.
+CREATE TABLE agent_shift.limits (
+    key        text PRIMARY KEY,
+    places     integer NOT NULL CHECK (places > 0),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- What a lane's shifts fall under, and how urgent they are: set by the
+-- wakes that name them, and kept for wakes that do not, such as a signal.
+ALTER TABLE agent_shift.lanes ADD COLUMN limits text[] NOT NULL DEFAULT '{}';
+ALTER TABLE agent_shift.lanes ADD COLUMN priority smallint NOT NULL DEFAULT 0;
+-- Why a due lane has not started: the limit that is full.
+ALTER TABLE agent_shift.lanes ADD COLUMN waiting_for text;
+-- The limits a shift holds a place in while it runs.
+ALTER TABLE agent_shift.shifts ADD COLUMN limits text[] NOT NULL DEFAULT '{}';
+
+CREATE INDEX lanes_due_first ON agent_shift.lanes (priority DESC, due_at) WHERE due_at IS NOT NULL;
 "#;
 
 /// The statements that create the schema, the table recording its version,
