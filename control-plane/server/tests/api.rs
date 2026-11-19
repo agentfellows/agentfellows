@@ -240,7 +240,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 181);
+    assert_eq!(operations, 184);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -1593,6 +1593,172 @@ async fn runs_on_one_lane_take_turns_and_on_two_lanes_run_at_once() {
         .send()
         .await
         .unwrap();
+}
+
+/// A model that takes one run at a time holds its runs to one, each
+/// waiting run saying so, while an agent on another model runs beside them
+/// (RFC 0036). A project sets limits only on its own keys.
+#[tokio::test]
+async fn a_profile_held_to_one_queues_its_runs_while_another_runs_beside() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let local = agent_on(&addr, &key, &fake, 5.0).await;
+    let get = |path: String| {
+        let key = key.clone();
+        async move {
+            http()
+                .get(path)
+                .bearer_auth(&key)
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let settings = get(format!("{addr}/v1/agents/{local}")).await;
+    let profile = settings["settings"]["profile_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Another agent, on a profile of its own.
+    let other_profile: Value = http()
+        .post(format!("{addr}/v1/profiles"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "Remote", "kind": "compatible", "service_url": fake.url, "key_env": "AW_FAKE_KEY" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let group: Value = http()
+        .post(format!("{addr}/v1/groups"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "Research" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let member: Value = http()
+        .post(format!("{addr}/v1/members"))
+        .bearer_auth(&key)
+        .json(&json!({ "kind": "agent", "name": "Ada", "group_id": group["id"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let remote = member["id"].as_str().unwrap().to_string();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{remote}/settings"))
+        .bearer_auth(&key)
+        .json(&json!({ "instructions": "Research.", "profile_id": other_profile["id"], "model": "deepseek-chat",
+                        "daily_budget_usd": 5.0, "hosts": ["example.com"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+
+    // The local model takes one run at a time.
+    let set = http()
+        .put(format!("{addr}/v1/limits/profile:{profile}"))
+        .bearer_auth(&key)
+        .json(&json!({ "places": 1 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    // Not a key of the project's.
+    for other in [
+        "profile:00000000-0000-0000-0000-000000000000",
+        "machine",
+        "project:elsewhere",
+    ] {
+        let refused = http()
+            .put(format!("{addr}/v1/limits/{other}"))
+            .bearer_auth(&key)
+            .json(&json!({ "places": 1 }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{other}");
+    }
+
+    let ask = |agent: &str, task: &'static str, lane: &'static str| {
+        let (addr, key, agent) = (addr.clone(), key.clone(), agent.to_string());
+        async move {
+            let r: Value = http()
+                .post(format!("{addr}/v1/runs"))
+                .bearer_auth(&key)
+                .json(&json!({ "agent_id": agent, "task": task, "lane": lane }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            r["id"].as_str().unwrap().to_string()
+        }
+    };
+    let first = ask(&local, "hang in the chat", "chat:1").await;
+    wait_run(&addr, &key, &first, |r| r["session_id"].is_string()).await;
+    let second = ask(&local, "hang on the task", "task:2").await;
+    let beside = ask(&remote, "hang on research", "task:3").await;
+    wait_run(&addr, &key, &beside, |r| r["session_id"].is_string()).await;
+    let waiting = wait_run(&addr, &key, &second, |r| r["waiting_for"].is_string()).await;
+    assert_eq!(waiting["status"], "queued", "{waiting}");
+    assert_eq!(
+        waiting["waiting_for"],
+        format!("profile:{profile} 1 of 1"),
+        "{waiting}"
+    );
+    let queued = get(format!("{addr}/v1/runs?status=queued")).await;
+    let ids: Vec<&str> = queued["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec![second.as_str()], "{queued}");
+    let limits = get(format!("{addr}/v1/limits")).await;
+    assert_eq!(
+        limits["limits"],
+        json!([{ "key": format!("profile:{profile}"), "places": 1, "running": 1 }]),
+        "{limits}"
+    );
+
+    // The first ends, and the second takes its place.
+    http()
+        .post(format!("{addr}/v1/runs/{first}/stop"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    let started = wait_run(&addr, &key, &second, |r| r["session_id"].is_string()).await;
+    assert!(started.get("waiting_for").is_none(), "{started}");
+
+    let removed = http()
+        .delete(format!("{addr}/v1/limits/profile:{profile}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    assert_eq!(get(format!("{addr}/v1/limits")).await["limits"], json!([]));
+    for run in [&second, &beside] {
+        http()
+            .post(format!("{addr}/v1/runs/{run}/stop"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap();
+    }
 }
 
 /// Stopping a running run stops its session too; the kill switch does it

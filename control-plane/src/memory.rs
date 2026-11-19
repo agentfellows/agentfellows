@@ -1246,6 +1246,8 @@ mod tests {
             cost_usd: 0.0,
             labels: labels.iter().map(|l| l.to_string()).collect(),
             lane: None,
+            admitted: true,
+            waiting_for: None,
         }
     }
 

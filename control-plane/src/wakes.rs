@@ -12,7 +12,8 @@
 //! Every run is admitted here (RFC 0035). A wake names its lane, the piece
 //! of the agent's work it belongs to, and agent-shift runs one shift per
 //! lane, an agent's lanes side by side, under the limits each falls under:
-//! its agent's and its project's. A run asked for directly is queued here
+//! its agent's, its project's and its model profile's ([`limits`]). A
+//! run asked for directly is queued here
 //! too, with [`queue`]: it waits, not admitted, until its lane's shift
 //! admits it, and the shift follows it to its end.
 
@@ -33,6 +34,7 @@ use crate::agents;
 use crate::audit::{self, Actor, Entry};
 use crate::budgets::label_ok;
 use crate::gojson;
+use crate::limits;
 use crate::runs;
 use crate::shift_hook::{self, PreparedRun};
 use crate::wake_settings::{self, Held, WOKEN};
@@ -218,10 +220,15 @@ pub async fn wake(
         (None, true) => Some(PERSON_WAITING),
         (p, false) => p,
     };
+    // The model is chosen when the run is asked for; the agent's own is
+    // the one it will use unless the application prepares another.
+    let (_, profile, _) = runs::model_of(tx, project_id, &agent, None).await?;
+    let keys = limits::keys_of(project_id, profile.as_deref());
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     let mut shift_wake = Wake::new(&agent.member.id, source)
         .reason(serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?)
         .lane(&lane)
-        .limits(&[&project_key(project_id)]);
+        .limits(&keys);
     if let Some(p) = priority {
         shift_wake = shift_wake.priority(p);
     }
@@ -285,6 +292,8 @@ pub async fn queue(
         &[&run.id, &lane],
     )
     .await?;
+    let keys = limits::keys_of(&run.project_id, run.profile_id.as_deref());
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     let reason = Reason {
         admit: Some(run.id.clone()),
         ..Reason::default()
@@ -293,7 +302,7 @@ pub async fn queue(
         .reason(serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?)
         .key(&format!("run:{}", run.id))
         .lane(&lane)
-        .limits(&[&project_key(&run.project_id)]);
+        .limits(&keys);
     if let Some(p) = priority {
         w = w.priority(p);
     }
@@ -642,7 +651,8 @@ impl Starter {
         let run = {
             let mut conn = self.pool.get().await?;
             // A repeated attempt follows the run the first one asked for.
-            let earlier = runs::list(&**conn, project_id, Some(&shift.agent), Some(own), 1).await?;
+            let earlier =
+                runs::list(&**conn, project_id, Some(&shift.agent), Some(own), None, 1).await?;
             match earlier.into_iter().next() {
                 Some(r) => r,
                 None => {
