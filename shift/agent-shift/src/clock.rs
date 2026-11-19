@@ -163,11 +163,11 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let tx = conn.transaction().await?;
         self.admit(&tx, &timer.agent, &timer.key, owner).await?;
         tx.execute(
-            "INSERT INTO agent_shift.timers (agent, key, fire_at, source, reason, owner)
-             VALUES ($1, $2, $3, $4, $5, $6)
+            "INSERT INTO agent_shift.timers (agent, key, fire_at, source, reason, owner, lane)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (agent, key) DO UPDATE SET fire_at = excluded.fire_at, source = excluded.source,
-                 reason = excluded.reason, owner = excluded.owner, created_at = now()",
-            &[&timer.agent, &timer.key, &timer.at, &source, &timer.reason, &owner.as_str()],
+                 reason = excluded.reason, owner = excluded.owner, lane = excluded.lane, created_at = now()",
+            &[&timer.agent, &timer.key, &timer.at, &source, &timer.reason, &owner.as_str(), &timer.lane],
         )
         .await?;
         notify(&tx, &timer.agent).await?;
@@ -217,12 +217,12 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             .await?;
         tx.execute(
             "INSERT INTO agent_shift.schedules
-                 (agent, key, cron, time_zone, interval_ms, backfill, next_at, ends_at, remaining, reason, owner)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 (agent, key, cron, time_zone, interval_ms, backfill, next_at, ends_at, remaining, reason, owner, lane)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
              ON CONFLICT (agent, key) DO UPDATE SET cron = excluded.cron, time_zone = excluded.time_zone,
                  interval_ms = excluded.interval_ms, backfill = excluded.backfill, next_at = excluded.next_at,
                  ends_at = excluded.ends_at, remaining = excluded.remaining, reason = excluded.reason,
-                 owner = excluded.owner, created_at = now()",
+                 owner = excluded.owner, lane = excluded.lane, created_at = now()",
             &[
                 &schedule.agent,
                 &schedule.key,
@@ -235,6 +235,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 &count,
                 &schedule.reason,
                 &owner.as_str(),
+                &schedule.lane,
             ],
         )
         .await?;
@@ -308,16 +309,18 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                      SELECT agent, key FROM agent_shift.timers WHERE fire_at <= $1 ORDER BY fire_at LIMIT $2
                  ) due
                  WHERE t.agent = due.agent AND t.key = due.key
-                 RETURNING t.agent, t.key, t.fire_at, t.source, t.reason",
+                 RETURNING t.agent, t.key, t.fire_at, t.source, t.reason, t.lane",
                 &[&now_at, &BATCH],
             )
             .await?;
         for t in &timers {
             let (agent, key, at): (String, String, SystemTime) = (t.get(0), t.get(1), t.get(2));
             let source: String = t.get(3);
+            let lane: String = t.get(5);
             let w = Wake::new(&agent, &source)
                 .reason(t.get(4))
-                .key(&format!("timer:{key}@{}", timestamp(at)?));
+                .key(&format!("timer:{key}@{}", timestamp(at)?))
+                .lane(&lane);
             wake(&*tx, &merge, &w).await?;
         }
 
@@ -326,21 +329,23 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 "UPDATE agent_shift.waits SET status = 'timed_out', ended_at = $1
                  WHERE id IN (SELECT id FROM agent_shift.waits
                               WHERE status = 'open' AND timeout_at <= $1 ORDER BY timeout_at LIMIT $2)
-                 RETURNING id, key, agent",
+                 RETURNING id, key, agent, lane",
                 &[&now_at, &BATCH],
             )
             .await?;
         for w in &timeouts {
-            let (id, key, agent): (i64, String, String) = (w.get(0), w.get(1), w.get(2));
+            let (id, key, agent, lane): (i64, String, String, String) =
+                (w.get(0), w.get(1), w.get(2), w.get(3));
             let w = Wake::new(&agent, "timeout")
                 .reason(json!({ "wait": key }))
-                .key(&format!("wait:{id}"));
+                .key(&format!("wait:{id}"))
+                .lane(&lane);
             wake(&*tx, &merge, &w).await?;
         }
 
         let schedules = tx
             .query(
-                "SELECT agent, key, cron, time_zone, interval_ms, backfill, next_at, ends_at, remaining, reason, owner
+                "SELECT agent, key, cron, time_zone, interval_ms, backfill, next_at, ends_at, remaining, reason, owner, lane
                  FROM agent_shift.schedules WHERE next_at <= $1 ORDER BY next_at LIMIT $2",
                 &[&now_at, &BATCH],
             )
@@ -373,6 +378,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             };
             let reason: Value = s.get(9);
             let owner: String = s.get(10);
+            let lane: String = s.get(11);
             let source = if owner == "agent" { "self" } else { "schedule" };
             let due = match due(&stored, now, grace, BATCH as usize) {
                 Ok(due) => due,
@@ -390,7 +396,8 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             for tick in &due.fire {
                 let w = Wake::new(&agent, source)
                     .reason(reason.clone())
-                    .key(&format!("schedule:{key}@{tick}"));
+                    .key(&format!("schedule:{key}@{tick}"))
+                    .lane(&lane);
                 wake(&*tx, &merge, &w).await?;
             }
             match due.next {

@@ -15,6 +15,8 @@ pub struct Shift {
     pub key: String,
     /// The agent the shift is for.
     pub agent: String,
+    /// The lane the shift runs on: empty for the agent's own lane.
+    pub lane: String,
     /// 1 on the first run; higher when another worker took the shift over.
     pub attempt: i32,
     /// The wakes this shift answers, oldest first.

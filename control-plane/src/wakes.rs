@@ -745,6 +745,7 @@ mod tests {
         Shift {
             key: "4b1c".into(),
             agent: "a1".into(),
+            lane: String::new(),
             attempt: 1,
             wakes: tasks
                 .iter()

@@ -10,14 +10,15 @@ use crate::hooks::kill_point;
 
 /// A request for a shift for an agent.
 ///
-/// Build one with [`Wake::new`] and, if needed, [`Wake::reason`] and
-/// [`Wake::key`]:
+/// Build one with [`Wake::new`] and, if needed, [`Wake::reason`],
+/// [`Wake::key`] and [`Wake::lane`]:
 ///
 /// ```
 /// use agent_shift::Wake;
 /// let wake = Wake::new("support-1", "ticket")
 ///     .reason(serde_json::json!({ "ticket": 812 }))
-///     .key("ticket-812");
+///     .key("ticket-812")
+///     .lane("ticket:812");
 /// ```
 #[derive(Clone, Debug)]
 pub struct Wake {
@@ -29,6 +30,12 @@ pub struct Wake {
     pub reason: Value,
     /// If set, a second wake for the agent with the same key is ignored.
     pub key: Option<String>,
+    /// The piece of the agent's work the wake belongs to, such as one
+    /// conversation (`chat:42`). Each lane has at most one shift at a time,
+    /// and wakes on one lane merge into its next shift; an agent's lanes run
+    /// side by side. Empty, the default, is the agent's own lane: an
+    /// application that names no lane runs one shift per agent.
+    pub lane: String,
 }
 
 impl Wake {
@@ -38,6 +45,7 @@ impl Wake {
             source: source.to_string(),
             reason: Value::Null,
             key: None,
+            lane: String::new(),
         }
     }
 
@@ -53,14 +61,20 @@ impl Wake {
         self.key = Some(key.to_string());
         self
     }
+
+    /// Sets the lane the wake belongs to.
+    pub fn lane(mut self, lane: &str) -> Wake {
+        self.lane = lane.to_string();
+        self
+    }
 }
 
-/// How wakes for one agent are merged into one shift.
+/// How wakes on one lane are merged into one shift.
 #[derive(Clone, Copy, Debug)]
 pub struct Merge {
-    /// How long to wait after an agent's latest wake before starting its shift.
+    /// How long to wait after a lane's latest wake before starting its shift.
     pub window: Duration,
-    /// The latest a shift can start after the agent's first unanswered wake.
+    /// The latest a shift can start after the lane's first unanswered wake.
     pub limit: Duration,
 }
 
@@ -86,27 +100,16 @@ pub async fn wake<C: GenericClient>(client: &C, merge: &Merge, wake: &Wake) -> R
         .await?;
     let inserted = client
         .execute(
-            "INSERT INTO agent_shift.wakes (agent, source, reason, dedup_key) VALUES ($1, $2, $3, $4)
+            "INSERT INTO agent_shift.wakes (agent, source, reason, dedup_key, lane) VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (agent, dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING",
-            &[&wake.agent, &wake.source, &wake.reason, &wake.key],
+            &[&wake.agent, &wake.source, &wake.reason, &wake.key, &wake.lane],
         )
         .await?;
     kill_point("after-wake-insert");
     if inserted == 0 {
         return Ok(false);
     }
-    // On the right-hand side of SET, a column has its old value: here,
-    // pending_since is NULL if this is the agent's first unanswered wake.
-    client
-        .execute(
-            "UPDATE agent_shift.agents SET
-                 pending_since = coalesce(pending_since, clock_timestamp()),
-                 due_at = least(coalesce(pending_since, clock_timestamp()) + $2::bigint * interval '1 millisecond',
-                                clock_timestamp() + $3::bigint * interval '1 millisecond')
-             WHERE id = $1",
-            &[&wake.agent, &millis(merge.limit), &millis(merge.window)],
-        )
-        .await?;
+    due_lane(client, &wake.agent, &wake.lane, merge).await?;
     // Tells waiting workers when this transaction commits; nothing if it
     // rolls back. Only the agent's name is sent: any role that can connect
     // may listen.
@@ -114,6 +117,32 @@ pub async fn wake<C: GenericClient>(client: &C, merge: &Merge, wake: &Wake) -> R
         .execute("SELECT pg_notify('agent_shift', $1)", &[&wake.agent])
         .await?;
     Ok(true)
+}
+
+/// Makes a lane due after a wake: `merge.window` after this wake, and no
+/// later than `merge.limit` after the lane's first unanswered one.
+pub(crate) async fn due_lane<C: GenericClient>(
+    client: &C,
+    agent: &str,
+    lane: &str,
+    merge: &Merge,
+) -> Result<(), Error> {
+    // In DO UPDATE, `lanes.` is the row as it was and `excluded.` the row
+    // this INSERT proposed: pending_since stays if the lane already had an
+    // unanswered wake.
+    client
+        .execute(
+            "INSERT INTO agent_shift.lanes AS lanes (agent, lane, pending_since, due_at)
+             VALUES ($1, $2, clock_timestamp(),
+                     clock_timestamp() + least($3::bigint, $4::bigint) * interval '1 millisecond')
+             ON CONFLICT (agent, lane) DO UPDATE SET
+                 pending_since = coalesce(lanes.pending_since, excluded.pending_since),
+                 due_at = least(coalesce(lanes.pending_since, clock_timestamp()) + $3::bigint * interval '1 millisecond',
+                                clock_timestamp() + $4::bigint * interval '1 millisecond')",
+            &[&agent, &lane, &millis(merge.limit), &millis(merge.window)],
+        )
+        .await?;
+    Ok(())
 }
 
 /// A duration in whole milliseconds, as SQL interval arithmetic takes it.

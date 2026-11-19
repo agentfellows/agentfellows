@@ -26,10 +26,10 @@ use crate::{Error, schema};
 pub struct Config {
     /// The database, as a URL, connecting as the role the application runs as.
     pub database_url: String,
-    /// How long to wait after an agent's latest wake before starting its
+    /// How long to wait after a lane's latest wake before starting its
     /// shift. Default 5 seconds.
     pub merge_window: Duration,
-    /// The latest a shift can start after the agent's first unanswered wake.
+    /// The latest a shift can start after the lane's first unanswered wake.
     /// Default 1 minute.
     pub merge_limit: Duration,
     /// The most shifts running at once, across every worker. Default 10.
@@ -85,8 +85,15 @@ impl Config {
 pub(crate) const CANCEL_CHANNEL: &str = "agent_shift_cancel";
 
 /// The key of the timer a shift's [`Outcome::WaitUntil`] sets. One per
-/// agent, so a later `WaitUntil` moves it.
-const WAIT_UNTIL_KEY: &str = "agent-shift:wait-until";
+/// lane, so a later `WaitUntil` on the lane moves it; the agent's own lane
+/// keeps the key it had before lanes.
+fn wait_until_key(lane: &str) -> String {
+    if lane.is_empty() {
+        "agent-shift:wait-until".to_string()
+    } else {
+        format!("agent-shift:wait-until:{lane}")
+    }
+}
 
 /// How a shift ends, as [`Runtime::finish`] records it.
 enum Ending {
@@ -112,6 +119,7 @@ fn jiff_time(t: SystemTime) -> String {
 struct Claimed {
     id: String,
     agent: String,
+    lane: String,
     attempt: i32,
     /// The gate already allowed this shift, on an earlier attempt.
     allowed: bool,
@@ -260,7 +268,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
     ///
     /// One claim at a time across every worker, under a transaction-scoped
     /// advisory lock: claims are short, and this keeps the cap and the
-    /// one-shift-per-agent rule free of races.
+    /// one-shift-per-lane rule free of races.
     async fn claim(&self) -> Result<Option<Claimed>, Error> {
         let config = &self.inner.config;
         let lease = millis(config.lease);
@@ -283,7 +291,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                              WHERE status = 'running' AND lease_until < clock_timestamp()
                                AND id <> ALL($2)
                              ORDER BY lease_until LIMIT 1)
-                 RETURNING id, agent, attempt, gate_decision IS NOT DISTINCT FROM 'allow'",
+                 RETURNING id, agent, attempt, gate_decision IS NOT DISTINCT FROM 'allow', lane",
                 &[&lease, &mine],
             )
             .await?
@@ -293,6 +301,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             return Ok(Some(Claimed {
                 id: row.get(0),
                 agent: row.get(1),
+                lane: row.get(4),
                 attempt: row.get(2),
                 allowed: row.get(3),
             }));
@@ -309,41 +318,48 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             return Ok(None);
         }
 
-        // T3: the agent due longest with no shift running. An agent whose
-        // row a wake is still writing is locked, and skipped until it commits.
+        // T3: the lane due longest, of an agent not paused, with no shift
+        // running on it. A lane whose row a wake is still writing is
+        // locked, and skipped until it commits. `FOR UPDATE OF l` locks the
+        // lane's row only, not its agent's, so a pause can still be written.
         let Some(row) = tx
             .query_opt(
-                "SELECT a.id FROM agent_shift.agents a
-                 WHERE a.due_at <= clock_timestamp() AND NOT a.paused
-                   AND NOT EXISTS (SELECT 1 FROM agent_shift.shifts s WHERE s.agent = a.id AND s.status = 'running')
-                 ORDER BY a.due_at LIMIT 1
-                 FOR UPDATE SKIP LOCKED",
+                "SELECT l.agent, l.lane FROM agent_shift.lanes l
+                 JOIN agent_shift.agents a ON a.id = l.agent
+                 WHERE l.due_at <= clock_timestamp() AND NOT a.paused
+                   AND NOT EXISTS (SELECT 1 FROM agent_shift.shifts s
+                                   WHERE s.agent = l.agent AND s.lane = l.lane AND s.status = 'running')
+                 ORDER BY l.due_at LIMIT 1
+                 FOR UPDATE OF l SKIP LOCKED",
                 &[],
             )
             .await?
         else {
             return Ok(None);
         };
-        let agent: String = row.get(0);
+        let (agent, lane): (String, String) = (row.get(0), row.get(1));
         let id: String = tx
             .query_one(
-                "INSERT INTO agent_shift.shifts (id, agent, status, lease_until)
-                 VALUES (gen_random_uuid()::text, $1, 'running', clock_timestamp() + $2::bigint * interval '1 millisecond')
+                "INSERT INTO agent_shift.shifts (id, agent, lane, status, lease_until)
+                 VALUES (gen_random_uuid()::text, $1, $2, 'running', clock_timestamp() + $3::bigint * interval '1 millisecond')
                  RETURNING id",
-                &[&agent, &lease],
+                &[&agent, &lane, &lease],
             )
             .await?
             .get(0);
+        // The lane's unanswered wakes, and those of its shifts the gate put
+        // off, which carry over to this one.
         tx.execute(
-            "UPDATE agent_shift.wakes SET shift_id = $2
-             WHERE agent = $1 AND (shift_id IS NULL
-                OR shift_id IN (SELECT id FROM agent_shift.shifts WHERE agent = $1 AND status = 'deferred'))",
-            &[&agent, &id],
+            "UPDATE agent_shift.wakes SET shift_id = $3
+             WHERE agent = $1 AND lane = $2 AND (shift_id IS NULL
+                OR shift_id IN (SELECT id FROM agent_shift.shifts
+                                WHERE agent = $1 AND lane = $2 AND status = 'deferred'))",
+            &[&agent, &lane, &id],
         )
         .await?;
         tx.execute(
-            "UPDATE agent_shift.agents SET pending_since = NULL, due_at = NULL WHERE id = $1",
-            &[&agent],
+            "UPDATE agent_shift.lanes SET pending_since = NULL, due_at = NULL WHERE agent = $1 AND lane = $2",
+            &[&agent, &lane],
         )
         .await?;
         tx.commit().await?;
@@ -351,6 +367,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         Ok(Some(Claimed {
             id,
             agent,
+            lane,
             attempt: 1,
             allowed: false,
         }))
@@ -419,6 +436,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let shift = Shift {
             key: claimed.id.clone(),
             agent: claimed.agent.clone(),
+            lane: claimed.lane.clone(),
             attempt: claimed.attempt,
             wakes,
         };
@@ -523,7 +541,8 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let row = conn
             .query_one(
                 "SELECT extract(epoch FROM least(
-                     (SELECT min(due_at) FROM agent_shift.agents WHERE due_at IS NOT NULL AND NOT paused),
+                     (SELECT min(l.due_at) FROM agent_shift.lanes l JOIN agent_shift.agents a ON a.id = l.agent
+                      WHERE l.due_at IS NOT NULL AND NOT a.paused),
                      (SELECT min(lease_until) FROM agent_shift.shifts WHERE status = 'running'),
                      (SELECT min(fire_at) FROM agent_shift.timers),
                      (SELECT min(next_at) FROM agent_shift.schedules),
@@ -561,8 +580,8 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
     }
 
     /// T6 and T7: records the gate's answer, only if the shift is still this
-    /// attempt's. A deferral also makes the agent due at the time given, in
-    /// the same transaction, so that the agent's next shift starts then.
+    /// attempt's. A deferral also makes the lane due at the time given, in
+    /// the same transaction, so that the lane's next shift starts then.
     async fn record_gate(
         &self,
         claimed: &Claimed,
@@ -603,11 +622,11 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 if n == 1 {
                     // Due at the retry time, unless something made it due sooner.
                     tx.execute(
-                        "UPDATE agent_shift.agents SET
+                        "UPDATE agent_shift.lanes SET
                              pending_since = coalesce(pending_since, clock_timestamp()),
-                             due_at = CASE WHEN due_at IS NULL OR due_at > $2 THEN $2 ELSE due_at END
-                         WHERE id = $1",
-                        &[&claimed.agent, at],
+                             due_at = CASE WHEN due_at IS NULL OR due_at > $3 THEN $3 ELSE due_at END
+                         WHERE agent = $1 AND lane = $2",
+                        &[&claimed.agent, &claimed.lane, at],
                     )
                     .await?;
                 }
@@ -659,6 +678,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                         &tx,
                         &self.merge(),
                         &claimed.agent,
+                        &claimed.lane,
                         &claimed.id,
                         key,
                         *timeout_ms,
@@ -683,10 +703,10 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 let n = end("waiting", json!({ "wait_until": jiff_time(*at) }), None).await?;
                 if n == 1 {
                     tx.execute(
-                        "INSERT INTO agent_shift.timers (agent, key, fire_at, source, reason, owner)
-                         VALUES ($1, $2, $3, 'timer', $4, 'app')
+                        "INSERT INTO agent_shift.timers (agent, key, fire_at, source, reason, owner, lane)
+                         VALUES ($1, $2, $3, 'timer', $4, 'app', $5)
                          ON CONFLICT (agent, key) DO UPDATE SET fire_at = excluded.fire_at, reason = excluded.reason",
-                        &[&claimed.agent, &WAIT_UNTIL_KEY, at, reason],
+                        &[&claimed.agent, &wait_until_key(&claimed.lane), at, reason, &claimed.lane],
                     )
                     .await?;
                     tx.execute("SELECT pg_notify('agent_shift', $1)", &[&claimed.agent])

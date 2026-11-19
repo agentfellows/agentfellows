@@ -1,14 +1,17 @@
 //! Durable shifts for AI agents: the event-to-run layer for ambient agents.
 //!
 //! Events wake agents. agent-shift merges a burst of wakes for an agent into
-//! one shift, runs at most one shift per agent at a time under a cap on all
-//! shifts, and keeps everything through crashes and restarts. It runs inside
+//! one shift, runs at most one shift per lane at a time under a cap on all
+//! shifts, and keeps everything through crashes and restarts. A lane is one
+//! piece of an agent's work, such as one conversation ([`Wake::lane`]); a
+//! wake that names none uses the agent's own lane, one shift per agent. It runs inside
 //! the application, on the application's own Postgres, with no extra server.
 //!
 //! **Not ready for use:** the API will change before v0.1.0.
 //!
-//! The design is in the repository's `docs/`: the model (RFC 0001), and how
-//! this crate builds it as a state machine on Postgres (RFC 0002).
+//! The design is in the repository's `docs/`: the model (RFC 0001), how
+//! this crate builds it as a state machine on Postgres (RFC 0002), and lanes
+//! (RFC 0003).
 //!
 //! # Using it
 //!
