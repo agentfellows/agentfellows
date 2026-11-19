@@ -1,6 +1,6 @@
 # agent-shift
 
-Durable shifts for AI agents: a Rust library that turns events into agent runs (shifts), merges bursts of wakes, runs at most one shift per agent at a time, asks the application's gate before each shift, and keeps waits and schedules through crashes, restarts and deploys. A state machine on the application's own Postgres, with no workflow engine. Open-source infrastructure, written for strangers.
+Durable shifts for AI agents: a Rust library that turns events into agent runs (shifts), merges bursts of wakes, runs at most one shift per lane of an agent's work at a time, asks the application's gate before each shift, and keeps waits and schedules through crashes, restarts and deploys. A state machine on the application's own Postgres, with no workflow engine. Open-source infrastructure, written for strangers.
 
 ## Objective
 
@@ -27,7 +27,7 @@ Source of truth: [docs/milestones/](docs/milestones/). In short:
 | M2 Waits and schedules | Durable waits for signals and times, cron schedules, self-scheduling | Done |
 | M3 Control | Pause, resume, cancel, queries over the records | Done |
 | M4 Comparison and public release | First real use, hands-on comparison, examples, v0.1.0, public | Planned |
-| M5 SQLite and fairness | SQLite for one process, fairness, caps per group, v0.2.0 | Planned |
+| M5 Lanes, limits and SQLite | Lanes (built), keyed limits, fairness, SQLite for one process, v0.2.0 | In progress |
 
 ## Conventions
 

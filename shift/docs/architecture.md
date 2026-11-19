@@ -49,7 +49,7 @@ flowchart LR
 |---|---|
 | A wake given the application's transaction exists if and only if that transaction commits | The wake is written through the same transaction |
 | Every accepted wake is answered by a shift that ends for good, or carried by a deferral to the agent's next shift | Wakes and shifts are rows; a crash leaves every transition before or after, never between |
-| At most one shift per agent holds its lease at a time | Claims are taken one at a time, and a unique index refuses a second running shift for an agent |
+| At most one shift per lane holds its lease at a time | Claims are taken one at a time, and a unique index refuses a second running shift on an agent's lane (RFC 0003) |
 | A shift's record is written once | Every write requires the shift to still be on the writer's attempt |
 | The executor may be called again for the same shift after a crash | It receives the shift's key, the same on every attempt, and must make a repeat harmless |
 | A schedule's tick, a timer or a wait wakes its agent at most once, and an agent's own schedule with a count of N wakes it exactly N times | Each is promoted under the claim lock, in one transaction with its wake, and the wake's key names the tick, timer or wait |

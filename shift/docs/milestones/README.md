@@ -7,7 +7,7 @@
 | [M2: Waits and schedules](m2-waits-and-schedules.md) | Durable waits for signals and times, cron schedules, self-scheduling | ✅ Done |
 | [M3: Control](m3-control.md) | Pause, resume, cancel, queries over the records | ✅ Done |
 | [M4: Comparison and public release](m4-comparison-and-release.md) | First real use, hands-on comparison, examples, `v0.1.0`, public | ⚪ Planned |
-| [M5: SQLite and fairness](m5-sqlite-and-fairness.md) | SQLite for one process, fairness, caps per group, `v0.2.0` | ⚪ Planned |
+| [M5: Lanes, limits and SQLite](m5-sqlite-and-fairness.md) | Lanes (built), keyed limits, fairness, SQLite for one process, `v0.2.0` | 🟡 In progress |
 
 Milestones carry no dates. Each is done when its exit criteria can be demonstrated.
 

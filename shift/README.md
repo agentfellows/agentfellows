@@ -2,7 +2,7 @@
 
 Durable shifts for AI agents.
 
-**The event-to-run layer for ambient agents:** it turns events into agent runs, merges bursts, runs one shift per agent at a time, asks your gate first, and survives crashes and deploys.
+**The event-to-run layer for ambient agents:** it turns events into agent runs, merges bursts, runs one shift per lane of an agent's work at a time, asks your gate first, and survives crashes and deploys.
 
 Ambient agents act on events rather than on chat: a new ticket, a message from another agent, a failed build, a morning schedule, a human's approval. agent-shift turns those events into agent runs, called shifts, and keeps all of it through crashes, restarts and deploys.
 
@@ -12,7 +12,7 @@ Ambient agents act on events rather than on chat: a new ticket, a message from a
  new ticket      ──┐
  agent message   ──┤         merge a burst into one wake per agent
  schedule tick   ──┼──wake──► ask your gate: run now, refuse, or later ──shift──► run the agent
- approval given  ──┤         one shift per agent, a cap on all of them           (any sandbox,
+ approval given  ──┤         one shift per lane, a cap on all of them            (any sandbox,
  build failed    ──┘         durable waits, cancel, a record of every shift       API or function)
 ```
 
@@ -49,7 +49,7 @@ A job queue solves part of the third. A workflow engine solves the third and fou
 |---|---|
 | **Wakes** | Any event becomes a wake for an agent: a function call, from a webhook, a mailbox, a schedule or your own code |
 | **Merged bursts** | Wakes for one agent within a window become one shift, with every wake's reason attached |
-| **One shift per agent** | At most one shift runs for an agent at any time. A cap limits shifts across all agents |
+| **One shift per lane** | A wake may name the piece of work it is for, its lane (`ticket:812`). At most one shift runs on a lane at any time, and an agent's lanes run side by side. A wake with no lane uses the agent's own, so naming none keeps one shift per agent. A cap limits shifts across all agents |
 | **A gate** | Your function is asked before each shift: run, refuse with a reason, or try again at a given time |
 | **An executor** | Your function runs the agent: in a sandbox, through an API, or in process. agent-shift does not care how |
 | **Durable waits** | A shift can end waiting for a signal (an approval) or a time. The wait outlives restarts and deploys |
@@ -61,7 +61,7 @@ A job queue solves part of the third. A workflow engine solves the third and fou
 
 ## What it is not
 
-> **agent-shift is not a general job queue or workflow engine.** It decides when an agent runs, and is shaped for agents: one shift per agent, merged bursts, a gate. Work inside a shift that must happen step by step, exactly once, belongs to a workflow engine your executor uses ([ADR 0008](docs/decisions/0008-a-scheduler-not-a-workflow-engine.md)).
+> **agent-shift is not a general job queue or workflow engine.** It decides when an agent runs, and is shaped for agents: one shift per lane, merged bursts, a gate. Work inside a shift that must happen step by step, exactly once, belongs to a workflow engine your executor uses ([ADR 0008](docs/decisions/0008-a-scheduler-not-a-workflow-engine.md)).
 
 ## How it is built
 
@@ -71,7 +71,7 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Early development. **Not ready for use: the API will change before v0.1.0.** The core (M1) is built in Rust and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when a worker is killed at any step, when it stalls past its lease, and when Postgres restarts in the middle of a shift. Waits and schedules (M2) are built: a shift can end waiting for a signal or a time, schedules run on cron in a time zone or on an interval, and agents can set their own timers and schedules within limits ([how they work](docs/waits-and-schedules.md)). Control (M3) is built: pause and resume an agent, cancel a running shift (its executor is stopped within a second), and read back what every shift answered and how it ended ([how](docs/control.md)). A first version in Go, on DBOS, was the reference the Rust version was proven against, and is kept in history at the tag `go-reference`. Next is the first real use, a hands-on comparison with the related projects, and the `v0.1.0` release (M4). The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
+Early development. **Not ready for use: the API will change before v0.1.0.** The core (M1) is built in Rust and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when a worker is killed at any step, when it stalls past its lease, and when Postgres restarts in the middle of a shift. Waits and schedules (M2) are built: a shift can end waiting for a signal or a time, schedules run on cron in a time zone or on an interval, and agents can set their own timers and schedules within limits ([how they work](docs/waits-and-schedules.md)). Control (M3) is built: pause and resume an agent, cancel a running shift (its executor is stopped within a second), and read back what every shift answered and how it ended ([how](docs/control.md)). A first version in Go, on DBOS, was the reference the Rust version was proven against, and is kept in history at the tag `go-reference`. Lanes are built: an agent's pieces of work run side by side, one shift per lane ([RFC 0003](docs/rfcs/0003-lanes-and-limits.md)); keyed limits are next. Next is the first real use, a hands-on comparison with the related projects, and the `v0.1.0` release (M4). The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
