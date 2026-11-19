@@ -61,6 +61,7 @@ pub mod profiles;
 pub mod proposals;
 pub mod rooms;
 pub mod runs;
+pub mod scheduler;
 pub mod schedules;
 pub mod schema;
 pub mod secrets;

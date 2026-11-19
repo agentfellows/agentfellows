@@ -7,7 +7,6 @@
 //! A tick missed while the server was down is sent on its return; ticks
 //! that waited together merge into one shift.
 
-use agent_shift::{Backfill, Schedule as ShiftSchedule};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -16,7 +15,8 @@ use tokio_postgres::GenericClient;
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
 use crate::budgets::label_ok;
-use crate::wakes::{self, Reason, Runtime};
+use crate::scheduler::Repeat;
+use crate::wakes::{Reason, Runtime};
 
 /// What a schedule's ticks wake its agent with, and when.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,21 +116,18 @@ pub async fn put(
         present: false,
         admit: None,
     };
-    let shift = ShiftSchedule::cron(
-        &s.agent_id,
-        &shift_key(project_id, key),
-        s.cron.trim(),
-        s.time_zone.trim(),
-    )
-    .backfill(Backfill::All)
-    .reason(serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?);
+    let repeat = Repeat {
+        agent: s.agent_id.clone(),
+        key: shift_key(project_id, key),
+        cron: s.cron.trim().to_string(),
+        time_zone: s.time_zone.trim().to_string(),
+        reason: serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?,
+    };
     // A schedule moved to another agent leaves the first.
     if let Some(old) = before.filter(|a| *a != s.agent_id) {
-        rt.remove_schedule(&old, &shift_key(project_id, key))
-            .await
-            .map_err(wakes::shift_error)?;
+        rt.remove_repeat(&old, &shift_key(project_id, key)).await?;
     }
-    rt.add_schedule(&shift).await.map_err(wakes::shift_error)?;
+    rt.add_repeat(&repeat).await?;
     let tx = conn.transaction().await?;
     let wake =
         json!({ "task": reason.task, "labels": s.labels, "prepare": s.prepare, "data": s.data });
@@ -178,9 +175,8 @@ pub async fn remove(
 ) -> Result<(), Error> {
     let mut conn = pool.get().await?;
     let s = get(&**conn, project_id, key).await?;
-    rt.remove_schedule(&s.wake.agent_id, &shift_key(project_id, key))
-        .await
-        .map_err(wakes::shift_error)?;
+    rt.remove_repeat(&s.wake.agent_id, &shift_key(project_id, key))
+        .await?;
     let tx = conn.transaction().await?;
     tx.execute(
         "DELETE FROM agent_runtime.schedules WHERE project_id = $1::text::uuid AND key = $2",
