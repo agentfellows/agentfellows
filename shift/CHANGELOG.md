@@ -6,6 +6,14 @@ Every change worth knowing about, newest first. The format follows [Keep a Chang
 
 Nothing is released yet. What exists, by milestone:
 
+### Keyed limits and priority (M5)
+
+- `Runtime::set_limit`, `remove_limit` and `limits`: at most so many shifts at once among those under a key. Every shift falls under `agent:<agent>`, whose places default to `Config::agent_places`.
+- `Wake::limits` and `Wake::priority` give a lane its keys and its urgency, kept for wakes that name none; the most urgent due lane starts first, then the one due longest, and a lane that does not fit no longer holds back those that do.
+- `Runtime::lanes` and `LaneRecord`: each lane's due time, priority, limits, running shift and why it waits (`agent:support-1 3 of 3`); `ShiftRecord::limits`.
+- Schema version 4, which only adds: `agent_shift.limits`, and limits, priority and the waiting reason on lanes and shifts.
+- The worker no longer queries in a tight loop while a due lane waits for a place or for its running shift.
+
 ### Lanes (M5)
 
 - `Wake::lane`: a wake names the piece of the agent's work it belongs to. At most one shift runs per lane, an agent's lanes run side by side, and a wake with no lane uses the agent's own, as before (RFC 0003).

@@ -36,6 +36,16 @@ pub struct Wake {
     /// side by side. Empty, the default, is the agent's own lane: an
     /// application that names no lane runs one shift per agent.
     pub lane: String,
+    /// The limits the lane's shifts fall under, beside the agent's own
+    /// (`agent:<agent>`), such as `model:local` or `group:billing`: a shift
+    /// starts only when each has a free place ([`crate::Runtime::set_limit`]).
+    /// Empty keeps what the lane had, so a signal or a timer, which names
+    /// none, runs under the limits the application last gave the lane.
+    pub limits: Vec<String>,
+    /// How urgent the lane is: among lanes due, a higher number starts
+    /// first; within one, the lane that has waited longest. `None` keeps
+    /// what the lane had; a new lane starts at 0.
+    pub priority: Option<i16>,
 }
 
 impl Wake {
@@ -46,6 +56,8 @@ impl Wake {
             reason: Value::Null,
             key: None,
             lane: String::new(),
+            limits: Vec::new(),
+            priority: None,
         }
     }
 
@@ -65,6 +77,18 @@ impl Wake {
     /// Sets the lane the wake belongs to.
     pub fn lane(mut self, lane: &str) -> Wake {
         self.lane = lane.to_string();
+        self
+    }
+
+    /// Sets the limits the lane's shifts fall under, beside the agent's own.
+    pub fn limits(mut self, keys: &[&str]) -> Wake {
+        self.limits = keys.iter().map(|k| k.to_string()).collect();
+        self
+    }
+
+    /// Sets the lane's priority: higher starts first.
+    pub fn priority(mut self, priority: i16) -> Wake {
+        self.priority = Some(priority);
         self
     }
 }
@@ -92,6 +116,9 @@ pub async fn wake<C: GenericClient>(client: &C, merge: &Merge, wake: &Wake) -> R
     if wake.source.is_empty() {
         return Err(Error::Invalid("a wake needs a source".into()));
     }
+    if wake.limits.iter().any(|k| k.is_empty()) {
+        return Err(Error::Invalid("a limit's key cannot be empty".into()));
+    }
     client
         .execute(
             "INSERT INTO agent_shift.agents (id) VALUES ($1) ON CONFLICT (id) DO NOTHING",
@@ -110,6 +137,17 @@ pub async fn wake<C: GenericClient>(client: &C, merge: &Merge, wake: &Wake) -> R
         return Ok(false);
     }
     due_lane(client, &wake.agent, &wake.lane, merge).await?;
+    if !wake.limits.is_empty() || wake.priority.is_some() {
+        client
+            .execute(
+                "UPDATE agent_shift.lanes SET
+                     limits = CASE WHEN cardinality($3::text[]) > 0 THEN $3 ELSE limits END,
+                     priority = coalesce($4, priority)
+                 WHERE agent = $1 AND lane = $2",
+                &[&wake.agent, &wake.lane, &wake.limits, &wake.priority],
+            )
+            .await?;
+    }
     // Tells waiting workers when this transaction commits; nothing if it
     // rolls back. Only the agent's name is sent: any role that can connect
     // may listen.

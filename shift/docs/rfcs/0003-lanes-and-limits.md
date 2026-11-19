@@ -1,6 +1,6 @@
 # RFC 0003: Lanes and keyed limits
 
-- **Status:** Accepted (2026-11-19). Lanes implemented; keyed limits are next
+- **Status:** Accepted (2026-11-19). Lanes and keyed limits implemented; the `Store` seam is next
 - **Created:** 2026-11-19
 - **Component:** the Rust crate `agent-shift`: wakes, the claim, waits, timers, schedules, the records
 - **Related:** [RFC 0001](0001-shift-model-and-guarantees.md), [RFC 0002](0002-rust-core.md), [ADR 0005](../decisions/0005-no-application-concepts.md), [ADR 0008](../decisions/0008-a-scheduler-not-a-workflow-engine.md), [M5](../milestones/m5-sqlite-and-fairness.md)
@@ -29,14 +29,16 @@ The one-shift rule exists so that two runs never edit the same files, reply to t
 - **The records say the lane:** `Shift::lane`, `ShiftRecord::lane`, `WakeRecord::lane`. `AgentRecord::running` lists every running shift, and `due_at` is the soonest lane's.
 - **Schema version 3.** It adds `lanes` and a `lane` column (default `''`) to `wakes`, `shifts`, `waits`, `timers` and `schedules`, moves what was due on each agent to its own lane, and swaps the unique index. A release that reads `agents.due_at` would never start a lane's shift, so `OLDEST_READER` is raised to 3. No release had been tagged, so no installed copy runs version 2 code.
 
-### Keyed limits (next)
+### Keyed limits (built)
 
-- **A limit is a key and a number of places,** stored as data and changed without a restart: `agent:support-1 = 3`, `group:billing = 5`, `model:local = 1`. Optionally a rate: so many per window.
-- **A wake says which limits its shift falls under,** beside its lane. The agent's own key is implied.
-- **Admission:** in the claim's transaction, a lane is taken only if every limit its shift falls under has a free place; the shift holds one place in each until it ends.
-- **Priority, then turns:** a wake carries a priority; among lanes due, the highest priority goes first, and within one priority the lane that waited longest, so one busy lane cannot hold every place.
-- **The reason for a wait,** readable from the records: the limit that is full, with its count.
-- **A `Store` seam** separates the state machine from Postgres while the limits are built, so that M5's SQLite store is a second implementation rather than a fork.
+- **A limit is a key and a number of places,** stored as data (`agent_shift.limits`) and changed without a restart: `Runtime::set_limit("model:local", 1)`, `remove_limit`, `limits`.
+- **Every shift falls under its agent's key,** `agent:<agent>`, whose places default to `Config::agent_places` (none: only `max_shifts`) unless a limit on that key says otherwise.
+- **A lane is given its other keys and its priority by the wakes that name them** (`Wake::limits`, `Wake::priority`) and keeps them for wakes that do not, so a signal or a timer runs under what the application last gave the lane.
+- **Admission:** in the claim's transaction and under its lock, due lanes are looked at most urgent first, then due longest; a lane is taken only if each of its keys has a free place, and the shift holds a place in each (`shifts.limits`) until it ends. A lane passed over does not hold back those after it that fit.
+- **The reason for a wait:** a lane passed over is marked with the full limit and its count (`agent:support-1 3 of 3`), read with `Runtime::lanes`, and cleared when it starts.
+- **The worker loop no longer asks the database again at once while a due lane waits** for a place or for its running shift; a shift ending, a wake and a changed limit wake it.
+- **Not built:** a rate per window (so many per minute). Rates on outside actions belong to the application's tool calls, not to shifts.
+- **Next, a `Store` seam** separates the state machine from Postgres, so that M5's SQLite store is a second implementation rather than a fork.
 
 ## Alternatives considered
 
@@ -50,4 +52,4 @@ A lane is chosen by the application, never by an agent. An agent that could choo
 
 ## Implementation status
 
-Lanes: built, with tests in `system-tests/tests/lanes.rs` (two lanes at once, merging on one lane, the agent's own lane, a signal back to its lane, schedules and timers on lanes, pause across lanes, and an agent due before version 3 moved to its own lane). Keyed limits, priority and the `Store` seam: next, in M5.
+Lanes: built, with tests in `system-tests/tests/lanes.rs` (two lanes at once, merging on one lane, the agent's own lane, a signal back to its lane, schedules and timers on lanes, pause across lanes, and an agent due before version 3 moved to its own lane). Keyed limits and priority: built (schema version 4, which only adds), with tests in `system-tests/tests/limits.rs` (an agent at its limit waits and says why, a limit on an agent's key over the default, a shared limit across agents, the most urgent lane first, a signal under its lane's limits). The `Store` seam: next, in M5.

@@ -46,6 +46,8 @@ pub struct ShiftRecord {
     pub agent: String,
     /// The lane it ran on: empty for the agent's own.
     pub lane: String,
+    /// The limits it held a place in while it ran (RFC 0003).
+    pub limits: Vec<String>,
     pub status: Status,
     pub attempt: i32,
     /// `None` until the gate has answered.
@@ -75,6 +77,23 @@ pub struct WakeRecord {
     pub shift: Option<String>,
     /// The lane it was for: empty for the agent's own.
     pub lane: String,
+}
+
+/// One lane of an agent's work, as agent-shift sees it.
+#[derive(Clone, Debug)]
+pub struct LaneRecord {
+    /// Empty for the agent's own lane.
+    pub lane: String,
+    /// When its next shift may start, if it has wakes waiting.
+    pub due_at: Option<SystemTime>,
+    pub priority: i16,
+    /// The limits its shifts fall under, beside the agent's own.
+    pub limits: Vec<String>,
+    /// Why a due lane has not started: the limit that is full, with how
+    /// many hold a place in it, such as `agent:support-1 3 of 3`.
+    pub waiting_for: Option<String>,
+    /// The key of its running shift, if one is running.
+    pub running: Option<String>,
 }
 
 /// One agent, as agent-shift sees it.
@@ -245,6 +264,32 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             .collect())
     }
 
+    /// An agent's lanes, the soonest due first, then those with nothing to do.
+    pub async fn lanes(&self, agent: &str) -> Result<Vec<LaneRecord>, Error> {
+        let conn = self.inner.pool.get().await?;
+        let rows = conn
+            .query(
+                "SELECT l.lane, l.due_at, l.priority, l.limits, l.waiting_for,
+                     (SELECT s.id FROM agent_shift.shifts s
+                      WHERE s.agent = l.agent AND s.lane = l.lane AND s.status = 'running')
+                 FROM agent_shift.lanes l WHERE l.agent = $1
+                 ORDER BY l.due_at NULLS LAST, l.lane",
+                &[&agent],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| LaneRecord {
+                lane: r.get(0),
+                due_at: r.get(1),
+                priority: r.get(2),
+                limits: r.get(3),
+                waiting_for: r.get(4),
+                running: r.get(5),
+            })
+            .collect())
+    }
+
     /// An agent's state: paused or not, wakes waiting, a shift running.
     /// `None` if agent-shift has never heard of it.
     pub async fn agent(&self, agent: &str) -> Result<Option<AgentRecord>, Error> {
@@ -304,7 +349,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
 
 const SHIFT_COLUMNS: &str =
     "SELECT id, agent, status, attempt, gate_decision, gate_reason, outcome, wait_key,
-     started_at, ended_at, lane FROM agent_shift.shifts";
+     started_at, ended_at, lane, limits FROM agent_shift.shifts";
 
 fn shift_record(r: &Row) -> Result<ShiftRecord, Error> {
     let status: String = r.get(2);
@@ -339,6 +384,7 @@ fn shift_record(r: &Row) -> Result<ShiftRecord, Error> {
         started_at: r.get(8),
         ended_at: r.get(9),
         lane: r.get(10),
+        limits: r.get(11),
         wakes: Vec::new(),
     })
 }

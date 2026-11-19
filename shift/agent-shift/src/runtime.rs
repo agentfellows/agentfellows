@@ -14,6 +14,7 @@ use tokio::sync::{Notify, oneshot};
 use tokio_postgres::{AsyncMessage, NoTls};
 
 use crate::hooks::{kill_point, no_heartbeat};
+use crate::limits::{Admitted, admit};
 use crate::schedule::SelfLimits;
 use crate::shift::{Decision, Executor, Gate, Outcome, ReceivedWake, Shift};
 use crate::wait::{self, Delivery};
@@ -34,6 +35,10 @@ pub struct Config {
     pub merge_limit: Duration,
     /// The most shifts running at once, across every worker. Default 10.
     pub max_shifts: i64,
+    /// The most shifts running at once for one agent, across its lanes,
+    /// unless a limit on its key `agent:<agent>` says otherwise
+    /// ([`Runtime::set_limit`]). `None`, the default: only `max_shifts`.
+    pub agent_places: Option<i64>,
     /// How long a worker holds a shift without renewing it. Default 30 seconds.
     pub lease: Duration,
     /// How often a worker looks for work. Default 1 second.
@@ -55,6 +60,7 @@ impl Config {
             merge_window: Duration::from_secs(5),
             merge_limit: Duration::from_secs(60),
             max_shifts: 10,
+            agent_places: None,
             lease: Duration::from_secs(30),
             poll: Duration::from_secs(1),
             pool_size: 16,
@@ -71,6 +77,9 @@ impl Config {
         }
         if self.max_shifts < 1 {
             return Err(Error::Invalid("max_shifts must be at least 1".into()));
+        }
+        if self.agent_places.is_some_and(|n| n < 1) {
+            return Err(Error::Invalid("agent_places must be at least 1".into()));
         }
         if self.lease < Duration::from_millis(300) {
             return Err(Error::Invalid(
@@ -245,10 +254,14 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 }
             }
             while tasks.try_join_next().is_some() {}
-            // Sleep until the next agent is due, a notification arrives, or
-            // the poll interval passes: whichever comes first.
+            // Sleep until the next lane is due, a notification arrives, or
+            // the poll interval passes: whichever comes first. A lane due
+            // already and still not claimed waits for a shift on it or a
+            // place in a limit, and a shift ending wakes this loop; without
+            // this, the loop would ask the database again at once, and
+            // again, for as long as it waits.
             let wait = match self.next_due().await {
-                Ok(Some(due)) => due.min(self.inner.config.poll),
+                Ok(Some(due)) if !due.is_zero() => due.min(self.inner.config.poll),
                 _ => self.inner.config.poll,
             };
             tokio::select! {
@@ -318,32 +331,23 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             return Ok(None);
         }
 
-        // T3: the lane due longest, of an agent not paused, with no shift
-        // running on it. A lane whose row a wake is still writing is
-        // locked, and skipped until it commits. `FOR UPDATE OF l` locks the
-        // lane's row only, not its agent's, so a pause can still be written.
-        let Some(row) = tx
-            .query_opt(
-                "SELECT l.agent, l.lane FROM agent_shift.lanes l
-                 JOIN agent_shift.agents a ON a.id = l.agent
-                 WHERE l.due_at <= clock_timestamp() AND NOT a.paused
-                   AND NOT EXISTS (SELECT 1 FROM agent_shift.shifts s
-                                   WHERE s.agent = l.agent AND s.lane = l.lane AND s.status = 'running')
-                 ORDER BY l.due_at LIMIT 1
-                 FOR UPDATE OF l SKIP LOCKED",
-                &[],
-            )
-            .await?
+        // T3: the most urgent due lane whose limits all have room (RFC 0003).
+        let Some(Admitted {
+            agent,
+            lane,
+            limits,
+        }) = admit(&tx, config).await?
         else {
+            // Kept: why the lanes passed over wait.
+            tx.commit().await?;
             return Ok(None);
         };
-        let (agent, lane): (String, String) = (row.get(0), row.get(1));
         let id: String = tx
             .query_one(
-                "INSERT INTO agent_shift.shifts (id, agent, lane, status, lease_until)
-                 VALUES (gen_random_uuid()::text, $1, $2, 'running', clock_timestamp() + $3::bigint * interval '1 millisecond')
+                "INSERT INTO agent_shift.shifts (id, agent, lane, status, lease_until, limits)
+                 VALUES (gen_random_uuid()::text, $1, $2, 'running', clock_timestamp() + $3::bigint * interval '1 millisecond', $4)
                  RETURNING id",
-                &[&agent, &lane, &lease],
+                &[&agent, &lane, &lease, &limits],
             )
             .await?
             .get(0);
@@ -358,7 +362,8 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         )
         .await?;
         tx.execute(
-            "UPDATE agent_shift.lanes SET pending_since = NULL, due_at = NULL WHERE agent = $1 AND lane = $2",
+            "UPDATE agent_shift.lanes SET pending_since = NULL, due_at = NULL, waiting_for = NULL
+             WHERE agent = $1 AND lane = $2",
             &[&agent, &lane],
         )
         .await?;
