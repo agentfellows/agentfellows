@@ -17,14 +17,14 @@
 
 use std::collections::HashMap;
 
-use agent_shift::{KeyedLimit, LaneRecord};
 use serde::Serialize;
 use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
 use crate::runs::Run;
-use crate::wakes::{self, Runtime, shift_error};
+use crate::scheduler::{KeyedLimit, LaneState};
+use crate::wakes::{self, Runtime};
 
 /// The most places one limit has.
 pub const MAX_PLACES: i32 = 100;
@@ -84,7 +84,7 @@ pub async fn list<C: GenericClient>(
     runtime: &Runtime,
     project_id: &str,
 ) -> Result<Vec<Limit>, Error> {
-    let all: Vec<KeyedLimit> = runtime.limits().await.map_err(shift_error)?;
+    let all: Vec<KeyedLimit> = runtime.limits().await?;
     let mut out = Vec::new();
     for l in all {
         if owned(c, project_id, &l.key).await? {
@@ -131,11 +131,10 @@ pub async fn set(
         },
     )
     .await?;
-    runtime.set_limit(key, places).await.map_err(shift_error)?;
+    runtime.set_limit(key, places).await?;
     let running = runtime
         .limits()
-        .await
-        .map_err(shift_error)?
+        .await?
         .into_iter()
         .find(|l| l.key == key)
         .map_or(0, |l| l.running);
@@ -157,7 +156,7 @@ pub async fn remove(
     if !owned(tx, project_id, key).await? {
         return Err(Error::Invalid(KEY_RULE.into()));
     }
-    if !runtime.remove_limit(key).await.map_err(shift_error)? {
+    if !runtime.remove_limit(key).await? {
         return Err(Error::NotFound(format!("limit {key}")));
     }
     audit::append(
@@ -179,7 +178,7 @@ pub async fn remove(
 /// while its lane runs the one before it, or the full limit agent-shift
 /// names. A run that is due and fits waits for nothing.
 pub async fn waiting(runtime: &Runtime, runs: &mut [Run]) -> Result<(), Error> {
-    let mut lanes: HashMap<String, Vec<LaneRecord>> = HashMap::new();
+    let mut lanes: HashMap<String, Vec<LaneState>> = HashMap::new();
     for run in runs.iter_mut() {
         let Some(lane) = run.lane.as_deref() else {
             continue;
@@ -188,14 +187,14 @@ pub async fn waiting(runtime: &Runtime, runs: &mut [Run]) -> Result<(), Error> {
             continue;
         }
         if !lanes.contains_key(&run.agent_id) {
-            let records = runtime.lanes(&run.agent_id).await.map_err(shift_error)?;
+            let records = runtime.lanes(&run.agent_id).await?;
             lanes.insert(run.agent_id.clone(), records);
         }
         run.waiting_for = lanes[&run.agent_id]
             .iter()
             .find(|l| l.lane == lane)
             .and_then(|l| {
-                if l.running.is_some() {
+                if l.running {
                     Some(WAITING_FOR_LANE.to_string())
                 } else {
                     l.waiting_for.clone()
@@ -279,11 +278,7 @@ pub async fn watch_memory(runtime: Runtime, floor: u8) {
         let hold = hold_for(free, floor, held);
         let done = match (held, hold) {
             (false, true) => hold_machine(&runtime).await,
-            (true, false) => runtime
-                .remove_limit(MACHINE_KEY)
-                .await
-                .map(|_| ())
-                .map_err(shift_error),
+            (true, false) => runtime.remove_limit(MACHINE_KEY).await.map(|_| ()),
             _ => Ok(()),
         };
         match done {
@@ -308,23 +303,16 @@ pub async fn watch_memory(runtime: Runtime, floor: u8) {
 /// Sets the machine's limit to the runs going now, at least one.
 async fn hold_machine(runtime: &Runtime) -> Result<(), Error> {
     // Set first, so that none starts while the runs going are counted.
-    runtime
-        .set_limit(MACHINE_KEY, 1)
-        .await
-        .map_err(shift_error)?;
+    runtime.set_limit(MACHINE_KEY, 1).await?;
     let going = runtime
         .limits()
-        .await
-        .map_err(shift_error)?
+        .await?
         .into_iter()
         .find(|l| l.key == MACHINE_KEY)
         .map_or(0, |l| l.running);
     if going > 1 {
         let places = i32::try_from(going).unwrap_or(i32::MAX);
-        runtime
-            .set_limit(MACHINE_KEY, places)
-            .await
-            .map_err(shift_error)?;
+        runtime.set_limit(MACHINE_KEY, places).await?;
     }
     Ok(())
 }

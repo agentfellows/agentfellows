@@ -33,8 +33,8 @@ use crate::Error;
 use crate::agents;
 use crate::audit::{self, Actor, Entry};
 use crate::runs::Run;
+use crate::scheduler::Work;
 use crate::wakes::{self, NewWake};
-use agent_shift::Shift;
 
 /// The label a room's runs carry, `room:<id>`.
 pub const LABEL: &str = "room:";
@@ -963,10 +963,10 @@ async fn note(
 /// When a shift woken in rooms may not run now: each room told why, as the
 /// agent, once for the latest message it was woken for there, however
 /// often the shift is put off.
-pub async fn held(store: &Store, pool: &Pool, shift: &Shift, reason: &str) -> Result<(), Error> {
+pub async fn held(store: &Store, pool: &Pool, shift: &Work, reason: &str) -> Result<(), Error> {
     // The latest wake from each room, by the room's label.
     let mut latest: Vec<(String, String)> = Vec::new();
-    for w in shift.wakes.iter().filter(|w| w.source == SOURCE) {
+    for w in shift.asks.iter().filter(|w| w.source == SOURCE) {
         let Some(key) = &w.key else { continue };
         let labels = w.reason.get("labels").and_then(|l| l.as_array());
         let room = labels
