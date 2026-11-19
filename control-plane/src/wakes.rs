@@ -1,13 +1,20 @@
 //! Wakes (RFC 0004, Delivery): an agent asked to run because something
 //! happened, through agent-shift, which the server runs. A wake is written
 //! in the transaction of the change it answers. agent-shift merges an
-//! agent's wakes that arrive together into one shift, runs at most one
-//! shift per agent at a time, and asks the [`Gatekeeper`] before each:
+//! agent's wakes on one lane that arrive together into one shift, runs at
+//! most one shift per lane at a time, and asks the [`Gatekeeper`] before each:
 //! the agent's own pre-flight, as for every run. The [`Starter`] then asks
 //! for the run and follows it to its end.
 //!
 //! An agent here is its member's id, unique across the server's projects,
 //! so a shift needs no project of its own: it is the agent's.
+//!
+//! Every run is admitted here (RFC 0035). A wake names its lane, the piece
+//! of the agent's work it belongs to, and agent-shift runs one shift per
+//! lane, an agent's lanes side by side, under the limits each falls under:
+//! its agent's and its project's. A run asked for directly is queued here
+//! too, with [`queue`]: it waits, not admitted, until its lane's shift
+//! admits it, and the shift follows it to its end.
 
 use std::time::{Duration, SystemTime};
 
@@ -40,8 +47,46 @@ pub const MERGE: Merge = Merge {
     limit: Duration::from_secs(60),
 };
 
-/// How many shifts, so how many woken runs, at once across the server.
-pub const MAX_SHIFTS: i64 = 8;
+/// A run asked for directly is not merged with others: its shift is due
+/// at once.
+const ADMIT: Merge = Merge {
+    window: Duration::from_millis(1),
+    limit: Duration::from_millis(1),
+};
+
+/// How many runs at once across the server, and for one agent, unless the
+/// server is started with others ([`Places`]).
+pub const MAX_SHIFTS: i64 = 16;
+
+/// How urgent a lane is when the caller does not say: a person waits on
+/// it, such as in a room or a conversation.
+pub const PERSON_WAITING: i16 = 3;
+
+/// The source of a wake that admits a run asked for directly.
+const ADMIT_SOURCE: &str = "run";
+
+/// How many runs may run at once: across the server, and for one agent
+/// across its lanes (`None`: only the server's number).
+#[derive(Clone, Copy, Debug)]
+pub struct Places {
+    pub max_runs: i64,
+    pub per_agent: Option<i64>,
+}
+
+impl Default for Places {
+    fn default() -> Places {
+        Places {
+            max_runs: MAX_SHIFTS,
+            per_agent: None,
+        }
+    }
+}
+
+/// The limit every run of a project falls under, so an application can
+/// hold its project to so many at once.
+pub fn project_key(project_id: &str) -> String {
+    format!("project:{project_id}")
+}
 
 /// How long a woken run may take past its time limit before its shift
 /// stops waiting for it.
@@ -81,6 +126,16 @@ pub struct NewWake {
     /// the agents do on their own. The switch and the caps still hold it.
     #[serde(default)]
     pub present: bool,
+    /// The piece of the agent's work it belongs to, such as `routine:7`
+    /// (RFC 0035): one run at a time per lane, an agent's lanes side by
+    /// side. None: the agent's own lane, one at a time as before lanes.
+    #[serde(default)]
+    pub lane: Option<String>,
+    /// How urgent its lane is: higher starts first when places are short.
+    /// None keeps the lane's; a person waiting makes it at least
+    /// [`PERSON_WAITING`].
+    #[serde(default)]
+    pub priority: Option<i16>,
 }
 
 /// What a wake carries to its shift, in agent-shift's `reason`.
@@ -101,6 +156,9 @@ pub struct Reason {
     /// A person waits on it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub present: bool,
+    /// A run asked for directly that this wake admits (RFC 0035).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admit: Option<String>,
 }
 
 /// Wakes an agent, in the caller's transaction, recorded as `agent.woken`
@@ -139,9 +197,25 @@ pub async fn wake(
         prepare: w.prepare,
         data: w.data.clone(),
         present: w.present,
+        admit: None,
+    };
+    let lane = match &w.lane {
+        Some(l) if !lane_ok(l) => return Err(Error::Invalid(LANE_RULE.into())),
+        Some(l) => l.clone(),
+        None => String::new(),
+    };
+    let priority = match (w.priority, w.present) {
+        (Some(p), true) => Some(p.max(PERSON_WAITING)),
+        (None, true) => Some(PERSON_WAITING),
+        (p, false) => p,
     };
     let mut shift_wake = Wake::new(&agent.member.id, source)
-        .reason(serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?);
+        .reason(serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?)
+        .lane(&lane)
+        .limits(&[&project_key(project_id)]);
+    if let Some(p) = priority {
+        shift_wake = shift_wake.priority(p);
+    }
     if let Some(k) = &w.key {
         shift_wake = shift_wake.key(k);
     }
@@ -166,6 +240,58 @@ pub async fn wake(
         .await?;
     }
     Ok(new)
+}
+
+/// What a lane may be: 1 to 100 lower-case letters, digits, `:`, `_`, `.`
+/// and `-`, as a label.
+const LANE_RULE: &str =
+    "a lane is 1 to 100 lower-case letters, digits, :, _, . and -, such as chat:42";
+
+fn lane_ok(lane: &str) -> bool {
+    label_ok(lane)
+}
+
+/// Queues a run asked for directly behind its lane (RFC 0035), in the
+/// transaction that asked for it: the run stays queued, not admitted, until
+/// agent-shift starts its lane's shift, under the agent's and the project's
+/// limits, the most urgent lane first. A run with no lane has one of its
+/// own, `run:<id>`, so it waits for no other run, only for a place. A run
+/// already refused is left as it is.
+pub async fn queue(
+    tx: &Transaction<'_>,
+    run: &runs::Run,
+    lane: Option<&str>,
+    priority: Option<i16>,
+) -> Result<(), Error> {
+    if run.status != "queued" {
+        return Ok(());
+    }
+    let lane = match lane {
+        Some(l) if !lane_ok(l) => return Err(Error::Invalid(LANE_RULE.into())),
+        Some(l) => l.to_string(),
+        None => format!("run:{}", run.id),
+    };
+    tx.execute(
+        "UPDATE agent_runtime.runs SET admitted = false, lane = $2 WHERE id::text = $1",
+        &[&run.id, &lane],
+    )
+    .await?;
+    let reason = Reason {
+        admit: Some(run.id.clone()),
+        ..Reason::default()
+    };
+    let mut w = Wake::new(&run.agent_id, ADMIT_SOURCE)
+        .reason(serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?)
+        .key(&format!("run:{}", run.id))
+        .lane(&lane)
+        .limits(&[&project_key(&run.project_id)]);
+    if let Some(p) = priority {
+        w = w.priority(p);
+    }
+    agent_shift::wake(tx, &ADMIT, &w)
+        .await
+        .map_err(shift_error)?;
+    Ok(())
 }
 
 /// The project an agent belongs to.
@@ -250,6 +376,13 @@ pub struct Gatekeeper {
 impl Gate for Gatekeeper {
     async fn decide(&self, shift: &Shift) -> Result<Decision, String> {
         let decision = self.check(shift).await.map_err(|e| e.to_string())?;
+        // A run asked for directly whose shift is refused ends refused, so
+        // it never waits for a shift that will not come.
+        if let Decision::Refuse { reason } = &decision {
+            refuse_admitted(&self.pool, shift, reason)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
         // Whoever said something in a room hears at once why an agent there
         // is not answering, rather than seeing nothing.
         let reason = match &decision {
@@ -284,6 +417,23 @@ impl Gatekeeper {
         let conn = self.pool.get().await?;
         let project_id = project_of(&**conn, &shift.agent).await?;
         let now = SystemTime::now();
+        // Runs asked for directly passed their pre-flight when they were
+        // asked for, and are not woken work: only an update on its way
+        // holds them. The kill switch ends them where they wait.
+        if reasons(shift).iter().all(|r| r.admit.is_some()) {
+            let draining = runs::holds(&**conn, &project_id)
+                .await?
+                .iter()
+                .any(|h| h.kind == "draining");
+            return Ok(if draining {
+                Decision::RetryAt {
+                    at: now + Duration::from_secs(120),
+                    reason: "an update is on its way".into(),
+                }
+            } else {
+                Decision::Allow
+            });
+        }
         // A person waits on a shift that only answers them in rooms, or
         // on one with a wake sent as theirs: the shift is one run, so the
         // agent's other wakes waiting with it go too.
@@ -365,14 +515,38 @@ impl Starter {
     /// one with its wakes' tasks, or, when a wake prepares, those the
     /// application's shift hook answers.
     async fn run_shift(&self, shift: &Shift) -> Result<Outcome, Error> {
-        let reasons = reasons(shift);
+        let all = reasons(shift);
         let project_id = {
             let conn = self.pool.get().await?;
             project_of(&**conn, &shift.agent).await?
         };
+        let mut ran: Vec<Value> = Vec::new();
+        let mut all_done = true;
+        // Runs asked for directly on this lane, admitted one after another
+        // in the order they were asked for, each followed to its end.
+        for id in all.iter().filter_map(|r| r.admit.as_deref()) {
+            let run = self.admit(&project_id, &shift.agent, id).await?;
+            let outcome = run.outcome.clone().unwrap_or_default();
+            all_done &= outcome == "done";
+            ran.push(json!({ "run_id": run.id, "outcome": outcome, "reason": run.reason }));
+        }
+        // The wakes that ask for work of their own.
+        let (wakes, reasons): (Vec<&agent_shift::ReceivedWake>, Vec<Reason>) = shift
+            .wakes
+            .iter()
+            .zip(all)
+            .filter(|(_, r)| r.admit.is_none())
+            .unzip();
+        if reasons.is_empty() {
+            let record = json!({ "runs": ran });
+            return Ok(if all_done {
+                Outcome::Done(record)
+            } else {
+                Outcome::Failed(format!("a run did not end done: {record}"))
+            });
+        }
         let planned: Vec<PreparedRun> = if reasons.iter().any(|r| r.prepare) {
-            let wakes: Vec<Value> = shift
-                .wakes
+            let wakes: Vec<Value> = wakes
                 .iter()
                 .zip(&reasons)
                 .map(|(w, r)| {
@@ -399,8 +573,6 @@ impl Starter {
                 tier: None,
             }]
         };
-        let mut ran: Vec<Value> = Vec::new();
-        let mut all_done = true;
         for (i, p) in planned.iter().enumerate() {
             // A plain shift's run carries its wakes' labels; a prepared
             // one, those the application gave it.
@@ -485,9 +657,30 @@ impl Starter {
                 }
             }
         };
+        self.follow(project_id, &shift.agent, &run.id).await
+    }
+
+    /// Admits a run asked for directly (RFC 0035): the worker may now start
+    /// it. A repeated attempt finds it admitted, or ended, and follows it.
+    async fn admit(&self, project_id: &str, agent: &str, id: &str) -> Result<runs::Run, Error> {
+        {
+            let conn = self.pool.get().await?;
+            conn.execute(
+                "UPDATE agent_runtime.runs SET admitted = true
+                 WHERE id::text = $1 AND project_id::text = $2 AND NOT admitted",
+                &[&id, &project_id],
+            )
+            .await?;
+        }
+        self.follow(project_id, agent, id).await
+    }
+
+    /// Follows a run to its end, for as long as its agent's time limit and
+    /// a margin.
+    async fn follow(&self, project_id: &str, agent: &str, id: &str) -> Result<runs::Run, Error> {
         let limit = {
             let conn = self.pool.get().await?;
-            let minutes = agents::get(&**conn, project_id, &shift.agent)
+            let minutes = agents::get(&**conn, project_id, agent)
                 .await?
                 .settings
                 .run_minutes;
@@ -497,7 +690,7 @@ impl Starter {
         loop {
             let now = {
                 let conn = self.pool.get().await?;
-                runs::get(&**conn, project_id, &run.id).await?
+                runs::get(&**conn, project_id, id).await?
             };
             if now.status == "ended" {
                 return Ok(now);
@@ -512,18 +705,20 @@ impl Starter {
         }
     }
 
-    /// Stops the run of a shift agent-shift dropped.
+    /// Stops the runs of a shift agent-shift dropped: the one it asked for,
+    /// or those it admitted.
     async fn stop_shift(&self, key: &str) -> Result<(), Error> {
         let mut conn = self.pool.get().await?;
-        let row = conn
-            .query_opt(
+        let rows = conn
+            .query(
                 "SELECT id::text, project_id::text FROM agent_runtime.runs
-                 WHERE status <> 'ended' AND EXISTS (
-                     SELECT 1 FROM unnest(labels) l WHERE l = $1 OR l LIKE $1 || '.%')",
-                &[&shift_label(key)],
+                 WHERE status <> 'ended' AND (EXISTS (
+                     SELECT 1 FROM unnest(labels) l WHERE l = $1 OR l LIKE $1 || '.%')
+                   OR id::text IN (SELECT reason->>'admit' FROM agent_shift.wakes WHERE shift_id = $2))",
+                &[&shift_label(key), &key],
             )
             .await?;
-        if let Some(r) = row {
+        for r in rows {
             let (id, project): (String, String) = (r.get(0), r.get(1));
             let tx = conn.transaction().await?;
             runs::end(
@@ -549,20 +744,23 @@ pub async fn start(
     pool: Pool,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<Runtime, Error> {
-    start_with(database_url, pool, None, shutdown).await
+    start_with(database_url, pool, None, Places::default(), shutdown).await
 }
 
-/// [`start`], with the rooms where a room run's answer is said (RFC 0021).
+/// [`start`], with the rooms where a room run's answer is said (RFC 0021),
+/// and how many runs may run at once.
 pub async fn start_with(
     database_url: &str,
     pool: Pool,
     post: Option<agent_post::store::Store>,
+    places: Places,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<Runtime, Error> {
     let mut config = agent_shift::Config::new(database_url);
     config.merge_window = MERGE.window;
     config.merge_limit = MERGE.limit;
-    config.max_shifts = MAX_SHIFTS;
+    config.max_shifts = places.max_runs;
+    config.agent_places = places.per_agent;
     config.pool_size = 4;
     let runtime = agent_shift::Runtime::new(
         config,
@@ -581,6 +779,31 @@ pub async fn start_with(
     let worker = runtime.clone();
     tokio::spawn(async move { worker.run(shutdown).await });
     Ok(runtime)
+}
+
+/// Ends as refused the runs asked for directly that a refused shift was to
+/// admit.
+async fn refuse_admitted(pool: &Pool, shift: &Shift, reason: &str) -> Result<(), Error> {
+    let ids: Vec<String> = reasons(shift).into_iter().filter_map(|r| r.admit).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    for id in &ids {
+        if let Some(row) = tx
+            .query_opt(
+                "SELECT project_id::text FROM agent_runtime.runs WHERE id::text = $1 AND status = 'queued'",
+                &[id],
+            )
+            .await?
+        {
+            let project: String = row.get(0);
+            runs::end(&tx, &actor(), &project, id, "refused", reason).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// agent-shift's error as the crate's.

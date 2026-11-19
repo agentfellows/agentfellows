@@ -383,6 +383,7 @@ pub async fn after_run_ended(tx: &Transaction<'_>, run: &Run) -> Result<(), Erro
             &[],
         ))
         .await?;
+        crate::wakes::queue(tx, &saving, None, None).await?;
         // What it keeps from outside content waits for a person.
         if outside && saving.status != "ended" {
             tx.execute(
@@ -404,6 +405,7 @@ pub async fn after_run_ended(tx: &Transaction<'_>, run: &Run) -> Result<(), Erro
         &[],
     ))
     .await?;
+    crate::wakes::queue(tx, &asked, None, None).await?;
     if asked.status == "ended" {
         // Refused, such as with the agent's day spent: the next run asks
         // again.

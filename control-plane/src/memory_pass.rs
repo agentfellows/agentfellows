@@ -176,6 +176,7 @@ async fn ask(
         &[],
     ))
     .await?;
+    crate::wakes::queue(&tx, &asked, None, None).await?;
     // What came from outside makes every proposal of the pass wait.
     if outside {
         tx.execute(

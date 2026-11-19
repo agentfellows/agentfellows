@@ -553,6 +553,7 @@ async fn deliver(
                     task,
                     labels: vec![format!("escalation:{}", e.id)],
                     key: Some(format!("escalation:{}:{round}:{step}", e.id)),
+                    lane: Some(format!("escalation:{}", e.id)),
                     ..NewWake::default()
                 };
                 wakes::wake(tx, &actor(), project_id, "escalation", &wake, Some(&e.id)).await?;

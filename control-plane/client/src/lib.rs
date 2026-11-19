@@ -320,6 +320,13 @@ pub struct NewRun {
     /// with [`Client::upload`], each given to one run only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<RunInput>,
+    /// The piece of the agent's work it belongs to, such as `chat:42`: runs
+    /// on one lane run one at a time. None: a lane of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    /// How urgent its lane is when places are short: higher first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i16>,
 }
 
 /// A file given with a run's task.
@@ -337,7 +344,21 @@ impl NewRun {
             tier: None,
             budget_usd: None,
             inputs: Vec::new(),
+            lane: None,
+            priority: None,
         }
+    }
+
+    /// Puts it on a lane, such as `chat:42`.
+    pub fn lane(mut self, lane: &str) -> NewRun {
+        self.lane = Some(lane.to_string());
+        self
+    }
+
+    /// How urgent its lane is: higher starts first.
+    pub fn priority(mut self, priority: i16) -> NewRun {
+        self.priority = Some(priority);
+        self
     }
 
     /// Given the upload `id` with its task, in `/inputs`.
@@ -386,6 +407,13 @@ pub struct NewWake {
     /// work.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub present: bool,
+    /// The piece of the agent's work it belongs to, such as `routine:7`.
+    /// None: the agent's own lane.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    /// How urgent its lane is: higher starts first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i16>,
 }
 
 impl NewWake {

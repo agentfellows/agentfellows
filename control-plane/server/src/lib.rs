@@ -1942,6 +1942,14 @@ struct RunRequest {
     /// Files given with the task (RFC 0022), each `{"upload": "<id>"}`.
     #[serde(default)]
     inputs: Vec<RunInput>,
+    /// The piece of the agent's work it belongs to, such as `chat:42`
+    /// (RFC 0035): runs on one lane run one at a time. None: a lane of
+    /// its own.
+    #[serde(default)]
+    lane: Option<String>,
+    /// How urgent its lane is when places are short: higher first.
+    #[serde(default)]
+    priority: Option<i16>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -1983,6 +1991,10 @@ async fn request_run(
             .collect::<Vec<_>>(),
     )
     .await?;
+    // Queued behind its lane and its limits (RFC 0035), and answered as it
+    // now is.
+    runtime::wakes::queue(&tx, &run, req.lane.as_deref(), req.priority).await?;
+    let run = runs::get(&*tx, caller.project_id(), &run.id).await?;
     let answer = once
         .keep(&tx, caller.project_id(), StatusCode::CREATED, &run)
         .await?;
