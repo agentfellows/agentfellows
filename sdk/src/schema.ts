@@ -2526,6 +2526,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/connections/{name}/make": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make what a connection needs once signed in
+     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). Does what the connection's connector makes once signed in (its manifest's `after_sign_in`), such as a Google Drive folder named by `folder_name`, with the sign-in the connection uses and without signing in again: for a connection that takes another's keys, made after it is added. The broker refreshes the tokens if they are running out. What is made is merged into the connection's settings; a setting the connection already has is not made again. Recorded as `connection.made`, with what was made and where the keys come from, and, when something was made, `connector.settings_set` (RFC 0017). The connector must sign in with OAuth 2.
+     */
+    post: operations["makeConnection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/oauth/callback": {
     parameters: {
       query?: never;
@@ -2974,6 +2994,362 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/knowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's knowledge store
+     * @description Any key, or a person's session. Where the store is kept, how many files and passages are indexed, and when the folder was last asked what changed (RFC 0020).
+     */
+    get: operations["getKnowledgeStore"];
+    /**
+     * Keep the knowledge store in a folder connection
+     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). The connection must be a folder connection of the project that may change exactly one folder. Moving the store forgets the index, which the next use builds from the new folder; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before (RFC 0020).
+     */
+    put: operations["setKnowledgePlace"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/knowledge/rebuild": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Forget the index so it is built again
+     * @description A person's session only, never an API key. Forgets the index of the store's files, which the next use builds again from the folder. Recorded as `knowledge.rebuilt` (RFC 0020).
+     */
+    post: operations["rebuildKnowledge"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/agents/{id}/knowledge-areas": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The areas of the store an agent was given
+     * @description Any key, or a person's session. The folders shared with the agent by name, `*` for the whole store, `change` for a role that may change (RFC 0020). Its other shares are in its files (`/v1/agents/{id}/files`). An unknown agent has none.
+     */
+    get: operations["getAgentKnowledgeAreas"];
+    /**
+     * Give an agent exactly these areas
+     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). Replaces the agent's shares by name with these, `change` as the role `change` and otherwise `read`; an area given twice takes the greater. Recorded as `knowledge.areas_set`, with the areas before and after (RFC 0020, RFC 0023).
+     */
+    put: operations["setAgentKnowledgeAreas"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/agents/{id}/core-notes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * An agent's core notes
+     * @description Any key, or a person's session. The short block always in the agent's prompt, which the agent and a person may edit (RFC 0014). Empty when it has none, also for an agent that does not exist.
+     */
+    get: operations["getAgentCoreNotes"];
+    /**
+     * Replace an agent's core notes
+     * @description A person's session only, never an API key. What every run of the agent is told is a person's to say; the agent changes them only with its own tool. Empty clears them. Recorded as `core_notes.set`, with sizes, never the text (RFC 0014).
+     */
+    put: operations["setAgentCoreNotes"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What a folder of the project's files holds
+     * @description Any key, or a person's session. The folder is asked what changed first, as an agent's use would, unless it was asked in the last minute; `note` says why it could not be asked (RFC 0023). Every kind of file is listed. Nothing is recorded.
+     */
+    get: operations["listFiles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files/folders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make a folder
+     * @description A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there is answered the same and recorded once. Recorded as `files.folder_made` (RFC 0023).
+     */
+    post: operations["makeFileFolder"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files/upload": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add a file to a folder
+     * @description Needs the scope `files:write`, or a person's session. The bytes are the body, of any type, at most 20 MB and not empty; a taken name is numbered (`plan (2).md`). Adding a file gives no agent more than its shares. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `files.file_added`, with its size and digest, never what it says (RFC 0023).
+     */
+    post: operations["uploadFile"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files/text": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A text file's words
+     * @description Needs the scope `files:write`, or a person's session. At most 1 MiB, and only text. With `version`, one of its earlier copies. A key that may add to the files may read them; there is no read scope. Nothing is recorded (RFC 0029, RFC 0034).
+     */
+    get: operations["getFileText"];
+    /**
+     * Save a Markdown file
+     * @description Needs the scope `files:write`, or a person's session. Makes the file when it is not there; what was there is kept as an earlier copy. Indexed at once. Recorded as `files.file_saved`, with its size and digest, never what it says (RFC 0029).
+     */
+    put: operations["saveFileText"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files/versions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A text file's earlier copies
+     * @description Needs the scope `files:write`, or a person's session. Newest first. Nothing is recorded (RFC 0034).
+     */
+    get: operations["listFileVersions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Put an earlier copy of a text file back
+     * @description Needs the scope `files:write`, or a person's session. As a new save: what is there now is kept as an earlier copy, so a restore is undone the same way. Recorded as `files.file_saved` and `files.file_restored`, with the version (RFC 0034).
+     */
+    post: operations["restoreFile"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files/move": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Move a file
+     * @description Needs the scope `files:write`, or a person's session. Within the store, to a path not taken, with its earlier copies; who made it and the shares of it go with it. Nothing is removed: putting a note aside is moving it. Recorded as `files.file_moved`, with where it was (RFC 0034).
+     */
+    post: operations["moveFile"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files/sharing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A folder's shares
+     * @description Any key, or a person's session. The shares on the folder and those it takes from the folders above, up to the first restricted one (RFC 0023).
+     */
+    get: operations["getFileSharing"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files/shares": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Give a member a role on a folder, or take it away
+     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). A share covers the folders inside unless one is restricted. Without `role` the member's share is taken away. Recorded as `files.shared` or `files.unshared`, with the member and the role before and after (RFC 0023).
+     */
+    put: operations["shareFiles"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/files/restricted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Restrict a folder or open it again
+     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). A restricted folder takes no shares from above, only its own. The whole store, `People`, `Agents` and an agent's own folder are always as they are. Recorded as `files.restricted` or `files.opened`, only when it changed (RFC 0023).
+     */
+    put: operations["restrictFiles"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/agents/{id}/files": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The folders an agent reaches
+     * @description Any key, or a person's session. Its own folder, made the first time it is asked for, and each share naming the agent, a group it is in or everyone (RFC 0023).
+     */
+    get: operations["getAgentFiles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/agents/{id}/uploads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Give an agent a file for its next run
+     * @description Needs the scope `runs:start`, or a person's session. The bytes are the body, at most 20 MB and not empty, with their media type as the `Content-Type`. Kept in the agent's own folder as `Added/<date>-<name>`, a taken name numbered; a run asked for with its `id` in `inputs` is given it (RFC 0022). Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `upload.made`, with its name, size and digest, never what it says.
+     */
+    post: operations["uploadAgentFile"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/runs/{id}/inputs/{n}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A run's nth input
+     * @description Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each file before its sandbox starts (RFC 0022). Answers the file's bytes with the type it came with. Nothing is recorded.
+     */
+    get: operations["getRunInput"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3010,6 +3386,7 @@ export interface components {
       | "agents:write"
       | "runs:read"
       | "runs:start"
+      | "files:write"
       | "runs:stop"
       | "holds:read"
       | "holds:write"
@@ -4315,6 +4692,201 @@ export interface components {
       places: number;
       /** @description How many runs hold a place in it now. */
       running: number;
+    };
+    /** @description An agent's core notes (RFC 0014). */
+    CoreNotes: {
+      /** @description Markdown, at most 2,000 characters; empty when none. */
+      text: string;
+      /** Format: date-time */
+      updated_at?: string | null;
+      /** @description The actor who last changed them. */
+      updated_by?: Record<string, never> | null;
+    };
+    /** @description A file given to an agent for its next run (RFC 0022). */
+    Upload: {
+      /**
+       * Format: uuid
+       * @description What a run's `inputs` names.
+       */
+      id: string;
+      /** Format: uuid */
+      agent_id: string;
+      /** @description The name as made safe for one folder: no path, at most 120 characters. */
+      name: string;
+      /** @description Where it is kept in the project's files, `Agents/<agent>/Added/<date>-<name>`. */
+      path: string;
+      /** @description The media type it came with, or `application/octet-stream`. */
+      type: string;
+      /** Format: int64 */
+      bytes: number;
+      /** @description The digest of its bytes, in lower-case hex. */
+      sha256: string;
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * Format: uuid
+       * @description The run it was given to; none until a run is asked for with it.
+       */
+      run_id: string | null;
+    };
+    /** @description The project's knowledge store and its index (RFC 0020). */
+    KnowledgeStore: {
+      /** @description The folder connection the store is kept in; none until a person sets it. */
+      place: string | null;
+      /**
+       * Format: int64
+       * @description Files indexed.
+       */
+      files: number;
+      /**
+       * Format: int64
+       * @description Passages indexed, the pieces of Markdown and text files a search finds.
+       */
+      passages: number;
+      /**
+       * Format: date-time
+       * @description When the folder was last asked what changed; none after a rebuild.
+       */
+      checked_at: string | null;
+    };
+    /** @description A part of the knowledge store an agent was given (RFC 0020): a share by name in the project's files (RFC 0023). */
+    KnowledgeArea: {
+      /** @description A folder of the store, plain names joined by `/` such as `research` or `departments/marketing`, or `*` for all of it. */
+      area: string;
+      /**
+       * @description May change files there; otherwise read only.
+       * @default false
+       */
+      change: boolean;
+    };
+    /**
+     * @description What a member may do in a folder, each holding the ones before it: `read` lists, searches and reads; `add` saves new files and changes only those it made; `change` saves, changes, moves and deletes; `manage` also shares the folder.
+     * @enum {string}
+     */
+    FileRole: "read" | "add" | "change" | "manage";
+    /** @description Who a share is for (RFC 0023). */
+    FileMember:
+      | {
+          /** @constant */
+          kind: "agent";
+          /** Format: uuid */
+          id: string;
+        }
+      | {
+          /** @constant */
+          kind: "group";
+          /** Format: uuid */
+          id: string;
+        }
+      | {
+          /** @constant */
+          kind: "everyone";
+        };
+    /** @description A member's role on a folder (RFC 0023). */
+    FileShare: {
+      folder: string;
+      member: components["schemas"]["FileMember"];
+      role: components["schemas"]["FileRole"];
+    };
+    /** @description A folder's shares, its own and those it takes from above (RFC 0023). */
+    FolderSharing: {
+      /** @description The folder as checked: no leading or trailing `/`; empty for the whole store. */
+      folder: string;
+      /** @description Takes no shares from above, only its own: `People`, `Agents`, every agent's own folder and those a person restricted. */
+      restricted: boolean;
+      /**
+       * Format: uuid
+       * @description The agent whose own folder it is.
+       */
+      owner: string | null;
+      /** @description On this folder. */
+      shares: components["schemas"]["FileShare"][];
+      /** @description From the folders above, up to the first restricted one; none when this folder is restricted. */
+      inherited: components["schemas"]["FileShare"][];
+    };
+    FolderEntry: {
+      path: string;
+      name: string;
+      restricted: boolean;
+      /**
+       * Format: uuid
+       * @description The agent whose own folder it is.
+       */
+      owner: string | null;
+      /**
+       * Format: int64
+       * @description How many shares are on it.
+       */
+      shares: number;
+    };
+    FileEntry: {
+      path: string;
+      name: string;
+      /** Format: int64 */
+      bytes: number;
+      /**
+       * Format: int64
+       * @description Seconds since the Unix epoch.
+       */
+      modified: number;
+      /** @description The agent that made it, when one did. */
+      made_by: string | null;
+      /**
+       * @description `outside` when the file says its words came from outside content.
+       * @enum {string}
+       */
+      trust: "trusted" | "outside";
+    };
+    /** @description What a folder of the project's files holds (RFC 0023). */
+    FolderListing: {
+      /** @description The folder as checked; empty for the whole store. */
+      folder: string;
+      /** @description The folders inside, by name. */
+      folders: components["schemas"]["FolderEntry"][];
+      /** @description The files directly inside, the newest first. */
+      files: components["schemas"]["FileEntry"][];
+      /** @description Why the folder could not be asked what changed, when it could not; the listing is then as last indexed. */
+      note: string | null;
+    };
+    /** @description A folder an agent reaches, and how (RFC 0023). */
+    FileReach: {
+      folder: string;
+      role: components["schemas"]["FileRole"];
+      /**
+       * @description `own` for the agent's own folder, else the kind of share.
+       * @enum {string}
+       */
+      through: "own" | "agent" | "group" | "everyone";
+      /**
+       * Format: uuid
+       * @description The group, for a share through one.
+       */
+      group: string | null;
+    };
+    /** @description A text file's words (RFC 0029). */
+    FileText: {
+      path: string;
+      text: string;
+    };
+    /** @description An earlier copy of a text file, kept when it was replaced (RFC 0034). */
+    FileVersion: {
+      /** @description When it was kept, such as `2026-11-17-213005`. */
+      version: string;
+      /** Format: date-time */
+      kept_at: string;
+      /** Format: int64 */
+      bytes: number;
+    };
+    /** @description A file as kept in the project's files. */
+    SavedFile: {
+      path: string;
+      /** Format: int64 */
+      bytes: number;
+      /**
+       * Format: int64
+       * @description Seconds since the Unix epoch.
+       */
+      modified: number;
     };
   };
   responses: {
@@ -9105,6 +9677,52 @@ export interface operations {
       404: components["responses"]["NotFound"];
     };
   };
+  makeConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection, such as google_drive. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description What was made. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            connection: string;
+            /** @description The settings made now; empty when there was nothing to make. */
+            made: {
+              [key: string]: string;
+            };
+            /** @description All the connection's settings, with those made. */
+            settings: {
+              [key: string]: string;
+            };
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The broker refused or cannot be reached. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
   oauthCallback: {
     parameters: {
       query?: {
@@ -10022,6 +10640,648 @@ export interface operations {
       400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getKnowledgeStore: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The store. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgeStore"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  setKnowledgePlace: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The folder connection. */
+          place: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The store. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgeStore"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  rebuildKnowledge: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The index is forgotten. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getAgentKnowledgeAreas: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The areas the agent was given. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            areas: components["schemas"]["KnowledgeArea"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  setAgentKnowledgeAreas: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          areas: components["schemas"]["KnowledgeArea"][];
+        };
+      };
+    };
+    responses: {
+      /** @description The areas the agent was given. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            areas: components["schemas"]["KnowledgeArea"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getAgentCoreNotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The core notes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CoreNotes"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  setAgentCoreNotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Markdown, at most 2,000 characters once trimmed. */
+          text: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The core notes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CoreNotes"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listFiles: {
+    parameters: {
+      query?: {
+        /** @description The folder, plain names joined by `/` such as `Shared/Finance`; empty or left out is the whole store. */
+        folder?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The folder. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FolderListing"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  makeFileFolder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Plain names joined by `/`, such as `Shared/Q4 Launch`; letters, digits, spaces and `-_.()`, no name beginning with a dot, at most 300 characters. */
+          folder: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The folder. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The folder as checked. */
+            folder: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  uploadFile: {
+    parameters: {
+      query: {
+        /** @description The folder to add it to, inside the store: never the whole store. */
+        folder: string;
+        /** @description The file's name, made safe as one name: any path before it is dropped. */
+        name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The file's bytes, raw: not a form. Any `Content-Type`. */
+    requestBody: {
+      content: {
+        "application/octet-stream": string;
+      };
+    };
+    responses: {
+      /** @description The file. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Where it was kept, the name made safe for a folder. */
+            path: string;
+            /** Format: int64 */
+            bytes: number;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The body is larger than the limit. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getFileText: {
+    parameters: {
+      query: {
+        /** @description The file, inside a folder, such as `Shared/plan.md`. */
+        path: string;
+        /** @description One of its earlier copies, by when it was kept, as `/v1/files/versions` lists. */
+        version?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileText"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  saveFileText: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Inside a folder, such as `Shared/plan.md`. */
+          path: string;
+          text: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The file. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SavedFile"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  listFileVersions: {
+    parameters: {
+      query: {
+        /** @description The file, inside a folder, such as `Shared/plan.md`. */
+        path: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The earlier copies. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            path: string;
+            versions: components["schemas"]["FileVersion"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  restoreFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          path: string;
+          /** @description As `/v1/files/versions` names it. */
+          version: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The file. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SavedFile"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  moveFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          from: string;
+          to: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The file, at its new path. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SavedFile"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getFileSharing: {
+    parameters: {
+      query?: {
+        /** @description The folder, plain names joined by `/` such as `Shared/Finance`; empty or left out is the whole store. */
+        folder?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The folder's sharing. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FolderSharing"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  shareFiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Empty is the whole store. */
+          folder: string;
+          member: components["schemas"]["FileMember"];
+          /**
+           * @description Left out or null takes the member's share away.
+           * @enum {string|null}
+           */
+          role?: "read" | "add" | "change" | "manage" | null;
+        };
+      };
+    };
+    responses: {
+      /** @description The folder's sharing, as it now is. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FolderSharing"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  restrictFiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          folder: string;
+          restricted: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description The folder's sharing, as it now is. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FolderSharing"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getAgentFiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The folders. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            folders: components["schemas"]["FileReach"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  uploadAgentFile: {
+    parameters: {
+      query: {
+        /** @description The file's name, made safe as one name: any path before it is dropped. */
+        name: string;
+      };
+      header?: never;
+      path: {
+        /** @description The agent's member id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The file's bytes, raw: not a form. Its `Content-Type` is kept as the file's type. */
+    requestBody: {
+      content: {
+        "application/octet-stream": string;
+      };
+    };
+    responses: {
+      /** @description The upload. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Upload"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The body is larger than the limit. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getRunInput: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The run. */
+        id: string;
+        /** @description The input's place in the run's `inputs`, from 0. */
+        n: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file's bytes, in the type the upload was given. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": string;
+        };
+      };
+      400: components["responses"]["Invalid"];
+      /** @description Not the run's inputs token, or the run is not running. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
       404: components["responses"]["NotFound"];
     };
   };
