@@ -80,3 +80,8 @@ Each step is its own pull request, and each keeps the server working for a proje
 - **Search by meaning.** Search stays by word until a miss is measured.
 - **Erasing a private run's words.** A private run leaves nothing in memory; its record stays, as every run's does.
 - **Skills.** They are not memory.
+
+## As built
+
+- **Moving a file** is not a person's alone: a key with `files:write` may move one too, recorded as the key, because an application puts a note aside for the person who asked it to. Nothing is deleted either way.
+- **Reading files** takes the scope `files:read`, added on 2026-11-19, or `files:write`; before, any key could list the files and only `files:write` could read a file's words.
