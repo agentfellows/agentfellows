@@ -322,6 +322,43 @@ fn every_route_is_in_the_description() {
     );
 }
 
+/// The API reference is read by feature (docs/features.md): every
+/// operation's one tag is a feature the description lists, and every
+/// feature listed has an operation.
+#[test]
+fn every_operation_belongs_to_one_feature() {
+    let spec: Value = serde_json::from_str(OPENAPI).unwrap();
+    let features: Vec<&str> = spec["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    let mut used = std::collections::BTreeSet::new();
+    let mut wrong = Vec::new();
+    for (path, item) in spec["paths"].as_object().unwrap() {
+        for (method, op) in item.as_object().unwrap() {
+            let tags: Vec<&str> = op["tags"]
+                .as_array()
+                .map(|t| t.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            match tags.as_slice() {
+                [tag] if features.contains(tag) => {
+                    used.insert(*tag);
+                }
+                _ => wrong.push(format!("{} {path}: {tags:?}", method.to_uppercase())),
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "not in exactly one listed feature: {}",
+        wrong.join(", ")
+    );
+    let unused: Vec<&&str> = features.iter().filter(|f| !used.contains(**f)).collect();
+    assert!(unused.is_empty(), "features with no operation: {unused:?}");
+}
+
 #[tokio::test]
 async fn a_request_needs_a_valid_key() {
     let (addr, key) = start().await;
