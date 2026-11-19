@@ -59,6 +59,9 @@ pub const OPERATIONS: &[&str] = &[
     "getRunPrompt",
     "listShifts",
     "listWakes",
+    "listLimits",
+    "setLimit",
+    "removeLimit",
     "listPeople",
     "invitePerson",
     "startRegistration",
@@ -459,6 +462,9 @@ impl NewWake {
 pub struct RunsQuery {
     pub agent_id: Option<String>,
     pub label: Option<String>,
+    /// Only runs in this state: `queued`, `running` or `ended`. Queued
+    /// runs say why they wait in [`Run::waiting_for`].
+    pub status: Option<String>,
     /// 1 to 200; 50 when not given.
     pub limit: Option<i64>,
 }
@@ -1073,6 +1079,9 @@ impl Client {
         if let Some(l) = &q.label {
             query.push(("label", l.clone()));
         }
+        if let Some(s) = &q.status {
+            query.push(("status", s.clone()));
+        }
         if let Some(n) = q.limit {
             query.push(("limit", n.to_string()));
         }
@@ -1144,6 +1153,27 @@ impl Client {
 
     pub async fn remove_schedule(&self, key: &str) -> Result<(), Error> {
         let path = format!("/v1/schedules/{key}");
+        self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// The project's limits: how many of its runs at once under each of
+    /// its keys, with how many hold a place now. Needs `wakes:read`.
+    pub async fn limits(&self) -> Result<Vec<Limit>, Error> {
+        field(self.get("/v1/limits").await?, "limits")
+    }
+
+    /// Holds the project's runs under `key` to `places` at once, such as
+    /// [`profile_key`] of a model on this machine to 1. Needs
+    /// `wakes:write`.
+    pub async fn set_limit(&self, key: &str, places: i32) -> Result<Limit, Error> {
+        let body = json!({ "places": places });
+        self.with_body(Method::PUT, &format!("/v1/limits/{key}"), &body)
+            .await
+    }
+
+    /// Removes one of the project's limits. Needs `wakes:write`.
+    pub async fn remove_limit(&self, key: &str) -> Result<(), Error> {
+        let path = format!("/v1/limits/{key}");
         self.send_empty(self.request(Method::DELETE, &path)).await
     }
 

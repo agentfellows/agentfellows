@@ -804,6 +804,34 @@ pub struct Run {
     /// The lane it was queued on: runs on one lane run one at a time.
     #[serde(default)]
     pub lane: Option<String>,
+    /// Why a queued run has not started, while it waits: [`WAITING_FOR_LANE`]
+    /// while the run before it on its lane is still going, or the limit
+    /// that is full, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1`
+    /// or `machine 4 of 4` (the machine is short of memory).
+    #[serde(default)]
+    pub waiting_for: Option<String>,
+}
+
+/// What a queued run waits for while the run before it on its lane is
+/// still going.
+pub const WAITING_FOR_LANE: &str = "lane";
+
+/// The key the server holds every run under while the machine is short of
+/// memory.
+pub const MACHINE_KEY: &str = "machine";
+
+/// The key every run through a provider profile falls under.
+pub fn profile_key(profile_id: &str) -> String {
+    format!("profile:{profile_id}")
+}
+
+/// A limit the project has set: at most `places` of its runs at once under
+/// `key`, `running` of them holding a place now.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Limit {
+    pub key: String,
+    pub places: i32,
+    pub running: i64,
 }
 
 /// A run that ended elsewhere, for [`crate::Client::import_run`]: kept
