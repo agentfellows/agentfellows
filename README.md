@@ -1,6 +1,27 @@
 # AgentFellows
 
-Open-source infrastructure for building agent systems: the parts every application that runs AI agents needs, each usable on its own. [agentfellows.dev](https://agentfellows.dev)
+Open-source infrastructure for applications that run AI agents: one server, one API (`/v1`), and the command `fella` that runs it on your machine or in your cloud. [agentfellows.dev](https://agentfellows.dev)
+
+## Features
+
+- **Agents that run in a sandbox,** on your model and your harness.
+- **Wake agents on events, schedules and answers,** with bursts merged and waits that survive restarts.
+- **Many runs at once, within limits** per agent, per model and per machine.
+- **Keys agents never hold.**
+- **Tools, connectors and MCP servers.**
+- **A person approves what matters,** with a passkey.
+- **Memory** a person can read and correct.
+- **Files** agents and people share.
+- **Agents working together** in rooms and briefs.
+- **Telling people:** notices and escalations.
+- **People, roles and teams.**
+- **A log no one can rewrite.**
+
+Each feature, its part of the API and the product that builds it: [docs/features.md](docs/features.md).
+
+## How it is built
+
+The features are built by products, one per folder, each usable on its own:
 
 | Folder | Product | What it is |
 |---|---|---|
