@@ -359,6 +359,59 @@ fn every_operation_belongs_to_one_feature() {
     assert!(unused.is_empty(), "features with no operation: {unused:?}");
 }
 
+/// Every read of files, knowledge and notes asks for a scope; a key that
+/// may change the files may also read them; an unknown agent is not
+/// found; a wrong inputs token is `unauthenticated`, like a wrong key.
+#[tokio::test]
+async fn reads_of_files_knowledge_and_notes_need_their_scope() {
+    let (addr, key) = start().await;
+    let agent = "0196f6a2-0000-7000-8000-000000000001";
+    let reads = [
+        "/v1/files".to_string(),
+        "/v1/files/sharing?folder=Agents".to_string(),
+        "/v1/files/versions?path=a.md".to_string(),
+        "/v1/files/text?path=a.md".to_string(),
+        format!("/v1/agents/{agent}/files"),
+        "/v1/knowledge".to_string(),
+        format!("/v1/agents/{agent}/knowledge-areas"),
+        format!("/v1/agents/{agent}/core-notes"),
+        "/v1/project/notes".to_string(),
+    ];
+    let get = |path: &str, key: &str| {
+        http()
+            .get(format!("{addr}{path}"))
+            .bearer_auth(key.to_string())
+            .send()
+    };
+
+    let (bare, _) = key_with(&addr, &key, "bare", &["agents:read"]).await;
+    for path in &reads {
+        let status = get(path, &bare).await.unwrap().status();
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path} without its scope");
+    }
+    let (reader, _) = key_with(&addr, &key, "reader", &["files:read"]).await;
+    let (writer, _) = key_with(&addr, &key, "writer", &["files:write"]).await;
+    for k in [&reader, &writer] {
+        let status = get("/v1/files", k).await.unwrap().status();
+        assert_ne!(status, StatusCode::FORBIDDEN, "files read with {k}");
+    }
+    for path in &reads[6..8] {
+        let status = get(path, &key).await.unwrap().status();
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path} of an unknown agent");
+    }
+
+    let wrong: Value = http()
+        .get(format!("{addr}/v1/runs/{agent}/inputs/0"))
+        .bearer_auth("not-the-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(wrong["error"]["code"], "unauthenticated", "{wrong}");
+}
+
 #[tokio::test]
 async fn a_request_needs_a_valid_key() {
     let (addr, key) = start().await;

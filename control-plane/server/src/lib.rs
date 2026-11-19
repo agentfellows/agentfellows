@@ -649,6 +649,19 @@ impl Caller {
         }
     }
 
+    /// Refuses unless the caller may use one of `scopes`: a read that a
+    /// key allowed to change the same things may also make.
+    fn needs_one_of(&self, scopes: &[&str]) -> Result<(), ApiError> {
+        match self {
+            Caller::Key(key) if !scopes.iter().any(|s| key.allows(s)) => Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                format!("this key carries none of the scopes {}", scopes.join(", ")),
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// The signed-in person, refusing a key: what a key alone may never
     /// do, such as giving the project a connector's key.
     fn person(&self, what: &str) -> Result<&Person, ApiError> {
@@ -2085,13 +2098,14 @@ struct FileTextQuery {
 }
 
 /// A text file's words (RFC 0029). A person's, or a key's with
-/// `files:write`: a key that may add to the files may read them.
+/// `files:read`, or `files:write`: a key that may add to the files may
+/// read them.
 async fn file_text(
     State(api): State<Api>,
     caller: Caller,
     Query(q): Query<FileTextQuery>,
 ) -> Answer {
-    caller.needs("files:write")?;
+    caller.needs_one_of(&["files:read", "files:write"])?;
     let file = match &q.version {
         Some(v) => {
             runtime::uploads::read_version(&api.pool, &api.broker, caller.project_id(), &q.path, v)
@@ -2117,7 +2131,7 @@ async fn file_versions(
     caller: Caller,
     Query(q): Query<FileVersionsQuery>,
 ) -> Answer {
-    caller.needs("files:write")?;
+    caller.needs_one_of(&["files:read", "files:write"])?;
     let versions =
         runtime::uploads::versions(&api.pool, &api.broker, caller.project_id(), &q.path).await?;
     Ok(Json(json!({ "path": q.path, "versions": versions })).into_response())
@@ -2220,7 +2234,7 @@ async fn run_input(
     let refused = || {
         ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "unauthorized",
+            "unauthenticated",
             "this is not the run's inputs token".to_string(),
         )
     };
@@ -3250,6 +3264,7 @@ struct KnowledgePlaceReq {
 /// The project's knowledge store (RFC 0020): its folder connection, how
 /// many files and passages are indexed, and when the folder was last asked.
 async fn knowledge_store(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("memory:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     let store = runtime::knowledge::store(&**conn, caller.project_id()).await?;
     Ok(Json(store).into_response())
@@ -3288,7 +3303,9 @@ async fn agent_core_notes(
     caller: Caller,
     Path(id): Path<String>,
 ) -> Answer {
+    caller.needs("memory:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
+    runtime::agents::get(&**conn, caller.project_id(), &id).await?;
     let notes = runtime::core_notes::of(&**conn, caller.project_id(), &id).await?;
     Ok(Json(notes).into_response())
 }
@@ -3301,6 +3318,7 @@ struct CoreNotesReq {
 
 /// The project's notes, given to every run of every agent (RFC 0031).
 async fn project_notes(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("project:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     let notes = runtime::core_notes::project(&**conn, caller.project_id()).await?;
     Ok(Json(notes).into_response())
@@ -3354,6 +3372,7 @@ async fn list_files(
     caller: Caller,
     Query(q): Query<FolderQuery>,
 ) -> Answer {
+    caller.needs_one_of(&["files:read", "files:write"])?;
     let note = runtime::knowledge::refresh(&api.pool, &api.broker, caller.project_id())
         .await?
         .err();
@@ -3391,6 +3410,7 @@ async fn file_sharing(
     caller: Caller,
     Query(q): Query<FolderQuery>,
 ) -> Answer {
+    caller.needs_one_of(&["files:read", "files:write"])?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     let sharing = runtime::files::sharing(&**conn, caller.project_id(), &q.folder).await?;
     Ok(Json(sharing).into_response())
@@ -3455,6 +3475,7 @@ async fn restrict_files(
 /// Every folder an agent reaches and how: its own, and each share naming
 /// it, a group it is in, or everyone.
 async fn agent_files(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs_one_of(&["files:read", "files:write"])?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     runtime::agents::get(&**conn, caller.project_id(), &id).await?;
     let reach = runtime::files::reach(&**conn, caller.project_id(), &id).await?;
@@ -3467,7 +3488,9 @@ async fn agent_knowledge_areas(
     caller: Caller,
     Path(id): Path<String>,
 ) -> Answer {
+    caller.needs("memory:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
+    runtime::agents::get(&**conn, caller.project_id(), &id).await?;
     let areas = runtime::knowledge::areas(&**conn, caller.project_id(), &id).await?;
     Ok(Json(json!({ "areas": areas })).into_response())
 }

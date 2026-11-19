@@ -219,7 +219,7 @@
         ],
         "operationId": "getProjectNotes",
         "summary": "The project's notes",
-        "description": "The standing notes every run of every agent in the project is given, before the agent's own core notes (RFC 0031).",
+        "description": "The standing notes every run of every agent in the project is given, before the agent's own core notes (RFC 0031). A person's session, or a key with `project:read`.",
         "responses": {
           "200": {
             "description": "The project's notes.",
@@ -2296,6 +2296,23 @@
                     "minimum": -32768,
                     "maximum": 32767,
                     "description": "How urgent its lane is when places are short: a higher number starts first."
+                  },
+                  "inputs": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "upload"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "upload": {
+                          "type": "string",
+                          "description": "An upload's id, from `POST /v1/agents/{id}/uploads`."
+                        }
+                      }
+                    },
+                    "description": "Files given with the task (RFC 0022), in order; the run's session fetches each before its sandbox starts."
                   }
                 }
               }
@@ -10382,7 +10399,7 @@
         ],
         "operationId": "getKnowledgeStore",
         "summary": "The project's knowledge store",
-        "description": "Any key, or a person's session. Where the store is kept, how many files and passages are indexed, and when the folder was last asked what changed (RFC 0020).",
+        "description": "Where the store is kept, how many files and passages are indexed, and when the folder was last asked what changed (RFC 0020). A person's session, or a key with `memory:read`.",
         "responses": {
           "200": {
             "description": "The store.",
@@ -10396,6 +10413,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -10477,7 +10497,7 @@
         ],
         "operationId": "getAgentKnowledgeAreas",
         "summary": "The areas of the store an agent was given",
-        "description": "Any key, or a person's session. The folders shared with the agent by name, `*` for the whole store, `change` for a role that may change (RFC 0020). Its other shares are in its files (`/v1/agents/{id}/files`). An unknown agent has none.",
+        "description": "The folders shared with the agent by name, `*` for the whole store, `change` for a role that may change (RFC 0020). Its other shares are in its files (`/v1/agents/{id}/files`). A person's session, or a key with `memory:read`.",
         "parameters": [
           {
             "name": "id",
@@ -10514,6 +10534,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       },
@@ -10602,7 +10628,7 @@
         ],
         "operationId": "getAgentCoreNotes",
         "summary": "An agent's core notes",
-        "description": "Any key, or a person's session. The short block always in the agent's prompt, which the agent and a person may edit (RFC 0014). Empty when it has none, also for an agent that does not exist.",
+        "description": "The short block always in the agent's prompt, which the agent and a person may edit (RFC 0014). Empty when it has none. A person's session, or a key with `memory:read`.",
         "parameters": [
           {
             "name": "id",
@@ -10628,6 +10654,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       },
@@ -10703,7 +10735,7 @@
         ],
         "operationId": "listFiles",
         "summary": "What a folder of the project's files holds",
-        "description": "Any key, or a person's session. The folder is asked what changed first, as an agent's use would, unless it was asked in the last minute; `note` says why it could not be asked (RFC 0023). Every kind of file is listed. Nothing is recorded.",
+        "description": "The folder is asked what changed first, as an agent's use would, unless it was asked in the last minute; `note` says why it could not be asked (RFC 0023). Every kind of file is listed. Nothing is recorded. A person's session, or a key with `files:read` or `files:write`.",
         "parameters": [
           {
             "name": "folder",
@@ -10731,6 +10763,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -10882,7 +10917,7 @@
         ],
         "operationId": "getFileText",
         "summary": "A text file's words",
-        "description": "Needs the scope `files:write`, or a person's session. At most 1 MiB, and only text. With `version`, one of its earlier copies. A key that may add to the files may read them; there is no read scope. Nothing is recorded (RFC 0029, RFC 0034).",
+        "description": "At most 1 MiB, and only text. With `version`, one of its earlier copies. A key that may add to the files may also read them. Nothing is recorded (RFC 0029, RFC 0034). A person's session, or a key with `files:read` or `files:write`.",
         "parameters": [
           {
             "name": "path",
@@ -10989,7 +11024,7 @@
         ],
         "operationId": "listFileVersions",
         "summary": "A text file's earlier copies",
-        "description": "Needs the scope `files:write`, or a person's session. Newest first. Nothing is recorded (RFC 0034).",
+        "description": "Newest first. Nothing is recorded (RFC 0034). A person's session, or a key with `files:read` or `files:write`.",
         "parameters": [
           {
             "name": "path",
@@ -11161,7 +11196,7 @@
         ],
         "operationId": "getFileSharing",
         "summary": "A folder's shares",
-        "description": "Any key, or a person's session. The shares on the folder and those it takes from the folders above, up to the first restricted one (RFC 0023).",
+        "description": "The shares on the folder and those it takes from the folders above, up to the first restricted one (RFC 0023). A person's session, or a key with `files:read` or `files:write`.",
         "parameters": [
           {
             "name": "folder",
@@ -11189,6 +11224,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -11326,7 +11364,7 @@
         ],
         "operationId": "getAgentFiles",
         "summary": "The folders an agent reaches",
-        "description": "Any key, or a person's session. Its own folder, made the first time it is asked for, and each share naming the agent, a group it is in or everyone (RFC 0023).",
+        "description": "Its own folder, made the first time it is asked for, and each share naming the agent, a group it is in or everyone (RFC 0023). A person's session, or a key with `files:read` or `files:write`.",
         "parameters": [
           {
             "name": "id",
@@ -11366,6 +11404,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -11621,6 +11662,7 @@
           "agents:write",
           "runs:read",
           "runs:start",
+          "files:read",
           "files:write",
           "runs:stop",
           "holds:read",
@@ -11643,6 +11685,7 @@
           "wakes:write",
           "notices:write",
           "audit:write",
+          "settings:read",
           "briefs:read",
           "briefs:write",
           "connection_events:read",

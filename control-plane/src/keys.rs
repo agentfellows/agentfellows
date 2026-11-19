@@ -32,6 +32,7 @@ pub const SCOPES: &[&str] = &[
     "agents:write",
     "runs:read",
     "runs:start",
+    "files:read",
     "files:write",
     "runs:stop",
     "holds:read",
