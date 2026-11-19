@@ -88,6 +88,14 @@
     {
       "name": "briefs",
       "description": "Requests a team of agents carries to a proposal (RFC 0025)."
+    },
+    {
+      "name": "knowledge",
+      "description": "The project's knowledge store, kept in one folder connection, and the areas of it agents are given (RFC 0020)."
+    },
+    {
+      "name": "files",
+      "description": "The project's files: folders, who may reach them, and the files a person adds, reads and changes (RFC 0022, RFC 0023, RFC 0029, RFC 0034)."
     }
   ],
   "paths": {
@@ -8383,6 +8391,85 @@
         }
       }
     },
+    "/v1/connections/{name}/make": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "operationId": "makeConnection",
+        "summary": "Make what a connection needs once signed in",
+        "description": "A person's passkey session only, never an API key or a device's session (RFC 0010). Does what the connection's connector makes once signed in (its manifest's `after_sign_in`), such as a Google Drive folder named by `folder_name`, with the sign-in the connection uses and without signing in again: for a connection that takes another's keys, made after it is added. The broker refreshes the tokens if they are running out. What is made is merged into the connection's settings; a setting the connection already has is not made again. Recorded as `connection.made`, with what was made and where the keys come from, and, when something was made, `connector.settings_set` (RFC 0017). The connector must sign in with OAuth 2.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection, such as google_drive."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "connection",
+                    "made",
+                    "settings"
+                  ],
+                  "properties": {
+                    "connection": {
+                      "type": "string"
+                    },
+                    "made": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "The settings made now; empty when there was nothing to make."
+                    },
+                    "settings": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "All the connection's settings, with those made."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "description": "The broker refused or cannot be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/oauth/callback": {
       "get": {
         "tags": [
@@ -10255,6 +10342,1137 @@
           }
         }
       }
+    },
+    "/v1/knowledge": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "getKnowledgeStore",
+        "summary": "The project's knowledge store",
+        "description": "Any key, or a person's session. Where the store is kept, how many files and passages are indexed, and when the folder was last asked what changed (RFC 0020).",
+        "responses": {
+          "200": {
+            "description": "The store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeStore"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "setKnowledgePlace",
+        "summary": "Keep the knowledge store in a folder connection",
+        "description": "A person's passkey session only, never an API key or a device's session (RFC 0010). The connection must be a folder connection of the project that may change exactly one folder. Moving the store forgets the index, which the next use builds from the new folder; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before (RFC 0020).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "place"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "place": {
+                    "type": "string",
+                    "description": "The folder connection."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeStore"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/knowledge/rebuild": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "rebuildKnowledge",
+        "summary": "Forget the index so it is built again",
+        "description": "A person's session only, never an API key. Forgets the index of the store's files, which the next use builds again from the folder. Recorded as `knowledge.rebuilt` (RFC 0020).",
+        "responses": {
+          "204": {
+            "description": "The index is forgotten."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/knowledge-areas": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "getAgentKnowledgeAreas",
+        "summary": "The areas of the store an agent was given",
+        "description": "Any key, or a person's session. The folders shared with the agent by name, `*` for the whole store, `change` for a role that may change (RFC 0020). Its other shares are in its files (`/v1/agents/{id}/files`). An unknown agent has none.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The areas the agent was given.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "areas"
+                  ],
+                  "properties": {
+                    "areas": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KnowledgeArea"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "knowledge"
+        ],
+        "operationId": "setAgentKnowledgeAreas",
+        "summary": "Give an agent exactly these areas",
+        "description": "A person's passkey session only, never an API key or a device's session (RFC 0010). Replaces the agent's shares by name with these, `change` as the role `change` and otherwise `read`; an area given twice takes the greater. Recorded as `knowledge.areas_set`, with the areas before and after (RFC 0020, RFC 0023).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "areas"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "areas": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/KnowledgeArea"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The areas the agent was given.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "areas"
+                  ],
+                  "properties": {
+                    "areas": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KnowledgeArea"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/core-notes": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "getAgentCoreNotes",
+        "summary": "An agent's core notes",
+        "description": "Any key, or a person's session. The short block always in the agent's prompt, which the agent and a person may edit (RFC 0014). Empty when it has none, also for an agent that does not exist.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The core notes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreNotes"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "setAgentCoreNotes",
+        "summary": "Replace an agent's core notes",
+        "description": "A person's session only, never an API key. What every run of the agent is told is a person's to say; the agent changes them only with its own tool. Empty clears them. Recorded as `core_notes.set`, with sizes, never the text (RFC 0014).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "description": "Markdown, at most 2,000 characters once trimmed."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The core notes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreNotes"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/files": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "listFiles",
+        "summary": "What a folder of the project's files holds",
+        "description": "Any key, or a person's session. The folder is asked what changed first, as an agent's use would, unless it was asked in the last minute; `note` says why it could not be asked (RFC 0023). Every kind of file is listed. Nothing is recorded.",
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "query",
+            "required": false,
+            "description": "The folder, plain names joined by `/` such as `Shared/Finance`; empty or left out is the whole store.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The folder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderListing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
+    },
+    "/v1/files/folders": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "makeFileFolder",
+        "summary": "Make a folder",
+        "description": "A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there is answered the same and recorded once. Recorded as `files.folder_made` (RFC 0023).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "folder"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "folder": {
+                    "type": "string",
+                    "description": "Plain names joined by `/`, such as `Shared/Q4 Launch`; letters, digits, spaces and `-_.()`, no name beginning with a dot, at most 300 characters."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The folder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "folder"
+                  ],
+                  "properties": {
+                    "folder": {
+                      "type": "string",
+                      "description": "The folder as checked."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/files/upload": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "uploadFile",
+        "summary": "Add a file to a folder",
+        "description": "Needs the scope `files:write`, or a person's session. The bytes are the body, of any type, at most 20 MB and not empty; a taken name is numbered (`plan (2).md`). Adding a file gives no agent more than its shares. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `files.file_added`, with its size and digest, never what it says (RFC 0023).",
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "query",
+            "required": true,
+            "description": "The folder to add it to, inside the store: never the whole store.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "The file's name, made safe as one name: any path before it is dropped.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The file's bytes, raw: not a form. Any `Content-Type`.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "path",
+                    "bytes"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Where it was kept, the name made safe for a folder."
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "description": "The body is larger than the limit."
+          }
+        }
+      }
+    },
+    "/v1/files/text": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "getFileText",
+        "summary": "A text file's words",
+        "description": "Needs the scope `files:write`, or a person's session. At most 1 MiB, and only text. With `version`, one of its earlier copies. A key that may add to the files may read them; there is no read scope. Nothing is recorded (RFC 0029, RFC 0034).",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "The file, inside a folder, such as `Shared/plan.md`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "One of its earlier copies, by when it was kept, as `/v1/files/versions` lists.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileText"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "saveFileText",
+        "summary": "Save a Markdown file",
+        "description": "Needs the scope `files:write`, or a person's session. Makes the file when it is not there; what was there is kept as an earlier copy. Indexed at once. Recorded as `files.file_saved`, with its size and digest, never what it says (RFC 0029).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Inside a folder, such as `Shared/plan.md`."
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/files/versions": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "listFileVersions",
+        "summary": "A text file's earlier copies",
+        "description": "Needs the scope `files:write`, or a person's session. Newest first. Nothing is recorded (RFC 0034).",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "The file, inside a folder, such as `Shared/plan.md`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The earlier copies.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "path",
+                    "versions"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FileVersion"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/files/restore": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "restoreFile",
+        "summary": "Put an earlier copy of a text file back",
+        "description": "Needs the scope `files:write`, or a person's session. As a new save: what is there now is kept as an earlier copy, so a restore is undone the same way. Recorded as `files.file_saved` and `files.file_restored`, with the version (RFC 0034).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "version"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string",
+                    "description": "As `/v1/files/versions` names it."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/files/move": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "moveFile",
+        "summary": "Move a file",
+        "description": "Needs the scope `files:write`, or a person's session. Within the store, to a path not taken, with its earlier copies; who made it and the shares of it go with it. Nothing is removed: putting a note aside is moving it. Recorded as `files.file_moved`, with where it was (RFC 0034).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The file, at its new path.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/files/sharing": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "getFileSharing",
+        "summary": "A folder's shares",
+        "description": "Any key, or a person's session. The shares on the folder and those it takes from the folders above, up to the first restricted one (RFC 0023).",
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "query",
+            "required": false,
+            "description": "The folder, plain names joined by `/` such as `Shared/Finance`; empty or left out is the whole store.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The folder's sharing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderSharing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
+    },
+    "/v1/files/shares": {
+      "put": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "shareFiles",
+        "summary": "Give a member a role on a folder, or take it away",
+        "description": "A person's passkey session only, never an API key or a device's session (RFC 0010). A share covers the folders inside unless one is restricted. Without `role` the member's share is taken away. Recorded as `files.shared` or `files.unshared`, with the member and the role before and after (RFC 0023).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "folder",
+                  "member"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "folder": {
+                    "type": "string",
+                    "description": "Empty is the whole store."
+                  },
+                  "member": {
+                    "$ref": "#/components/schemas/FileMember"
+                  },
+                  "role": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "read",
+                      "add",
+                      "change",
+                      "manage",
+                      null
+                    ],
+                    "description": "Left out or null takes the member's share away."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The folder's sharing, as it now is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderSharing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/files/restricted": {
+      "put": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "restrictFiles",
+        "summary": "Restrict a folder or open it again",
+        "description": "A person's passkey session only, never an API key or a device's session (RFC 0010). A restricted folder takes no shares from above, only its own. The whole store, `People`, `Agents` and an agent's own folder are always as they are. Recorded as `files.restricted` or `files.opened`, only when it changed (RFC 0023).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "folder",
+                  "restricted"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "folder": {
+                    "type": "string"
+                  },
+                  "restricted": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The folder's sharing, as it now is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderSharing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/files": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "getAgentFiles",
+        "summary": "The folders an agent reaches",
+        "description": "Any key, or a person's session. Its own folder, made the first time it is asked for, and each share naming the agent, a group it is in or everyone (RFC 0023).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The folders.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "folders"
+                  ],
+                  "properties": {
+                    "folders": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FileReach"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/uploads": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "uploadAgentFile",
+        "summary": "Give an agent a file for its next run",
+        "description": "Needs the scope `runs:start`, or a person's session. The bytes are the body, at most 20 MB and not empty, with their media type as the `Content-Type`. Kept in the agent's own folder as `Added/<date>-<name>`, a taken name numbered; a run asked for with its `id` in `inputs` is given it (RFC 0022). Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `upload.made`, with its name, size and digest, never what it says.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The agent's member id."
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "The file's name, made safe as one name: any path before it is dropped.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The file's bytes, raw: not a form. Its `Content-Type` is kept as the file's type.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The upload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "description": "The body is larger than the limit."
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}/inputs/{n}": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "getRunInput",
+        "summary": "A run's nth input",
+        "description": "Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each file before its sandbox starts (RFC 0022). Answers the file's bytes with the type it came with. Nothing is recorded.",
+        "security": [
+          {
+            "inputsToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The run."
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "description": "The input's place in the run's `inputs`, from 0.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's bytes, in the type the upload was given.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "description": "Not the run's inputs token, or the run is not running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -10263,6 +11481,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "An API key (`af_` and 64 hex digits) or a person's session (`fs_` and 64 hex digits), sent as `Authorization: Bearer ...`."
+      },
+      "inputsToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A run's own inputs token, handed to its session when the run starts and good while the run runs (RFC 0022). Neither an API key nor a person's session."
       }
     },
     "responses": {
@@ -10366,6 +11589,7 @@
           "agents:write",
           "runs:read",
           "runs:start",
+          "files:write",
           "runs:stop",
           "holds:read",
           "holds:write",
@@ -14485,6 +15709,484 @@
             "type": "integer",
             "minimum": 0,
             "description": "How many runs hold a place in it now."
+          }
+        }
+      },
+      "CoreNotes": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "description": "An agent's core notes (RFC 0014).",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Markdown, at most 2,000 characters; empty when none."
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The actor who last changed them."
+          }
+        }
+      },
+      "Upload": {
+        "type": "object",
+        "description": "A file given to an agent for its next run (RFC 0022).",
+        "required": [
+          "id",
+          "agent_id",
+          "name",
+          "path",
+          "type",
+          "bytes",
+          "sha256",
+          "created_at",
+          "run_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What a run's `inputs` names."
+          },
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name as made safe for one folder: no path, at most 120 characters."
+          },
+          "path": {
+            "type": "string",
+            "description": "Where it is kept in the project's files, `Agents/<agent>/Added/<date>-<name>`."
+          },
+          "type": {
+            "type": "string",
+            "description": "The media type it came with, or `application/octet-stream`."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "The digest of its bytes, in lower-case hex."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The run it was given to; none until a run is asked for with it."
+          }
+        }
+      },
+      "KnowledgeStore": {
+        "type": "object",
+        "description": "The project's knowledge store and its index (RFC 0020).",
+        "required": [
+          "place",
+          "files",
+          "passages",
+          "checked_at"
+        ],
+        "properties": {
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder connection the store is kept in; none until a person sets it."
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files indexed."
+          },
+          "passages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Passages indexed, the pieces of Markdown and text files a search finds."
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the folder was last asked what changed; none after a rebuild."
+          }
+        }
+      },
+      "KnowledgeArea": {
+        "type": "object",
+        "description": "A part of the knowledge store an agent was given (RFC 0020): a share by name in the project's files (RFC 0023).",
+        "required": [
+          "area"
+        ],
+        "properties": {
+          "area": {
+            "type": "string",
+            "description": "A folder of the store, plain names joined by `/` such as `research` or `departments/marketing`, or `*` for all of it."
+          },
+          "change": {
+            "type": "boolean",
+            "default": false,
+            "description": "May change files there; otherwise read only."
+          }
+        }
+      },
+      "FileRole": {
+        "type": "string",
+        "enum": [
+          "read",
+          "add",
+          "change",
+          "manage"
+        ],
+        "description": "What a member may do in a folder, each holding the ones before it: `read` lists, searches and reads; `add` saves new files and changes only those it made; `change` saves, changes, moves and deletes; `manage` also shares the folder."
+      },
+      "FileMember": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "agent"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "group"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "description": "A group: its members, and its groups' members."
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "everyone"
+              }
+            },
+            "description": "Every agent of the project."
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind"
+        },
+        "description": "Who a share is for (RFC 0023)."
+      },
+      "FileShare": {
+        "type": "object",
+        "description": "A member's role on a folder (RFC 0023).",
+        "required": [
+          "folder",
+          "member",
+          "role"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "member": {
+            "$ref": "#/components/schemas/FileMember"
+          },
+          "role": {
+            "$ref": "#/components/schemas/FileRole"
+          }
+        }
+      },
+      "FolderSharing": {
+        "type": "object",
+        "description": "A folder's shares, its own and those it takes from above (RFC 0023).",
+        "required": [
+          "folder",
+          "restricted",
+          "owner",
+          "shares",
+          "inherited"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "The folder as checked: no leading or trailing `/`; empty for the whole store."
+          },
+          "restricted": {
+            "type": "boolean",
+            "description": "Takes no shares from above, only its own: `People`, `Agents`, every agent's own folder and those a person restricted."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent whose own folder it is."
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileShare"
+            },
+            "description": "On this folder."
+          },
+          "inherited": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileShare"
+            },
+            "description": "From the folders above, up to the first restricted one; none when this folder is restricted."
+          }
+        }
+      },
+      "FolderEntry": {
+        "type": "object",
+        "required": [
+          "path",
+          "name",
+          "restricted",
+          "owner",
+          "shares"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "restricted": {
+            "type": "boolean"
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent whose own folder it is."
+          },
+          "shares": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many shares are on it."
+          }
+        }
+      },
+      "FileEntry": {
+        "type": "object",
+        "required": [
+          "path",
+          "name",
+          "bytes",
+          "modified",
+          "made_by",
+          "trust"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "modified": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch."
+          },
+          "made_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent that made it, when one did."
+          },
+          "trust": {
+            "type": "string",
+            "enum": [
+              "trusted",
+              "outside"
+            ],
+            "description": "`outside` when the file says its words came from outside content."
+          }
+        }
+      },
+      "FolderListing": {
+        "type": "object",
+        "description": "What a folder of the project's files holds (RFC 0023).",
+        "required": [
+          "folder",
+          "folders",
+          "files",
+          "note"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "The folder as checked; empty for the whole store."
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderEntry"
+            },
+            "description": "The folders inside, by name."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileEntry"
+            },
+            "description": "The files directly inside, the newest first."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the folder could not be asked what changed, when it could not; the listing is then as last indexed."
+          }
+        }
+      },
+      "FileReach": {
+        "type": "object",
+        "description": "A folder an agent reaches, and how (RFC 0023).",
+        "required": [
+          "folder",
+          "role",
+          "through",
+          "group"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/FileRole"
+          },
+          "through": {
+            "type": "string",
+            "enum": [
+              "own",
+              "agent",
+              "group",
+              "everyone"
+            ],
+            "description": "`own` for the agent's own folder, else the kind of share."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The group, for a share through one."
+          }
+        }
+      },
+      "FileText": {
+        "type": "object",
+        "description": "A text file's words (RFC 0029).",
+        "required": [
+          "path",
+          "text"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "FileVersion": {
+        "type": "object",
+        "description": "An earlier copy of a text file, kept when it was replaced (RFC 0034).",
+        "required": [
+          "version",
+          "kept_at",
+          "bytes"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "When it was kept, such as `2026-11-17-213005`."
+          },
+          "kept_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SavedFile": {
+        "type": "object",
+        "description": "A file as kept in the project's files.",
+        "required": [
+          "path",
+          "bytes",
+          "modified"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "modified": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch."
           }
         }
       }
