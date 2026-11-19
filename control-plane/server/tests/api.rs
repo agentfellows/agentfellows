@@ -1574,6 +1574,19 @@ async fn runs_on_one_lane_take_turns_and_on_two_lanes_run_at_once() {
     assert!(stopped.status().is_success());
     let after = wait_run(&addr, &key, &next, |r| r["status"] == "ended").await;
     assert_eq!(after["outcome"], "done", "{after}");
+    // Runs asked for directly are runs, not wakes or shifts of the agent.
+    for list in ["wakes", "shifts"] {
+        let listed: Value = http()
+            .get(format!("{addr}/v1/{list}?agent_id={agent}"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(listed[list], json!([]), "{listed}");
+    }
     http()
         .post(format!("{addr}/v1/runs/{task}/stop"))
         .bearer_auth(&key)

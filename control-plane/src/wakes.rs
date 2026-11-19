@@ -65,6 +65,15 @@ pub const PERSON_WAITING: i16 = 3;
 /// The source of a wake that admits a run asked for directly.
 const ADMIT_SOURCE: &str = "run";
 
+/// How much further back shifts are read, so that those that only admitted
+/// runs, which are not listed, do not crowd out the rest.
+const ADMITTED_READ: i64 = 5;
+
+/// Whether a shift did nothing but admit runs asked for directly.
+fn only_admits(s: &ShiftRecord) -> bool {
+    !s.wakes.is_empty() && s.wakes.iter().all(|w| w.source == ADMIT_SOURCE)
+}
+
 /// How many runs may run at once: across the server, and for one agent
 /// across its lanes (`None`: only the server's number).
 #[derive(Clone, Copy, Debug)]
@@ -910,7 +919,18 @@ pub async fn shifts<C: GenericClient>(
     let limit = limit.clamp(1, MAX_LIST);
     let mut all: Vec<ShiftRecord> = Vec::new();
     for id in agent_ids(c, project_id, agent_id).await? {
-        all.extend(runtime.shifts(&id, limit).await.map_err(shift_error)?);
+        // A shift that only admitted runs asked for directly is not a wake
+        // of the agent's (RFC 0035): those runs are listed as runs. Read
+        // further back, so they do not crowd out the agent's own shifts.
+        let read = (limit * ADMITTED_READ).min(MAX_LIST * ADMITTED_READ);
+        all.extend(
+            runtime
+                .shifts(&id, read)
+                .await
+                .map_err(shift_error)?
+                .into_iter()
+                .filter(|s| !only_admits(s)),
+        );
     }
     all.sort_by_key(|s| std::cmp::Reverse(s.started_at));
     all.truncate(limit as usize);
@@ -934,10 +954,11 @@ pub async fn shifts<C: GenericClient>(
         .collect())
 }
 
-/// A project's latest wakes, newest first, answered or not.
+/// A project's latest wakes, newest first, answered or not. Read from
+/// agent-shift's tables directly; the runtime is taken as for shifts.
 pub async fn wakes<C: GenericClient>(
     c: &C,
-    runtime: &Runtime,
+    _runtime: &Runtime,
     project_id: &str,
     agent_id: Option<&str>,
     limit: i64,
@@ -945,8 +966,29 @@ pub async fn wakes<C: GenericClient>(
     let limit = limit.clamp(1, MAX_LIST);
     let mut all: Vec<(String, WakeRecord)> = Vec::new();
     for id in agent_ids(c, project_id, agent_id).await? {
-        for w in runtime.wakes(&id, limit).await.map_err(shift_error)? {
-            all.push((id.clone(), w));
+        // Read here rather than through the runtime, so that the wakes
+        // admitting runs asked for directly (RFC 0035), which are not the
+        // agent's wakes, are left out without crowding out those that are.
+        for r in c
+            .query(
+                "SELECT id, source, reason, dedup_key, created_at, shift_id, lane FROM agent_shift.wakes
+                 WHERE agent = $1 AND source <> $2 ORDER BY id DESC LIMIT $3",
+                &[&id, &ADMIT_SOURCE, &limit],
+            )
+            .await?
+        {
+            all.push((
+                id.clone(),
+                WakeRecord {
+                    id: r.get(0),
+                    source: r.get(1),
+                    reason: r.get(2),
+                    key: r.get(3),
+                    created_at: r.get(4),
+                    shift: r.get(5),
+                    lane: r.get(6),
+                },
+            ));
         }
     }
     // Wake ids rise with time across agents.
