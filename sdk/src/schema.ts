@@ -3325,6 +3325,8 @@ export interface components {
       cost_usd: number;
       /** @description The labels the application gave the run, such as the work it is for. */
       labels: string[];
+      /** @description The lane it was queued on (RFC 0035); null for a run a shift asked for. */
+      lane?: string | null;
     };
     Hold: {
       /** Format: uuid */
@@ -3525,6 +3527,10 @@ export interface components {
       data?: unknown;
       /** @description A person waits on this wake, as on a room's answer: its shift is not held by the hours for woken work. The switch and the caps still hold it. */
       present?: boolean;
+      /** @description The piece of the agent's work it belongs to, such as `chat:42` (RFC 0035): runs on one lane run one at a time, an agent's lanes side by side. Without one, the agent's own lane. */
+      lane?: string;
+      /** @description How urgent its lane is when places are short: a higher number starts first. A wake with `present` is at least 3. */
+      priority?: number;
     };
     EscalationPolicies: {
       policies: {
@@ -5556,6 +5562,10 @@ export interface operations {
           tier?: number;
           /** @description The most this run may spend, below what its agent's day and its budgets leave. */
           budget_usd?: number;
+          /** @description The piece of the agent's work it belongs to, such as `chat:42` (RFC 0035): runs on one lane run one at a time, an agent's lanes side by side. Without one, the run has a lane of its own. */
+          lane?: string;
+          /** @description How urgent its lane is when places are short: a higher number starts first. */
+          priority?: number;
         };
       };
     };
