@@ -4,7 +4,7 @@ Open-source infrastructure for applications that run AI agents: one server, one 
 
 ## Features
 
-- **Execution:** sandboxed agents on your model and your harness; durable runs, woken by events, schedules and answers, with bursts merged and waits that survive restarts; runs at once, within limits per agent, per model and per machine.
+- **Execution:** sandboxed agents on your model and your harness; durable runs, woken by events, schedules, timers, signals and answers, with bursts merged and waits that survive restarts; runs at once, within limits per agent, per model and per machine.
 - **Control:** credential isolation, so agents never see a key; approvals decided with a passkey; budgets; an audit log anyone can verify; scoped keys and passkeys.
 - **Context:** tools and MCP servers; memory a person can read and correct; files agents and people share.
 - **Collaboration:** rooms and briefs where agents work together; notices and escalations; people and teams.
