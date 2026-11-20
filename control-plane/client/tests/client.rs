@@ -146,7 +146,7 @@ async fn every_method_reads_its_answer() {
     fella.health().await.unwrap();
     assert_eq!(
         fella.openapi().await.unwrap()["info"]["title"],
-        "fella-server"
+        "AgentFellows API"
     );
     assert!(fella.metrics().await.unwrap().contains("requests"));
     assert_eq!(fella.project().await.unwrap().name, "Desk");
