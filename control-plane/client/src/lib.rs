@@ -195,6 +195,15 @@ pub const OPERATIONS: &[&str] = &[
     "getSchedule",
     "putSchedule",
     "removeSchedule",
+    "listTimers",
+    "getTimer",
+    "putTimer",
+    "removeTimer",
+    "listWaits",
+    "getWait",
+    "putWait",
+    "removeWait",
+    "sendSignal",
     "getShiftHook",
     "setShiftHook",
     "removeShiftHook",
@@ -1242,6 +1251,69 @@ impl Client {
     pub async fn remove_schedule(&self, key: &str) -> Result<(), Error> {
         let path = format!("/v1/schedules/{key}");
         self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// A project's timers that have not come yet, soonest first.
+    pub async fn timers(&self) -> Result<Vec<Timer>, Error> {
+        field(self.get("/v1/timers").await?, "timers")
+    }
+
+    pub async fn timer(&self, key: &str) -> Result<Timer, Error> {
+        self.get(&format!("/v1/timers/{key}")).await
+    }
+
+    /// Sets the timer under `key`: setting it again moves it.
+    pub async fn put_timer(&self, key: &str, t: &NewTimer) -> Result<Timer, Error> {
+        self.with_body(Method::PUT, &format!("/v1/timers/{key}"), t)
+            .await
+    }
+
+    pub async fn remove_timer(&self, key: &str) -> Result<(), Error> {
+        let path = format!("/v1/timers/{key}");
+        self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// A project's waits, by key, with how each stands.
+    pub async fn waits(&self) -> Result<Vec<Wait>, Error> {
+        field(self.get("/v1/waits").await?, "waits")
+    }
+
+    pub async fn wait(&self, key: &str) -> Result<Wait, Error> {
+        self.get(&format!("/v1/waits/{key}")).await
+    }
+
+    /// Waits for the signal `key`: when it comes, the agent is woken with
+    /// the wait's task and the signal's data.
+    ///
+    /// ```no_run
+    /// # async fn example(af: agentfellows_client::Client, writer: &str) -> Result<(), agentfellows_client::Error> {
+    /// use std::time::Duration;
+    /// use agentfellows_client::NewWait;
+    /// let wait = NewWait::new(writer, "Publish the announcement for v2.4.")
+    ///     .timeout(Duration::from_secs(24 * 60 * 60), "Tell the team the v2.4 deploy is late.");
+    /// af.put_wait("deploy:v2.4:done", &wait).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn put_wait(&self, key: &str, w: &NewWait) -> Result<Wait, Error> {
+        self.with_body(Method::PUT, &format!("/v1/waits/{key}"), w)
+            .await
+    }
+
+    pub async fn remove_wait(&self, key: &str) -> Result<(), Error> {
+        let path = format!("/v1/waits/{key}");
+        self.send_empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Sends the signal `key` with `data`. Answers whether a wait took it;
+    /// one that none has is kept for the next wait on its key. Needs the
+    /// scope `signals:send`.
+    pub async fn send_signal(&self, key: &str, data: Value) -> Result<bool, Error> {
+        let body = json!({ "data": data });
+        let answer: Value = self
+            .with_body(Method::POST, &format!("/v1/signals/{key}"), &body)
+            .await?;
+        field(answer, "delivered")
     }
 
     /// The project's limits: how many of its runs at once under each of

@@ -918,6 +918,109 @@ pub struct Schedule {
     pub set_at: DateTime<Utc>,
 }
 
+/// A timer to set: an agent woken once, at a time (RFC 0038).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct NewTimer {
+    pub agent_id: String,
+    /// When; a time already past wakes the agent now.
+    pub at: DateTime<Utc>,
+    /// What the agent is to do; empty when it prepares.
+    #[serde(default)]
+    pub task: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub prepare: bool,
+    #[serde(default)]
+    pub data: Value,
+}
+
+impl NewTimer {
+    pub fn new(agent_id: &str, at: DateTime<Utc>, task: &str) -> NewTimer {
+        NewTimer {
+            agent_id: agent_id.to_string(),
+            at,
+            task: task.to_string(),
+            ..NewTimer::default()
+        }
+    }
+
+    pub fn label(mut self, label: &str) -> NewTimer {
+        self.labels.push(label.to_string());
+        self
+    }
+}
+
+/// A timer that has not come yet.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Timer {
+    pub key: String,
+    #[serde(flatten)]
+    pub timer: NewTimer,
+    pub set_at: DateTime<Utc>,
+}
+
+/// A wait to set: an agent woken when a signal comes, or at its timeout
+/// (RFC 0038).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct NewWait {
+    pub agent_id: String,
+    /// What the agent is to do when the signal comes; the signal's data
+    /// is added to it. Empty when it prepares.
+    #[serde(default)]
+    pub task: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub prepare: bool,
+    #[serde(default)]
+    pub data: Value,
+    /// How long to wait; none waits until the signal comes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_seconds: Option<u64>,
+    /// What the agent is to do if the timeout comes first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_task: Option<String>,
+}
+
+impl NewWait {
+    pub fn new(agent_id: &str, task: &str) -> NewWait {
+        NewWait {
+            agent_id: agent_id.to_string(),
+            task: task.to_string(),
+            ..NewWait::default()
+        }
+    }
+
+    pub fn label(mut self, label: &str) -> NewWait {
+        self.labels.push(label.to_string());
+        self
+    }
+
+    /// Waits at most `after`, then wakes the agent with `task`.
+    pub fn timeout(mut self, after: std::time::Duration, task: &str) -> NewWait {
+        self.timeout_seconds = Some(after.as_secs().max(1));
+        self.timeout_task = Some(task.to_string());
+        self
+    }
+}
+
+words! {
+    /// Whether a wait still waits, or what ended it.
+    WaitStatus { Waiting, Signalled, TimedOut }
+}
+
+/// A wait, with how it stands.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Wait {
+    pub key: String,
+    #[serde(flatten)]
+    pub wait: NewWait,
+    pub status: WaitStatus,
+    pub set_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+}
+
 /// When woken work may start, and what it may spend (RFC 0006).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WakeSettings {
