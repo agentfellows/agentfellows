@@ -33,7 +33,7 @@
     {
       "name": "wakes",
       "x-displayName": "Durable runs",
-      "description": "Turn a webhook, a service's event, a schedule or a person's answer into a run; bursts merge into one run, and waits survive restarts.",
+      "description": "Turn a webhook, a service's event, a schedule, a set time, a signal or a person's answer into a run; bursts merge into one run, and every wait survives restarts.",
       "x-built-by": [
         "agent-shift"
       ]
@@ -5151,6 +5151,425 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/timers": {
+      "get": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "listTimers",
+        "summary": "A project's timers",
+        "description": "Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return.",
+        "responses": {
+          "200": {
+            "description": "The timers, soonest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "timers"
+                  ],
+                  "properties": {
+                    "timers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Timer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/timers/{key}": {
+      "get": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "getTimer",
+        "summary": "One timer",
+        "description": "Needs the scope `wakes:read`. Not found once it has come.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The timer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "putTimer",
+        "summary": "Set a timer",
+        "description": "Needs the scope `wakes:write`. Replaces the one under the key, so setting it again moves it. It wakes with a task, or prepares its shift: one of the two. Recorded as `timer.set`.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTimer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The timer as kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "removeTimer",
+        "summary": "Remove a timer",
+        "description": "Needs the scope `wakes:write`. Recorded as `timer.removed`.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/waits": {
+      "get": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "listWaits",
+        "summary": "A project's waits",
+        "description": "Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout.",
+        "responses": {
+          "200": {
+            "description": "The waits, by key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "waits"
+                  ],
+                  "properties": {
+                    "waits": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Wait"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/waits/{key}": {
+      "get": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "getWait",
+        "summary": "One wait",
+        "description": "Needs the scope `wakes:read`.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The wait.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wait"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "putWait",
+        "summary": "Wait for a signal",
+        "description": "Needs the scope `wakes:write`. The agent is woken when the signal with this key is sent (`POST /v1/signals/{key}`), with the wait's task and the signal's data, or when the timeout comes first. The wait is kept in the database, so it outlasts restarts and deploys, and a signal sent before it began is kept for it and taken at once. Setting a key again replaces its wait and waits anew. It wakes with a task, or prepares its shift: one of the two. Recorded as `wait.set`.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWait"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The wait as kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wait"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "removeWait",
+        "summary": "Remove a wait",
+        "description": "Needs the scope `wakes:write`. Its signal or timeout, if it comes later, wakes nothing. Recorded as `wait.removed`.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/signals/{key}": {
+      "post": {
+        "tags": [
+          "wakes"
+        ],
+        "operationId": "sendSignal",
+        "summary": "Send a signal",
+        "description": "Needs the scope `signals:send`, which a key for an outside system, such as a deploy pipeline, may carry alone. The wait with this key wakes its agent, with `data`. With no wait on the key yet, the signal is kept, and the next wait on it takes it at once; sending it again while it is kept changes nothing. Recorded as `signal.sent`.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "data": {
+                    "description": "What the signal tells the agent, such as the deploy's outcome."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "delivered"
+                  ],
+                  "properties": {
+                    "delivered": {
+                      "type": "boolean",
+                      "description": "Whether a wait took it; false when it is kept for the next wait on its key."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -11742,6 +12161,7 @@
           "memory:import",
           "wakes:read",
           "wakes:write",
+          "signals:send",
           "notices:write",
           "audit:write",
           "settings:read",
@@ -16323,6 +16743,153 @@
             "description": "Seconds since the Unix epoch."
           }
         }
+      },
+      "NewTimer": {
+        "type": "object",
+        "required": [
+          "agent_id",
+          "at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the agent is woken; a time already past wakes it now."
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 20000,
+            "description": "What the agent is to do; left out when it prepares."
+          },
+          "labels": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          },
+          "prepare": {
+            "type": "boolean",
+            "description": "Ask the shift hook at shift time what to run."
+          },
+          "data": {
+            "description": "The application's own, given to its shift hook."
+          }
+        }
+      },
+      "Timer": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NewTimer"
+          },
+          {
+            "type": "object",
+            "required": [
+              "key",
+              "set_at"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "set_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "NewWait": {
+        "type": "object",
+        "required": [
+          "agent_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 20000,
+            "description": "What the agent is to do when the signal comes; left out when it prepares. The signal's data is added to it."
+          },
+          "labels": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9:_.-]{1,100}$"
+            }
+          },
+          "prepare": {
+            "type": "boolean",
+            "description": "Ask the shift hook at shift time what to run."
+          },
+          "data": {
+            "description": "The application's own, given back as the wake's `data.data`, beside the signal's as `data.signal`."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31536000,
+            "description": "How long to wait for the signal; left out, it waits until the signal comes."
+          },
+          "timeout_task": {
+            "type": "string",
+            "maxLength": 20000,
+            "description": "What the agent is to do if the timeout comes first; left out, the task, told that no signal came."
+          }
+        }
+      },
+      "Wait": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NewWait"
+          },
+          {
+            "type": "object",
+            "required": [
+              "key",
+              "status",
+              "set_at",
+              "ended_at"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "signalled",
+                  "timed_out"
+                ],
+                "description": "Waiting, or how the wait ended: the agent was woken by the signal, or by the timeout."
+              },
+              "set_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ended_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          }
+        ]
       }
     },
     "parameters": {

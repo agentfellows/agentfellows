@@ -241,7 +241,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 206);
+    assert_eq!(operations, 215);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -4543,6 +4543,219 @@ async fn a_wake_becomes_one_run_through_pre_flight() {
         .filter(|e| e["action"] == "agent.woken")
         .count();
     assert_eq!(woken, 4, "every new wake, not the repeated key");
+}
+
+/// RFC 0038: a timer wakes its agent once, at its time; a wait wakes its
+/// agent with the signal's data, whether the signal comes after the wait
+/// began or before; a wait whose signal does not come wakes it at its
+/// timeout; a key that may only send signals cannot set a wait.
+#[tokio::test]
+async fn timers_and_signals_wake_agents_later() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let send = |method: reqwest::Method, path: &str, body: Option<Value>, as_key: &str| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(as_key);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move { r.send().await.unwrap() }
+    };
+    // The run whose task starts with `start`, once it has ended.
+    let ended = |start: &'static str| {
+        let (addr, key, agent) = (addr.clone(), key.clone(), agent.clone());
+        async move {
+            for _ in 0..600 {
+                let all: Value = http()
+                    .get(format!("{addr}/v1/runs?agent_id={agent}"))
+                    .bearer_auth(&key)
+                    .send()
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+                if let Some(r) = all["runs"].as_array().unwrap().iter().find(|r| {
+                    r["task"].as_str().unwrap().starts_with(start) && r["status"] == "ended"
+                }) {
+                    return r.clone();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            panic!("no ended run for {start}");
+        }
+    };
+
+    // A timer, listed until it comes, then a run.
+    let at = (chrono::Utc::now() + chrono::Duration::seconds(2)).to_rfc3339();
+    let set = send(
+        reqwest::Method::PUT,
+        "/v1/timers/check-release",
+        Some(json!({ "agent_id": agent, "at": at, "task": "Check the release went out." })),
+        &key,
+    )
+    .await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let listed: Value = send(reqwest::Method::GET, "/v1/timers", None, &key)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["timers"][0]["key"], "check-release", "{listed}");
+    let run = ended("Check the release went out.").await;
+    assert_eq!(run["outcome"], "done", "{run}");
+    let listed: Value = send(reqwest::Method::GET, "/v1/timers", None, &key)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(listed["timers"].as_array().unwrap().is_empty(), "{listed}");
+
+    // A timer removed before it comes wakes nothing.
+    let later = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+    send(
+        reqwest::Method::PUT,
+        "/v1/timers/later",
+        Some(json!({ "agent_id": agent, "at": later, "task": "Never asked." })),
+        &key,
+    )
+    .await;
+    let removed = send(reqwest::Method::DELETE, "/v1/timers/later", None, &key).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    let gone = send(reqwest::Method::GET, "/v1/timers/later", None, &key).await;
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+    let both = send(
+        reqwest::Method::PUT,
+        "/v1/timers/both",
+        Some(json!({ "agent_id": agent, "at": later, "task": "x", "prepare": true })),
+        &key,
+    )
+    .await;
+    assert_eq!(both.status(), StatusCode::BAD_REQUEST);
+
+    // A key for a deploy pipeline: it may send signals, and do nothing else.
+    let made: Value = send(
+        reqwest::Method::POST,
+        "/v1/keys",
+        Some(json!({ "name": "deploys", "scopes": ["signals:send"] })),
+        &key,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    let pipeline = made["secret"].as_str().unwrap().to_string();
+    let refused = send(
+        reqwest::Method::PUT,
+        "/v1/waits/deploy:v2.4:done",
+        Some(json!({ "agent_id": agent, "task": "Publish." })),
+        &pipeline,
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+
+    // A wait, then its signal: one run, with the signal's data.
+    let set = send(
+        reqwest::Method::PUT,
+        "/v1/waits/deploy:v2.4:done",
+        Some(
+            json!({ "agent_id": agent, "task": "Publish the announcement for v2.4.",
+                     "timeout_seconds": 86400, "labels": ["release:v2.4"] }),
+        ),
+        &key,
+    )
+    .await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let wait: Value = set.json().await.unwrap();
+    assert_eq!(wait["status"], "waiting", "{wait}");
+    let signalled = send(
+        reqwest::Method::POST,
+        "/v1/signals/deploy:v2.4:done",
+        Some(json!({ "data": { "outcome": "deployed" } })),
+        &pipeline,
+    )
+    .await;
+    assert_eq!(signalled.status(), StatusCode::ACCEPTED);
+    let run = ended("Publish the announcement for v2.4.").await;
+    assert_eq!(run["outcome"], "done", "{run}");
+    let task = run["task"].as_str().unwrap();
+    assert!(task.contains("\"outcome\": \"deployed\""), "{task}");
+    assert!(
+        run["labels"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("release:v2.4"))
+    );
+    let wait: Value = send(
+        reqwest::Method::GET,
+        "/v1/waits/deploy:v2.4:done",
+        None,
+        &key,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(wait["status"], "signalled", "{wait}");
+
+    // A signal before its wait is kept, and the wait takes it.
+    let early: Value = send(
+        reqwest::Method::POST,
+        "/v1/signals/review:done",
+        None,
+        &pipeline,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(early["delivered"], false, "kept for the wait");
+    send(
+        reqwest::Method::PUT,
+        "/v1/waits/review:done",
+        Some(json!({ "agent_id": agent, "task": "Send the reviewed draft." })),
+        &key,
+    )
+    .await;
+    let run = ended("Send the reviewed draft.").await;
+    assert_eq!(run["outcome"], "done", "{run}");
+
+    // No signal: the timeout wakes the agent with its own task.
+    send(
+        reqwest::Method::PUT,
+        "/v1/waits/build:done",
+        Some(
+            json!({ "agent_id": agent, "task": "Ship the build.", "timeout_seconds": 1,
+                     "timeout_task": "Tell the team the build is late." }),
+        ),
+        &key,
+    )
+    .await;
+    let run = ended("Tell the team the build is late.").await;
+    assert_eq!(run["outcome"], "done", "{run}");
+    let wait: Value = send(reqwest::Method::GET, "/v1/waits/build:done", None, &key)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(wait["status"], "timed_out", "{wait}");
+
+    let audit: Value = send(reqwest::Method::GET, "/v1/audit?limit=200", None, &key)
+        .await
+        .json()
+        .await
+        .unwrap();
+    let actions: Vec<&str> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    for a in ["timer.set", "timer.removed", "wait.set", "signal.sent"] {
+        assert!(actions.contains(&a), "{a} in {actions:?}");
+    }
 }
 
 /// What RFC 0004's tests share: a desk with an agent, Ben, and its lead,

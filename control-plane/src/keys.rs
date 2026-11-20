@@ -53,6 +53,7 @@ pub const SCOPES: &[&str] = &[
     "memory:import",
     "wakes:read",
     "wakes:write",
+    "signals:send",
     "notices:write",
     "audit:write",
     "settings:read",

@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 42;
+pub const SCHEMA_VERSION: i32 = 43;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -32,7 +32,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
-    V41, V42,
+    V41, V42, V43,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -874,6 +874,36 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
     WHERE inputs_token_hash IS NOT NULL;
 "#;
 
+/// Version 43: a project's timers and waits (RFC 0038), each one of
+/// agent-shift's, kept here too so a project lists its own and a wait's
+/// task is known when its signal comes. Only adds, so `OLDEST_READER`
+/// stays 35.
+const V43: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.timers (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    key        text NOT NULL,
+    member_id  uuid NOT NULL REFERENCES agent_runtime.members (id),
+    at         timestamptz NOT NULL,
+    -- What it wakes the agent with: a task, or prepare and data.
+    wake       jsonb NOT NULL,
+    set_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, key)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.waits (
+    project_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    key             text NOT NULL,
+    member_id       uuid NOT NULL REFERENCES agent_runtime.members (id),
+    -- What the signal wakes the agent with: a task, or prepare and data.
+    wake            jsonb NOT NULL,
+    timeout_seconds bigint,
+    timeout_task    text,
+    status          text NOT NULL CHECK (status IN ('waiting', 'signalled', 'timed_out')),
+    set_at          timestamptz NOT NULL DEFAULT now(),
+    ended_at        timestamptz,
+    PRIMARY KEY (project_id, key)
+);
+"#;
+
 /// Version 42: runs admitted by agent-shift (RFC 0035). A run asked for
 /// directly waits, queued and not admitted, until its lane's shift admits
 /// it; `lane` is the piece of the agent's work it belongs to. Only adds,
@@ -1286,7 +1316,8 @@ pub fn grant_sql(role: &str) -> String {
          GRANT DELETE ON agent_runtime.tools TO {role};
          GRANT UPDATE (memory_tokens) ON agent_runtime.projects TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.wake_settings TO {role};
-         GRANT INSERT, UPDATE, DELETE ON agent_runtime.schedules, agent_runtime.shift_hooks TO {role};
+         GRANT INSERT, UPDATE, DELETE ON agent_runtime.schedules, agent_runtime.shift_hooks,
+             agent_runtime.timers, agent_runtime.waits TO {role};
          GRANT UPDATE (memory_tokens, memory_untrusted) ON agent_runtime.runs TO {role};
          GRANT UPDATE (prompt) ON agent_runtime.runs TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};
