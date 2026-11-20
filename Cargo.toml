@@ -8,6 +8,7 @@ members = [
     "control-plane",
     "control-plane/server",
     "control-plane/client",
+    "examples/durable-runs/rust",
     "fella",
     "fs",
     "guard",
