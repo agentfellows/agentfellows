@@ -32,7 +32,7 @@
     },
     {
       "name": "wakes",
-      "x-displayName": "Wake agents on events, schedules and answers",
+      "x-displayName": "Durable runs",
       "description": "Turn a webhook, a service's event, a schedule or a person's answer into a run; bursts merge into one run, and waits survive restarts.",
       "x-built-by": [
         "agent-shift"

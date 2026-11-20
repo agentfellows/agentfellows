@@ -5,7 +5,7 @@ Open-source infrastructure for applications that run AI agents: one server, one 
 ## Features
 
 - **Agents that run in a sandbox,** on your model and your harness.
-- **Wake agents on events, schedules and answers,** with bursts merged and waits that survive restarts.
+- **Durable runs,** woken by events, schedules and answers, with bursts merged and waits that survive restarts.
 - **Many runs at once, within limits** per agent, per model and per machine.
 - **Keys agents never hold.**
 - **Tools, connectors and MCP servers.**
