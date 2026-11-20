@@ -23,7 +23,7 @@
   "tags": [
     {
       "name": "agents",
-      "x-displayName": "Agents that run in a sandbox",
+      "x-displayName": "Sandboxed agents",
       "description": "Define an agent once, with its model, harness, tools and budget, and run it in a fresh sandbox each time, with every event of the run to read or stream.",
       "x-built-by": [
         "agent-workspace",
@@ -40,7 +40,7 @@
     },
     {
       "name": "at-once",
-      "x-displayName": "Many runs at once, within limits",
+      "x-displayName": "Runs at once",
       "description": "Run an agent's pieces of work side by side, each on its own lane, held to limits per agent, per model, per project and per machine, the most urgent first.",
       "x-built-by": [
         "agent-shift"
@@ -48,7 +48,7 @@
     },
     {
       "name": "keys",
-      "x-displayName": "Keys agents never hold",
+      "x-displayName": "Credential isolation",
       "description": "People give keys and sign in to services once; agents use them through short grants and never see them.",
       "x-built-by": [
         "agent-coffer",
@@ -56,19 +56,43 @@
       ]
     },
     {
-      "name": "tools",
-      "x-displayName": "Tools, connectors and MCP servers",
-      "description": "Give agents services' actions as tools, from connectors described as data, any remote MCP server, a program on the machine, or your own webhooks.",
+      "name": "approvals",
+      "x-displayName": "Approvals",
+      "description": "Actions that matter wait as proposals a person decides with a passkey; the policy is checked on every tool call.",
       "x-built-by": [
-        "agent-armory"
+        "agent-guard"
       ]
     },
     {
-      "name": "approvals",
-      "x-displayName": "A person approves what matters",
-      "description": "Actions that matter wait as proposals a person decides with a passkey; policy, budgets and holds are checked on every call.",
+      "name": "budgets",
+      "x-displayName": "Budgets",
+      "description": "A spending limit for the project, a group, an agent or a label, by day, week or month, checked before every run starts, with spend counted from the ledger.",
       "x-built-by": [
-        "agent-guard"
+        "the server"
+      ]
+    },
+    {
+      "name": "audit",
+      "x-displayName": "Audit log",
+      "description": "Every change, by a key, an agent, a person or the server, in a hash chain anyone can verify, with your application's own events beside them.",
+      "x-built-by": [
+        "the control plane"
+      ]
+    },
+    {
+      "name": "access",
+      "x-displayName": "Scoped keys and passkeys",
+      "description": "Every API key carries only the scopes it needs, and its secret is shown once; people sign in with passkeys or recovery codes, and every session can be revoked.",
+      "x-built-by": [
+        "the server"
+      ]
+    },
+    {
+      "name": "tools",
+      "x-displayName": "Tools and MCP",
+      "description": "Give agents services' actions as tools, from connectors described as data, any remote MCP server, a program on the machine, or your own webhooks.",
+      "x-built-by": [
+        "agent-armory"
       ]
     },
     {
@@ -89,7 +113,7 @@
     },
     {
       "name": "together",
-      "x-displayName": "Agents working together",
+      "x-displayName": "Rooms and briefs",
       "description": "Rooms where people and agents talk, and briefs a team of agents carries to one proposal.",
       "x-built-by": [
         "agent-post"
@@ -97,7 +121,7 @@
     },
     {
       "name": "telling",
-      "x-displayName": "Telling people",
+      "x-displayName": "Notices",
       "description": "Notices on each person's feed, and stuck work escalated step by step to whoever can move it.",
       "x-built-by": [
         "agent-herald"
@@ -105,29 +129,64 @@
     },
     {
       "name": "people",
-      "x-displayName": "People, roles and teams",
-      "description": "People sign in with passkeys; grades, roles and groups give agents and people their place and their reporting lines.",
+      "x-displayName": "People and teams",
+      "description": "People and agents in one organisation: grades, roles and groups give each their place and their reporting lines.",
       "x-built-by": [
         "the server"
       ]
     },
     {
-      "name": "audit",
-      "x-displayName": "A log no one can rewrite",
-      "description": "Every change, by a key, an agent, a person or the server, in a hash chain anyone can verify, with your application's own events beside them.",
-      "x-built-by": [
-        "the control plane"
-      ]
-    },
-    {
       "name": "project",
       "x-displayName": "Your project",
-      "description": "Keys for your application, settings as one document, health and metrics."
+      "description": "Settings as one document, health and metrics."
     },
     {
       "name": "internal",
       "x-displayName": "Inside a run",
       "description": "Called by agents inside their sandbox, not by applications."
+    }
+  ],
+  "x-tagGroups": [
+    {
+      "name": "Execution",
+      "tags": [
+        "agents",
+        "wakes",
+        "at-once"
+      ]
+    },
+    {
+      "name": "Control",
+      "tags": [
+        "keys",
+        "approvals",
+        "budgets",
+        "audit",
+        "access"
+      ]
+    },
+    {
+      "name": "Context",
+      "tags": [
+        "tools",
+        "memory",
+        "files"
+      ]
+    },
+    {
+      "name": "Collaboration",
+      "tags": [
+        "together",
+        "telling",
+        "people"
+      ]
+    },
+    {
+      "name": "Your project",
+      "tags": [
+        "project",
+        "internal"
+      ]
     }
   ],
   "paths": {
@@ -291,7 +350,7 @@
     "/v1/keys": {
       "get": {
         "tags": [
-          "project"
+          "access"
         ],
         "operationId": "listKeys",
         "summary": "The project's keys, newest first, revoked ones included",
@@ -328,7 +387,7 @@
       },
       "post": {
         "tags": [
-          "project"
+          "access"
         ],
         "operationId": "createKey",
         "summary": "Make a key",
@@ -404,7 +463,7 @@
     "/v1/keys/{id}": {
       "delete": {
         "tags": [
-          "project"
+          "access"
         ],
         "operationId": "revokeKey",
         "summary": "Revoke a key, at once",
@@ -685,7 +744,7 @@
     "/v1/passkeys/register/start": {
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "startRegistration",
         "summary": "Start registering a passkey",
@@ -730,7 +789,7 @@
     "/v1/passkeys/register/finish": {
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "finishRegistration",
         "summary": "Finish registering a passkey",
@@ -785,7 +844,7 @@
     "/v1/passkeys/sign-in/start": {
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "startSignIn",
         "summary": "Start signing in with a passkey",
@@ -834,7 +893,7 @@
     "/v1/passkeys/sign-in/finish": {
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "finishSignIn",
         "summary": "Finish signing in",
@@ -885,7 +944,7 @@
     "/v1/sign-out": {
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "signOut",
         "summary": "End the session the request presents",
@@ -903,7 +962,7 @@
     "/v1/sessions": {
       "get": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "listSessions",
         "summary": "The signed-in person's open sessions",
@@ -940,7 +999,7 @@
       },
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "issueSession",
         "summary": "Issue a session to one of the person's devices",
@@ -1009,7 +1068,7 @@
     "/v1/sessions/{id}": {
       "delete": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "endSession",
         "summary": "End one of the person's own sessions",
@@ -4000,7 +4059,7 @@
     "/v1/budgets": {
       "get": {
         "tags": [
-          "approvals"
+          "budgets"
         ],
         "operationId": "listBudgets",
         "summary": "The budgets, with what each has spent",
@@ -4037,7 +4096,7 @@
       },
       "put": {
         "tags": [
-          "approvals"
+          "budgets"
         ],
         "operationId": "setBudget",
         "summary": "Set a budget",
@@ -4081,7 +4140,7 @@
     "/v1/budgets/{id}": {
       "delete": {
         "tags": [
-          "approvals"
+          "budgets"
         ],
         "operationId": "removeBudget",
         "summary": "Remove a budget",
@@ -7643,7 +7702,7 @@
     "/v1/passkeys/add/start": {
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "startAddingPasskey",
         "summary": "Start adding another passkey",
@@ -7671,7 +7730,7 @@
     "/v1/passkeys/add/finish": {
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "finishAddingPasskey",
         "summary": "Keep the passkey added",
@@ -7740,7 +7799,7 @@
     "/v1/recovery-codes": {
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "newRecoveryCodes",
         "summary": "New recovery codes",
@@ -7781,7 +7840,7 @@
     "/v1/recovery-codes/sign-in": {
       "post": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "recoverWithCode",
         "summary": "Sign in with a recovery code",
@@ -7844,7 +7903,7 @@
     "/v1/passkeys": {
       "get": {
         "tags": [
-          "people"
+          "access"
         ],
         "operationId": "listPasskeys",
         "summary": "The signed-in person's passkeys",
