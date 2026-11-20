@@ -7,7 +7,7 @@ Every operation in the server's description, [`openapi.json`](../control-plane/s
 | Feature | Tag | What it does | Built by |
 |---|---|---|---|
 | Agents that run in a sandbox | `agents` | Define an agent once, with its model, harness, tools and budget, and run it in a fresh sandbox each time, with every event of the run to read or stream. | [agent-workspace](https://github.com/kannandreams/agent-workspace), the server |
-| Wake agents on events, schedules and answers | `wakes` | Turn a webhook, a service's event, a schedule or a person's answer into a run; bursts merge into one run, and waits survive restarts. | [agent-shift](../shift/) |
+| Durable runs | `wakes` | Turn a webhook, a service's event, a schedule or a person's answer into a run; bursts merge into one run, and waits survive restarts. | [agent-shift](../shift/) |
 | Many runs at once, within limits | `at-once` | Run an agent's pieces of work side by side, each on its own lane, held to limits per agent, per model, per project and per machine, the most urgent first. | [agent-shift](../shift/) |
 | Keys agents never hold | `keys` | People give keys and sign in to services once; agents use them through short grants and never see them. | [agent-coffer](../coffer/), the key broker |
 | Tools, connectors and MCP servers | `tools` | Give agents services' actions as tools, from connectors described as data, any remote MCP server, a program on the machine, or your own webhooks. | [agent-armory](../armory/) |
