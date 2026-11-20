@@ -12,10 +12,10 @@ use agentfellows_client::{
     AuditQuery, Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput,
     GroupInput, MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewAuditEvent, NewBudget,
     NewEventEndpoint, NewEventSubscription, NewHold, NewMember, NewMemoryRecord, NewNotice, NewRun,
-    NewSchedule, NewWake, NoticeSettings, OPERATIONS, Outcome, PartStatus, PastLedgerEntry,
-    PastMemoryRecord, PastRun, PastToolCall, Period, Place, Profile, ProposalStatus, RoleInput,
-    RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo, Shift, ShiftGate, ShiftStatus,
-    StepOutcome, Stuck, Target, Tier, Tool, Trust, webhook,
+    NewSchedule, NewTimer, NewWait, NewWake, NoticeSettings, OPERATIONS, Outcome, PartStatus,
+    PastLedgerEntry, PastMemoryRecord, PastRun, PastToolCall, Period, Place, Profile,
+    ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo, Shift,
+    ShiftGate, ShiftStatus, StepOutcome, Stuck, Target, Tier, Tool, Trust, WaitStatus, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -454,6 +454,33 @@ async fn every_method_reads_its_answer() {
     assert_eq!(fella.schedules().await.unwrap().len(), 1);
     fella.remove_schedule("weekly").await.unwrap();
     assert!(fella.schedules().await.unwrap().is_empty());
+    let in_an_hour = chrono::Utc::now() + chrono::Duration::hours(1);
+    let check =
+        NewTimer::new(&ada.id, in_an_hour, "Check the release went out.").label("release:v2");
+    let kept = fella.put_timer("check-release", &check).await.unwrap();
+    assert_eq!(kept.key, "check-release");
+    assert_eq!(kept.timer.task, check.task);
+    assert_eq!(fella.timer("check-release").await.unwrap(), kept);
+    assert_eq!(fella.timers().await.unwrap().len(), 1);
+    fella.remove_timer("check-release").await.unwrap();
+    assert!(fella.timers().await.unwrap().is_empty());
+    let deploy = NewWait::new(&ada.id, "Publish the announcement.").timeout(
+        std::time::Duration::from_secs(3600),
+        "Say the deploy is late.",
+    );
+    let kept = fella.put_wait("deploy:done", &deploy).await.unwrap();
+    assert_eq!((kept.status, &kept.wait), (WaitStatus::Waiting, &deploy));
+    assert_eq!(fella.wait("deploy:done").await.unwrap(), kept);
+    assert_eq!(fella.waits().await.unwrap().len(), 1);
+    fella.remove_wait("deploy:done").await.unwrap();
+    assert!(fella.waits().await.unwrap().is_empty());
+    // No wait on the key: the signal is kept.
+    assert!(
+        !fella
+            .send_signal("review:done", json!({ "ok": true }))
+            .await
+            .unwrap()
+    );
     fella
         .set_shift_hook("https://app.example.com/shift")
         .await
