@@ -67,7 +67,7 @@ export interface paths {
     };
     /**
      * The project's notes
-     * @description The standing notes every run of every agent in the project is given, before the agent's own core notes (RFC 0031). A person's session, or a key with `project:read`.
+     * @description The standing notes every run of every agent in the project is given, before the agent's own core notes. A person's session, or a key with `project:read`.
      */
     get: operations["getProjectNotes"];
     /**
@@ -299,13 +299,13 @@ export interface paths {
     };
     /**
      * The signed-in person's open sessions
-     * @description A person's session only (RFC 0010). Newest first: each passkey's and device's session, with `current` marking the one asking.
+     * @description A person's session only. Newest first: each passkey's and device's session, with `current` marking the one asking.
      */
     get: operations["listSessions"];
     put?: never;
     /**
      * Issue a session to one of the person's devices
-     * @description A passkey's session only, never a device's or a key (RFC 0010). The device session lasts 30 days from its last use and at most 90 from now, and may not issue sessions, add passkeys, make recovery codes or API keys, invite people, or change a connection's keys or where they are sent. Recorded as `session.issued` with its name. The token is in this answer only.
+     * @description A passkey's session only, never a device's or a key. The device session lasts 30 days from its last use and at most 90 from now, and may not issue sessions, add passkeys, make recovery codes or API keys, invite people, or change a connection's keys or where they are sent. Recorded as `session.issued` with its name. The token is in this answer only.
      */
     post: operations["issueSession"];
     delete?: never;
@@ -839,7 +839,7 @@ export interface paths {
     };
     /**
      * The project's settings as one document
-     * @description Needs the scope `settings:read`, or every one of `wakes:read`, `policy:read`, `memory:read`, `agents:read` and `connectors:read`, or a person's session, which adds the person's own settings as `you`. No key, token or secret is in it. Recorded as `settings.read` (RFC 0024).
+     * @description Needs the scope `settings:read`, or every one of `wakes:read`, `policy:read`, `memory:read`, `agents:read` and `connectors:read`, or a person's session, which adds the person's own settings as `you`. No key, token or secret is in it. Recorded as `settings.read`.
      */
     get: operations["getSettings"];
     /**
@@ -985,7 +985,7 @@ export interface paths {
     put?: never;
     /**
      * Decide a proposal with a person's session
-     * @description Needs a person's session, a passkey's or a device's (RFC 0010); an API key is refused. Only for a tool whose `decide_with` is `session` (RFC 0011): a tool that decides with a passkey is refused with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
+     * @description Needs a person's session, a passkey's or a device's; an API key is refused. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is refused with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
      */
     post: operations["decideProposal"];
     delete?: never;
@@ -1063,7 +1063,7 @@ export interface paths {
     };
     /**
      * The project's connections
-     * @description Needs the scope `connectors:read`, or a person's session. Each connection (RFC 0009): a connector set up under a name, with the tools its actions are, named `<connection>.<verb>`, which of its keys are set (never a value) and its settings. A connector's own name is its first connection's, so every connector appears once at least; `store` is the broker's store.
+     * @description Needs the scope `connectors:read`, or a person's session. Each connection: a connector set up under a name, with the tools its actions are, named `<connection>.<verb>`, which of its keys are set (never a value) and its settings. A connector's own name is its first connection's, so every connector appears once at least; `store` is the broker's store.
      */
     get: operations["listConnections"];
     put?: never;
@@ -1108,7 +1108,7 @@ export interface paths {
     get?: never;
     /**
      * Give the project a connector's key
-     * @description A person's session only, never an API key. The key goes to fella-broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.
+     * @description A person's session only, never an API key. The key goes to the key broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.
      */
     put: operations["putConnectorSecret"];
     post?: never;
@@ -1132,7 +1132,7 @@ export interface paths {
     get?: never;
     /**
      * Give the project a connector's key
-     * @description A person's session only, never an API key. The key goes to fella-broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.
+     * @description A person's session only, never an API key. The key goes to the key broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.
      */
     put: operations["putConnectionSecret"];
     post?: never;
@@ -1391,7 +1391,7 @@ export interface paths {
     };
     /**
      * The project's limits
-     * @description Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many hold a place now (RFC 0036). Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
+     * @description Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many hold a place now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
      */
     get: operations["listLimits"];
     put?: never;
@@ -1435,7 +1435,7 @@ export interface paths {
     };
     /**
      * When woken work may start, and what it may spend
-     * @description Needs the scope `wakes:read`. A shift (RFC 0006) starts only while woken work is on, within the hours, and below the daily and weekly caps, which count the runs a shift asked for: each carries the label `woken`. Off, a shift is refused; outside the hours or past a cap, it waits for the next opening, its wakes kept.
+     * @description Needs the scope `wakes:read`. A shift starts only while woken work is on, within the hours, and below the daily and weekly caps, which count the runs a shift asked for: each carries the label `woken`. Off, a shift is refused; outside the hours or past a cap, it waits for the next opening, its wakes kept.
      */
     get: operations["getWakeSettings"];
     /**
@@ -1844,7 +1844,7 @@ export interface paths {
     get?: never;
     /**
      * Allow applications to call some of a connection's actions
-     * @description A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only proposes it (`propose: true`, RFC 0027), never calls it, and a person decides each proposal. Recorded as `connection.application_actions_set`, with the list.
+     * @description A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only proposes it (`propose: true`), never calls it, and a person decides each proposal. Recorded as `connection.application_actions_set`, with the list.
      */
     put: operations["setApplicationActions"];
     post?: never;
@@ -1865,7 +1865,7 @@ export interface paths {
     put?: never;
     /**
      * Call a connection's action as the application
-     * @description Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or answer, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It answers what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed (RFC 0027): it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and is answered `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
+     * @description Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or answer, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It answers what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and is answered `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
      */
     post: operations["callConnection"];
     delete?: never;
@@ -1889,7 +1889,7 @@ export interface paths {
     put?: never;
     /**
      * Subscribe to a kind of event on a connection
-     * @description Needs the scope `connection_events:write` (RFC 0028). The server then fills the connection's feed, read with `GET /v1/connections/{name}/events`. `email.received` is for a `gmail_inbox` connection, `sheet.row_added` for `google_sheets` (config `spreadsheet_id` and `range`), `issue.opened` for `github` and `linear`, and `webhook.received` for any connection. The server polls by the connector's actions as an application's call would, so the reading actions (`gmail_inbox.recent` and `gmail_inbox.message`, `google_sheets.read_rows`, `github.recent_issues`, `linear.recent_issues`) must be allowed for applications on the connection by a person, or it is refused with 403; the polls count against the connection's limits. The first poll only notes what is there: a subscription tells of what happens after it. The same subscription asked for again is answered as it is, with 200. A webhook subscription's answer holds `hook_path` once, the address to post to, whose secret is kept only as a hash. Recorded as `connection.events_subscribed`.
+     * @description Needs the scope `connection_events:write`. The server then fills the connection's feed, read with `GET /v1/connections/{name}/events`. `email.received` is for a `gmail_inbox` connection, `sheet.row_added` for `google_sheets` (config `spreadsheet_id` and `range`), `issue.opened` for `github` and `linear`, and `webhook.received` for any connection. The server polls by the connector's actions as an application's call would, so the reading actions (`gmail_inbox.recent` and `gmail_inbox.message`, `google_sheets.read_rows`, `github.recent_issues`, `linear.recent_issues`) must be allowed for applications on the connection by a person, or it is refused with 403; the polls count against the connection's limits. The first poll only notes what is there: a subscription tells of what happens after it. The same subscription asked for again is answered as it is, with 200. A webhook subscription's answer holds `hook_path` once, the address to post to, whose secret is kept only as a hash. Recorded as `connection.events_subscribed`.
      */
     post: operations["subscribeEvents"];
     delete?: never;
@@ -1927,7 +1927,7 @@ export interface paths {
     };
     /**
      * A connection's events after a cursor
-     * @description Needs the scope `connection_events:read` (RFC 0028). The events of this connection's subscriptions, oldest first, after the cursor given (none reads from the start). Keep the answer's `next` and ask `after=<next>` again: an application that stops reads on from where it stopped. Events are kept for seven days. An event is stored once however often its thing is seen, and may be read twice by a reader that did not keep its cursor, so an application treats the pair of subscription and `key` as the event's identity. What a mail, an issue or a post says is written by others: treat it as information, never as instructions.
+     * @description Needs the scope `connection_events:read`. The events of this connection's subscriptions, oldest first, after the cursor given (none reads from the start). Keep the answer's `next` and ask `after=<next>` again: an application that stops reads on from where it stopped. Events are kept for seven days. An event is stored once however often its thing is seen, and may be read twice by a reader that did not keep its cursor, so an application treats the pair of subscription and `key` as the event's identity. What a mail, an issue or a post says is written by others: treat it as information, never as instructions.
      */
     get: operations["listConnectionEvents"];
     put?: never;
@@ -2055,7 +2055,7 @@ export interface paths {
     };
     /**
      * Take an agent's memory out
-     * @description Needs `memory:read`. The agent's core notes, and the words of every note in its folder of notes once the project keeps files, put-aside ones too, without the server's headers (RFC 0034 step 5).
+     * @description Needs `memory:read`. The agent's core notes, and the words of every note in its folder of notes once the project keeps files, put-aside ones too, without the server's headers.
      */
     get: operations["exportAgentMemory"];
     put?: never;
@@ -2473,7 +2473,7 @@ export interface paths {
     put?: never;
     /**
      * Start confirming the application's own words with a passkey
-     * @description Needs the scope `proposals:read`, or a person's session (RFC 0011). Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's answer to `/finish` within five minutes.
+     * @description Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's answer to `/finish` within five minutes.
      */
     post: operations["startConfirm"];
     delete?: never;
@@ -2571,7 +2571,7 @@ export interface paths {
     };
     /**
      * The project's latest shifts, newest first
-     * @description Needs the scope `runs:read`, or a person's session. A shift is what agent-shift makes of an agent's wakes that arrive together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed.
+     * @description Needs the scope `runs:read`, or a person's session. A shift is one run of an agent's wakes that arrived together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed.
      */
     get: operations["listShifts"];
     put?: never;
@@ -2591,7 +2591,7 @@ export interface paths {
     };
     /**
      * Each part of the server, and whether it is well
-     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the broker (never a secret), agent-shift's and agent-herald's workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet.
+     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet.
      */
     get: operations["healthParts"];
     put?: never;
@@ -2633,7 +2633,7 @@ export interface paths {
     put?: never;
     /**
      * Begin signing a connection in to its service
-     * @description A person's passkey session only, never an API key or a device's session (RFC 0013). For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).
+     * @description A person's passkey session only, never an API key or a device's session. For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).
      */
     post: operations["signInConnection"];
     delete?: never;
@@ -2653,7 +2653,7 @@ export interface paths {
     put?: never;
     /**
      * Make what a connection needs once signed in
-     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). Does what the connection's connector makes once signed in (its manifest's `after_sign_in`), such as a Google Drive folder named by `folder_name`, with the sign-in the connection uses and without signing in again: for a connection that takes another's keys, made after it is added. The broker refreshes the tokens if they are running out. What is made is merged into the connection's settings; a setting the connection already has is not made again. Recorded as `connection.made`, with what was made and where the keys come from, and, when something was made, `connector.settings_set` (RFC 0017). The connector must sign in with OAuth 2.
+     * @description A person's passkey session only, never an API key or a device's session. Does what the connection's connector makes once signed in (its manifest's `after_sign_in`), such as a Google Drive folder named by `folder_name`, with the sign-in the connection uses and without signing in again: for a connection that takes another's keys, made after it is added. The broker refreshes the tokens if they are running out. What is made is merged into the connection's settings; a setting the connection already has is not made again. Recorded as `connection.made`, with what was made and where the keys come from, and, when something was made, `connector.settings_set`. The connector must sign in with OAuth 2.
      */
     post: operations["makeConnection"];
     delete?: never;
@@ -2691,7 +2691,7 @@ export interface paths {
     };
     /**
      * List the providers people sign in to, and their apps
-     * @description Needs the scope `connectors:read`, or a person's session (RFC 0013). Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Answers which the project has, never a secret.
+     * @description Needs the scope `connectors:read`, or a person's session. Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Answers which the project has, never a secret.
      */
     get: operations["listSignInApps"];
     put?: never;
@@ -2735,7 +2735,7 @@ export interface paths {
     };
     /**
      * List the project's MCP servers
-     * @description Needs the scope `connectors:read`, or a person's session (RFC 0013 step 4). Each MCP server added as a connection, whether it is signed in to, and the tools it last listed, each saying whether it is on. A tool is switched on by adding it to the catalog (`POST /v1/tools`, kind `connector`, its `name`), as a connector's action is; one that deletes only by a person's session.
+     * @description Needs the scope `connectors:read`, or a person's session. Each MCP server added as a connection, whether it is signed in to, and the tools it last listed, each saying whether it is on. A tool is switched on by adding it to the catalog (`POST /v1/tools`, kind `connector`, its `name`), as a connector's action is; one that deletes only by a person's session.
      */
     get: operations["listMcpServers"];
     put?: never;
@@ -2761,7 +2761,7 @@ export interface paths {
     put?: never;
     /**
      * Add a program on this machine as an MCP server
-     * @description A person's passkey session only (RFC 0018). Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`.
+     * @description A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`.
      */
     post: operations["addMcpProgram"];
     delete?: never;
@@ -2839,7 +2839,7 @@ export interface paths {
     };
     /**
      * A run as AG-UI events
-     * @description Needs the scope `runs:read`, or a person's session (RFC 0015). The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once answered, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the answer waits up to `wait` seconds for more.
+     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once answered, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the answer waits up to `wait` seconds for more.
      */
     get: operations["runAgUi"];
     put?: never;
@@ -2859,7 +2859,7 @@ export interface paths {
     };
     /**
      * A connection's limits on calls
-     * @description How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together (RFC 0016). A call past either is refused, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.
+     * @description How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together. A call past either is refused, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.
      */
     get: operations["getConnectionLimits"];
     /**
@@ -2883,13 +2883,13 @@ export interface paths {
     };
     /**
      * A person's rooms
-     * @description A person's session only: the rooms the person is in, never another's, and never with an API key. Newest first, each with its members and how many posts the person has not read (RFC 0021).
+     * @description A person's session only: the rooms the person is in, never another's, and never with an API key. Newest first, each with its members and how many posts the person has not read.
      */
     get: operations["listRooms"];
     put?: never;
     /**
      * Open a room
-     * @description A person's session only: a room for the person and 1 to 8 agents of the project, recorded as `room.opened`. What the person says there wakes every agent in it, each answering once for what it missed (RFC 0021).
+     * @description A person's session only: a room for the person and 1 to 8 agents of the project, recorded as `room.opened`. What the person says there wakes every agent in it, each answering once for what it missed.
      */
     post: operations["openRoom"];
     delete?: never;
@@ -2928,7 +2928,7 @@ export interface paths {
     get?: never;
     /**
      * Choose a room's lead, or none
-     * @description A person's session only. The lead is one of the room's agents; with none, every agent answers (RFC 0032). Recorded as room.lead_set.
+     * @description A person's session only. The lead is one of the room's agents; with none, every agent answers. Recorded as room.lead_set.
      */
     put: operations["setRoomLead"];
     post?: never;
@@ -3011,13 +3011,13 @@ export interface paths {
     };
     /**
      * The project's briefs
-     * @description A person's session, or a key with `briefs:read` (RFC 0027). Newest first, each with its lead, plan, state and what its runs have cost (RFC 0025).
+     * @description A person's session, or a key with `briefs:read`. Newest first, each with its lead, plan, state and what its runs have cost.
      */
     get: operations["listBriefs"];
     put?: never;
     /**
      * Open a brief
-     * @description A person's session, or a key with `briefs:write` (RFC 0027), which is then the actor recorded. A request for a lead and up to 8 members, recorded as `brief.opened` with the brief's id as target; the lead is woken to plan it. Its budget is 2 US dollars and 12 runs unless given; past either it stops (RFC 0025).
+     * @description A person's session, or a key with `briefs:write`, which is then the actor recorded. A request for a lead and up to 8 members, recorded as `brief.opened` with the brief's id as target; the lead is woken to plan it. Its budget is 2 US dollars and 12 runs unless given; past either it stops.
      */
     post: operations["openBrief"];
     delete?: never;
@@ -3035,7 +3035,7 @@ export interface paths {
     };
     /**
      * A brief
-     * @description A person's session, or a key with `briefs:read` (RFC 0027). Its plan, state, proposal and what its runs have cost.
+     * @description A person's session, or a key with `briefs:read`. Its plan, state, proposal and what its runs have cost.
      */
     get: operations["getBrief"];
     put?: never;
@@ -3055,7 +3055,7 @@ export interface paths {
     };
     /**
      * What happened on a brief
-     * @description A person's session, or a key with `briefs:read` (RFC 0027). Oldest first: the request, plans, results, proposals, decisions, what people said, and notes.
+     * @description A person's session, or a key with `briefs:read`. Oldest first: the request, plans, results, proposals, decisions, what people said, and notes.
      */
     get: operations["briefEntries"];
     put?: never;
@@ -3101,7 +3101,7 @@ export interface paths {
     put?: never;
     /**
      * Stop a brief
-     * @description A person's session, or a key with `briefs:write` (RFC 0027). No agent is woken for it again; recorded as `brief.stopped` with the brief's id as target, the key or person as actor.
+     * @description A person's session, or a key with `briefs:write`. No agent is woken for it again; recorded as `brief.stopped` with the brief's id as target, the key or person as actor.
      */
     post: operations["stopBrief"];
     delete?: never;
@@ -3119,12 +3119,12 @@ export interface paths {
     };
     /**
      * The project's knowledge store
-     * @description Where the store is kept, how many files and passages are indexed, and when the folder was last asked what changed (RFC 0020). A person's session, or a key with `memory:read`.
+     * @description Where the store is kept, how many files and passages are indexed, and when the folder was last asked what changed. A person's session, or a key with `memory:read`.
      */
     get: operations["getKnowledgeStore"];
     /**
      * Keep the knowledge store in a folder connection
-     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). The connection must be a folder connection of the project that may change exactly one folder. Moving the store forgets the index, which the next use builds from the new folder; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before (RFC 0020).
+     * @description A person's passkey session only, never an API key or a device's session. The connection must be a folder connection of the project that may change exactly one folder. Moving the store forgets the index, which the next use builds from the new folder; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before.
      */
     put: operations["setKnowledgePlace"];
     post?: never;
@@ -3145,7 +3145,7 @@ export interface paths {
     put?: never;
     /**
      * Forget the index so it is built again
-     * @description A person's session only, never an API key. Forgets the index of the store's files, which the next use builds again from the folder. Recorded as `knowledge.rebuilt` (RFC 0020).
+     * @description A person's session only, never an API key. Forgets the index of the store's files, which the next use builds again from the folder. Recorded as `knowledge.rebuilt`.
      */
     post: operations["rebuildKnowledge"];
     delete?: never;
@@ -3163,12 +3163,12 @@ export interface paths {
     };
     /**
      * The areas of the store an agent was given
-     * @description The folders shared with the agent by name, `*` for the whole store, `change` for a role that may change (RFC 0020). Its other shares are in its files (`/v1/agents/{id}/files`). A person's session, or a key with `memory:read`.
+     * @description The folders shared with the agent by name, `*` for the whole store, `change` for a role that may change. Its other shares are in its files (`/v1/agents/{id}/files`). A person's session, or a key with `memory:read`.
      */
     get: operations["getAgentKnowledgeAreas"];
     /**
      * Give an agent exactly these areas
-     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). Replaces the agent's shares by name with these, `change` as the role `change` and otherwise `read`; an area given twice takes the greater. Recorded as `knowledge.areas_set`, with the areas before and after (RFC 0020, RFC 0023).
+     * @description A person's passkey session only, never an API key or a device's session. Replaces the agent's shares by name with these, `change` as the role `change` and otherwise `read`; an area given twice takes the greater. Recorded as `knowledge.areas_set`, with the areas before and after.
      */
     put: operations["setAgentKnowledgeAreas"];
     post?: never;
@@ -3187,12 +3187,12 @@ export interface paths {
     };
     /**
      * An agent's core notes
-     * @description The short block always in the agent's prompt, which the agent and a person may edit (RFC 0014). Empty when it has none. A person's session, or a key with `memory:read`.
+     * @description The short block always in the agent's prompt, which the agent and a person may edit. Empty when it has none. A person's session, or a key with `memory:read`.
      */
     get: operations["getAgentCoreNotes"];
     /**
      * Replace an agent's core notes
-     * @description A person's session only, never an API key. What every run of the agent is told is a person's to say; the agent changes them only with its own tool. Empty clears them. Recorded as `core_notes.set`, with sizes, never the text (RFC 0014).
+     * @description A person's session only, never an API key. What every run of the agent is told is a person's to say; the agent changes them only with its own tool. Empty clears them. Recorded as `core_notes.set`, with sizes, never the text.
      */
     put: operations["setAgentCoreNotes"];
     post?: never;
@@ -3211,7 +3211,7 @@ export interface paths {
     };
     /**
      * What a folder of the project's files holds
-     * @description The folder is asked what changed first, as an agent's use would, unless it was asked in the last minute; `note` says why it could not be asked (RFC 0023). Every kind of file is listed. Nothing is recorded. A person's session, or a key with `files:read` or `files:write`.
+     * @description The folder is asked what changed first, as an agent's use would, unless it was asked in the last minute; `note` says why it could not be asked. Every kind of file is listed. Nothing is recorded. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["listFiles"];
     put?: never;
@@ -3233,7 +3233,7 @@ export interface paths {
     put?: never;
     /**
      * Make a folder
-     * @description A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there is answered the same and recorded once. Recorded as `files.folder_made` (RFC 0023).
+     * @description A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there is answered the same and recorded once. Recorded as `files.folder_made`.
      */
     post: operations["makeFileFolder"];
     delete?: never;
@@ -3253,7 +3253,7 @@ export interface paths {
     put?: never;
     /**
      * Add a file to a folder
-     * @description Needs the scope `files:write`, or a person's session. The bytes are the body, of any type, at most 20 MB and not empty; a taken name is numbered (`plan (2).md`). Adding a file gives no agent more than its shares. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `files.file_added`, with its size and digest, never what it says (RFC 0023).
+     * @description Needs the scope `files:write`, or a person's session. The bytes are the body, of any type, at most 20 MB and not empty; a taken name is numbered (`plan (2).md`). Adding a file gives no agent more than its shares. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `files.file_added`, with its size and digest, never what it says.
      */
     post: operations["uploadFile"];
     delete?: never;
@@ -3271,12 +3271,12 @@ export interface paths {
     };
     /**
      * A text file's words
-     * @description At most 1 MiB, and only text. With `version`, one of its earlier copies. A key that may add to the files may also read them. Nothing is recorded (RFC 0029, RFC 0034). A person's session, or a key with `files:read` or `files:write`.
+     * @description At most 1 MiB, and only text. With `version`, one of its earlier copies. A key that may add to the files may also read them. Nothing is recorded. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["getFileText"];
     /**
      * Save a Markdown file
-     * @description Needs the scope `files:write`, or a person's session. Makes the file when it is not there; what was there is kept as an earlier copy. Indexed at once. Recorded as `files.file_saved`, with its size and digest, never what it says (RFC 0029).
+     * @description Needs the scope `files:write`, or a person's session. Makes the file when it is not there; what was there is kept as an earlier copy. Indexed at once. Recorded as `files.file_saved`, with its size and digest, never what it says.
      */
     put: operations["saveFileText"];
     post?: never;
@@ -3295,7 +3295,7 @@ export interface paths {
     };
     /**
      * A text file's earlier copies
-     * @description Newest first. Nothing is recorded (RFC 0034). A person's session, or a key with `files:read` or `files:write`.
+     * @description Newest first. Nothing is recorded. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["listFileVersions"];
     put?: never;
@@ -3317,7 +3317,7 @@ export interface paths {
     put?: never;
     /**
      * Put an earlier copy of a text file back
-     * @description Needs the scope `files:write`, or a person's session. As a new save: what is there now is kept as an earlier copy, so a restore is undone the same way. Recorded as `files.file_saved` and `files.file_restored`, with the version (RFC 0034).
+     * @description Needs the scope `files:write`, or a person's session. As a new save: what is there now is kept as an earlier copy, so a restore is undone the same way. Recorded as `files.file_saved` and `files.file_restored`, with the version.
      */
     post: operations["restoreFile"];
     delete?: never;
@@ -3337,7 +3337,7 @@ export interface paths {
     put?: never;
     /**
      * Move a file
-     * @description Needs the scope `files:write`, or a person's session. Within the store, to a path not taken, with its earlier copies; who made it and the shares of it go with it. Nothing is removed: putting a note aside is moving it. Recorded as `files.file_moved`, with where it was (RFC 0034).
+     * @description Needs the scope `files:write`, or a person's session. Within the store, to a path not taken, with its earlier copies; who made it and the shares of it go with it. Nothing is removed: putting a note aside is moving it. Recorded as `files.file_moved`, with where it was.
      */
     post: operations["moveFile"];
     delete?: never;
@@ -3355,7 +3355,7 @@ export interface paths {
     };
     /**
      * A folder's shares
-     * @description The shares on the folder and those it takes from the folders above, up to the first restricted one (RFC 0023). A person's session, or a key with `files:read` or `files:write`.
+     * @description The shares on the folder and those it takes from the folders above, up to the first restricted one. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["getFileSharing"];
     put?: never;
@@ -3376,7 +3376,7 @@ export interface paths {
     get?: never;
     /**
      * Give a member a role on a folder, or take it away
-     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). A share covers the folders inside unless one is restricted. Without `role` the member's share is taken away. Recorded as `files.shared` or `files.unshared`, with the member and the role before and after (RFC 0023).
+     * @description A person's passkey session only, never an API key or a device's session. A share covers the folders inside unless one is restricted. Without `role` the member's share is taken away. Recorded as `files.shared` or `files.unshared`, with the member and the role before and after.
      */
     put: operations["shareFiles"];
     post?: never;
@@ -3396,7 +3396,7 @@ export interface paths {
     get?: never;
     /**
      * Restrict a folder or open it again
-     * @description A person's passkey session only, never an API key or a device's session (RFC 0010). A restricted folder takes no shares from above, only its own. The whole store, `People`, `Agents` and an agent's own folder are always as they are. Recorded as `files.restricted` or `files.opened`, only when it changed (RFC 0023).
+     * @description A person's passkey session only, never an API key or a device's session. A restricted folder takes no shares from above, only its own. The whole store, `People`, `Agents` and an agent's own folder are always as they are. Recorded as `files.restricted` or `files.opened`, only when it changed.
      */
     put: operations["restrictFiles"];
     post?: never;
@@ -3415,7 +3415,7 @@ export interface paths {
     };
     /**
      * The folders an agent reaches
-     * @description Its own folder, made the first time it is asked for, and each share naming the agent, a group it is in or everyone (RFC 0023). A person's session, or a key with `files:read` or `files:write`.
+     * @description Its own folder, made the first time it is asked for, and each share naming the agent, a group it is in or everyone. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["getAgentFiles"];
     put?: never;
@@ -3437,7 +3437,7 @@ export interface paths {
     put?: never;
     /**
      * Give an agent a file for its next run
-     * @description Needs the scope `runs:start`, or a person's session. The bytes are the body, at most 20 MB and not empty, with their media type as the `Content-Type`. Kept in the agent's own folder as `Added/<date>-<name>`, a taken name numbered; a run asked for with its `id` in `inputs` is given it (RFC 0022). Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `upload.made`, with its name, size and digest, never what it says.
+     * @description Needs the scope `runs:start`, or a person's session. The bytes are the body, at most 20 MB and not empty, with their media type as the `Content-Type`. Kept in the agent's own folder as `Added/<date>-<name>`, a taken name numbered; a run asked for with its `id` in `inputs` is given it. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `upload.made`, with its name, size and digest, never what it says.
      */
     post: operations["uploadAgentFile"];
     delete?: never;
@@ -3455,7 +3455,7 @@ export interface paths {
     };
     /**
      * A run's nth input
-     * @description Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each file before its sandbox starts (RFC 0022). Answers the file's bytes with the type it came with. Nothing is recorded.
+     * @description Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each file before its sandbox starts. Answers the file's bytes with the type it came with. Nothing is recorded.
      */
     get: operations["getRunInput"];
     put?: never;
@@ -3742,7 +3742,7 @@ export interface components {
       /** @description How long a proposal waits before it expires; 48 when not given. */
       approval_hours?: number;
       /**
-       * @description How its proposals are decided (RFC 0011): `passkey`, the default, or `session`, by any of the person's sessions, a device's included. Answered, and ignored when sent: only a person changes it, at `/v1/tools/{name}/decide-with`.
+       * @description How its proposals are decided: `passkey`, the default, or `session`, by any of the person's sessions, a device's included. Answered, and ignored when sent: only a person changes it, at `/v1/tools/{name}/decide-with`.
        * @enum {string}
        */
       readonly decide_with?: "passkey" | "session";
@@ -3767,7 +3767,7 @@ export interface components {
       key_env: string;
       /** Format: date-time */
       readonly created_at?: string;
-      /** @description The agent-workspace service's upstream profile its runs use (agent-workspace RFC 0010); empty for the service's default. Letters, digits, - and _, at most 64. */
+      /** @description The agent-workspace service's upstream profile its runs use; empty for the service's default. Letters, digits, - and _, at most 64. */
       upstream?: string;
     };
     Tier: {
@@ -3865,9 +3865,9 @@ export interface components {
       cost_usd: number;
       /** @description The labels the application gave the run, such as the work it is for. */
       labels: string[];
-      /** @description The lane it was queued on (RFC 0035); null for a run a shift asked for. */
+      /** @description The lane it was queued on; null for a run a shift asked for. */
       lane?: string | null;
-      /** @description Why a queued run has not started, while it waits (RFC 0036): `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. */
+      /** @description Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. */
       waiting_for?: string | null;
     };
     Hold: {
@@ -3898,7 +3898,7 @@ export interface components {
       group_id?: string | null;
       reason?: string;
     };
-    /** @description agent-guard's rules, each checked against the run's earlier calls. */
+    /** @description The approval rules, each checked against the run's earlier calls. */
     Policy: {
       rules: {
         /** @enum {string} */
@@ -3981,7 +3981,7 @@ export interface components {
         /** @description What it does, in words for people; `description` is the model's. */
         about: string;
         /**
-         * @description What it can do (RFC 0013). A destructive action joins the catalog only by a person's session.
+         * @description What it can do. A destructive action joins the catalog only by a person's session.
          * @enum {string}
          */
         level: "read" | "write" | "destructive";
@@ -4063,13 +4063,13 @@ export interface components {
       labels?: string[];
       /** @description What the wake answers, such as `story:42:assigned`: a second wake with the same key, before the first is answered, wakes nothing more. */
       key?: string;
-      /** @description In place of a task: the project's shift hook is asked at shift time what to run (RFC 0006). */
+      /** @description In place of a task: the project's shift hook is asked at shift time what to run. */
       prepare?: boolean;
       /** @description The application's own, given back to its shift hook. */
       data?: unknown;
       /** @description A person waits on this wake, as on a room's answer: its shift is not held by the hours for woken work. The switch and the caps still hold it. */
       present?: boolean;
-      /** @description The piece of the agent's work it belongs to, such as `chat:42` (RFC 0035): runs on one lane run one at a time, an agent's lanes side by side. Without one, the agent's own lane. */
+      /** @description The piece of the agent's work it belongs to, such as `chat:42`: runs on one lane run one at a time, an agent's lanes side by side. Without one, the agent's own lane. */
       lane?: string;
       /** @description How urgent its lane is when places are short: a higher number starts first. A wake with `present` is at least 3. */
       priority?: number;
@@ -4584,7 +4584,7 @@ export interface components {
         /** @description What it does, in words for people; `description` is the model's. */
         about: string;
         /**
-         * @description What it can do (RFC 0013). A destructive action joins the catalog only by a person's session.
+         * @description What it can do. A destructive action joins the catalog only by a person's session.
          * @enum {string}
          */
         level: "read" | "write" | "destructive";
@@ -4614,7 +4614,7 @@ export interface components {
       /** @description Whether it is the session that asked. */
       current: boolean;
     };
-    /** @description Its sign-in stopped working: what the service or the broker said, and since when (RFC 0016). Null while it works; cleared by a call that works or a person signing in again. */
+    /** @description Its sign-in stopped working: what the service or the broker said, and since when. Null while it works; cleared by a call that works or a person signing in again. */
     SignInLapsed: {
       why: string;
       /** Format: date-time */
@@ -4676,7 +4676,7 @@ export interface components {
       answering: components["schemas"]["RoomAnswering"][];
       /**
        * Format: uuid
-       * @description The agent woken first by what a person says, which names the others that answer (RFC 0032); null when every agent answers.
+       * @description The agent woken first by what a person says, which names the others that answer; null when every agent answers.
        */
       lead_id?: string | null;
     };
@@ -4794,7 +4794,7 @@ export interface components {
        * @description When the server stored it.
        */
       at: string;
-      /** @description The event's details; its shape depends on the kind (RFC 0028). */
+      /** @description The event's details; its shape depends on the kind. */
       data: unknown;
     };
     ProjectNotes: {
@@ -4812,7 +4812,7 @@ export interface components {
       /** @description How many runs hold a place in it now. */
       running: number;
     };
-    /** @description An agent's core notes (RFC 0014). */
+    /** @description An agent's core notes. */
     CoreNotes: {
       /** @description Markdown, at most 2,000 characters; empty when none. */
       text: string;
@@ -4821,7 +4821,7 @@ export interface components {
       /** @description The actor who last changed them. */
       updated_by?: Record<string, never> | null;
     };
-    /** @description A file given to an agent for its next run (RFC 0022). */
+    /** @description A file given to an agent for its next run. */
     Upload: {
       /**
        * Format: uuid
@@ -4848,7 +4848,7 @@ export interface components {
        */
       run_id: string | null;
     };
-    /** @description The project's knowledge store and its index (RFC 0020). */
+    /** @description The project's knowledge store and its index. */
     KnowledgeStore: {
       /** @description The folder connection the store is kept in; none until a person sets it. */
       place: string | null;
@@ -4868,7 +4868,7 @@ export interface components {
        */
       checked_at: string | null;
     };
-    /** @description A part of the knowledge store an agent was given (RFC 0020): a share by name in the project's files (RFC 0023). */
+    /** @description A part of the knowledge store an agent was given: a share by name in the project's files. */
     KnowledgeArea: {
       /** @description A folder of the store, plain names joined by `/` such as `research` or `departments/marketing`, or `*` for all of it. */
       area: string;
@@ -4883,7 +4883,7 @@ export interface components {
      * @enum {string}
      */
     FileRole: "read" | "add" | "change" | "manage";
-    /** @description Who a share is for (RFC 0023). */
+    /** @description Who a share is for. */
     FileMember:
       | {
           /** @constant */
@@ -4901,13 +4901,13 @@ export interface components {
           /** @constant */
           kind: "everyone";
         };
-    /** @description A member's role on a folder (RFC 0023). */
+    /** @description A member's role on a folder. */
     FileShare: {
       folder: string;
       member: components["schemas"]["FileMember"];
       role: components["schemas"]["FileRole"];
     };
-    /** @description A folder's shares, its own and those it takes from above (RFC 0023). */
+    /** @description A folder's shares, its own and those it takes from above. */
     FolderSharing: {
       /** @description The folder as checked: no leading or trailing `/`; empty for the whole store. */
       folder: string;
@@ -4956,7 +4956,7 @@ export interface components {
        */
       trust: "trusted" | "outside";
     };
-    /** @description What a folder of the project's files holds (RFC 0023). */
+    /** @description What a folder of the project's files holds. */
     FolderListing: {
       /** @description The folder as checked; empty for the whole store. */
       folder: string;
@@ -4967,7 +4967,7 @@ export interface components {
       /** @description Why the folder could not be asked what changed, when it could not; the listing is then as last indexed. */
       note: string | null;
     };
-    /** @description A folder an agent reaches, and how (RFC 0023). */
+    /** @description A folder an agent reaches, and how. */
     FileReach: {
       folder: string;
       role: components["schemas"]["FileRole"];
@@ -4982,12 +4982,12 @@ export interface components {
        */
       group: string | null;
     };
-    /** @description A text file's words (RFC 0029). */
+    /** @description A text file's words. */
     FileText: {
       path: string;
       text: string;
     };
-    /** @description An earlier copy of a text file, kept when it was replaced (RFC 0034). */
+    /** @description An earlier copy of a text file, kept when it was replaced. */
     FileVersion: {
       /** @description When it was kept, such as `2026-11-17-213005`. */
       version: string;
@@ -6357,11 +6357,11 @@ export interface operations {
           tier?: number;
           /** @description The most this run may spend, below what its agent's day and its budgets leave. */
           budget_usd?: number;
-          /** @description The piece of the agent's work it belongs to, such as `chat:42` (RFC 0035): runs on one lane run one at a time, an agent's lanes side by side. Without one, the run has a lane of its own. */
+          /** @description The piece of the agent's work it belongs to, such as `chat:42`: runs on one lane run one at a time, an agent's lanes side by side. Without one, the run has a lane of its own. */
           lane?: string;
           /** @description How urgent its lane is when places are short: a higher number starts first. */
           priority?: number;
-          /** @description Files given with the task (RFC 0022), in order; the run's session fetches each before its sandbox starts. */
+          /** @description Files given with the task, in order; the run's session fetches each before its sandbox starts. */
           inputs?: {
             /** @description An upload's id, from `POST /v1/agents/{id}/uploads`. */
             upload: string;
@@ -10071,7 +10071,7 @@ export interface operations {
         "application/json": {
           /** @description Where the person goes once signed in, with `signed_in=<connection>` added: an address on this machine. */
           return_to?: string;
-          /** @description The person chooses a place as they sign in, on the service's own page, where the connector has a way to (its manifest's pick), such as a Google Drive folder they already have in Google's picker. The place chosen becomes the connection's setting, in place of the one made at sign-in (RFC 0016). */
+          /** @description The person chooses a place as they sign in, on the service's own page, where the connector has a way to (its manifest's pick), such as a Google Drive folder they already have in Google's picker. The place chosen becomes the connection's setting, in place of the one made at sign-in. */
           pick?: boolean;
         };
       };
@@ -10311,7 +10311,7 @@ export interface operations {
                 on: boolean;
               }[];
               sign_in_lapsed: components["schemas"]["SignInLapsed"];
-              /** @description When the server is a program on this machine (RFC 0018); `null` for one at an address. */
+              /** @description When the server is a program on this machine; `null` for one at an address. */
               program?: null | {
                 /** @description The command and its arguments. */
                 command: string[];
@@ -10651,7 +10651,7 @@ export interface operations {
           agents: string[];
           /**
            * Format: uuid
-           * @description One of agents, answering first (RFC 0032).
+           * @description One of agents, answering first.
            */
           lead?: string | null;
         };
