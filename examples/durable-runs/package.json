@@ -1,0 +1,25 @@
+{
+  "name": "durable-runs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An example on AgentFellows: an agent woken by events, merged wakes, a timer, a wait a signal ends, and a schedule",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "typecheck": "tsc -p .",
+    "lint": "biome check .",
+    "format": "biome check --write ."
+  },
+  "dependencies": {
+    "@agentfellows/sdk": "link:../../sdk"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@types/node": "26.6.4",
+    "typescript": "7.0.2"
+  }
+}

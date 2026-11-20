@@ -6,11 +6,15 @@ on:
     paths:
       - "examples/**"
       - "sdk/**"
+      # The Rust version of the durable runs example builds on the client.
+      - "control-plane/client/**"
       - .github/workflows/examples.yml
   pull_request:
     paths:
       - "examples/**"
       - "sdk/**"
+      # The Rust version of the durable runs example builds on the client.
+      - "control-plane/client/**"
       - .github/workflows/examples.yml
   workflow_dispatch:
 
@@ -35,3 +39,29 @@ jobs:
         working-directory: examples/news-desk
       - run: pnpm lint && pnpm typecheck && pnpm test
         working-directory: examples/news-desk
+
+  durable-runs:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+        working-directory: sdk
+      - run: pnpm install --frozen-lockfile
+        working-directory: examples/durable-runs
+      - run: pnpm lint && pnpm typecheck
+        working-directory: examples/durable-runs
+      - run: bash -n curl.sh
+        working-directory: examples/durable-runs
+      # The Rust version, built against the client in this repository.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check -p durable-runs-example
+      - run: cargo clippy -p durable-runs-example -- -D warnings
