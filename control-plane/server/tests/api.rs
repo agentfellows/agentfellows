@@ -323,8 +323,8 @@ fn every_route_is_in_the_description() {
 }
 
 /// The API reference is read by feature (docs/features.md): every
-/// operation's one tag is a feature the description lists, and every
-/// feature listed has an operation.
+/// operation's one tag is a feature the description lists, every feature
+/// listed has an operation, and every feature is in one group.
 #[test]
 fn every_operation_belongs_to_one_feature() {
     let spec: Value = serde_json::from_str(OPENAPI).unwrap();
@@ -357,6 +357,20 @@ fn every_operation_belongs_to_one_feature() {
     );
     let unused: Vec<&&str> = features.iter().filter(|f| !used.contains(**f)).collect();
     assert!(unused.is_empty(), "features with no operation: {unused:?}");
+
+    // A reference that reads `x-tagGroups` hides a feature in no group, so
+    // every feature is in exactly one, in the order the tags list them.
+    let grouped: Vec<&str> = spec["x-tagGroups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["tags"].as_array().unwrap())
+        .map(|t| t.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        grouped, features,
+        "x-tagGroups lists each feature once, in order"
+    );
 }
 
 /// Every read of files, knowledge and notes asks for a scope; a key that
