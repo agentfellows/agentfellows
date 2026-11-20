@@ -9,7 +9,7 @@ Every operation in the server's description, [`openapi.json`](../control-plane/s
 | Feature | Tag | What it does | Built by |
 |---|---|---|---|
 | Sandboxed agents | `agents` | Define an agent once, with its model, harness, tools and budget, and run it in a fresh sandbox each time, with every event of the run to read or stream. | [agent-workspace](https://github.com/kannandreams/agent-workspace), the server |
-| Durable runs | `wakes` | Turn a webhook, a service's event, a schedule or a person's answer into a run; bursts merge into one run, and waits survive restarts. | [agent-shift](../shift/) |
+| Durable runs | `wakes` | Turn a webhook, a service's event, a schedule, a set time, a signal or a person's answer into a run; bursts merge into one run, and every wait survives restarts. | [agent-shift](../shift/) |
 | Runs at once | `at-once` | Run an agent's pieces of work side by side, each on its own lane, held to limits per agent, per model, per project and per machine, the most urgent first. | [agent-shift](../shift/) |
 
 ## Control
