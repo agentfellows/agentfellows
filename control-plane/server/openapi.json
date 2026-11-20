@@ -4610,7 +4610,7 @@
         },
         "responses": {
           "202": {
-            "description": "Woken, or already waiting with the same key.",
+            "description": "Woken, or the key was used already.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13823,7 +13823,7 @@
           },
           "key": {
             "type": "string",
-            "description": "What the wake answers, such as `story:42:assigned`: a second wake with the same key, before the first is answered, wakes nothing more."
+            "description": "What the wake answers, such as `story:42:assigned`: a second wake with the same key wakes nothing more, then or later: a key names one event."
           },
           "prepare": {
             "type": "boolean",

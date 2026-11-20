@@ -494,7 +494,7 @@ pub struct NewWake {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub task: String,
     pub labels: Vec<String>,
-    /// What it answers; the same key while one waits wakes nothing more.
+    /// What it answers; the same key again wakes nothing more.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// In place of a task: the shift hook is asked at shift time what to
@@ -1365,8 +1365,8 @@ impl Client {
     }
 
     /// Wakes an agent because something happened. Its wakes that arrive
-    /// together become one run, through its pre-flight; one with the same
-    /// key still waiting wakes nothing more. Answers whether it was new:
+    /// together become one run, through its pre-flight; one with a key
+    /// already used wakes nothing more. Answers whether it was new:
     ///
     /// ```no_run
     /// # async fn example(fella: agentfellows_client::Client, ada: &str) -> Result<(), agentfellows_client::Error> {
