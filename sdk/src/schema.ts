@@ -1526,6 +1526,122 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/timers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A project's timers
+     * @description Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return.
+     */
+    get: operations["listTimers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/timers/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One timer
+     * @description Needs the scope `wakes:read`. Not found once it has come.
+     */
+    get: operations["getTimer"];
+    /**
+     * Set a timer
+     * @description Needs the scope `wakes:write`. Replaces the one under the key, so setting it again moves it. It wakes with a task, or prepares its shift: one of the two. Recorded as `timer.set`.
+     */
+    put: operations["putTimer"];
+    post?: never;
+    /**
+     * Remove a timer
+     * @description Needs the scope `wakes:write`. Recorded as `timer.removed`.
+     */
+    delete: operations["removeTimer"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/waits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A project's waits
+     * @description Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout.
+     */
+    get: operations["listWaits"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/waits/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One wait
+     * @description Needs the scope `wakes:read`.
+     */
+    get: operations["getWait"];
+    /**
+     * Wait for a signal
+     * @description Needs the scope `wakes:write`. The agent is woken when the signal with this key is sent (`POST /v1/signals/{key}`), with the wait's task and the signal's data, or when the timeout comes first. The wait is kept in the database, so it outlasts restarts and deploys, and a signal sent before it began is kept for it and taken at once. Setting a key again replaces its wait and waits anew. It wakes with a task, or prepares its shift: one of the two. Recorded as `wait.set`.
+     */
+    put: operations["putWait"];
+    post?: never;
+    /**
+     * Remove a wait
+     * @description Needs the scope `wakes:write`. Its signal or timeout, if it comes later, wakes nothing. Recorded as `wait.removed`.
+     */
+    delete: operations["removeWait"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/signals/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send a signal
+     * @description Needs the scope `signals:send`, which a key for an outside system, such as a deploy pipeline, may carry alone. The wait with this key wakes its agent, with `data`. With no wait on the key yet, the signal is kept, and the next wait on it takes it at once; sending it again while it is kept changes nothing. Recorded as `signal.sent`.
+     */
+    post: operations["sendSignal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/escalations": {
     parameters: {
       query?: never;
@@ -3407,6 +3523,7 @@ export interface components {
       | "memory:import"
       | "wakes:read"
       | "wakes:write"
+      | "signals:send"
       | "notices:write"
       | "audit:write"
       | "settings:read"
@@ -4889,6 +5006,54 @@ export interface components {
        * @description Seconds since the Unix epoch.
        */
       modified: number;
+    };
+    NewTimer: {
+      /** Format: uuid */
+      agent_id: string;
+      /**
+       * Format: date-time
+       * @description When the agent is woken; a time already past wakes it now.
+       */
+      at: string;
+      /** @description What the agent is to do; left out when it prepares. */
+      task?: string;
+      labels?: string[];
+      /** @description Ask the shift hook at shift time what to run. */
+      prepare?: boolean;
+      /** @description The application's own, given to its shift hook. */
+      data?: unknown;
+    };
+    Timer: components["schemas"]["NewTimer"] & {
+      key: string;
+      /** Format: date-time */
+      set_at: string;
+    };
+    NewWait: {
+      /** Format: uuid */
+      agent_id: string;
+      /** @description What the agent is to do when the signal comes; left out when it prepares. The signal's data is added to it. */
+      task?: string;
+      labels?: string[];
+      /** @description Ask the shift hook at shift time what to run. */
+      prepare?: boolean;
+      /** @description The application's own, given back as the wake's `data.data`, beside the signal's as `data.signal`. */
+      data?: unknown;
+      /** @description How long to wait for the signal; left out, it waits until the signal comes. */
+      timeout_seconds?: number;
+      /** @description What the agent is to do if the timeout comes first; left out, the task, told that no signal came. */
+      timeout_task?: string;
+    };
+    Wait: components["schemas"]["NewWait"] & {
+      key: string;
+      /**
+       * @description Waiting, or how the wait ended: the agent was woken by the signal, or by the timeout.
+       * @enum {string}
+       */
+      status: "waiting" | "signalled" | "timed_out";
+      /** Format: date-time */
+      set_at: string;
+      /** Format: date-time */
+      ended_at: string | null;
     };
   };
   responses: {
@@ -7837,6 +8002,251 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  listTimers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The timers, soonest first. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            timers: components["schemas"]["Timer"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getTimer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The timer. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Timer"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  putTimer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewTimer"];
+      };
+    };
+    responses: {
+      /** @description The timer as kept. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Timer"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  removeTimer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listWaits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The waits, by key. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            waits: components["schemas"]["Wait"][];
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getWait: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The wait. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Wait"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  putWait: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewWait"];
+      };
+    };
+    responses: {
+      /** @description The wait as kept. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Wait"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  removeWait: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  sendSignal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          /** @description What the signal tells the agent, such as the deploy's outcome. */
+          data?: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description Sent. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Whether a wait took it; false when it is kept for the next wait on its key. */
+            delivered: boolean;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
   listEscalations: {
