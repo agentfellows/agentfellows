@@ -50,8 +50,8 @@ pub struct Ask {
     pub source: String,
     /// What the work is to do, the server's own; given back with the work.
     pub reason: Value,
-    /// A second ask with the same key, before the first is answered, asks
-    /// for nothing more.
+    /// A second ask with the same key asks for nothing more, then
+    /// or later: a key names one event.
     pub key: Option<String>,
     /// The piece of the agent's work it belongs to: one at a time per lane.
     /// Empty for the agent's own lane.

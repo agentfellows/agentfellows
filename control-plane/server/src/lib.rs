@@ -5126,7 +5126,7 @@ async fn set_notice_settings(
 // one shift, one at a time, each through the agent's pre-flight.
 
 /// Wakes an agent, recorded as `agent.woken`. Answers whether the wake was
-/// new: one with the same key still waiting wakes nothing more.
+/// new: a key already used wakes nothing more.
 async fn wake_agent(
     State(api): State<Api>,
     caller: Caller,
