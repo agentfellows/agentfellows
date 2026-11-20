@@ -316,12 +316,61 @@ pub async fn list<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Wait>
 }
 
 /// Whether an ask is a wait's signal or timeout, and for which wait.
-fn ended_wait(a: &Received) -> Option<String> {
-    if a.source != "signal" && a.source != "timeout" {
+fn ended_wait(source: &str, reason: &Value) -> Option<String> {
+    if source != "signal" && source != "timeout" {
         return None;
     }
-    let key = a.reason["wait"].as_str()?;
+    let key = reason["wait"].as_str()?;
     split_key(key).map(|_| key.to_string())
+}
+
+/// What a wait's signal or timeout asks of `agent`, as a wake's reason:
+/// the wait's task, with the signal's data. `Ok(None)` for an ask that is
+/// not a wait's, and for a wait removed since or another agent's.
+pub async fn reason_for<C: GenericClient>(
+    c: &C,
+    agent: &str,
+    source: &str,
+    raw: &Value,
+) -> Result<Option<(String, String, Reason)>, Error> {
+    let Some(full) = ended_wait(source, raw) else {
+        return Ok(None);
+    };
+    let Some((project_id, key)) = split_key(&full) else {
+        return Ok(None);
+    };
+    let Some(w) = find(c, project_id, key).await? else {
+        return Ok(None);
+    };
+    if w.wait.agent_id != agent {
+        return Ok(None);
+    }
+    let signalled = source == "signal";
+    let payload = raw["payload"].clone();
+    let task = match (signalled, &w.wait.timeout_task) {
+        (true, _) if payload.is_null() || w.wait.prepare => w.wait.task.clone(),
+        (true, _) => format!(
+            "{}\n\nThe signal `{key}` came with:\n{}",
+            w.wait.task,
+            serde_json::to_string_pretty(&payload).unwrap_or_default()
+        ),
+        (false, Some(t)) => t.clone(),
+        (false, None) if w.wait.prepare => String::new(),
+        (false, None) => format!(
+            "{}\n\nNo signal `{key}` came before the wait's timeout.",
+            w.wait.task
+        ),
+    };
+    let reason = Reason {
+        task,
+        labels: w.wait.labels.clone(),
+        prepare: w.wait.prepare && (signalled || w.wait.timeout_task.is_none()),
+        data: json!({
+            "wait": key, "data": w.wait.data, "signal": payload, "timed_out": !signalled,
+        }),
+        ..Reason::default()
+    };
+    Ok(Some((project_id.to_string(), key.to_string(), reason)))
 }
 
 /// The shift with each wait's signal or timeout turned into what the wait
@@ -329,60 +378,35 @@ fn ended_wait(a: &Received) -> Option<String> {
 /// is left out. With `mark`, each wait is marked as ended, so it is called
 /// with it once, when the shift runs.
 pub async fn resolve(pool: &Pool, work: &Work, mark: bool) -> Result<Work, Error> {
-    if !work.asks.iter().any(|a| ended_wait(a).is_some()) {
+    if !work
+        .asks
+        .iter()
+        .any(|a| ended_wait(&a.source, &a.reason).is_some())
+    {
         return Ok(work.clone());
     }
     let conn = pool.get().await?;
     let mut asks = Vec::with_capacity(work.asks.len());
     for a in &work.asks {
-        let Some(full) = ended_wait(a) else {
+        if ended_wait(&a.source, &a.reason).is_none() {
             asks.push(a.clone());
             continue;
-        };
-        let Some((project_id, key)) = split_key(&full) else {
-            continue;
-        };
-        let Some(w) = find(&**conn, project_id, key).await? else {
-            continue;
-        };
-        if w.wait.agent_id != work.agent {
-            continue;
         }
-        let signalled = a.source == "signal";
-        let payload = a.reason["payload"].clone();
-        let task = match (signalled, &w.wait.timeout_task) {
-            (true, _) if payload.is_null() || w.wait.prepare => w.wait.task.clone(),
-            (true, _) => format!(
-                "{}\n\nThe signal `{key}` came with:\n{}",
-                w.wait.task,
-                serde_json::to_string_pretty(&payload).unwrap_or_default()
-            ),
-            (false, Some(t)) => t.clone(),
-            (false, None) if w.wait.prepare => String::new(),
-            (false, None) => format!(
-                "{}\n\nNo signal `{key}` came before the wait's timeout.",
-                w.wait.task
-            ),
-        };
-        let prepare = w.wait.prepare && (signalled || w.wait.timeout_task.is_none());
-        let reason = Reason {
-            task,
-            labels: w.wait.labels.clone(),
-            prepare,
-            data: json!({
-                "wait": key, "data": w.wait.data, "signal": payload, "timed_out": !signalled,
-            }),
-            ..Reason::default()
+        let Some((project_id, key, reason)) =
+            reason_for(&**conn, &work.agent, &a.source, &a.reason).await?
+        else {
+            continue;
         };
         if mark {
+            let status = if a.source == "signal" {
+                "signalled"
+            } else {
+                "timed_out"
+            };
             conn.execute(
                 "UPDATE agent_runtime.waits SET status = $3, ended_at = now()
                  WHERE project_id = $1::text::uuid AND key = $2 AND status = 'waiting'",
-                &[
-                    &project_id,
-                    &key,
-                    &if signalled { "signalled" } else { "timed_out" },
-                ],
+                &[&project_id, &key, &status],
             )
             .await?;
         }

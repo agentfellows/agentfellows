@@ -120,7 +120,7 @@ pub struct NewWake {
     #[serde(default)]
     pub labels: Vec<String>,
     /// What the wake answers, such as `story:42:assigned`: a second wake
-    /// with the same key, before the first is answered, wakes nothing more.
+    /// with the same key wakes nothing more, then or later: a key names one event.
     #[serde(default)]
     pub key: Option<String>,
     /// In place of a task: the application is asked at shift time what to
@@ -175,8 +175,8 @@ pub struct Reason {
 
 /// Wakes an agent, in the caller's transaction, recorded as `agent.woken`
 /// by `actor`. `source` says what kind of thing woke it, such as `api` or
-/// `escalation`. Answers whether the wake was new: one with the same key
-/// still waiting is not.
+/// `escalation`. Answers whether the wake was new: one with a key
+/// already used is not.
 pub async fn wake(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -952,6 +952,11 @@ pub async fn shifts<C: GenericClient>(
     }
     all.sort_by_key(|s| std::cmp::Reverse(s.started_at));
     all.truncate(limit as usize);
+    for s in &mut all {
+        for w in &mut s.asks {
+            readable(c, &s.agent, w).await?;
+        }
+    }
     Ok(all
         .iter()
         .map(|s| {
@@ -992,7 +997,19 @@ pub async fn wakes<C: GenericClient>(
     // Wake ids rise with time across agents.
     all.sort_by_key(|(_, w)| std::cmp::Reverse(w.id));
     all.truncate(limit as usize);
+    for (agent, w) in &mut all {
+        readable(c, agent, w).await?;
+    }
     Ok(all.iter().map(|(id, w)| wake_json(id, w)).collect())
+}
+
+/// A wait's signal or timeout, as listed: what the wait asks the agent to
+/// do, not the scheduler's own record of it (RFC 0038).
+async fn readable<C: GenericClient>(c: &C, agent: &str, w: &mut AskRecord) -> Result<(), Error> {
+    if let Some((_, _, reason)) = waits::reason_for(c, agent, &w.source, &w.reason).await? {
+        w.reason = serde_json::to_value(&reason).map_err(|e| Error::Invalid(e.to_string()))?;
+    }
+    Ok(())
 }
 
 /// A wake's reason, for code that reads agent-shift's records.
