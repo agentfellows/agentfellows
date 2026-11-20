@@ -40,6 +40,7 @@ use crate::scheduler::{
     WorkRecord, Worker,
 };
 use crate::shift_hook::{self, PreparedRun};
+use crate::waits;
 use crate::wake_settings::{self, Held, WOKEN};
 
 /// The scheduler the server runs beside, agent-shift's unless another is
@@ -166,6 +167,10 @@ pub struct Reason {
     /// A run asked for directly that this wake admits (RFC 0035).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admit: Option<String>,
+    /// The project's wait this wake opens (RFC 0038): its shift runs
+    /// nothing and ends waiting for the wait's signal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait: Option<String>,
 }
 
 /// Wakes an agent, in the caller's transaction, recorded as `agent.woken`
@@ -205,6 +210,7 @@ pub async fn wake(
         data: w.data.clone(),
         present: w.present,
         admit: None,
+        wait: None,
     };
     let lane = match &w.lane {
         Some(l) if !lane_ok(l) => return Err(Error::Invalid(LANE_RULE.into())),
@@ -423,6 +429,11 @@ impl Gatekeeper {
 
 impl Gatekeeper {
     async fn check(&self, shift: &Work) -> Result<Verdict, Error> {
+        // Nothing left to ask for, as a removed wait's signal, or only waits
+        // to open, which run nothing: no pre-flight to hear.
+        if shift.asks.is_empty() || reasons(shift).iter().all(|r| r.wait.is_some()) {
+            return Ok(Verdict::Allow);
+        }
         let conn = self.pool.get().await?;
         let project_id = project_of(&**conn, &shift.agent).await?;
         let now = SystemTime::now();
@@ -516,11 +527,20 @@ pub struct ServerWorker {
 
 impl Worker for ServerWorker {
     fn decide<'a>(&'a self, work: &'a Work) -> BoxFuture<'a, Result<Verdict, String>> {
-        Box::pin(self.gate.decide(work))
+        Box::pin(async move {
+            // A wait's signal or timeout is decided as what the wait asks.
+            let work = waits::resolve(&self.gate.pool, work, false)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.gate.decide(&work).await
+        })
     }
 
     fn run(&self, work: Work) -> BoxFuture<'_, Result<Ended, String>> {
         Box::pin(async move {
+            let work = waits::resolve(&self.starter.pool, &work, true)
+                .await
+                .map_err(|e| e.to_string())?;
             self.starter
                 .run_shift(&work)
                 .await
@@ -543,10 +563,28 @@ impl Starter {
     /// application's shift hook answers.
     async fn run_shift(&self, shift: &Work) -> Result<Ended, Error> {
         let all = reasons(shift);
-        let project_id = {
+        let (project_id, opens) = {
             let conn = self.pool.get().await?;
-            project_of(&**conn, &shift.agent).await?
+            let project_id = project_of(&**conn, &shift.agent).await?;
+            let opens = waits::opened_by(&**conn, &project_id, &all).await?;
+            (project_id, opens)
         };
+        let ended = self.run_wakes(shift, &project_id, all).await?;
+        // A shift that opens a wait ends waiting for its signal (RFC 0038).
+        Ok(match opens {
+            Some((key, timeout)) => Ended::Wait { key, timeout },
+            None => ended,
+        })
+    }
+
+    /// The runs a shift's wakes ask for, followed to their end.
+    async fn run_wakes(
+        &self,
+        shift: &Work,
+        project_id: &str,
+        all: Vec<Reason>,
+    ) -> Result<Ended, Error> {
+        let project_id = project_id.to_string();
         let mut ran: Vec<Value> = Vec::new();
         let mut all_done = true;
         // Runs asked for directly on this lane, admitted one after another
@@ -562,7 +600,7 @@ impl Starter {
             .asks
             .iter()
             .zip(all)
-            .filter(|(_, r)| r.admit.is_none())
+            .filter(|(_, r)| r.admit.is_none() && r.wait.is_none())
             .unzip();
         if reasons.is_empty() {
             let record = json!({ "runs": ran });

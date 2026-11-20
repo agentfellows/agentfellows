@@ -115,6 +115,7 @@ pub async fn put(
         data: s.data.clone(),
         present: false,
         admit: None,
+        wait: None,
     };
     let repeat = Repeat {
         agent: s.agent_id.clone(),

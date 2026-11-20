@@ -324,6 +324,17 @@ pub fn router(api: Api) -> Router {
             "/v1/schedules/{key}",
             get(get_schedule).put(put_schedule).delete(remove_schedule),
         )
+        .route("/v1/timers", get(list_timers))
+        .route(
+            "/v1/timers/{key}",
+            get(get_timer).put(put_timer).delete(remove_timer),
+        )
+        .route("/v1/waits", get(list_waits))
+        .route(
+            "/v1/waits/{key}",
+            get(get_wait).put(put_wait).delete(remove_wait),
+        )
+        .route("/v1/signals/{key}", post(send_signal))
         .route(
             "/v1/escalations",
             get(list_escalations).post(raise_escalation),
@@ -5519,6 +5530,106 @@ async fn remove_schedule(
     let rt = shift_runtime(&api)?;
     runtime::schedules::remove(&api.pool, rt, &caller.actor(), caller.project_id(), &key).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// A project's timers that have not come yet (RFC 0038).
+async fn list_timers(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("wakes:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = runtime::timers::list(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "timers": list })).into_response())
+}
+
+async fn get_timer(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
+    caller.needs("wakes:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    Ok(Json(runtime::timers::get(&**conn, caller.project_id(), &key).await?).into_response())
+}
+
+async fn put_timer(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(key): Path<String>,
+    Json(req): Json<runtime::timers::NewTimer>,
+) -> Answer {
+    caller.needs("wakes:write")?;
+    let rt = shift_runtime(&api)?;
+    let t = runtime::timers::put(
+        &api.pool,
+        rt,
+        &caller.actor(),
+        caller.project_id(),
+        &key,
+        req,
+    )
+    .await?;
+    Ok(Json(t).into_response())
+}
+
+async fn remove_timer(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
+    caller.needs("wakes:write")?;
+    let rt = shift_runtime(&api)?;
+    runtime::timers::remove(&api.pool, rt, &caller.actor(), caller.project_id(), &key).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// A project's waits and how each stands (RFC 0038).
+async fn list_waits(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("wakes:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = runtime::waits::list(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "waits": list })).into_response())
+}
+
+async fn get_wait(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
+    caller.needs("wakes:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    Ok(Json(runtime::waits::get(&**conn, caller.project_id(), &key).await?).into_response())
+}
+
+async fn put_wait(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(key): Path<String>,
+    Json(req): Json<runtime::waits::NewWait>,
+) -> Answer {
+    caller.needs("wakes:write")?;
+    let w = runtime::waits::put(&api.pool, &caller.actor(), caller.project_id(), &key, req).await?;
+    Ok(Json(w).into_response())
+}
+
+async fn remove_wait(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
+    caller.needs("wakes:write")?;
+    runtime::waits::remove(&api.pool, &caller.actor(), caller.project_id(), &key).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// What a signal carries to the agent it wakes.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct SignalBody {
+    #[serde(default)]
+    data: Value,
+}
+
+/// Sends a signal (RFC 0038): the wait on its key wakes its agent, or the
+/// signal is kept until a wait on the key begins.
+async fn send_signal(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(key): Path<String>,
+    body: Option<Json<SignalBody>>,
+) -> Answer {
+    caller.needs("signals:send")?;
+    let data = body.map(|Json(b)| b.data).unwrap_or_default();
+    let delivered =
+        runtime::waits::signal(&api.pool, &caller.actor(), caller.project_id(), &key, &data)
+            .await?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "delivered": delivered })),
+    )
+        .into_response())
 }
 
 async fn get_memory_settings(State(api): State<Api>, caller: Caller) -> Answer {
