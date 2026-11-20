@@ -4699,6 +4699,31 @@ async fn timers_and_signals_wake_agents_later() {
     .await
     .unwrap();
     assert_eq!(wait["status"], "signalled", "{wait}");
+    // Listed as what the wait asked for, not the scheduler's own record.
+    let shifts: Value = send(
+        reqwest::Method::GET,
+        &format!("/v1/shifts?agent_id={agent}"),
+        None,
+        &key,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    let signal = shifts["shifts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["wakes"].as_array().unwrap())
+        .find(|w| w["source"] == "signal")
+        .unwrap_or_else(|| panic!("a signal wake in {shifts}"));
+    assert!(
+        signal["task"]
+            .as_str()
+            .unwrap()
+            .starts_with("Publish the announcement for v2.4."),
+        "{signal}"
+    );
 
     // A signal before its wait is kept, and the wait takes it.
     let early: Value = send(
