@@ -4061,7 +4061,7 @@ export interface components {
       task?: string;
       /** @description The run's labels, such as `story:42`. */
       labels?: string[];
-      /** @description What the wake answers, such as `story:42:assigned`: a second wake with the same key, before the first is answered, wakes nothing more. */
+      /** @description What the wake answers, such as `story:42:assigned`: a second wake with the same key wakes nothing more, then or later: a key names one event. */
       key?: string;
       /** @description In place of a task: the project's shift hook is asked at shift time what to run. */
       prepare?: boolean;
@@ -7650,7 +7650,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Woken, or already waiting with the same key. */
+      /** @description Woken, or the key was used already. */
       202: {
         headers: {
           [name: string]: unknown;
