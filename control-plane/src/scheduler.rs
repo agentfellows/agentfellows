@@ -102,6 +102,15 @@ pub enum Verdict {
 pub enum Ended {
     Done(Value),
     Failed(String),
+    /// The agent waits for the signal `key`. A signal with the key asks
+    /// for the agent's work with source `signal` and the reason
+    /// `{"wait": key, "payload": payload}`; none within `timeout`, and it
+    /// is asked for with source `timeout` and `{"wait": key}`. A signal
+    /// sent before the wait began is kept, and taken at once.
+    Wait {
+        key: String,
+        timeout: Option<Duration>,
+    },
 }
 
 /// What the server does with the work a scheduler starts. `run` may be
@@ -174,6 +183,17 @@ pub struct Repeat {
     pub reason: Value,
 }
 
+/// Work asked for once, at a time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Once {
+    pub agent: String,
+    pub key: String,
+    pub at: SystemTime,
+    pub reason: Value,
+    /// The lane its work runs on; empty for the agent's own.
+    pub lane: String,
+}
+
 /// Where asks are written, in the transaction of the change they answer.
 pub trait Intake: Send + Sync {
     /// Answers whether the ask was new: one with the same key still
@@ -182,6 +202,16 @@ pub trait Intake: Send + Sync {
         &'a self,
         tx: &'a Transaction<'_>,
         ask: &'a Ask,
+    ) -> BoxFuture<'a, Result<bool, Error>>;
+    /// Sends the signal `key`, which ends the wait on it ([`Ended::Wait`]).
+    /// Answers whether a wait took it; a signal no wait has taken is kept
+    /// for the next wait on its key.
+    fn signal<'a>(
+        &'a self,
+        tx: &'a Transaction<'_>,
+        key: &'a str,
+        payload: &'a Value,
+        merge: Merge,
     ) -> BoxFuture<'a, Result<bool, Error>>;
 }
 
@@ -216,6 +246,10 @@ pub trait Scheduler: Send + Sync {
         agent: &'a str,
         key: &'a str,
     ) -> BoxFuture<'a, Result<(), Error>>;
+    /// Asks for work once, at its time; the same agent and key again moves
+    /// it.
+    fn set_once<'a>(&'a self, o: &'a Once) -> BoxFuture<'a, Result<(), Error>>;
+    fn remove_once<'a>(&'a self, agent: &'a str, key: &'a str) -> BoxFuture<'a, Result<(), Error>>;
 }
 
 /// The intake asks go to: agent-shift's, unless the server installed
@@ -275,6 +309,25 @@ impl Intake for AgentShiftIntake {
             agent_shift::wake(tx, &merge, &w).await.map_err(shift_error)
         })
     }
+
+    fn signal<'a>(
+        &'a self,
+        tx: &'a Transaction<'_>,
+        key: &'a str,
+        payload: &'a Value,
+        merge: Merge,
+    ) -> BoxFuture<'a, Result<bool, Error>> {
+        Box::pin(async move {
+            let merge = agent_shift::Merge {
+                window: merge.window,
+                limit: merge.limit,
+            };
+            let delivery = agent_shift::signal(tx, &merge, key, payload)
+                .await
+                .map_err(shift_error)?;
+            Ok(matches!(delivery, agent_shift::Delivery::Delivered { .. }))
+        })
+    }
 }
 
 /// How many pieces of work at once: across the server, and for one agent
@@ -326,6 +379,7 @@ impl agent_shift::Executor for Bridge {
         Ok(match self.worker.run(work_of(&shift)).await? {
             Ended::Done(v) => agent_shift::Outcome::Done(v),
             Ended::Failed(why) => agent_shift::Outcome::Failed(why),
+            Ended::Wait { key, timeout } => agent_shift::Outcome::WaitForSignal { key, timeout },
         })
     }
 
@@ -597,6 +651,25 @@ impl Scheduler for AgentShift {
         Box::pin(async move {
             self.runtime
                 .remove_schedule(agent, key)
+                .await
+                .map(|_| ())
+                .map_err(shift_error)
+        })
+    }
+
+    fn set_once<'a>(&'a self, o: &'a Once) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            let t = agent_shift::Timer::new(&o.agent, &o.key, o.at)
+                .reason(o.reason.clone())
+                .lane(&o.lane);
+            self.runtime.set_timer(&t).await.map_err(shift_error)
+        })
+    }
+
+    fn remove_once<'a>(&'a self, agent: &'a str, key: &'a str) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            self.runtime
+                .cancel_timer(agent, key)
                 .await
                 .map(|_| ())
                 .map_err(shift_error)
