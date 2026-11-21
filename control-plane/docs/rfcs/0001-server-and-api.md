@@ -80,7 +80,7 @@ An agent is a member whose work is runs. Its settings are one versioned record; 
 |---|---|---|
 | Instructions | "You draft posts from the sources you are given." | 1 to 20,000 characters |
 | Model | a provider profile and a model id, or a tier | the profile is the project's |
-| Harness | `pi`, `opencode`, `claude-code` | one agent-workspace runs |
+| Harness | `pi`, `opencode`, `claude-code`, `kodelet` | one agent-workspace runs |
 | Limits | $1 a day, 15 minutes a run, 20 runs a day | within the project's bounds |
 | Tools | `web.search`, `posts.draft` | each is in the project's tool catalog |
 | Hosts | `github.com` | host names only |

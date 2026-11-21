@@ -135,7 +135,7 @@ pub fn prompt(
             "\n\n{conversation}\n\nThe newest message, your task:\n{task}"
         ));
     }
-    if tools && settings.harness == "pi" {
+    if tools && SHELL_TOOLS.contains(&settings.harness.as_str()) {
         p.push_str(&format!(
             "\n\nTools: they are reached through one shell command, `aw-tool`, which you run \
              with your bash tool. `aw-tool {TOOL_SERVICE}` lists the ones you may use, with the \
@@ -654,6 +654,11 @@ pub async fn step(
     }
 }
 
+/// The harnesses that reach the tool service through `aw-tool` from their
+/// bash tool rather than as MCP servers of their own: pi has no MCP client,
+/// and Kodelet's comes as an extension not set up in a session.
+const SHELL_TOOLS: &[&str] = &["pi", "kodelet"];
+
 /// The harness of a talk session (agent-workspace's RFC 0019): no sandbox
 /// and no harness, for an agent that only talks and uses tools.
 pub const TALK: &str = "talk";
@@ -672,7 +677,8 @@ pub fn texts(harness: &str, out: &[u8]) -> Vec<String> {
             continue;
         };
         match harness {
-            "claude-code" if e["type"] == "result" => {
+            // agent-workspace gives Kodelet's answer in Claude Code's shape.
+            "claude-code" | "kodelet" if e["type"] == "result" => {
                 if let Some(s) = e["result"].as_str() {
                     texts.push(s.to_string());
                 }
@@ -733,6 +739,10 @@ mod tests {
         assert_eq!(
             answer("claude-code", br#"{"type":"result","result":"Done."}"#),
             "Done."
+        );
+        assert_eq!(
+            answer("kodelet", br#"{"type":"result","result":"Sent."}"#),
+            "Sent."
         );
         assert_eq!(answer("pi", b"not json\n"), "");
         let talk = b"{\"type\":\"text\",\"text\":\"Let me look.\"}\n{\"type\":\"text\",\"text\":\"One story waits.\"}\n";

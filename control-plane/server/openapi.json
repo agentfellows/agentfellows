@@ -12916,7 +12916,8 @@
             "enum": [
               "pi",
               "opencode",
-              "claude-code"
+              "claude-code",
+              "kodelet"
             ]
           },
           "thinking": {
@@ -12964,7 +12965,8 @@
             "enum": [
               "pi",
               "opencode",
-              "claude-code"
+              "claude-code",
+              "kodelet"
             ],
             "description": "pi when not given."
           },
