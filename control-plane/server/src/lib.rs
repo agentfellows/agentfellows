@@ -1976,6 +1976,10 @@ struct RunRequest {
     /// How urgent its lane is when places are short: higher first.
     #[serde(default)]
     priority: Option<i16>,
+    /// How long this run may go, in minutes, 1 to 240, in place of its
+    /// agent's time limit (RFC 0039).
+    #[serde(default)]
+    run_minutes: Option<i64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -2010,6 +2014,7 @@ async fn request_run(
         &runs::Limits {
             tier: req.tier,
             budget_usd: req.budget_usd,
+            run_minutes: req.run_minutes,
         },
         &req.inputs
             .iter()

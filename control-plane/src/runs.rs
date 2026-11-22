@@ -65,7 +65,8 @@ pub struct Run {
     /// `queued`, `running` or `ended`.
     pub status: String,
     /// When ended: `done`, `error`, `stopped`, `refused`, `breaker`,
-    /// `budget` (it spent its budget) or `lost` (its session was lost).
+    /// `budget` (it spent its budget), `lost` (its session was lost) or
+    /// `time` (it reached its time limit, RFC 0039).
     pub outcome: Option<String>,
     /// Why it was refused or stopped, in words.
     pub reason: String,
@@ -104,13 +105,16 @@ pub struct Run {
     /// scheduler by [`crate::wakes::waiting`]; none otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
+    /// Its own time limit in minutes, when it was asked for with one
+    /// (RFC 0039); `None` when its agent's applies.
+    pub run_minutes: Option<i64>,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
      budget_usd, model, profile_id::text, harness, session_id, created_at, started_at, ended_at,
      project_id::text, last_seq, answer,
      (SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
-      WHERE l.run_id = agent_runtime.runs.id), labels, lane, admitted";
+      WHERE l.run_id = agent_runtime.runs.id), labels, lane, admitted, run_minutes";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -137,6 +141,7 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         lane: r.get(20),
         admitted: r.get(21),
         waiting_for: None,
+        run_minutes: r.get::<_, Option<i32>>(22).map(i64::from),
     }
 }
 
@@ -422,6 +427,10 @@ pub struct Limits {
     pub tier: Option<i16>,
     #[serde(default)]
     pub budget_usd: Option<f64>,
+    /// How long the run may go, in minutes, in place of its agent's own
+    /// time limit (RFC 0039).
+    #[serde(default)]
+    pub run_minutes: Option<i64>,
 }
 
 /// Checks `limits` against the agent's grade and the project's tiers.
@@ -435,6 +444,13 @@ async fn check_limits<C: GenericClient>(
         && !(b.is_finite() && b > 0.0)
     {
         return Err(Error::Invalid("a run's budget is more than $0".into()));
+    }
+    if let Some(m) = limits.run_minutes
+        && !(1..=240).contains(&m)
+    {
+        return Err(Error::Invalid(
+            "a run's time limit is 1 to 240 minutes".into(),
+        ));
     }
     let Some(t) = limits.tier else {
         return Ok(());
@@ -508,8 +524,8 @@ pub async fn request(
         .query_one(
             &format!(
                 "INSERT INTO agent_runtime.runs (project_id, member_id, revision, task, status, budget_usd,
-                     model, profile_id, harness, created_by_kind, created_by_id, labels)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3, $4, 'queued', $5, $6, $7::text::uuid, $8, $9, $10, $11)
+                     model, profile_id, harness, created_by_kind, created_by_id, labels, run_minutes)
+                 VALUES ($1::text::uuid, $2::text::uuid, $3, $4, 'queued', $5, $6, $7::text::uuid, $8, $9, $10, $11, $12)
                  RETURNING {RUN_COLUMNS}"
             ),
             &[
@@ -524,22 +540,23 @@ pub async fn request(
                 &actor.kind,
                 &actor.id,
                 &labels,
+                &limits.run_minutes.map(|m| m as i32),
             ],
         )
         .await?;
     let run = scan_run(&row);
-    record(
-        tx,
-        project_id,
-        actor,
-        "run.requested",
-        "run",
-        &run.id,
-        serde_json::json!({
+    record(tx, project_id, actor, "run.requested", "run", &run.id, {
+        let mut data = serde_json::json!({
             "agent_id": agent_id, "revision": agent.revision, "labels": labels,
             "tier": limits.tier, "budget_usd": limits.budget_usd,
-        }),
-    )
+        });
+        // Only when asked for, so a run without one records what it
+        // always did.
+        if let Some(m) = limits.run_minutes {
+            data["run_minutes"] = serde_json::json!(m);
+        }
+        data
+    })
     .await?;
     match held {
         None => {

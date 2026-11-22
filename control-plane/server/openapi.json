@@ -2372,6 +2372,12 @@
                       }
                     },
                     "description": "Files given with the task, in order; the run's session fetches each before its sandbox starts."
+                  },
+                  "run_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 240,
+                    "description": "How long this run may go, in minutes, in place of its agent's time limit."
                   }
                 }
               }
@@ -13134,9 +13140,10 @@
               "breaker",
               "budget",
               "lost",
+              "time",
               null
             ],
-            "description": "budget: it spent its budget; lost: agent-workspace no longer knows its session."
+            "description": "budget: it spent its budget; lost: agent-workspace no longer knows its session; time: it reached its time limit."
           },
           "reason": {
             "type": "string",
@@ -13224,6 +13231,15 @@
               "null"
             ],
             "description": "Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise."
+          },
+          "run_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 240,
+            "description": "Its own time limit in minutes, when it was asked for with one; null when its agent's applied."
           }
         }
       },
@@ -14692,7 +14708,8 @@
               "refused",
               "breaker",
               "budget",
-              "lost"
+              "lost",
+              "time"
             ]
           },
           "reason": {

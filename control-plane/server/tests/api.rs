@@ -1694,6 +1694,63 @@ async fn a_run_is_started_followed_and_ended_with_its_exact_cost() {
     assert_eq!(fake.created(), 2, "a held run starts no session");
 }
 
+/// RFC 0039: a run may carry a time limit of its own, which goes to its
+/// session in place of its agent's; one out of range is refused; and a
+/// session that ran out of time ends its run as `time`.
+#[tokio::test]
+async fn a_run_has_its_own_time_limit_and_ends_as_time() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let ask = |body: Value| {
+        let (addr, key) = (addr.clone(), key.clone());
+        async move {
+            http()
+                .post(format!("{addr}/v1/runs"))
+                .bearer_auth(&key)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    let too_long = ask(json!({ "agent_id": agent, "task": "work", "run_minutes": 241 })).await;
+    assert_eq!(too_long.status(), StatusCode::BAD_REQUEST);
+    let none = ask(json!({ "agent_id": agent, "task": "work", "run_minutes": 0 })).await;
+    assert_eq!(none.status(), StatusCode::BAD_REQUEST);
+
+    let asked: Value = ask(json!({ "agent_id": agent, "task": "overrun it", "run_minutes": 45 }))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(asked["run_minutes"], 45, "{asked}");
+    let id = asked["id"].as_str().unwrap();
+    let ended = wait_run(&addr, &key, id, |r| r["status"] == "ended").await;
+    assert_eq!(
+        fake.manifest(ended["session_id"].as_str().unwrap())["duration"],
+        "45m"
+    );
+    assert_eq!(ended["outcome"], "time", "{ended}");
+    assert_eq!(ended["reason"], "the run reached its time limit");
+
+    // Without one, the agent's own applies and none is kept on the run.
+    let own: Value = ask(json!({ "agent_id": agent, "task": "work" }))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(own["run_minutes"], Value::Null);
+    let done = wait_run(&addr, &key, own["id"].as_str().unwrap(), |r| {
+        r["status"] == "ended"
+    })
+    .await;
+    assert_eq!(
+        fake.manifest(done["session_id"].as_str().unwrap())["duration"],
+        "15m"
+    );
+}
+
 /// RFC 0035: every run is admitted by agent-shift. An agent's runs on two
 /// lanes run at once, each in a workspace of its own; a run asked for on a
 /// busy lane waits, queued, and starts when the run before it ends.

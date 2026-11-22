@@ -1070,7 +1070,9 @@ pub async fn after_run_ended(
             )
             .await?;
         }
-        "error" => {
+        // A run that reached its time limit did not finish either
+        // (RFC 0039), so it counts with the errors.
+        "error" | "time" => {
             let (_, limits) = settings(tx, project_id).await?;
             let last: Vec<Option<String>> = tx
                 .query(
@@ -1085,7 +1087,9 @@ pub async fn after_run_ended(
                 .map(|r| r.get(0))
                 .collect();
             let stuck = last.len() == limits.errors as usize
-                && last.iter().all(|o| o.as_deref() == Some("error"));
+                && last
+                    .iter()
+                    .all(|o| matches!(o.as_deref(), Some("error" | "time")));
             if stuck {
                 let m = org::member(tx, project_id, &run.agent_id).await?;
                 let s = Stuck {
@@ -1094,7 +1098,7 @@ pub async fn after_run_ended(
                     subject_id: m.id.clone(),
                     title: format!("{}'s runs keep failing", m.place.name),
                     reason: format!(
-                        "Its last {} runs ended in error, the latest with: {}",
+                        "Its last {} runs did not finish, the latest with: {}",
                         limits.errors, run.reason
                     ),
                     link: String::new(),
