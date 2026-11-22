@@ -70,6 +70,10 @@ pub struct Settings {
     /// The hosts it may reach from its sandbox.
     #[serde(default)]
     pub hosts: Vec<String>,
+    /// The skills it may load (RFC 0040): folders of the project's
+    /// files under `Skills/`, by name, given to each of its runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
 }
 
 /// An agent: its member and its current settings.
@@ -163,6 +167,7 @@ pub async fn check_settings<C: GenericClient>(
     if !(s.daily_budget_usd > 0.0 && s.daily_budget_usd <= 10_000.0) {
         problems.push("the daily budget is more than $0 and at most $10,000".into());
     }
+    problems.extend(crate::skills::problems(&s.skills));
     for h in s.hosts.iter_mut() {
         *h = h.trim().to_lowercase();
         if !host_ok(h) {

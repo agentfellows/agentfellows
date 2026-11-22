@@ -123,6 +123,7 @@ pub async fn run_worker(api: Api, every: Duration) {
                         &api.tools_url,
                         &run,
                         api.post.as_ref(),
+                        Some(&api.broker),
                     )
                     .await;
                     match started {

@@ -253,6 +253,10 @@ pub const NOT_HERE: &[(&str, &str)] = &[
         "a run's session fetches its inputs there, with the run's own token",
     ),
     (
+        "getRunSkillFile",
+        "a run's session fetches its skills there, with the run's own token",
+    ),
+    (
         "makeConnection",
         "not here yet: the method waits for an application written in Rust that needs it; the TypeScript SDK has it",
     ),
