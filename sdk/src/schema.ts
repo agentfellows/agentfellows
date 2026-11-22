@@ -3837,10 +3837,19 @@ export interface components {
        */
       status: "queued" | "running" | "ended";
       /**
-       * @description budget: it spent its budget; lost: agent-workspace no longer knows its session.
+       * @description budget: it spent its budget; lost: agent-workspace no longer knows its session; time: it reached its time limit.
        * @enum {string|null}
        */
-      outcome: "done" | "error" | "stopped" | "refused" | "breaker" | "budget" | "lost" | null;
+      outcome:
+        | "done"
+        | "error"
+        | "stopped"
+        | "refused"
+        | "breaker"
+        | "budget"
+        | "lost"
+        | "time"
+        | null;
       /** @description Why it was refused or stopped, in words. */
       reason: string;
       budget_usd: number;
@@ -3869,6 +3878,8 @@ export interface components {
       lane?: string | null;
       /** @description Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. */
       waiting_for?: string | null;
+      /** @description Its own time limit in minutes, when it was asked for with one; null when its agent's applied. */
+      run_minutes?: number | null;
     };
     Hold: {
       /** Format: uuid */
@@ -4337,7 +4348,7 @@ export interface components {
       revision?: number | null;
       task: string;
       /** @enum {string} */
-      outcome: "done" | "error" | "stopped" | "refused" | "breaker" | "budget" | "lost";
+      outcome: "done" | "error" | "stopped" | "refused" | "breaker" | "budget" | "lost" | "time";
       reason?: string;
       answer?: string;
       budget_usd?: number;
@@ -6366,6 +6377,8 @@ export interface operations {
             /** @description An upload's id, from `POST /v1/agents/{id}/uploads`. */
             upload: string;
           }[];
+          /** @description How long this run may go, in minutes, in place of its agent's time limit. */
+          run_minutes?: number;
         };
       };
     };
