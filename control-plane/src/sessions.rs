@@ -90,7 +90,9 @@ pub fn manifest(
     let mut m = json!({
         "version": 1,
         "name": format!("run-{short}"),
-        "duration": format!("{}m", settings.run_minutes),
+        // The run's own time limit when it was asked for with one (RFC
+        // 0039), else its agent's.
+        "duration": format!("{}m", run.run_minutes.unwrap_or(i64::from(settings.run_minutes))),
         // A workspace of the run's own, fresh and thrown away after it
         // (RFC 0035): an agent's runs on different lanes run at once, and
         // a folder shared between them would let one wait on, or undo,
@@ -579,6 +581,9 @@ pub fn outcome_of(session_outcome: &str, error: &str) -> (&'static str, String) 
         "completed" => ("done", String::new()),
         "budget_exhausted" => ("budget", "the run spent its budget".into()),
         "revoked" => ("stopped", "its session was stopped".into()),
+        // agent-workspace ends a session whose duration ran out as
+        // `expired` (RFC 0039).
+        "expired" => ("time", "the run reached its time limit".into()),
         other if error.is_empty() => ("error", format!("the session ended: {other}")),
         other => ("error", format!("the session ended: {other}: {error}")),
     }
@@ -725,6 +730,10 @@ mod tests {
         assert_eq!(outcome_of("completed", "").0, "done");
         assert_eq!(outcome_of("budget_exhausted", "").0, "budget");
         assert_eq!(outcome_of("revoked", "").0, "stopped");
+        assert_eq!(
+            outcome_of("expired", ""),
+            ("time", "the run reached its time limit".to_string())
+        );
         let (o, why) = outcome_of("failed", "the harness crashed");
         assert_eq!(
             (o, why.as_str()),

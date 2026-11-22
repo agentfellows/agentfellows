@@ -1248,6 +1248,7 @@ mod tests {
             lane: None,
             admitted: true,
             waiting_for: None,
+            run_minutes: None,
         }
     }
 

@@ -110,7 +110,7 @@ pub struct Imported {
 }
 
 const OUTCOMES: &[&str] = &[
-    "done", "error", "stopped", "refused", "breaker", "budget", "lost",
+    "done", "error", "stopped", "refused", "breaker", "budget", "lost", "time",
 ];
 
 /// Imports one past run with its ledger entries and tool calls, or

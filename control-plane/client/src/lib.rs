@@ -427,6 +427,10 @@ pub struct NewRun {
     /// How urgent its lane is when places are short: higher first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<i16>,
+    /// How long this run may go, in minutes, 1 to 240, in place of its
+    /// agent's time limit (RFC 0039).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_minutes: Option<i64>,
 }
 
 /// A file given with a run's task.
@@ -446,7 +450,15 @@ impl NewRun {
             inputs: Vec::new(),
             lane: None,
             priority: None,
+            run_minutes: None,
         }
+    }
+
+    /// Gives it a time limit of its own, in minutes, in place of its
+    /// agent's.
+    pub fn run_minutes(mut self, minutes: i64) -> NewRun {
+        self.run_minutes = Some(minutes);
+        self
     }
 
     /// Puts it on a lane, such as `chat:42`.

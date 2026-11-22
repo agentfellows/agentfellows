@@ -82,6 +82,8 @@ words! {
         Budget,
         /// agent-workspace no longer knew its session.
         Lost,
+        /// It reached its time limit (RFC 0039).
+        Time,
     }
 }
 
@@ -810,6 +812,10 @@ pub struct Run {
     /// or `machine 4 of 4` (the machine is short of memory).
     #[serde(default)]
     pub waiting_for: Option<String>,
+    /// Its own time limit in minutes, when it was asked for with one
+    /// (RFC 0039); none when its agent's applied.
+    #[serde(default)]
+    pub run_minutes: Option<i64>,
 }
 
 /// What a queued run waits for while the run before it on its lane is
