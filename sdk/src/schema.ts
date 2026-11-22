@@ -3466,6 +3466,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/runs/{id}/skills/{n}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A run's nth skill file
+     * @description Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each of its skills' files before its sandbox starts (RFC 0040). Answers the file's bytes. Nothing is recorded.
+     */
+    get: operations["getRunSkillFile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3807,6 +3827,8 @@ export interface components {
       tools?: string[] | null;
       /** @description Host names the agent may reach, such as github.com or *.example.com. */
       hosts?: string[];
+      /** @description The skills it may load (RFC 0040): folders of the project's files under `Skills/`, each with a `SKILL.md`, by name (a-z, 0-9 and single hyphens). Each of its runs is given them, read-only; its harness reads a skill's body only when the task needs it. */
+      skills?: string[];
     };
     Agent: {
       member: components["schemas"]["Member"];
@@ -11702,6 +11724,42 @@ export interface operations {
     requestBody?: never;
     responses: {
       /** @description The file's bytes, in the type the upload was given. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": string;
+        };
+      };
+      400: components["responses"]["Invalid"];
+      /** @description Not the run's inputs token, or the run is not running. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getRunSkillFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The run. */
+        id: string;
+        /** @description The file's place in the session manifest's `skills.files`, from 0. */
+        n: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file's bytes. */
       200: {
         headers: {
           [name: string]: unknown;
