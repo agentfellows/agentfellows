@@ -68,6 +68,7 @@ pub mod secrets;
 pub mod sessions;
 pub mod settings;
 pub mod shift_hook;
+pub mod skills;
 pub mod tiers;
 pub mod time;
 pub mod timers;

@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 44;
+pub const SCHEMA_VERSION: i32 = 45;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -32,7 +32,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
-    V41, V42, V43, V44,
+    V41, V42, V43, V44, V45,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -874,6 +874,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
     WHERE inputs_token_hash IS NOT NULL;
 "#;
 
+/// Version 45: the skill files a run was given (RFC 0040), by where they
+/// are in the project's files, in the order its session fetches them.
+/// Only adds, so `OLDEST_READER` stays 35.
+const V45: &str = r#"
+ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS skill_files text[];
+"#;
+
 /// Version 44: a run's own time limit and the outcome of a run that ran
 /// out of time (RFC 0039). `run_minutes` is set only when the run was
 /// asked for with one; otherwise its agent's applies. Widening the
@@ -1356,7 +1363,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT UPDATE ON agent_runtime.knowledge_files TO {role};
          GRANT INSERT ON agent_runtime.uploads TO {role};
          GRANT UPDATE (run_id, position) ON agent_runtime.uploads TO {role};
-         GRANT UPDATE (inputs_token_hash) ON agent_runtime.runs TO {role};
+         GRANT UPDATE (inputs_token_hash, skill_files) ON agent_runtime.runs TO {role};
          GRANT INSERT ON agent_runtime.briefs, agent_runtime.brief_entries TO {role};
          GRANT UPDATE (state, stopped_reason, updated_at, waiting_for, idle_turns, members)
              ON agent_runtime.briefs TO {role};

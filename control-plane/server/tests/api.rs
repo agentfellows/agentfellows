@@ -241,7 +241,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 215);
+    assert_eq!(operations, 216);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -14760,4 +14760,181 @@ async fn a_quiet_room_is_summed_up_in_the_files() {
     assert_eq!(asked, 0);
     let written = std::fs::read_to_string(folder.join("Shared/Rooms/Launch - week 1.md")).unwrap();
     assert!(written.contains("# Launch - week 1"), "{written}");
+}
+
+/// An agent's skills (RFC 0040): named in its settings, read from the
+/// project's `Skills/` folder when its run starts, given to its session
+/// with their sizes and digests, fetched with the run's inputs token and
+/// recorded without their words. A skill with no `SKILL.md` ends the run
+/// before a session is asked for.
+#[tokio::test]
+async fn an_agents_skills_are_given_to_its_runs() {
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let folder = st.socket.parent().unwrap().join("user/Files");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let project = http()
+        .get(format!("{addr}/v1/project"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    {
+        let pool = pool(&st.url).unwrap();
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        runtime::mcp::add_program(
+            &tx,
+            &Actor::owner(),
+            &project,
+            "files",
+            "Files",
+            "documents",
+            &runtime::mcp::Program {
+                command: vec!["fella-fs".into()],
+                env: Vec::new(),
+                read: Vec::new(),
+                change: vec![folder.to_string_lossy().into()],
+                network: false,
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let status = http()
+        .put(format!("{addr}/v1/knowledge"))
+        .bearer_auth(&session)
+        .json(&json!({ "place": "files" }))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, StatusCode::OK);
+    let save = |path: &str, words: &str| {
+        http()
+            .put(format!("{addr}/v1/files/text"))
+            .bearer_auth(session.to_string())
+            .json(&json!({ "path": path, "text": words }))
+            .send()
+    };
+    const SKILL: &str = "---\nname: brand-voice\ndescription: How we write posts.\n---\nShort.\n";
+    for (path, words) in [
+        ("Skills/brand-voice/SKILL.md", SKILL),
+        ("Skills/brand-voice/examples.md", "# Examples\nOne.\n"),
+        ("Skills/plain-notes/notes.md", "# No skill file here\n"),
+    ] {
+        let r = save(path, words).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK, "{}", r.text().await.unwrap());
+    }
+    // Saved again, so a version is kept under .versions/: never given.
+    save("Skills/brand-voice/SKILL.md", SKILL).await.unwrap();
+
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let settings = |skills: Value| {
+        let url = format!("{addr}/v1/agents/{agent}/settings");
+        async move {
+            let current = http()
+                .get(url.replace("/settings", ""))
+                .bearer_auth(key)
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap();
+            let mut s = current["settings"].clone();
+            s["skills"] = skills;
+            let r = http()
+                .put(url)
+                .bearer_auth(key)
+                .json(&s)
+                .send()
+                .await
+                .unwrap();
+            (r.status(), r.json::<Value>().await.unwrap())
+        }
+    };
+    let (status, why) = settings(json!(["Brand Voice"])).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    assert!(why.to_string().contains("not a skill's name"), "{why}");
+    let (status, saved) = settings(json!(["brand-voice"])).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+
+    // A run: its manifest names each file under /skills.
+    let run_id = ask_run(addr, key, &agent, "Write a post; hang on.").await;
+    let run = wait_run(addr, key, &run_id, |r| r["session_id"].is_string()).await;
+    let manifest = fake.manifest(run["session_id"].as_str().unwrap());
+    let skills = &manifest["skills"];
+    let files = skills["files"].as_array().unwrap();
+    let paths: Vec<&str> = files.iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert_eq!(
+        paths,
+        ["brand-voice/SKILL.md", "brand-voice/examples.md"],
+        "{skills}"
+    );
+    let first = &files[0];
+    assert_eq!(first["bytes"], SKILL.len());
+    let url = first["url"].as_str().unwrap();
+    assert!(
+        url.ends_with(&format!("/v1/runs/{run_id}/skills/0")),
+        "{url}"
+    );
+
+    // Fetched with the run's token alone; a place it has not is not found.
+    let token = skills["token"].as_str().unwrap();
+    let got = http().get(url).bearer_auth(token).send().await.unwrap();
+    assert_eq!(got.status(), StatusCode::OK);
+    assert_eq!(got.bytes().await.unwrap().as_ref(), SKILL.as_bytes());
+    let r = http().get(url).bearer_auth(key).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    let r = http()
+        .get(url.replace("/skills/0", "/skills/2"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+
+    // Recorded: which files, never their words.
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let given = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "run.skills_given" && e["target_id"] == run_id.as_str())
+        .unwrap_or_else(|| panic!("no run.skills_given: {audit}"));
+    let data = given["data"].to_string();
+    assert!(data.contains("brand-voice/SKILL.md"), "{data}");
+    assert!(!data.contains("Short."), "the words were recorded: {data}");
+
+    // A skill with no SKILL.md: the run ends before a session, saying why.
+    let (status, _) = settings(json!(["plain-notes"])).await;
+    assert_eq!(status, StatusCode::OK);
+    let run_id = ask_run(addr, key, &agent, "Write another.").await;
+    let run = wait_run(addr, key, &run_id, |r| r["status"] == "ended").await;
+    assert_eq!(run["outcome"], "error", "{run}");
+    assert!(run["session_id"].is_null(), "{run}");
+    assert!(
+        run.to_string()
+            .contains("plain-notes has no Skills/plain-notes/SKILL.md"),
+        "{run}"
+    );
 }

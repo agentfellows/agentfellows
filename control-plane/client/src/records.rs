@@ -752,6 +752,10 @@ pub struct Settings {
     /// project allows: an agent's policy only tightens.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ask_first: Vec<String>,
+    /// The skills it may load (RFC 0040): folders of the project's files
+    /// under `Skills/`, by name, given to each of its runs read-only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
 }
 
 /// An agent: its member and its current settings.

@@ -299,6 +299,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}/output", get(run_output))
         .route("/v1/runs/{id}/ag-ui", get(run_ag_ui))
         .route("/v1/runs/{id}/inputs/{n}", get(run_input))
+        .route("/v1/runs/{id}/skills/{n}", get(run_skill))
         .route("/v1/imports/runs", post(import_run))
         .route("/v1/imports/memory", post(import_memory))
         .route("/v1/holds", get(list_holds).post(set_hold))
@@ -2282,6 +2283,56 @@ async fn run_input(
     let bytes = runtime::uploads::input_bytes(&api.pool, &api.broker, &project_id, &upload).await?;
     Ok((
         [(axum::http::header::CONTENT_TYPE, upload.kind.clone())],
+        bytes,
+    )
+        .into_response())
+}
+
+/// A run's `n`th skill file, for its session to fetch before its sandbox
+/// starts (RFC 0040): with the same token as its inputs, only while the
+/// run is running.
+async fn run_skill(
+    State(api): State<Api>,
+    Path((id, n)): Path<(String, usize)>,
+    headers: HeaderMap,
+) -> Answer {
+    let refused = || {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "this is not the run's inputs token".to_string(),
+        )
+    };
+    let token = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .map(str::trim)
+        .ok_or_else(refused)?;
+    let missing = || Error::NotFound(format!("skill file {n} of run {id}"));
+    // Postgres counts an array's places from 1.
+    let place = i32::try_from(n)
+        .ok()
+        .and_then(|n| n.checked_add(1))
+        .ok_or_else(missing)?;
+    let (project_id, stored) = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        let row = conn
+            .query_opt(
+                "SELECT project_id::text, skill_files[$3::int] FROM agent_runtime.runs
+                 WHERE id::text = $1 AND inputs_token_hash = $2 AND status = 'running'",
+                &[&id, &runtime::gateway::token_hash(token), &place],
+            )
+            .await
+            .map_err(Error::from)?
+            .ok_or_else(refused)?;
+        let stored: Option<String> = row.get(1);
+        let stored = stored.ok_or_else(missing)?;
+        (row.get::<_, String>(0), stored)
+    };
+    let bytes = runtime::skills::bytes(&api.pool, &api.broker, &project_id, &stored).await?;
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
         bytes,
     )
         .into_response())

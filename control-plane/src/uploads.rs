@@ -135,7 +135,7 @@ fn digest(bytes: &[u8]) -> String {
 }
 
 /// The folder connection that holds the project's files.
-async fn place<C: GenericClient>(c: &C, project_id: &str) -> Result<String, Error> {
+pub(crate) async fn place<C: GenericClient>(c: &C, project_id: &str) -> Result<String, Error> {
     c.query_opt(
         "SELECT place FROM agent_runtime.knowledge WHERE project_id::text = $1",
         &[&project_id],

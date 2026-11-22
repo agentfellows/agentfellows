@@ -60,9 +60,27 @@ pub struct Inputs {
 /// Where a session fetches a run's inputs: beside the tool gateway, on
 /// the same server, `<server>/v1/runs/<id>/inputs/<n>`.
 pub fn inputs_url(tools_url: &str, run_id: &str, n: usize) -> String {
+    format!("{}/runs/{run_id}/inputs/{n}", server_base(tools_url))
+}
+
+/// A run's skills as its session fetches them (RFC 0040): the same token
+/// as its inputs, and each file's path under `/skills`, address, size and
+/// digest.
+pub struct Skills {
+    pub token: String,
+    pub files: Vec<Value>,
+}
+
+/// Where a session fetches a run's skill files:
+/// `<server>/v1/runs/<id>/skills/<n>`.
+pub fn skills_url(tools_url: &str, run_id: &str, n: usize) -> String {
+    format!("{}/runs/{run_id}/skills/{n}", server_base(tools_url))
+}
+
+/// The server's `/v1`, beside the tool gateway at `/v1/tools`.
+fn server_base(tools_url: &str) -> &str {
     let base = tools_url.trim_end_matches('/');
-    let base = base.strip_suffix("/tools").unwrap_or(base);
-    format!("{base}/runs/{run_id}/inputs/{n}")
+    base.strip_suffix("/tools").unwrap_or(base)
 }
 
 /// The session's manifest, as JSON, which agent-workspace reads as YAML:
@@ -75,6 +93,7 @@ pub fn manifest(
     settings: &agents::Settings,
     tools: Option<&ToolService>,
     inputs: Option<&Inputs>,
+    skills: Option<&Skills>,
 ) -> String {
     let mut agent = json!({
         "harnesses": [run.harness.clone().unwrap_or_else(|| "pi".into())],
@@ -108,6 +127,9 @@ pub fn manifest(
     }
     if let Some(i) = inputs {
         m["inputs"] = json!({ "token": i.token, "files": i.files });
+    }
+    if let Some(sk) = skills {
+        m["skills"] = json!({ "token": sk.token, "files": sk.files });
     }
     m.to_string()
 }
@@ -273,16 +295,19 @@ pub async fn start(
     tools_url: &str,
     run: &Run,
 ) -> Result<Run, Error> {
-    start_with(pool, keys, tools_url, run, None).await
+    start_with(pool, keys, tools_url, run, None, None).await
 }
 
-/// [`start`], with the rooms a room run is given (RFC 0021).
+/// [`start`], with the rooms a room run is given (RFC 0021), and the
+/// broker its agent's skills are read through (RFC 0040). Without a
+/// broker, a run whose agent names skills ends as an error saying so.
 pub async fn start_with(
     pool: &Pool,
     keys: &KeyLookup,
     tools_url: &str,
     run: &Run,
     post: Option<&agent_post::store::Store>,
+    files: Option<&crate::broker::Client>,
 ) -> Result<Run, Error> {
     let agent = {
         let conn = pool.get().await?;
@@ -333,15 +358,73 @@ pub async fn start_with(
         let conn = pool.get().await?;
         crate::uploads::of_run(&**conn, &run.id).await?
     };
-    let inputs = if given.is_empty() {
+    // Its agent's skills (RFC 0040), read now so a missing one ends the
+    // run before its session is asked for.
+    let names = &agent.settings.skills;
+    let skill_files = match (names.is_empty(), files) {
+        (true, _) => Vec::new(),
+        (false, None) => {
+            return end(
+                pool,
+                run,
+                "error",
+                "its skills cannot be read here: no file store",
+            )
+            .await;
+        }
+        (false, Some(broker)) => {
+            match crate::skills::resolve(pool, broker, &run.project_id, names).await {
+                Ok(f) => f,
+                Err(e) => return end(pool, run, "error", &format!("giving its skills: {e}")).await,
+            }
+        }
+    };
+    // One token fetches both its inputs and its skills.
+    let fetch_token = if given.is_empty() && skill_files.is_empty() {
         None
     } else {
         let (token, hash) = gateway::new_token()?;
+        let stored: Vec<String> = skill_files.iter().map(|f| f.stored.clone()).collect();
+        let mut conn = pool.get().await?;
+        let tx = conn.transaction().await?;
+        tx.execute(
+            "UPDATE agent_runtime.runs SET inputs_token_hash = $2,
+                 skill_files = CASE WHEN cardinality($3::text[]) = 0 THEN NULL ELSE $3 END
+             WHERE id::text = $1",
+            &[&run.id, &hash, &stored],
+        )
+        .await?;
+        if !skill_files.is_empty() {
+            crate::skills::record(
+                &tx,
+                &system(),
+                &run.project_id,
+                &run.id,
+                names,
+                &skill_files,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Some(token)
+    };
+    let skills = fetch_token
+        .as_ref()
+        .filter(|_| !skill_files.is_empty())
+        .map(|token| Skills {
+            token: token.clone(),
+            files: crate::skills::manifest_files(&skill_files, |n| {
+                skills_url(tools_url, &run.id, n)
+            }),
+        });
+    let inputs = if given.is_empty() {
+        None
+    } else {
+        let token = fetch_token.clone().unwrap_or_default();
         let conn = pool.get().await?;
         conn.execute(
-            "UPDATE agent_runtime.runs SET inputs_token_hash = $2, memory_untrusted = true
-             WHERE id::text = $1",
-            &[&run.id, &hash],
+            "UPDATE agent_runtime.runs SET memory_untrusted = true WHERE id::text = $1",
+            &[&run.id],
         )
         .await?;
         let files = given
@@ -482,7 +565,13 @@ pub async fn start_with(
         .await?;
     }
     let request = CreateSessionRequest {
-        manifest: manifest(run, &agent.settings, tools.as_ref(), inputs.as_ref()),
+        manifest: manifest(
+            run,
+            &agent.settings,
+            tools.as_ref(),
+            inputs.as_ref(),
+            skills.as_ref(),
+        ),
         prompt,
         output_format: "stream-json".into(),
         // The service's upstream the profile names (agent-workspace RFC

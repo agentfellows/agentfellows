@@ -12030,6 +12030,72 @@
           }
         }
       }
+    },
+    "/v1/runs/{id}/skills/{n}": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "getRunSkillFile",
+        "summary": "A run's nth skill file",
+        "description": "Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each of its skills' files before its sandbox starts (RFC 0040). Answers the file's bytes. Nothing is recorded.",
+        "security": [
+          {
+            "inputsToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The run."
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "description": "The file's place in the session manifest's `skills.files`, from 0.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's bytes.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "description": "Not the run's inputs token, or the run is not running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -13024,6 +13090,14 @@
               "type": "string"
             },
             "description": "Host names the agent may reach, such as github.com or *.example.com."
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "description": "The skills it may load (RFC 0040): folders of the project's files under `Skills/`, each with a `SKILL.md`, by name (a-z, 0-9 and single hyphens). Each of its runs is given them, read-only; its harness reads a skill's body only when the task needs it."
           }
         }
       },
