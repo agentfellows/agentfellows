@@ -15174,7 +15174,10 @@ async fn a_hooked_project_decides_the_run_a_childs_end_wakes() {
                 let wake = shift["wakes"][0].clone();
                 seen.lock().unwrap().push(wake.clone());
                 let task = format!("Planned. {}", wake["data"]["task"].as_str().unwrap_or(""));
-                axum::Json(json!({ "runs": [{ "task": task, "labels": wake["labels"], "budget_usd": 0.25 }] }))
+                axum::Json(
+                    json!({ "runs": [{ "task": task, "labels": wake["labels"], "budget_usd": 0.25,
+                                             "tools": [] }] }),
+                )
             }
         }),
     );
@@ -15234,6 +15237,8 @@ async fn a_hooked_project_decides_the_run_a_childs_end_wakes() {
         "{task}"
     );
     assert_eq!(woken["budget_usd"], 0.25, "{woken}");
+    // Given its own tools, here none of its agent's (RFC 0047).
+    assert_eq!(woken["tools"], json!([]), "{woken}");
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
     let wake = &seen[0];
