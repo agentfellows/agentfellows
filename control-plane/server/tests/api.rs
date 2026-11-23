@@ -15040,10 +15040,14 @@ async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
         "{woken}"
     );
 
-    // Never under a run that has ended.
-    let (status, refused) =
+    // Under a parent that has ended, the work goes on (RFC 0046): the next
+    // step is a child of the same parent, in its tree.
+    let (status, next) =
         ask(json!({ "agent_id": agent, "task": "Draft again.", "parent_run_id": parent })).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(status, StatusCode::CREATED, "{next}");
+    assert_eq!(next["parent_run_id"], parent.as_str());
+    let next = next["id"].as_str().unwrap().to_string();
+    wait_run(&addr, &key, &next, |r| r["status"] == "ended").await;
 
     // A tree three deep; a fourth is refused.
     let (_, top) = ask(json!({ "agent_id": agent, "task": "hang on top",
@@ -15095,6 +15099,17 @@ async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert_eq!(fake.revokes(), 3, "every session in the tree was revoked");
+    // A stopped run starts no children, even after it ended.
+    let (status, refused) =
+        ask(json!({ "agent_id": agent, "task": "hang again", "parent_run_id": top })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("was stopped"),
+        "{refused}"
+    );
     tokio::time::sleep(std::time::Duration::from_secs(6)).await;
     let after = runs("label=chat:8".into()).await;
     assert!(

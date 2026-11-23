@@ -657,9 +657,13 @@ async fn check_parent<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Re
         }
         other => other?,
     };
-    if parent.status == "ended" {
+    // A parent that ended may still be given children (RFC 0046): an
+    // application carries its work on, one step after another, without
+    // waking the parent's agent between them. A stopped parent may not:
+    // stopping a run ends its whole tree.
+    if parent.outcome.as_deref() == Some("stopped") {
         return Err(Error::Invalid(format!(
-            "the parent run {id} has ended: a run starts children only while it goes"
+            "the parent run {id} was stopped: a stopped run starts no children"
         )));
     }
     let depth: i64 = c
