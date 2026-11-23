@@ -1249,6 +1249,8 @@ mod tests {
             admitted: true,
             waiting_for: None,
             run_minutes: None,
+            parent_run_id: None,
+            tree_cost_usd: 0.0,
         }
     }
 

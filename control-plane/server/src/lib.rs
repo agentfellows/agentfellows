@@ -1981,6 +1981,10 @@ struct RunRequest {
     /// agent's time limit (RFC 0039).
     #[serde(default)]
     run_minutes: Option<i64>,
+    /// The run that starts this one (RFC 0041): the child carries its
+    /// labels, is stopped with it and wakes its agent when it ends.
+    #[serde(default)]
+    parent_run_id: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -2021,6 +2025,7 @@ async fn request_run(
             .iter()
             .map(|i| i.upload.clone())
             .collect::<Vec<_>>(),
+        req.parent_run_id.as_deref(),
     )
     .await?;
     // Queued behind its lane and its limits (RFC 0035), and answered as it
@@ -2344,6 +2349,8 @@ struct RunsQuery {
     label: Option<String>,
     /// `queued`, `running` or `ended`.
     status: Option<String>,
+    /// The children of this run (RFC 0041).
+    parent_run_id: Option<String>,
     limit: Option<i64>,
 }
 
@@ -2356,12 +2363,13 @@ async fn list_runs(State(api): State<Api>, caller: Caller, Query(q): Query<RunsQ
     }
     let conn = api.pool.get().await.map_err(Error::from)?;
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
-    let mut list = runs::list(
+    let mut list = runs::list_where(
         &**conn,
         caller.project_id(),
         q.agent_id.as_deref(),
         q.label.as_deref(),
         q.status.as_deref(),
+        q.parent_run_id.as_deref(),
         limit,
     )
     .await?;
