@@ -108,13 +108,25 @@ pub struct Run {
     /// Its own time limit in minutes, when it was asked for with one
     /// (RFC 0039); `None` when its agent's applies.
     pub run_minutes: Option<i64>,
+    /// The run that started it, when it is a child (RFC 0041).
+    pub parent_run_id: Option<String>,
+    /// What it and every run below it have cost so far (RFC 0041): its
+    /// own `cost_usd` when it started none.
+    pub tree_cost_usd: f64,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
      budget_usd, model, profile_id::text, harness, session_id, created_at, started_at, ended_at,
      project_id::text, last_seq, answer,
      (SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
-      WHERE l.run_id = agent_runtime.runs.id), labels, lane, admitted, run_minutes";
+      WHERE l.run_id = agent_runtime.runs.id), labels, lane, admitted, run_minutes,
+     parent_run_id::text,
+     (WITH RECURSIVE tree(id) AS (
+          SELECT agent_runtime.runs.id
+          UNION ALL
+          SELECT c.id FROM agent_runtime.runs c JOIN tree t ON c.parent_run_id = t.id)
+      SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
+      WHERE l.run_id IN (SELECT id FROM tree))";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -142,6 +154,8 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         admitted: r.get(21),
         waiting_for: None,
         run_minutes: r.get::<_, Option<i32>>(22).map(i64::from),
+        parent_run_id: r.get(23),
+        tree_cost_usd: r.get(24),
     }
 }
 
@@ -486,7 +500,8 @@ async fn check_limits<C: GenericClient>(
 /// for its session, or ends it as `refused` with the reason. Recorded as
 /// `run.requested`, and `run.refused` when held. `inputs` are uploads
 /// the run is given (RFC 0022); a refused run is given none, so they can
-/// be given to the next.
+/// be given to the next. A run asked for with `parent_run_id` is that
+/// run's child (RFC 0041): it carries its parent's labels before its own.
 #[allow(clippy::too_many_arguments)]
 pub async fn request(
     tx: &Transaction<'_>,
@@ -497,18 +512,21 @@ pub async fn request(
     labels: &[String],
     limits: &Limits,
     inputs: &[String],
+    parent_run_id: Option<&str>,
 ) -> Result<Run, Error> {
     let task = task.trim();
     if task.is_empty() || task.chars().count() > 20_000 {
         return Err(Error::Invalid("a task is 1 to 20,000 characters".into()));
     }
     if labels.len() > 10 || !labels.iter().all(|l| budgets::label_ok(l)) {
-        return Err(Error::Invalid(
-            "a run has at most 10 labels, each 1 to 100 lower-case letters, digits, :, _, . and -"
-                .into(),
-        ));
+        return Err(Error::Invalid(LABEL_RULE.into()));
     }
     lock(tx, project_id).await?;
+    let labels = match parent_run_id {
+        Some(parent) => child_labels(&check_parent(tx, project_id, parent).await?, labels)?,
+        None => labels.to_vec(),
+    };
+    let labels = labels.as_slice();
     let agent = agents::get(tx, project_id, agent_id).await?;
     check_limits(tx, project_id, &agent, limits).await?;
     let now = Utc::now();
@@ -524,8 +542,10 @@ pub async fn request(
         .query_one(
             &format!(
                 "INSERT INTO agent_runtime.runs (project_id, member_id, revision, task, status, budget_usd,
-                     model, profile_id, harness, created_by_kind, created_by_id, labels, run_minutes)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3, $4, 'queued', $5, $6, $7::text::uuid, $8, $9, $10, $11, $12)
+                     model, profile_id, harness, created_by_kind, created_by_id, labels, run_minutes,
+                     parent_run_id)
+                 VALUES ($1::text::uuid, $2::text::uuid, $3, $4, 'queued', $5, $6, $7::text::uuid, $8, $9, $10, $11, $12,
+                     $13::text::uuid)
                  RETURNING {RUN_COLUMNS}"
             ),
             &[
@@ -541,6 +561,7 @@ pub async fn request(
                 &actor.id,
                 &labels,
                 &limits.run_minutes.map(|m| m as i32),
+                &parent_run_id,
             ],
         )
         .await?;
@@ -555,6 +576,9 @@ pub async fn request(
         if let Some(m) = limits.run_minutes {
             data["run_minutes"] = serde_json::json!(m);
         }
+        if let Some(p) = parent_run_id {
+            data["parent_run_id"] = serde_json::json!(p);
+        }
         data
     })
     .await?;
@@ -565,6 +589,78 @@ pub async fn request(
         }
         Some(why) => end(tx, actor, project_id, &run.id, "refused", &why).await,
     }
+}
+
+const LABEL_RULE: &str =
+    "a run has at most 10 labels, each 1 to 100 lower-case letters, digits, :, _, . and -";
+
+/// How many runs deep a tree of runs may go (RFC 0041): a run, its child
+/// and its child's child; a fourth is refused.
+pub const MAX_DEPTH: i64 = 3;
+
+/// The parent a child is asked for under: a run of the project that has
+/// not ended, and not already [`MAX_DEPTH`] deep.
+async fn check_parent<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<Run, Error> {
+    let parent = match get(c, project_id, id).await {
+        Err(Error::NotFound(_)) => {
+            return Err(Error::Invalid(format!(
+                "the parent run {id} is not one of this project's"
+            )));
+        }
+        other => other?,
+    };
+    if parent.status == "ended" {
+        return Err(Error::Invalid(format!(
+            "the parent run {id} has ended: a run starts children only while it goes"
+        )));
+    }
+    let depth: i64 = c
+        .query_one(
+            "WITH RECURSIVE up(id, parent) AS (
+                 SELECT id, parent_run_id FROM agent_runtime.runs WHERE id::text = $1
+                 UNION ALL
+                 SELECT r.id, r.parent_run_id FROM agent_runtime.runs r JOIN up ON r.id = up.parent)
+             SELECT count(*) FROM up",
+            &[&id],
+        )
+        .await?
+        .get(0);
+    if depth >= MAX_DEPTH {
+        return Err(Error::Invalid(format!(
+            "runs go at most {MAX_DEPTH} deep: the parent run {id} is already the last"
+        )));
+    }
+    Ok(parent)
+}
+
+/// The labels a run is given and the application's own of its parent:
+/// a chat's budget, say, counts what its runs' children spend. The labels
+/// the server adds to a woken run (`woken`, `shift:...`) stay the
+/// parent's.
+fn child_labels(parent: &Run, own: &[String]) -> Result<Vec<String>, Error> {
+    let mut labels: Vec<String> = parent
+        .labels
+        .iter()
+        .filter(|l| !is_servers_label(l))
+        .cloned()
+        .collect();
+    for l in own {
+        if !labels.contains(l) {
+            labels.push(l.clone());
+        }
+    }
+    if labels.len() > 10 {
+        return Err(Error::Invalid(format!(
+            "a child carries its parent's labels: with its own that is {}, and {LABEL_RULE}",
+            labels.len()
+        )));
+    }
+    Ok(labels)
+}
+
+/// Whether the server gave a run this label when it was woken.
+fn is_servers_label(label: &str) -> bool {
+    label == crate::wake_settings::WOKEN || label.starts_with("shift:")
 }
 
 /// The most a run may spend: what is left of its agent's day and of every
@@ -615,6 +711,11 @@ pub(crate) async fn model_of<C: GenericClient>(
 /// Ends a run not yet ended with an outcome and its reason, recorded as
 /// `run.<outcome>`, and writes its episode into its agent's memory. A run
 /// already ended is left as it is.
+///
+/// A run stopped stops every run below it (RFC 0041). A child that ends
+/// any other way than refused or stopped wakes its parent's agent, unless
+/// the parent was stopped; a child stopped on its own wakes it from
+/// [`stop`].
 pub async fn end(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -623,6 +724,26 @@ pub async fn end(
     outcome: &str,
     reason: &str,
 ) -> Result<Run, Error> {
+    let (run, now) = finish(tx, actor, project_id, id, outcome, reason).await?;
+    if now {
+        if outcome == "stopped" {
+            stop_below(tx, actor, project_id, id).await?;
+        } else if outcome != "refused" {
+            wake_parent(tx, &run).await?;
+        }
+    }
+    Ok(run)
+}
+
+/// Ends one run, and answers it with whether this call ended it.
+async fn finish(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+    outcome: &str,
+    reason: &str,
+) -> Result<(Run, bool), Error> {
     let row = tx
         .query_opt(
             &format!(
@@ -656,13 +777,16 @@ pub async fn end(
             // a summary run's answer becomes it (RFC 0014 step 2).
             crate::conversation::summary_ended(tx, &run).await?;
             crate::conversation::after_run_ended(tx, &run).await?;
-            Ok(run)
+            Ok((run, true))
         }
-        None => get(tx, project_id, id).await,
+        None => Ok((get(tx, project_id, id).await?, false)),
     }
 }
 
-/// Stops one run, leaving its agent as it is.
+/// Stops one run and every run below it, leaving their agents as they
+/// are. A run that has ended still stops its children: a parent often
+/// ends while they go, and is woken when they end. A child stopped this
+/// way, on its own, wakes its parent's agent to say so.
 pub async fn stop(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -671,8 +795,109 @@ pub async fn stop(
 ) -> Result<Run, Error> {
     get(tx, project_id, id).await?;
     let who = format!("stopped by {}:{}", actor.kind, actor.id);
-    end(tx, actor, project_id, id, "stopped", &who).await
+    let (run, now) = finish(tx, actor, project_id, id, "stopped", &who).await?;
+    stop_below(tx, actor, project_id, id).await?;
+    if now {
+        wake_parent(tx, &run).await?;
+    }
+    Ok(run)
 }
+
+/// Stops every run below `id` that has not ended, each recorded as
+/// `run.stopped`; none of them wakes its parent.
+async fn stop_below(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+) -> Result<(), Error> {
+    let below = tx
+        .query(
+            "WITH RECURSIVE tree(id) AS (
+                 SELECT id FROM agent_runtime.runs WHERE parent_run_id::text = $1
+                 UNION ALL
+                 SELECT c.id FROM agent_runtime.runs c JOIN tree t ON c.parent_run_id = t.id)
+             SELECT r.id::text FROM agent_runtime.runs r JOIN tree USING (id)
+             WHERE r.status <> 'ended' ORDER BY r.created_at, r.id",
+            &[&id],
+        )
+        .await?;
+    let why = format!("its parent run {id} was stopped");
+    for row in below {
+        let child: String = row.get(0);
+        finish(tx, actor, project_id, &child, "stopped", &why).await?;
+    }
+    Ok(())
+}
+
+/// The most of a child's answer its parent's wake carries.
+const ANSWER_IN_WAKE: usize = 12_000;
+
+/// Wakes the agent of a child's parent with how the child ended and its
+/// answer, on the parent's lane, once per child (RFC 0041). A person or
+/// an application started the parent's work, so its hours do not hold
+/// the wake; the switch and the caps do. Nothing when the run has no
+/// parent or its parent was stopped.
+async fn wake_parent(tx: &Transaction<'_>, child: &Run) -> Result<(), Error> {
+    let Some(parent_id) = &child.parent_run_id else {
+        return Ok(());
+    };
+    let parent = get(tx, &child.project_id, parent_id).await?;
+    if parent.outcome.as_deref() == Some("stopped") {
+        return Ok(());
+    }
+    let name = agents::get(tx, &child.project_id, &child.agent_id)
+        .await?
+        .member
+        .place
+        .name;
+    let outcome = child.outcome.as_deref().unwrap_or("ended");
+    let what = if child.answer.trim().is_empty() {
+        format!("It gave no answer. Why it ended: {}", child.reason)
+    } else {
+        let answer: String = child.answer.chars().take(ANSWER_IN_WAKE).collect();
+        let cut = if answer.len() < child.answer.len() {
+            "\n\n(Its answer goes on; read the whole run.)"
+        } else {
+            ""
+        };
+        format!("Its answer:\n\n{answer}{cut}")
+    };
+    let task: String = child.task.chars().take(1_000).collect();
+    let wake = crate::wakes::NewWake {
+        agent_id: parent.agent_id.clone(),
+        task: format!(
+            "The run {} you started for {name} has ended: {outcome}.\n\nIts task: {task}\n\n{what}",
+            child.id
+        ),
+        labels: parent
+            .labels
+            .iter()
+            .filter(|l| !is_servers_label(l))
+            .cloned()
+            .collect(),
+        key: Some(format!("run:{}:ended", child.id)),
+        data: serde_json::json!({
+            "parent_run_id": parent.id, "child_run_id": child.id, "outcome": outcome,
+        }),
+        present: true,
+        lane: parent.lane.clone(),
+        ..Default::default()
+    };
+    crate::wakes::wake(
+        tx,
+        &crate::wakes::actor(),
+        &child.project_id,
+        CHILD_SOURCE,
+        &wake,
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
+/// The source of the wake a child's end sends its parent's agent.
+pub const CHILD_SOURCE: &str = "child";
 
 /// One run.
 pub async fn get<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<Run, Error> {
@@ -715,6 +940,20 @@ pub async fn list<C: GenericClient>(
     status: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Run>, Error> {
+    list_where(c, project_id, agent_id, label, status, None, limit).await
+}
+
+/// A project's runs, newest first, filtered as [`list`] is and, when
+/// given, to the children of one run (RFC 0041).
+pub async fn list_where<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    agent_id: Option<&str>,
+    label: Option<&str>,
+    status: Option<&str>,
+    parent_run_id: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Run>, Error> {
     let rows = c
         .query(
             &format!(
@@ -722,9 +961,17 @@ pub async fn list<C: GenericClient>(
                  WHERE project_id = $1::text::uuid AND ($2::text IS NULL OR member_id::text = $2)
                    AND ($3::text IS NULL OR $3 = ANY(labels))
                    AND ($5::text IS NULL OR status = $5)
+                   AND ($6::text IS NULL OR parent_run_id::text = $6)
                  ORDER BY created_at DESC, id LIMIT $4"
             ),
-            &[&project_id, &agent_id, &label, &limit, &status],
+            &[
+                &project_id,
+                &agent_id,
+                &label,
+                &limit,
+                &status,
+                &parent_run_id,
+            ],
         )
         .await?;
     Ok(rows.iter().map(scan_run).collect())

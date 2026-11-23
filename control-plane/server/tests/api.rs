@@ -14938,3 +14938,172 @@ async fn an_agents_skills_are_given_to_its_runs() {
         "{run}"
     );
 }
+
+/// RFC 0041: a run starts a child, which carries its labels and whose
+/// cost adds up under it; the parent's agent is woken with the child's
+/// answer; stopping a run stops every run below it, and wakes no one; a
+/// child is never asked for under a run that has ended, or too deep.
+#[tokio::test]
+async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let ask = |body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/runs"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send();
+        async move {
+            let r = r.await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap())
+        }
+    };
+    let runs = |query: String| {
+        let r = http()
+            .get(format!("{addr}/v1/runs?{query}"))
+            .bearer_auth(&key)
+            .send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap()["runs"].clone() }
+    };
+
+    // A parent that is still going when its child ends; the child carries
+    // its labels before its own.
+    let (status, parent) = ask(json!({ "agent_id": agent, "task": "linger over the plan",
+                                       "labels": ["chat:7"], "lane": "chat:7" }))
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{parent}");
+    let parent = parent["id"].as_str().unwrap().to_string();
+    wait_run(&addr, &key, &parent, |r| r["session_id"].is_string()).await;
+    let (status, child) = ask(json!({ "agent_id": agent, "task": "Draft a post.",
+                                      "labels": ["step:1"], "parent_run_id": parent }))
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{child}");
+    assert_eq!(child["parent_run_id"], parent.as_str());
+    assert_eq!(child["labels"], json!(["chat:7", "step:1"]));
+    let child = child["id"].as_str().unwrap().to_string();
+    let ended = wait_run(&addr, &key, &child, |r| r["status"] == "ended").await;
+    assert_eq!(ended["outcome"], "done", "{ended}");
+    let listed = runs(format!("parent_run_id={parent}")).await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["id"], child.as_str());
+
+    // The parent ends, its cost its own and its child's; its agent is
+    // then woken on its lane with what the child answered.
+    let done = wait_run(&addr, &key, &parent, |r| r["status"] == "ended").await;
+    assert_eq!(done["outcome"], "done", "{done}");
+    assert_eq!(done["cost_usd"], common::COST);
+    assert_eq!(done["tree_cost_usd"], 2.0 * common::COST);
+    let mut woken = Value::Null;
+    for _ in 0..600 {
+        let list = runs("label=chat:7&status=ended".into()).await;
+        if let Some(w) = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["labels"].as_array().unwrap().iter().any(|l| l == "woken"))
+        {
+            woken = w.clone();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let task = woken["task"]
+        .as_str()
+        .expect("the parent's agent was woken");
+    assert!(
+        task.contains(&format!("The run {child} you started")),
+        "{task}"
+    );
+    assert!(task.contains("ended: done"), "{task}");
+    assert!(task.contains("Here is the draft."), "{task}");
+    assert_eq!(
+        woken["parent_run_id"],
+        Value::Null,
+        "a woken run is no child"
+    );
+
+    // Never under a run that has ended.
+    let (status, refused) =
+        ask(json!({ "agent_id": agent, "task": "Draft again.", "parent_run_id": parent })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+    // A tree three deep; a fourth is refused.
+    let (_, top) = ask(json!({ "agent_id": agent, "task": "hang on top",
+                               "labels": ["chat:8"], "lane": "chat:8" }))
+    .await;
+    let top = top["id"].as_str().unwrap().to_string();
+    wait_run(&addr, &key, &top, |r| r["session_id"].is_string()).await;
+    let (_, middle) =
+        ask(json!({ "agent_id": agent, "task": "hang in the middle", "parent_run_id": top })).await;
+    let middle = middle["id"].as_str().unwrap().to_string();
+    let (_, bottom) =
+        ask(json!({ "agent_id": agent, "task": "hang at the bottom", "parent_run_id": middle }))
+            .await;
+    let bottom = bottom["id"].as_str().unwrap().to_string();
+    let (status, deeper) =
+        ask(json!({ "agent_id": agent, "task": "hang below", "parent_run_id": bottom })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{deeper}");
+    assert!(
+        deeper["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("at most 3 deep"),
+        "{deeper}"
+    );
+    wait_run(&addr, &key, &middle, |r| r["session_id"].is_string()).await;
+    wait_run(&addr, &key, &bottom, |r| r["session_id"].is_string()).await;
+
+    // Stopping the top stops the rest, each saying why, and wakes no one.
+    let stopped: Value = http()
+        .post(format!("{addr}/v1/runs/{top}/stop"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stopped["outcome"], "stopped");
+    let m = wait_run(&addr, &key, &middle, |r| r["status"] == "ended").await;
+    assert_eq!(m["outcome"], "stopped");
+    assert_eq!(m["reason"], format!("its parent run {top} was stopped"));
+    let b = wait_run(&addr, &key, &bottom, |r| r["status"] == "ended").await;
+    assert_eq!(b["outcome"], "stopped");
+    assert_eq!(b["reason"], format!("its parent run {top} was stopped"));
+    for _ in 0..250 {
+        if fake.revokes() >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(fake.revokes(), 3, "every session in the tree was revoked");
+    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+    let after = runs("label=chat:8".into()).await;
+    assert!(
+        after.as_array().unwrap().iter().all(|r| !r["labels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l == "woken")),
+        "a stopped tree wakes no one: {after}"
+    );
+
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let asked = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "run.requested" && e["target_id"] == child.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(data_of(&asked)["parent_run_id"], parent.as_str());
+}
