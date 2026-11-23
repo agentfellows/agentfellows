@@ -15107,3 +15107,106 @@ async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
         .clone();
     assert_eq!(data_of(&asked)["parent_run_id"], parent.as_str());
 }
+
+/// RFC 0042: in a project with a shift hook, a child's end wakes its
+/// parent's agent with a wake that prepares, so the application decides
+/// the woken run under its own limits; the wake carries the task it would
+/// have run and the parent's labels.
+#[tokio::test]
+async fn a_hooked_project_decides_the_run_a_childs_end_wakes() {
+    use axum::routing::post;
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let send = |method: reqwest::Method, path: &str, body: Option<Value>| {
+        let mut req = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(&key);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let r = req.send();
+        async move { r.await.unwrap() }
+    };
+    send(reqwest::Method::POST, "/v1/webhook-secret", None).await;
+    // The application answers one run, on what it was told, with a budget
+    // of its own and the wake's labels.
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let kept_seen = seen.clone();
+    let hook = axum::Router::new().route(
+        "/shift",
+        post(move |body: axum::body::Bytes| {
+            let seen = kept_seen.clone();
+            async move {
+                let shift: Value = serde_json::from_slice(&body).unwrap();
+                let wake = shift["wakes"][0].clone();
+                seen.lock().unwrap().push(wake.clone());
+                let task = format!("Planned. {}", wake["data"]["task"].as_str().unwrap_or(""));
+                axum::Json(json!({ "runs": [{ "task": task, "labels": wake["labels"], "budget_usd": 0.25 }] }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hook_url = format!("http://{}/shift", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, hook).await.unwrap() });
+    let set = send(
+        reqwest::Method::PUT,
+        "/v1/shift-hook",
+        Some(json!({ "url": hook_url })),
+    )
+    .await;
+    assert_eq!(set.status(), StatusCode::OK);
+
+    let ask = |body: Value| async {
+        let r = send(reqwest::Method::POST, "/v1/runs", Some(body)).await;
+        r.json::<Value>().await.unwrap()
+    };
+    let parent = ask(json!({ "agent_id": agent, "task": "Plan the post.",
+                             "labels": ["chat:7"], "lane": "chat:7" }))
+    .await;
+    let parent = parent["id"].as_str().unwrap().to_string();
+    wait_run(&addr, &key, &parent, |r| r["session_id"].is_string()).await;
+    let child =
+        ask(json!({ "agent_id": agent, "task": "Draft a post.", "parent_run_id": parent })).await;
+    let child = child["id"].as_str().unwrap().to_string();
+    wait_run(&addr, &key, &child, |r| r["status"] == "ended").await;
+
+    let mut woken = Value::Null;
+    for _ in 0..600 {
+        let list: Value = send(
+            reqwest::Method::GET,
+            "/v1/runs?label=chat:7&status=ended",
+            None,
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+        if let Some(w) = list["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["labels"].as_array().unwrap().iter().any(|l| l == "woken"))
+        {
+            woken = w.clone();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let task = woken["task"]
+        .as_str()
+        .expect("the parent's agent was woken");
+    assert!(
+        task.starts_with(&format!("Planned. The run {child} you started")),
+        "{task}"
+    );
+    assert_eq!(woken["budget_usd"], 0.25, "{woken}");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    let wake = &seen[0];
+    assert_eq!(wake["prepare"], true, "{wake}");
+    assert_eq!(wake["key"], format!("run:{child}:ended"));
+    assert_eq!(wake["data"]["child_run_id"], child.as_str());
+    assert_eq!(wake["data"]["parent_run_id"], parent.as_str());
+    assert_eq!(wake["labels"], json!(["chat:7"]));
+}
