@@ -15210,3 +15210,118 @@ async fn a_hooked_project_decides_the_run_a_childs_end_wakes() {
     assert_eq!(wake["data"]["parent_run_id"], parent.as_str());
     assert_eq!(wake["labels"], json!(["chat:7"]));
 }
+
+/// RFC 0043: a run given its own tools sees and calls only those, each one
+/// of its agent's; a tool or skill its agent does not have is refused.
+#[tokio::test]
+async fn a_run_given_its_own_tools_has_those_alone() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let post = |path: &str, body: Value| {
+        let r = http()
+            .post(format!("{addr}{path}"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send();
+        async move {
+            let r = r.await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    post("/v1/webhook-secret", json!({})).await;
+    for name in ["posts.draft", "posts.publish"] {
+        let (status, _) = post(
+            "/v1/tools",
+            json!({ "name": name, "kind": "webhook", "url": "http://127.0.0.1:9/hook",
+                    "description": "A posts tool.",
+                    "input_schema": { "type": "object", "additionalProperties": false } }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(&json!({ "instructions": "Draft posts.", "profile_id": profile, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0, "tools": ["posts.draft", "posts.publish"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+
+    // Never a tool or a skill its agent does not have.
+    let (status, refused) = post(
+        "/v1/runs",
+        json!({ "agent_id": agent, "task": "x", "tools": ["posts.delete"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(
+        refused.to_string().contains("posts.delete is not one of"),
+        "{refused}"
+    );
+    let (status, _) = post(
+        "/v1/runs",
+        json!({ "agent_id": agent, "task": "x", "skills": ["brand-voice"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Fewer: the run sees and calls only the one it was given.
+    let (status, run) = post(
+        "/v1/runs",
+        json!({ "agent_id": agent, "task": "hang around", "tools": ["posts.draft"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    assert_eq!(run["tools"], json!(["posts.draft"]));
+    assert_eq!(run["skills"], Value::Null);
+    let id = run["id"].as_str().unwrap().to_string();
+    let started = wait_run(&addr, &key, &id, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    mcp(url, token, session, "initialize", json!({ "protocolVersion": "2025-06-18" })).await;
+    let (_, listed) = mcp(url, token, session, "tools/list", json!({})).await;
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["posts.draft"]);
+    let (_, called) = mcp(
+        url,
+        token,
+        session,
+        "tools/call",
+        json!({ "name": "posts.publish", "arguments": {} }),
+    )
+    .await;
+    assert!(
+        called.to_string().contains("posts.publish"),
+        "refused: {called}"
+    );
+    assert_ne!(called["result"]["isError"], json!(false), "{called}");
+    http()
+        .post(format!("{addr}/v1/runs/{id}/stop"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+}

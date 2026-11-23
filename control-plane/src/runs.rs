@@ -113,6 +113,12 @@ pub struct Run {
     /// What it and every run below it have cost so far (RFC 0041): its
     /// own `cost_usd` when it started none.
     pub tree_cost_usd: f64,
+    /// The tools it was given, fewer than its agent's (RFC 0043); `None`
+    /// when its agent's apply.
+    pub tools: Option<Vec<String>>,
+    /// The skills it was given, fewer than its agent's (RFC 0043); `None`
+    /// when its agent's apply.
+    pub skills: Option<Vec<String>>,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
@@ -126,7 +132,8 @@ const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, ou
           UNION ALL
           SELECT c.id FROM agent_runtime.runs c JOIN tree t ON c.parent_run_id = t.id)
       SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
-      WHERE l.run_id IN (SELECT id FROM tree))";
+      WHERE l.run_id IN (SELECT id FROM tree)),
+     own_tools, own_skills";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -156,6 +163,8 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         run_minutes: r.get::<_, Option<i32>>(22).map(i64::from),
         parent_run_id: r.get(23),
         tree_cost_usd: r.get(24),
+        tools: r.get(25),
+        skills: r.get(26),
     }
 }
 
@@ -445,6 +454,36 @@ pub struct Limits {
     /// time limit (RFC 0039).
     #[serde(default)]
     pub run_minutes: Option<i64>,
+    /// The tools it may call, of its agent's, in place of all of them
+    /// (RFC 0043).
+    #[serde(default)]
+    pub tools: Option<Vec<String>>,
+    /// The skills it is given, of its agent's, in place of all of them
+    /// (RFC 0043).
+    #[serde(default)]
+    pub skills: Option<Vec<String>>,
+}
+
+/// Checks that a run's own tools and skills are its agent's (RFC 0043): a
+/// run is given fewer than its agent has, never another.
+fn check_own(agent: &Agent, limits: &Limits) -> Result<(), Error> {
+    let name = &agent.member.place.name;
+    if let Some(tools) = &limits.tools {
+        let has = agent.settings.tools.as_deref().unwrap_or_default();
+        if let Some(t) = tools.iter().find(|t| !has.contains(t)) {
+            return Err(Error::Invalid(format!(
+                "{t} is not one of {name}'s tools: a run is given only tools its agent has"
+            )));
+        }
+    }
+    if let Some(skills) = &limits.skills
+        && let Some(s) = skills.iter().find(|s| !agent.settings.skills.contains(s))
+    {
+        return Err(Error::Invalid(format!(
+            "{s} is not one of {name}'s skills: a run is given only skills its agent has"
+        )));
+    }
+    Ok(())
 }
 
 /// Checks `limits` against the agent's grade and the project's tiers.
@@ -529,6 +568,7 @@ pub async fn request(
     let labels = labels.as_slice();
     let agent = agents::get(tx, project_id, agent_id).await?;
     check_limits(tx, project_id, &agent, limits).await?;
+    check_own(&agent, limits)?;
     let now = Utc::now();
     // Checked before the run is written, so it does not count against
     // its own day.
@@ -543,9 +583,9 @@ pub async fn request(
             &format!(
                 "INSERT INTO agent_runtime.runs (project_id, member_id, revision, task, status, budget_usd,
                      model, profile_id, harness, created_by_kind, created_by_id, labels, run_minutes,
-                     parent_run_id)
+                     parent_run_id, own_tools, own_skills)
                  VALUES ($1::text::uuid, $2::text::uuid, $3, $4, 'queued', $5, $6, $7::text::uuid, $8, $9, $10, $11, $12,
-                     $13::text::uuid)
+                     $13::text::uuid, $14, $15)
                  RETURNING {RUN_COLUMNS}"
             ),
             &[
@@ -562,6 +602,8 @@ pub async fn request(
                 &labels,
                 &limits.run_minutes.map(|m| m as i32),
                 &parent_run_id,
+                &limits.tools,
+                &limits.skills,
             ],
         )
         .await?;
@@ -578,6 +620,12 @@ pub async fn request(
         }
         if let Some(p) = parent_run_id {
             data["parent_run_id"] = serde_json::json!(p);
+        }
+        if let Some(t) = &limits.tools {
+            data["tools"] = serde_json::json!(t);
+        }
+        if let Some(s) = &limits.skills {
+            data["skills"] = serde_json::json!(s);
         }
         data
     })

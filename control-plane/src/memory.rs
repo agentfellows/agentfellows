@@ -1251,6 +1251,8 @@ mod tests {
             run_minutes: None,
             parent_run_id: None,
             tree_cost_usd: 0.0,
+            tools: None,
+            skills: None,
         }
     }
 

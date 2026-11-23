@@ -1985,6 +1985,13 @@ struct RunRequest {
     /// labels, is stopped with it and wakes its agent when it ends.
     #[serde(default)]
     parent_run_id: Option<String>,
+    /// The tools it may call, of its agent's, in place of all of them
+    /// (RFC 0043).
+    #[serde(default)]
+    tools: Option<Vec<String>>,
+    /// The skills it is given, of its agent's (RFC 0043).
+    #[serde(default)]
+    skills: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -2020,6 +2027,8 @@ async fn request_run(
             tier: req.tier,
             budget_usd: req.budget_usd,
             run_minutes: req.run_minutes,
+            tools: req.tools.clone(),
+            skills: req.skills.clone(),
         },
         &req.inputs
             .iter()

@@ -137,7 +137,12 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
     if crate::conversation::is_save(run) {
         return Ok(crate::conversation::save_tools(&settings.ask_first));
     }
-    let given = settings.tools.unwrap_or_default();
+    // A run given its own tools calls those alone (RFC 0043), each one its
+    // agent's, as checked when it was asked for.
+    let mut given = settings.tools.unwrap_or_default();
+    if let Some(own) = &run.tools {
+        given.retain(|t| own.contains(t));
+    }
     let mut tools: Vec<Tool> = crate::agents::tools(c, &run.project_id)
         .await?
         .into_iter()
