@@ -15161,7 +15161,9 @@ async fn a_hooked_project_decides_the_run_a_childs_end_wakes() {
         let r = send(reqwest::Method::POST, "/v1/runs", Some(body)).await;
         r.json::<Value>().await.unwrap()
     };
-    let parent = ask(json!({ "agent_id": agent, "task": "Plan the post.",
+    // Still going when its child is asked for: a run that ended starts
+    // no child.
+    let parent = ask(json!({ "agent_id": agent, "task": "linger over the plan",
                              "labels": ["chat:7"], "lane": "chat:7" }))
     .await;
     let parent = parent["id"].as_str().unwrap().to_string();
