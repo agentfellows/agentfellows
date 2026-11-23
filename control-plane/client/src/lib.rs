@@ -435,6 +435,9 @@ pub struct NewRun {
     /// agent's time limit (RFC 0039).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_minutes: Option<i64>,
+    /// The run that starts this one (RFC 0041).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_run_id: Option<String>,
 }
 
 /// A file given with a run's task.
@@ -455,7 +458,15 @@ impl NewRun {
             lane: None,
             priority: None,
             run_minutes: None,
+            parent_run_id: None,
         }
+    }
+
+    /// Makes it a child of `run_id` (RFC 0041): stopped with it, and
+    /// waking its agent when it ends.
+    pub fn parent(mut self, run_id: &str) -> NewRun {
+        self.parent_run_id = Some(run_id.to_string());
+        self
     }
 
     /// Gives it a time limit of its own, in minutes, in place of its
@@ -578,6 +589,8 @@ pub struct RunsQuery {
     /// Only runs in this state: `queued`, `running` or `ended`. Queued
     /// runs say why they wait in [`Run::waiting_for`].
     pub status: Option<String>,
+    /// Only the children of this run (RFC 0041).
+    pub parent_run_id: Option<String>,
     /// 1 to 200; 50 when not given.
     pub limit: Option<i64>,
 }
@@ -1194,6 +1207,9 @@ impl Client {
         }
         if let Some(s) = &q.status {
             query.push(("status", s.clone()));
+        }
+        if let Some(p) = &q.parent_run_id {
+            query.push(("parent_run_id", p.clone()));
         }
         if let Some(n) = q.limit {
             query.push(("limit", n.to_string()));
