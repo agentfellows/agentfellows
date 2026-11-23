@@ -3909,6 +3909,10 @@ export interface components {
       parent_run_id?: string | null;
       /** @description What it and every run below it have cost so far: its own cost_usd when it started none. */
       tree_cost_usd?: number;
+      /** @description The tools it was given, fewer than its agent's (RFC 0043); null when its agent's applied. */
+      tools?: string[] | null;
+      /** @description The skills it was given, fewer than its agent's (RFC 0043); null when its agent's applied. */
+      skills?: string[] | null;
     };
     Hold: {
       /** Format: uuid */
@@ -6415,6 +6419,10 @@ export interface operations {
            * @description The run that starts this one (RFC 0041), of this project and not ended, at most 3 deep. The child carries its parent's labels before its own, is stopped when its parent is, and wakes its parent's agent on the parent's lane when it ends.
            */
           parent_run_id?: string;
+          /** @description The tools this run may call, each one of its agent's, in place of all of them (RFC 0043). A tool its agent does not have is refused with 400. */
+          tools?: string[];
+          /** @description The skills this run is given, each one of its agent's, in place of all of them (RFC 0043). */
+          skills?: string[];
         };
       };
     };
