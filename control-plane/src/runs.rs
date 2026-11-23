@@ -864,12 +864,26 @@ async fn wake_parent(tx: &Transaction<'_>, child: &Run) -> Result<(), Error> {
         format!("Its answer:\n\n{answer}{cut}")
     };
     let task: String = child.task.chars().take(1_000).collect();
+    let told = format!(
+        "The run {} you started for {name} has ended: {outcome}.\n\nIts task: {task}\n\n{what}",
+        child.id
+    );
+    let mut data = serde_json::json!({
+        "parent_run_id": parent.id, "child_run_id": child.id, "outcome": outcome,
+    });
+    // A project with a shift hook decides what the woken run is (RFC
+    // 0042): the wake prepares, and the application is given the task it
+    // would have run, so its own limits hold the run as they hold every
+    // other it starts.
+    let prepare = crate::shift_hook::get(tx, &child.project_id)
+        .await?
+        .is_some();
+    if prepare {
+        data["task"] = serde_json::json!(told);
+    }
     let wake = crate::wakes::NewWake {
         agent_id: parent.agent_id.clone(),
-        task: format!(
-            "The run {} you started for {name} has ended: {outcome}.\n\nIts task: {task}\n\n{what}",
-            child.id
-        ),
+        task: if prepare { String::new() } else { told },
         labels: parent
             .labels
             .iter()
@@ -877,9 +891,8 @@ async fn wake_parent(tx: &Transaction<'_>, child: &Run) -> Result<(), Error> {
             .cloned()
             .collect(),
         key: Some(format!("run:{}:ended", child.id)),
-        data: serde_json::json!({
-            "parent_run_id": parent.id, "child_run_id": child.id, "outcome": outcome,
-        }),
+        prepare,
+        data,
         present: true,
         lane: parent.lane.clone(),
         ..Default::default()
