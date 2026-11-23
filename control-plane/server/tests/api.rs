@@ -15253,8 +15253,10 @@ async fn a_run_given_its_own_tools_has_those_alone() {
     let revised = http()
         .put(format!("{addr}/v1/agents/{agent}/settings"))
         .bearer_auth(&key)
-        .json(&json!({ "instructions": "Draft posts.", "profile_id": profile, "model": "qwen2.5:7b",
-                        "daily_budget_usd": 5.0, "tools": ["posts.draft", "posts.publish"] }))
+        .json(
+            &json!({ "instructions": "Draft posts.", "profile_id": profile, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0, "tools": ["posts.draft", "posts.publish"] }),
+        )
         .send()
         .await
         .unwrap();
@@ -15296,7 +15298,14 @@ async fn a_run_given_its_own_tools_has_those_alone() {
         service["url"].as_str().unwrap(),
         service["token"].as_str().unwrap(),
     );
-    mcp(url, token, session, "initialize", json!({ "protocolVersion": "2025-06-18" })).await;
+    mcp(
+        url,
+        token,
+        session,
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18" }),
+    )
+    .await;
     let (_, listed) = mcp(url, token, session, "tools/list", json!({})).await;
     let names: Vec<&str> = listed["result"]["tools"]
         .as_array()
