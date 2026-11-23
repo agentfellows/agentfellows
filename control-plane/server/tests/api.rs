@@ -14941,13 +14941,22 @@ async fn an_agents_skills_are_given_to_its_runs() {
 
 /// RFC 0041: a run starts a child, which carries its labels and whose
 /// cost adds up under it; the parent's agent is woken with the child's
-/// answer; stopping a run stops every run below it, and wakes no one; a
+/// answer, even with woken work off, as the parent was asked for
+/// directly; stopping a run stops every run below it, and wakes no one; a
 /// child is never asked for under a run that has ended, or too deep.
 #[tokio::test]
 async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
     let fake = common::Fake::start().await;
     let (addr, key) = start().await;
     let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let off = http()
+        .put(format!("{addr}/v1/wake-settings"))
+        .bearer_auth(&key)
+        .json(&json!({ "on": false }))
+        .send()
+        .await
+        .unwrap();
+    assert!(off.status().is_success(), "{}", off.text().await.unwrap());
     let ask = |body: Value| {
         let r = http()
             .post(format!("{addr}/v1/runs"))
@@ -14989,7 +14998,8 @@ async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
     assert_eq!(listed[0]["id"], child.as_str());
 
     // The parent ends, its cost its own and its child's; its agent is
-    // then woken on its lane with what the child answered.
+    // then woken on its lane with what the child answered, a run that is
+    // not counted as woken work.
     let done = wait_run(&addr, &key, &parent, |r| r["status"] == "ended").await;
     assert_eq!(done["outcome"], "done", "{done}");
     assert_eq!(done["cost_usd"], common::COST);
@@ -14997,12 +15007,11 @@ async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
     let mut woken = Value::Null;
     for _ in 0..600 {
         let list = runs("label=chat:7&status=ended".into()).await;
-        if let Some(w) = list
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["labels"].as_array().unwrap().iter().any(|l| l == "woken"))
-        {
+        if let Some(w) = list.as_array().unwrap().iter().find(|r| {
+            r["task"]
+                .as_str()
+                .is_some_and(|t| t.contains("you started"))
+        }) {
             woken = w.clone();
             break;
         }
@@ -15021,6 +15030,14 @@ async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
         woken["parent_run_id"],
         Value::Null,
         "a woken run is no child"
+    );
+    assert!(
+        !woken["labels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l == "woken"),
+        "{woken}"
     );
 
     // Never under a run that has ended.
@@ -15184,12 +15201,11 @@ async fn a_hooked_project_decides_the_run_a_childs_end_wakes() {
         .json()
         .await
         .unwrap();
-        if let Some(w) = list["runs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["labels"].as_array().unwrap().iter().any(|l| l == "woken"))
-        {
+        if let Some(w) = list["runs"].as_array().unwrap().iter().find(|r| {
+            r["task"]
+                .as_str()
+                .is_some_and(|t| t.contains("you started"))
+        }) {
             woken = w.clone();
             break;
         }

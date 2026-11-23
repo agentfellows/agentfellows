@@ -882,10 +882,12 @@ async fn stop_below(
 const ANSWER_IN_WAKE: usize = 12_000;
 
 /// Wakes the agent of a child's parent with how the child ended and its
-/// answer, on the parent's lane, once per child (RFC 0041). A person or
-/// an application started the parent's work, so its hours do not hold
-/// the wake; the switch and the caps do. Nothing when the run has no
-/// parent or its parent was stopped.
+/// answer, on the parent's lane, once per child (RFC 0041). The wake goes
+/// on with the parent's work and is the same kind of work: when a person
+/// or an application asked for the parent, the settings for woken work
+/// (switch, hours, caps) do not hold it, as they never held the child;
+/// when the parent was itself woken work, they do. Nothing when the run
+/// has no parent or its parent was stopped.
 async fn wake_parent(tx: &Transaction<'_>, child: &Run) -> Result<(), Error> {
     let Some(parent_id) = &child.parent_run_id else {
         return Ok(());
@@ -943,6 +945,10 @@ async fn wake_parent(tx: &Transaction<'_>, child: &Run) -> Result<(), Error> {
         data,
         present: true,
         lane: parent.lane.clone(),
+        direct: !parent
+            .labels
+            .iter()
+            .any(|l| l == crate::wake_settings::WOKEN),
         ..Default::default()
     };
     crate::wakes::wake(

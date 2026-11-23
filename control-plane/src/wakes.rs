@@ -144,6 +144,12 @@ pub struct NewWake {
     /// [`PERSON_WAITING`].
     #[serde(default)]
     pub priority: Option<i16>,
+    /// It continues work a person or an application asked for directly,
+    /// as a child's end waking its parent's agent does (RFC 0044): the
+    /// settings for woken work do not hold it and its run is not counted
+    /// as woken work. Set by the server alone, never by a caller.
+    #[serde(skip)]
+    pub direct: bool,
 }
 
 /// What a wake carries to its shift, in agent-shift's `reason`.
@@ -164,6 +170,9 @@ pub struct Reason {
     /// A person waits on it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub present: bool,
+    /// It continues work asked for directly ([`NewWake::direct`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
     /// A run asked for directly that this wake admits (RFC 0035).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admit: Option<String>,
@@ -209,6 +218,7 @@ pub async fn wake(
         prepare: w.prepare,
         data: w.data.clone(),
         present: w.present,
+        direct: w.direct,
         admit: None,
         wait: None,
     };
@@ -329,8 +339,15 @@ fn reasons(shift: &Work) -> Vec<Reason> {
         .collect()
 }
 
-/// The labels of a shift's wakes, each once, then [`WOKEN`], which the
-/// project's caps count, and its own: at most 10.
+/// Whether a shift's wakes are woken work, which the project's settings
+/// for it hold and its caps count: all but a shift whose every wake
+/// continues work asked for directly.
+fn woken_work(reasons: &[Reason]) -> bool {
+    reasons.is_empty() || !reasons.iter().all(|r| r.direct)
+}
+
+/// The labels of a shift's wakes, each once, then [`WOKEN`] when it is
+/// woken work, which the project's caps count, and its own: at most 10.
 fn labels_of(shift: &Work, reasons: &[Reason]) -> Vec<String> {
     let mut labels: Vec<String> = Vec::new();
     for l in reasons.iter().flat_map(|r| &r.labels) {
@@ -338,7 +355,9 @@ fn labels_of(shift: &Work, reasons: &[Reason]) -> Vec<String> {
             labels.push(l.clone());
         }
     }
-    labels.push(WOKEN.to_string());
+    if woken_work(reasons) {
+        labels.push(WOKEN.to_string());
+    }
     labels.push(shift_label(&shift.key));
     labels
 }
@@ -464,8 +483,14 @@ impl Gatekeeper {
                 .all(|w| w.source == crate::rooms::SOURCE || crate::briefs::is_source(&w.source)))
             || reasons(shift).iter().any(|r| r.present);
         // The project's settings for woken work first (RFC 0006): off is
-        // no, outside its hours or past a cap is not yet.
-        match wake_settings::hold(&**conn, &project_id, now, present).await? {
+        // no, outside its hours or past a cap is not yet. Work asked for
+        // directly, carried on by a wake, is not woken work.
+        let held = if woken_work(&reasons(shift)) {
+            wake_settings::hold(&**conn, &project_id, now, present).await?
+        } else {
+            None
+        };
+        match held {
             Some(Held::Off) => {
                 return Ok(Verdict::Refuse {
                     reason: "woken work is off".into(),
@@ -652,7 +677,9 @@ impl Starter {
                     .take(8)
                     .cloned()
                     .collect();
-                l.push(WOKEN.to_string());
+                if woken_work(&reasons) {
+                    l.push(WOKEN.to_string());
+                }
                 l
             };
             let own = run_label(&shift.key, i);
@@ -1021,6 +1048,20 @@ pub fn reason_of(value: &Value) -> Reason {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_wakes_that_all_carry_on_direct_work_are_not_woken_work() {
+        let direct = Reason {
+            direct: true,
+            ..Reason::default()
+        };
+        let woken = Reason::default();
+        assert!(!woken_work(std::slice::from_ref(&direct)));
+        assert!(woken_work(&[direct, woken.clone()]));
+        assert!(woken_work(&[woken]));
+        assert!(woken_work(&[]));
+    }
+
     use super::*;
 
     fn shift(tasks: &[(&str, &[&str])]) -> Work {
