@@ -256,6 +256,9 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
     app.batch_execute("UPDATE agent_runtime.runs SET prompt = prompt WHERE false")
         .await
         .expect("the server role writes a run's prompt");
+    app.batch_execute("UPDATE agent_runtime.runs SET admitted = false, lane = lane WHERE false")
+        .await
+        .expect("the server role queues a run on its lane");
     // A removed connection takes its tools with it (RFC 0009), and a
     // connection's rows are its own.
     app.batch_execute(
@@ -491,6 +494,99 @@ fn a_released_migration_never_changes() {
         RELEASED.len(),
         "a new version: add its hash to RELEASED: {:?}",
         &hashes[RELEASED.len()..]
+    );
+}
+
+/// Every column the server's code updates is granted to its role. A column
+/// added later and written by an UPDATE fails only on an installed server,
+/// as the tests run as the owner: V42's `admitted` and `lane` did, and every
+/// run of a project with a shift hook was refused.
+#[test]
+fn every_column_the_server_updates_is_granted() {
+    let grants = schema::grant_sql("app");
+    // Table to the columns its role may update; None is every column.
+    let mut granted: std::collections::HashMap<String, Option<Vec<String>>> =
+        std::collections::HashMap::new();
+    for statement in grants.split(';') {
+        let statement = statement.split_whitespace().collect::<Vec<_>>().join(" ");
+        let Some(rest) = statement.strip_prefix("GRANT ") else {
+            continue;
+        };
+        let Some((privileges, on)) = rest.split_once(" ON ") else {
+            continue;
+        };
+        let Some(at) = privileges.find("UPDATE") else {
+            continue;
+        };
+        let after = privileges[at + "UPDATE".len()..].trim_start();
+        let columns: Option<Vec<String>> = after.strip_prefix('(').map(|list| {
+            list[..list.find(')').unwrap()]
+                .split(',')
+                .map(|c| c.trim().to_string())
+                .collect()
+        });
+        let tables = on.split(" TO ").next().unwrap();
+        for table in tables.split(',') {
+            let table = table
+                .trim()
+                .trim_start_matches("agent_runtime.")
+                .to_string();
+            let entry = granted.entry(table).or_insert(Some(Vec::new()));
+            match (entry.as_mut(), &columns) {
+                (Some(have), Some(more)) => have.extend(more.iter().cloned()),
+                _ => *entry = None,
+            }
+        }
+    }
+
+    let mut files = Vec::new();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut dirs = vec![root.join("src"), root.join("server").join("src")];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut missing = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap().replace('\\', " ");
+        for part in text.split("UPDATE agent_runtime.").skip(1) {
+            let table: String = part.chars().take_while(|c| ident(*c)).collect();
+            let statement = part.split('"').next().unwrap();
+            let statement = statement.split_whitespace().collect::<Vec<_>>().join(" ");
+            let Some((_, set)) = statement.split_once(" SET ") else {
+                continue;
+            };
+            let set = [" WHERE ", " FROM ", " RETURNING "]
+                .iter()
+                .fold(set, |s, end| s.split(end).next().unwrap());
+            for piece in set.split(',') {
+                let piece = piece.trim();
+                let column: String = piece.chars().take_while(|c| ident(*c)).collect();
+                let written =
+                    !column.is_empty() && piece[column.len()..].trim_start().starts_with('=');
+                let allowed = match granted.get(&table) {
+                    Some(None) => true,
+                    Some(Some(columns)) => columns.contains(&column),
+                    None => false,
+                };
+                if written && !allowed {
+                    missing.push(format!("{table}.{column} ({})", file.display()));
+                }
+            }
+        }
+    }
+    missing.sort();
+    missing.dedup();
+    assert!(
+        missing.is_empty(),
+        "updated but not granted to the server's role: {missing:?}"
     );
 }
 
