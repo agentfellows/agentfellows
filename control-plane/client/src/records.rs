@@ -820,6 +820,12 @@ pub struct Run {
     /// (RFC 0039); none when its agent's applied.
     #[serde(default)]
     pub run_minutes: Option<i64>,
+    /// The run that started it, when it is a child (RFC 0041).
+    #[serde(default)]
+    pub parent_run_id: Option<String>,
+    /// What it and every run below it have cost so far.
+    #[serde(default)]
+    pub tree_cost_usd: f64,
 }
 
 /// What a queued run waits for while the run before it on its lane is

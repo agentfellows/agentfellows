@@ -753,7 +753,7 @@ export interface paths {
     put?: never;
     /**
      * Stop one run, leaving its agent as it is
-     * @description Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is.
+     * @description Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself (RFC 0041); a child stopped on its own wakes its parent's agent.
      */
     post: operations["stopRun"];
     delete?: never;
@@ -3902,6 +3902,13 @@ export interface components {
       waiting_for?: string | null;
       /** @description Its own time limit in minutes, when it was asked for with one; null when its agent's applied. */
       run_minutes?: number | null;
+      /**
+       * Format: uuid
+       * @description The run that started it, when it is a child (RFC 0041).
+       */
+      parent_run_id?: string | null;
+      /** @description What it and every run below it have cost so far: its own cost_usd when it started none. */
+      tree_cost_usd?: number;
     };
     Hold: {
       /** Format: uuid */
@@ -6344,6 +6351,8 @@ export interface operations {
         label?: string;
         /** @description Only runs in this state: `queued` lists those waiting to start, each saying why in `waiting_for`. */
         status?: "queued" | "running" | "ended";
+        /** @description Only the children of this run (RFC 0041). */
+        parent_run_id?: string;
         limit?: number;
       };
       header?: never;
@@ -6401,6 +6410,11 @@ export interface operations {
           }[];
           /** @description How long this run may go, in minutes, in place of its agent's time limit. */
           run_minutes?: number;
+          /**
+           * Format: uuid
+           * @description The run that starts this one (RFC 0041), of this project and not ended, at most 3 deep. The child carries its parent's labels before its own, is stopped when its parent is, and wakes its parent's agent on the parent's lane when it ends.
+           */
+          parent_run_id?: string;
         };
       };
     };
