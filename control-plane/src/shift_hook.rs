@@ -37,6 +37,13 @@ pub struct PreparedRun {
     pub budget_usd: Option<f64>,
     #[serde(default)]
     pub tier: Option<i16>,
+    /// The tools it may call, of its agent's, in place of all of them
+    /// (RFC 0047, as RFC 0043 gives a run asked for directly).
+    #[serde(default)]
+    pub tools: Option<Vec<String>>,
+    /// The skills it is given, of its agent's, in place of all of them.
+    #[serde(default)]
+    pub skills: Option<Vec<String>>,
 }
 
 /// The application's answer.

@@ -661,6 +661,8 @@ impl Starter {
                 labels: Vec::new(),
                 budget_usd: None,
                 tier: None,
+                tools: None,
+                skills: None,
             }]
         };
         for (i, p) in planned.iter().enumerate() {
@@ -741,6 +743,8 @@ impl Starter {
                         &runs::Limits {
                             tier: p.tier,
                             budget_usd: p.budget_usd,
+                            tools: p.tools.clone(),
+                            skills: p.skills.clone(),
                             ..Default::default()
                         },
                         &[],
