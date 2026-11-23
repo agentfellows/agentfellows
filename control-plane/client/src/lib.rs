@@ -438,6 +438,13 @@ pub struct NewRun {
     /// The run that starts this one (RFC 0041).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_run_id: Option<String>,
+    /// The tools it may call, of its agent's, in place of all of them
+    /// (RFC 0043).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
+    /// The skills it is given, of its agent's (RFC 0043).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<String>>,
 }
 
 /// A file given with a run's task.
@@ -459,7 +466,21 @@ impl NewRun {
             priority: None,
             run_minutes: None,
             parent_run_id: None,
+            tools: None,
+            skills: None,
         }
+    }
+
+    /// Gives it only these of its agent's tools (RFC 0043).
+    pub fn tools(mut self, tools: &[String]) -> NewRun {
+        self.tools = Some(tools.to_vec());
+        self
+    }
+
+    /// Gives it only these of its agent's skills (RFC 0043).
+    pub fn skills(mut self, skills: &[String]) -> NewRun {
+        self.skills = Some(skills.to_vec());
+        self
     }
 
     /// Makes it a child of `run_id` (RFC 0041): stopped with it, and

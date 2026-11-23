@@ -826,6 +826,12 @@ pub struct Run {
     /// What it and every run below it have cost so far.
     #[serde(default)]
     pub tree_cost_usd: f64,
+    /// The tools it was given, fewer than its agent's (RFC 0043).
+    #[serde(default)]
+    pub tools: Option<Vec<String>>,
+    /// The skills it was given, fewer than its agent's (RFC 0043).
+    #[serde(default)]
+    pub skills: Option<Vec<String>>,
 }
 
 /// What a queued run waits for while the run before it on its lane is

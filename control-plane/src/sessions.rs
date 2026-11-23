@@ -360,7 +360,8 @@ pub async fn start_with(
     };
     // Its agent's skills (RFC 0040), read now so a missing one ends the
     // run before its session is asked for.
-    let names = &agent.settings.skills;
+    // Or its own, fewer (RFC 0043).
+    let names = run.skills.as_ref().unwrap_or(&agent.settings.skills);
     let skill_files = match (names.is_empty(), files) {
         (true, _) => Vec::new(),
         (false, None) => {
