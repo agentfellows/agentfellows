@@ -1,6 +1,6 @@
 # RFC 0041: Child runs
 
-**Status:** Proposed and built, 2026-11-23. In a project with a shift hook, the parent's wake prepares since [RFC 0042](0042-a-hooked-childs-wake.md); the wake is its parent's kind of work since [RFC 0044](0044-a-childs-wake-is-its-parents-kind-of-work.md). Builds on [RFC 0035](0035-every-run-admitted.md) (runs on lanes) and [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wakes and their hours).
+**Status:** Proposed and built, 2026-11-23. In a project with a shift hook, the parent's wake prepares since [RFC 0042](0042-a-hooked-childs-wake.md); the wake is its parent's kind of work since [RFC 0044](0044-a-childs-wake-is-its-parents-kind-of-work.md); a child starts a conversation of its own since [RFC 0045](0045-a-child-starts-its-own-conversation.md). Builds on [RFC 0035](0035-every-run-admitted.md) (runs on lanes) and [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wakes and their hours).
 
 ## Summary
 
@@ -9,7 +9,7 @@ A run may start other runs. An application whose lead agent splits a task, say o
 ## Design
 
 - **Asking for a child:** `parent_run_id` on `POST /v1/runs`, a run of the same project that has not ended. A run that has ended starts no child; one under a parent that is not the project's, or has ended, is refused with 400. Trees go at most three deep: a run, its child and its child's child.
-- **What a child is given:** its own agent, task, budget, lane and limits, as any run, held by the same pre-flight. Its labels are its parent's own, then its own, at most 10 together, so a budget on `chat:7` counts what the chat's children spend. The labels the server adds to a woken run (`woken`, `shift:...`) are not passed down.
+- **What a child is given:** its own agent, task, budget, lane and limits, as any run, held by the same pre-flight. Its labels are its parent's own, then its own, at most 10 together, so a budget on `chat:7` counts what the chat's children spend. The labels the server adds to a woken run (`woken`, `shift:...`) are not passed down, nor, since [RFC 0045](0045-a-child-starts-its-own-conversation.md), the parent's `thread:` label.
 - **Recorded:** `parent_run_id` on the run, and in `run.requested`'s data when there is one. `GET /v1/runs?parent_run_id=<id>` lists a run's children.
 - **Cost:** `tree_cost_usd` on every run, what it and every run below it have cost; a run with no children has its own `cost_usd`. Each run's own budget is still its own: the tree has no budget of its own beyond the labels' budgets.
 - **Stop passes down:** a run that ends `stopped`, by `POST /v1/runs/{id}/stop`, the kill switch or its session, stops every run below it that has not ended, each `run.stopped` with the reason "its parent run <id> was stopped". `POST /v1/runs/{id}/stop` on a run that has already ended still stops what is below it: a parent often ends while its children go.

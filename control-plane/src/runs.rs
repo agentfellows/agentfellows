@@ -562,7 +562,7 @@ pub async fn request(
     }
     lock(tx, project_id).await?;
     let labels = match parent_run_id {
-        Some(parent) => child_labels(&check_parent(tx, project_id, parent).await?, labels)?,
+        Some(parent) => child_labels(&check_parent(tx, project_id, parent).await?.labels, labels)?,
         None => labels.to_vec(),
     };
     let labels = labels.as_slice();
@@ -684,12 +684,13 @@ async fn check_parent<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Re
 /// The labels a run is given and the application's own of its parent:
 /// a chat's budget, say, counts what its runs' children spend. The labels
 /// the server adds to a woken run (`woken`, `shift:...`) stay the
-/// parent's.
-fn child_labels(parent: &Run, own: &[String]) -> Result<Vec<String>, Error> {
+/// parent's, and so does its `thread:` label (RFC 0045): a child starts
+/// with no conversation, not its agent's earlier runs of the parent's
+/// thread. A child given a thread of its own keeps it.
+fn child_labels(parent: &[String], own: &[String]) -> Result<Vec<String>, Error> {
     let mut labels: Vec<String> = parent
-        .labels
         .iter()
-        .filter(|l| !is_servers_label(l))
+        .filter(|l| !is_servers_label(l) && !l.starts_with(crate::memory::THREAD_LABEL))
         .cloned()
         .collect();
     for l in own {
@@ -1042,4 +1043,24 @@ pub async fn list_where<C: GenericClient>(
         )
         .await?;
     Ok(rows.iter().map(scan_run).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_child_carries_its_parents_labels_but_not_its_thread() {
+        let parent: Vec<String> = ["chat:7", "thread:chat", "private", "woken", "shift:k"]
+            .map(String::from)
+            .into();
+        assert_eq!(
+            child_labels(&parent, &["step:1".into()]).unwrap(),
+            ["chat:7", "private", "step:1"]
+        );
+        assert_eq!(
+            child_labels(&parent, &["thread:research".into()]).unwrap(),
+            ["chat:7", "private", "thread:research"]
+        );
+    }
 }
