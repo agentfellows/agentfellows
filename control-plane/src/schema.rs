@@ -1382,6 +1382,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT ON agent_runtime.uploads TO {role};
          GRANT UPDATE (run_id, position) ON agent_runtime.uploads TO {role};
          GRANT UPDATE (inputs_token_hash, skill_files) ON agent_runtime.runs TO {role};
+         GRANT UPDATE (admitted, lane) ON agent_runtime.runs TO {role};
          GRANT INSERT ON agent_runtime.briefs, agent_runtime.brief_entries TO {role};
          GRANT UPDATE (state, stopped_reason, updated_at, waiting_for, idle_turns, members)
              ON agent_runtime.briefs TO {role};
