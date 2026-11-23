@@ -1,6 +1,6 @@
 # RFC 0041: Child runs
 
-**Status:** Proposed and built, 2026-11-23. Builds on [RFC 0035](0035-every-run-admitted.md) (runs on lanes) and [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wakes and their hours).
+**Status:** Proposed and built, 2026-11-23. In a project with a shift hook, the parent's wake prepares since [RFC 0042](0042-a-hooked-childs-wake.md). Builds on [RFC 0035](0035-every-run-admitted.md) (runs on lanes) and [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wakes and their hours).
 
 ## Summary
 
