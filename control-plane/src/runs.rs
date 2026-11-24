@@ -462,6 +462,12 @@ pub struct Limits {
     /// (RFC 0043).
     #[serde(default)]
     pub skills: Option<Vec<String>>,
+    /// Its own model, served by its own profile, in place of its agent's
+    /// or a tier's (RFC 0048).
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub profile_id: Option<String>,
 }
 
 /// Checks that a run's own tools and skills are its agent's (RFC 0043): a
@@ -577,7 +583,10 @@ pub async fn request(
     if let Some(cap) = limits.budget_usd {
         budget = budget.min(cap);
     }
-    let (model, profile_id, harness) = model_of(tx, project_id, &agent, limits.tier).await?;
+    let (model, profile_id, harness) = match own_model(tx, project_id, limits).await? {
+        Some((model, profile)) => (Some(model), Some(profile), agent.settings.harness.clone()),
+        None => model_of(tx, project_id, &agent, limits.tier).await?,
+    };
     let row = tx
         .query_one(
             &format!(
@@ -732,6 +741,42 @@ async fn run_budget<C: GenericClient>(
         left = left.min(b.limit_usd - b.spent_usd);
     }
     Ok(left.max(0.0))
+}
+
+/// A run's own model and profile (RFC 0048), both or neither, never beside
+/// a tier, the profile one of the project's.
+async fn own_model<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    limits: &Limits,
+) -> Result<Option<(String, String)>, Error> {
+    let (model, profile) = match (&limits.model, &limits.profile_id) {
+        (None, None) => return Ok(None),
+        (Some(m), Some(p)) if !m.trim().is_empty() => (m.trim().to_string(), p.clone()),
+        _ => {
+            return Err(Error::Invalid(
+                "a run's own model needs both model and profile_id".into(),
+            ));
+        }
+    };
+    if limits.tier.is_some() {
+        return Err(Error::Invalid(
+            "a run has its own model or a tier, not both".into(),
+        ));
+    }
+    let known = c
+        .query_opt(
+            "SELECT 1 FROM agent_runtime.provider_profiles
+             WHERE id::text = $1 AND company_id = $2::text::uuid",
+            &[&profile, &project_id],
+        )
+        .await?;
+    if known.is_none() {
+        return Err(Error::Invalid(format!(
+            "no profile {profile} in this project"
+        )));
+    }
+    Ok(Some((model, profile)))
 }
 
 /// The model, profile and harness a run uses: the tier asked for, its

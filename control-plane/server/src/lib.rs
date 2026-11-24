@@ -1992,6 +1992,12 @@ struct RunRequest {
     /// The skills it is given, of its agent's (RFC 0043).
     #[serde(default)]
     skills: Option<Vec<String>>,
+    /// Its own model, served by one of the project's profiles, in place
+    /// of its agent's or a tier's (RFC 0048).
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    profile_id: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -2029,6 +2035,8 @@ async fn request_run(
             run_minutes: req.run_minutes,
             tools: req.tools.clone(),
             skills: req.skills.clone(),
+            model: req.model.clone(),
+            profile_id: req.profile_id.clone(),
         },
         &req.inputs
             .iter()

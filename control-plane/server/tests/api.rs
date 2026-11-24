@@ -15372,3 +15372,57 @@ async fn a_run_given_its_own_tools_has_those_alone() {
         .await
         .unwrap();
 }
+
+/// RFC 0048: a run may have its own model, served by one of the project's
+/// profiles, in place of its agent's; both or neither, never beside a
+/// tier, and never another project's profile.
+#[tokio::test]
+async fn a_run_may_have_its_own_model() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let post = |body: Value| {
+        let r = http()
+            .post(format!("{addr}/v1/runs"))
+            .bearer_auth(&key)
+            .json(&body)
+            .send();
+        async move {
+            let r = r.await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+
+    let (status, run) = post(json!({ "agent_id": agent, "task": "hang around",
+                                     "model": "small-model", "profile_id": profile }))
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    assert_eq!(run["model"], "small-model");
+    assert_eq!(run["profile_id"], profile);
+
+    let (status, refused) = post(json!({ "agent_id": agent, "task": "x", "model": "m" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(
+        refused.to_string().contains("both model and profile_id"),
+        "{refused}"
+    );
+    let (status, refused) = post(json!({ "agent_id": agent, "task": "x", "model": "m",
+                                         "profile_id": profile, "tier": 1 }))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let (status, refused) = post(json!({ "agent_id": agent, "task": "x", "model": "m",
+                                         "profile_id": "00000000-0000-0000-0000-000000000000" }))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(refused.to_string().contains("no profile"), "{refused}");
+}

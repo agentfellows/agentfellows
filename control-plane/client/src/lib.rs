@@ -445,6 +445,11 @@ pub struct NewRun {
     /// The skills it is given, of its agent's (RFC 0043).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skills: Option<Vec<String>>,
+    /// Its own model and the profile that serves it (RFC 0048).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
 }
 
 /// A file given with a run's task.
@@ -468,7 +473,17 @@ impl NewRun {
             parent_run_id: None,
             tools: None,
             skills: None,
+            model: None,
+            profile_id: None,
         }
+    }
+
+    /// Runs it on its own model, served by the profile `profile_id`, in
+    /// place of its agent's (RFC 0048).
+    pub fn model(mut self, profile_id: &str, model: &str) -> NewRun {
+        self.profile_id = Some(profile_id.to_string());
+        self.model = Some(model.to_string());
+        self
     }
 
     /// Gives it only these of its agent's tools (RFC 0043).
