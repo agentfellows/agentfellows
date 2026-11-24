@@ -6423,6 +6423,10 @@ export interface operations {
           tools?: string[];
           /** @description The skills this run is given, each one of its agent's, in place of all of them (RFC 0043). */
           skills?: string[];
+          /** @description Its own model, in place of its agent's or a tier's (RFC 0048). Given with profile_id; refused beside tier. */
+          model?: string;
+          /** @description The project's profile that serves its own model (RFC 0048). Given with model; another project's is refused with 400. */
+          profile_id?: string;
         };
       };
     };
