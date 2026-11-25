@@ -442,6 +442,12 @@ pub struct Tool {
     /// A call waits as a proposal until a person approves it.
     #[serde(default)]
     pub needs_approval: bool,
+    /// It sends something out of the project, as posting or emailing does
+    /// (RFC 0050): a run that read outside content may not call it. The
+    /// application says so for its webhook tools; a connector action
+    /// sends when it can write.
+    #[serde(default)]
+    pub sends: bool,
     /// How long a proposal of it waits before it expires; 48 when not
     /// given.
     #[serde(default)]
@@ -508,8 +514,8 @@ pub async fn add_tool(
     }
     tx.execute(
         "INSERT INTO agent_runtime.tools (project_id, name, kind, description, outside, input_schema, url,
-             needs_approval, approval_hours)
-         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9)",
+             needs_approval, approval_hours, sends)
+         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         &[
             &project_id,
             &t.name,
@@ -520,6 +526,7 @@ pub async fn add_tool(
             &t.url,
             &t.needs_approval,
             &t.approval_hours,
+            &t.sends,
         ],
     )
     .await?;
@@ -556,6 +563,13 @@ async fn connector_action(
 /// A tool as the catalog keeps it, checked: its name and kind, a connector
 /// action's and a library tool's description and schema taken from the
 /// server, a webhook's address, and how long a proposal waits.
+/// Whether a connection's action sends something out: one that can
+/// write or destroy acts on the outside service, one that reads does not
+/// (RFC 0050).
+pub fn sends_by_level(level: crate::connectors::Level) -> bool {
+    level != crate::connectors::Level::Read
+}
+
 fn checked(mut t: Tool, connector: Option<crate::connectors::Described>) -> Result<Tool, Error> {
     let name_ok = t.name.len() <= 64
         && t.name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -584,6 +598,7 @@ fn checked(mut t: Tool, connector: Option<crate::connectors::Described>) -> Resu
         t.description = a.description;
         t.input_schema = a.input_schema;
         t.outside = a.outside;
+        t.sends = sends_by_level(a.level);
         t.needs_approval = t.needs_approval || a.needs_approval;
     }
     // One of the server's own tools: its description and schema are the
@@ -696,7 +711,7 @@ pub async fn replace_tool(
     t.decide_with = DecideWith::parse(stored.get(1))?;
     tx.execute(
         "UPDATE agent_runtime.tools SET description = $3, outside = $4, input_schema = $5, url = $6,
-             needs_approval = $7, approval_hours = $8
+             needs_approval = $7, approval_hours = $8, sends = $9
          WHERE project_id = $1::text::uuid AND name = $2",
         &[
             &project_id,
@@ -707,6 +722,7 @@ pub async fn replace_tool(
             &t.url,
             &t.needs_approval,
             &t.approval_hours,
+            &t.sends,
         ],
     )
     .await?;
@@ -730,7 +746,7 @@ pub async fn tools<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Tool
     let rows = c
         .query(
             "SELECT name, kind, description, outside, input_schema, url, needs_approval, approval_hours,
-                 decide_with
+                 decide_with, sends
              FROM agent_runtime.tools
              WHERE project_id = $1::text::uuid ORDER BY name",
             &[&project_id],
@@ -748,6 +764,7 @@ pub async fn tools<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Tool
                 needs_approval: r.get(6),
                 approval_hours: r.get(7),
                 decide_with: DecideWith::parse(r.get(8))?,
+                sends: r.get(9),
             })
         })
         .collect()

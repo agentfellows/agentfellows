@@ -62,6 +62,10 @@ const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(30);
 /// The most of a failed webhook's answer the agent is shown.
 const FAILURE_CHARS: usize = 300;
 
+/// The rule a sending call is refused by after the run read outside
+/// content (RFC 0050).
+pub const SEND_AFTER_OUTSIDE_RULE: &str = "no-send-after-outside";
+
 /// What a call refused by its connector's limits is kept as refused by.
 pub const LIMITS_RULE: &str = "connector-limits";
 
@@ -357,6 +361,38 @@ pub async fn call(
         let conn = pool.get().await?;
         tainted = crate::memory::tainted(&**conn, run).await?;
         tool.needs_approval = tool.needs_approval || tainted;
+    }
+    // A run that read outside content sends nothing (RFC 0050): what it
+    // read may carry someone else's instructions, so a sending tool is
+    // refused on every call, whatever the agent. A run whose earlier
+    // content was untrusted, as notes from an outside read or a file
+    // given to it, may send only through a person's approval, the
+    // proposal marked untrusted.
+    let sends = tool.sends
+        || (tool.kind == "connector" && {
+            let conn = pool.get().await?;
+            connectors::described(&**conn, &run.project_id, name)
+                .await?
+                .is_some_and(|d| crate::agents::sends_by_level(d.level))
+        });
+    if sends {
+        if read_outside(&history, &given) {
+            let answer = Answer {
+                decision: "denied",
+                rule: Some(SEND_AFTER_OUTSIDE_RULE.into()),
+                result: Err(format!(
+                    "this run read outside content, so it may not send with {name}: \
+                     answer with what you would send, for a run that sends it"
+                )),
+                stopped: false,
+            };
+            return record(pool, run, name, &arguments, answer, None).await;
+        }
+        let conn = pool.get().await?;
+        if crate::memory::tainted(&**conn, run).await? {
+            tainted = true;
+            tool.needs_approval = true;
+        }
     }
     if let Err(why) = conforms(&tool.input_schema, &arguments) {
         let answer = refuse(format!("the arguments do not fit {name}'s schema: {why}"));

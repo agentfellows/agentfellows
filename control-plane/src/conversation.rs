@@ -75,6 +75,8 @@ pub fn save_tools(ask_first: &[String]) -> Vec<crate::agents::Tool> {
         input_schema: t.input_schema,
         url: String::new(),
         needs_approval: ask_first.iter().any(|a| a == t.name),
+        // Its tools act on the server alone, never outside.
+        sends: false,
         approval_hours: 72,
         decide_with: Default::default(),
     })

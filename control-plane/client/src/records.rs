@@ -618,6 +618,12 @@ pub struct Tool {
     pub url: String,
     #[serde(default)]
     pub needs_approval: bool,
+    /// It sends something out of the project, as posting or emailing does:
+    /// a run that read outside content may not call it (RFC 0050). Set by
+    /// the application for a webhook tool; a connector action sends when
+    /// it can write, whatever is sent.
+    #[serde(default)]
+    pub sends: bool,
     /// How long a proposal of it waits; 0 sends the server's default.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub approval_hours: i64,
@@ -656,6 +662,7 @@ impl Tool {
             input_schema: Value::Null,
             url: String::new(),
             needs_approval: false,
+            sends: false,
             approval_hours: 0,
             decide_with: None,
         }
@@ -669,6 +676,13 @@ impl Tool {
     /// The JSON Schema its arguments must fit, an object's.
     pub fn input_schema(mut self, schema: Value) -> Tool {
         self.input_schema = schema;
+        self
+    }
+
+    /// It sends something out of the project: a run that read outside
+    /// content may not call it (RFC 0050).
+    pub fn sends(mut self) -> Tool {
+        self.sends = true;
         self
     }
 
