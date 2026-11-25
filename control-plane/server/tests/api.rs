@@ -3603,7 +3603,7 @@ async fn agents_are_paused_retired_and_held_by_budgets() {
         "the label's is left"
     );
 
-    // Retired, for good: it no longer leads its group, and its run stops.
+    // Retired: it no longer leads its group, and its run stops.
     let led = send(
         reqwest::Method::PUT,
         &format!("/v1/groups/{group}"),
@@ -3631,11 +3631,25 @@ async fn agents_are_paused_retired_and_held_by_budgets() {
         .await
         .unwrap();
     assert!(groups["groups"][0]["lead_id"].is_null(), "{groups}");
-    assert_eq!(status("active").await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(status("paused").await.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         ask("Draft a post.", json!([])).await["reason"],
         "Ben is retired"
     );
+
+    // Reinstated (RFC 0049): active again and runs, but leads no group
+    // until given one.
+    let back: Value = status("active").await.json().await.unwrap();
+    assert_eq!(back["status"], "active");
+    let again = ask("Draft a post.", json!([])).await;
+    assert_ne!(again["status"], "ended", "{again}");
+    let groups: Value = send(reqwest::Method::GET, "/v1/groups", None)
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(groups["groups"][0]["lead_id"].is_null(), "{groups}");
 
     let audit: Value = send(reqwest::Method::GET, "/v1/audit?limit=200", None)
         .await
@@ -3653,6 +3667,7 @@ async fn agents_are_paused_retired_and_held_by_budgets() {
         "member.paused",
         "member.resumed",
         "member.retired",
+        "member.reinstated",
         "budget.set",
         "budget.removed",
     ] {

@@ -1196,7 +1196,7 @@ export interface paths {
     get?: never;
     /**
      * Pause, resume or retire a member
-     * @description Needs the scope `org:write`, or a person's session. A paused member starts no run until it is resumed; its runs already going carry on. Retiring is for good: the member stops leading any group, its runs not yet ended are stopped, and anyone who answers to it must answer to someone else first. Recorded as `member.paused`, `member.resumed` or `member.retired`, with the reason.
+     * @description Needs the scope `org:write`, or a person's session. A paused member starts no run until it is resumed; its runs already going carry on. Retiring stops the member leading any group, stops its runs not yet ended, and anyone who answers to it must answer to someone else first. A retired member comes back only as `active`, recorded as `member.reinstated`; it leads no group until given one. Recorded as `member.paused`, `member.resumed`, `member.retired` or `member.reinstated`, with the reason.
      */
     put: operations["setMemberStatus"];
     post?: never;
@@ -3736,7 +3736,7 @@ export interface components {
       /** Format: date-time */
       created_at: string;
       /**
-       * @description A paused member starts no run until it is resumed; retired is for good.
+       * @description A paused member starts no run until it is resumed; a retired one until it is reinstated as `active`.
        * @enum {string}
        */
       status: "active" | "paused" | "retired";

@@ -1134,8 +1134,9 @@ impl Client {
             .await
     }
 
-    /// Pauses, resumes or retires a member. Retiring is for good: it ends
-    /// the member's lead of any group and stops its runs.
+    /// Pauses, resumes, retires or reinstates a member. Retiring ends the
+    /// member's lead of any group and stops its runs; setting a retired
+    /// member active reinstates it (RFC 0049).
     ///
     /// ```no_run
     /// # async fn example(fella: agentfellows_client::Client, ada: &str) -> Result<(), agentfellows_client::Error> {
