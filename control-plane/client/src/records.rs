@@ -619,7 +619,8 @@ pub struct Tool {
     #[serde(default)]
     pub needs_approval: bool,
     /// It sends something out of the project, as posting or emailing does:
-    /// a run that read outside content may not call it (RFC 0050). Set by
+    /// a run that read outside content may not call it unasked (RFC 0050):
+    /// refused, or a proposal marked untrusted when it needs approval. Set by
     /// the application for a webhook tool; a connector action sends when
     /// it can write, whatever is sent.
     #[serde(default)]

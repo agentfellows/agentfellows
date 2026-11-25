@@ -362,12 +362,15 @@ pub async fn call(
         tainted = crate::memory::tainted(&**conn, run).await?;
         tool.needs_approval = tool.needs_approval || tainted;
     }
-    // A run that read outside content sends nothing (RFC 0050): what it
-    // read may carry someone else's instructions, so a sending tool is
-    // refused on every call, whatever the agent. A run whose earlier
-    // content was untrusted, as notes from an outside read or a file
-    // given to it, may send only through a person's approval, the
-    // proposal marked untrusted.
+    // A run that read outside content sends nothing on its own (RFC
+    // 0050): what it read may carry someone else's instructions, so a
+    // sending tool that would run unasked is refused on every call,
+    // whatever the agent. One that waits for a person waits, its proposal
+    // marked untrusted: the person's yes on the exact content is the
+    // check, and splitting the reading from the sending would add none.
+    // A run whose earlier content was untrusted, as notes from an outside
+    // read or a file given to it, sends only through a person's approval,
+    // marked the same.
     let sends = tool.sends
         || (tool.kind == "connector" && {
             let conn = pool.get().await?;
@@ -376,7 +379,8 @@ pub async fn call(
                 .is_some_and(|d| crate::agents::sends_by_level(d.level))
         });
     if sends {
-        if read_outside(&history, &given) {
+        let read = read_outside(&history, &given);
+        if read && !tool.needs_approval {
             let answer = Answer {
                 decision: "denied",
                 rule: Some(SEND_AFTER_OUTSIDE_RULE.into()),
@@ -389,7 +393,7 @@ pub async fn call(
             return record(pool, run, name, &arguments, answer, None).await;
         }
         let conn = pool.get().await?;
-        if crate::memory::tainted(&**conn, run).await? {
+        if read || crate::memory::tainted(&**conn, run).await? {
             tainted = true;
             tool.needs_approval = true;
         }

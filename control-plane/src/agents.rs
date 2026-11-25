@@ -443,7 +443,7 @@ pub struct Tool {
     #[serde(default)]
     pub needs_approval: bool,
     /// It sends something out of the project, as posting or emailing does
-    /// (RFC 0050): a run that read outside content may not call it. The
+    /// (RFC 0050): a run that read outside content may not call it unasked. The
     /// application says so for its webhook tools; a connector action
     /// sends when it can write.
     #[serde(default)]
