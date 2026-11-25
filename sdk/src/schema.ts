@@ -3759,6 +3759,8 @@ export interface components {
       url?: string;
       /** @description A call waits as a proposal until a person approves it, with their passkey unless `decide_with` is `session`. */
       needs_approval?: boolean;
+      /** @description It sends something out of the project, as posting or emailing does (RFC 0050). A run that read outside content may not call it: the call is refused, recorded with the rule `no-send-after-outside`. A run whose earlier content was untrusted, as notes from an outside read or a file given to it, may call it only through a person's approval, the proposal marked untrusted. Set by the application for a webhook tool; a connector tool sends when its action can write, whatever is sent. */
+      sends?: boolean;
       /** @description How long a proposal waits before it expires; 48 when not given. */
       approval_hours?: number;
       /**

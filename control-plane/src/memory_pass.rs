@@ -61,6 +61,8 @@ pub fn tools(auto: bool) -> Vec<Tool> {
         outside: false,
         input_schema: t.input_schema,
         url: String::new(),
+        // Its tools act on the server alone, never outside.
+        sends: false,
         needs_approval: t.name != "knowledge_read"
             && (!auto || crate::library::always_waits(t.name)),
         approval_hours: 72,

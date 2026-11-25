@@ -894,6 +894,8 @@ fn tool(name: &str, description: &str, input_schema: Value) -> Tool {
         input_schema,
         url: String::new(),
         needs_approval: false,
+        // Its tools act on the server alone, never outside.
+        sends: false,
         approval_hours: 0,
         decide_with: Default::default(),
     }

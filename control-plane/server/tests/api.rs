@@ -2379,6 +2379,152 @@ async fn person_with_passkey(
     invited["person"]["id"].as_str().unwrap().to_string()
 }
 
+/// RFC 0050: a run that read outside content sends nothing. Its call of
+/// a sending tool is refused, whatever the agent; a run that read nothing
+/// sends; one whose earlier content was untrusted sends only through a
+/// person's approval, the proposal marked untrusted.
+#[tokio::test]
+async fn a_run_that_read_outside_content_sends_nothing() {
+    let fake = common::Fake::start().await;
+    let (addr, key, db) = start_on_db().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, done) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    for tool in [
+        json!({ "name": "web.read", "kind": "webhook", "url": app, "outside": true }),
+        json!({ "name": "posts.send", "kind": "webhook", "url": app, "sends": true }),
+    ] {
+        let added = http()
+            .post(format!("{addr}/v1/tools"))
+            .bearer_auth(&key)
+            .json(&tool)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(added.status(), StatusCode::CREATED);
+    }
+    let listed: Value = http()
+        .get(format!("{addr}/v1/tools"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let sends = listed["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "posts.send")
+        .unwrap()["sends"]
+        .clone();
+    assert_eq!(sends, true, "{listed}");
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "instructions": "Read and send.", "profile_id": profile, "model": "qwen2.5:7b",
+                        "daily_budget_usd": 5.0, "tools": ["web.read", "posts.send"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    // A run's MCP call of `name`, the run asked for with `task`.
+    let start = |task: &'static str| {
+        let (addr, key, agent) = (addr.clone(), key.clone(), agent.clone());
+        let fake = &fake;
+        async move {
+            let run = ask_run(&addr, &key, &agent, task).await;
+            let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+            let session = started["session_id"].as_str().unwrap().to_string();
+            let service = fake.manifest(&session)["tools"]["services"][0].clone();
+            (
+                run,
+                service["url"].as_str().unwrap().to_string(),
+                service["token"].as_str().unwrap().to_string(),
+                session,
+            )
+        }
+    };
+    let call = |url: String, token: String, session: String, name: &'static str| async move {
+        mcp(
+            &url,
+            &token,
+            &session,
+            "tools/call",
+            json!({ "name": name, "arguments": { "text": "Launch day" } }),
+        )
+        .await
+        .1
+    };
+
+    // Read, then send: the send is refused and not done.
+    let (_, url, token, session) = start("hang around, reading").await;
+    call(url.clone(), token.clone(), session.clone(), "web.read").await;
+    let refused = call(url, token, session, "posts.send").await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(
+        refused["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("read outside content, so it may not send with posts.send"),
+        "{refused}"
+    );
+    assert_eq!(done.load(Ordering::Relaxed), 1, "only the read was done");
+
+    // A run that read nothing sends.
+    let (_, url, token, session) = start("hang around, sending").await;
+    let sent = call(url, token, session, "posts.send").await;
+    assert_ne!(sent["result"]["isError"], true, "{sent}");
+    assert_eq!(done.load(Ordering::Relaxed), 2, "the send was done");
+
+    // A run whose earlier content was untrusted waits for a person.
+    let (run, url, token, session) = start("hang around, remembering").await;
+    connect(&db)
+        .await
+        .execute(
+            "UPDATE agent_runtime.runs SET memory_untrusted = true WHERE id::text = $1",
+            &[&run],
+        )
+        .await
+        .unwrap();
+    let waiting = call(url, token, session, "posts.send").await;
+    assert_eq!(
+        waiting["result"]["structuredContent"]["status"], "pending",
+        "{waiting}"
+    );
+    assert_eq!(done.load(Ordering::Relaxed), 2, "not done before a yes");
+    let listed: Value = http()
+        .get(format!("{addr}/v1/proposals?status=pending"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["proposals"][0]["untrusted"], true, "{listed}");
+}
+
 /// Starts deciding a proposal, relayed by the key, and has the person's
 /// passkey sign it: the finishing request's body.
 async fn passkey_decision(
@@ -5619,10 +5765,30 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
         "{posts}"
     );
 
-    // Posting waits for Rosa, and is done when she approves.
-    let proposed = call(
+    // This run read outside content, so it may not post (RFC 0050): it
+    // answers with the post, for a run that sends it.
+    let refused = call(
         "bluesky.post",
         json!({ "text": "Rust 2.0 is out: faster builds.", "url": svc.page }),
+    )
+    .await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(svc.posted.lock().unwrap().is_empty());
+
+    // A run that read nothing posts: it waits for Rosa, and is done when
+    // she approves.
+    let poster = ask_run(addr, key, &agent, "hang around, posting").await;
+    let started = wait_run(addr, key, &poster, |r| r["session_id"].is_string()).await;
+    let poster_session = started["session_id"].as_str().unwrap();
+    let poster_manifest = fake.manifest(poster_session);
+    let poster_service = &poster_manifest["tools"]["services"][0];
+    let (_, proposed) = mcp(
+        poster_service["url"].as_str().unwrap(),
+        poster_service["token"].as_str().unwrap(),
+        poster_session,
+        "tools/call",
+        json!({ "name": "bluesky.post",
+                "arguments": { "text": "Rust 2.0 is out: faster builds.", "url": svc.page } }),
     )
     .await;
     let proposal = proposed["result"]["structuredContent"]["proposal_id"]
@@ -6571,6 +6737,16 @@ async fn two_bluesky_accounts_live_side_by_side() {
     )
     .await;
     assert_eq!(company_post["result"]["isError"], true, "{company_post}");
+    // Posted before searching: a run that read outside content sends
+    // nothing (RFC 0050).
+    let (_, proposed) = mcp(
+        url,
+        token,
+        session_id,
+        "tools/call",
+        json!({ "name": "founder_bluesky.post", "arguments": { "text": "As the founder." } }),
+    )
+    .await;
     let (_, found) = mcp(
         url,
         token,
@@ -6583,14 +6759,6 @@ async fn two_bluesky_accounts_live_side_by_side() {
         found["result"]["structuredContent"]["posts"][0]["author"], "rustacean.bsky.social",
         "{found}"
     );
-    let (_, proposed) = mcp(
-        url,
-        token,
-        session_id,
-        "tools/call",
-        json!({ "name": "founder_bluesky.post", "arguments": { "text": "As the founder." } }),
-    )
-    .await;
     let proposal = proposed["result"]["structuredContent"]["proposal_id"]
         .as_str()
         .unwrap();
