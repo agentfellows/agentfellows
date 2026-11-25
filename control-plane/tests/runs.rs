@@ -356,3 +356,93 @@ async fn the_kill_switch_stops_every_run_and_one_run_stops_alone() {
     }
     assert!(audit::verify(&c, &d.project).await.unwrap().ok);
 }
+
+/// Retiring a member while one of its runs ends: the end holds the run's
+/// row and then wants the audit chain; retiring once took the chain and
+/// then wanted the row, and one of them failed as a deadlock. Retiring
+/// locks the member's runs first now, so it waits for the end, finds the
+/// run ended and leaves it as it ended.
+#[tokio::test]
+async fn retiring_while_a_run_ends_is_no_deadlock() {
+    let d = desk().await;
+    ends_meanwhile(&d, Meanwhile::Retire).await;
+    let c = connect(&d.url).await;
+    let ben = org::member(&c, &d.project, &d.agent).await.unwrap();
+    assert_eq!(ben.status, "retired");
+}
+
+/// The kill switch set while a run ends: the same order as retiring, the
+/// rows locked before the chain.
+#[tokio::test]
+async fn the_kill_switch_while_a_run_ends_is_no_deadlock() {
+    let d = desk().await;
+    ends_meanwhile(&d, Meanwhile::KillSwitch).await;
+}
+
+/// What is done on another connection while a run ends.
+#[derive(Clone, Copy)]
+enum Meanwhile {
+    Retire,
+    KillSwitch,
+}
+
+/// Ends a run in the order the worker does, its row and then the audit
+/// chain, with `meanwhile` started on another connection after the row
+/// is taken and before the chain is; checks neither is a deadlock's
+/// victim and the run is left as it ended.
+async fn ends_meanwhile(d: &Desk, meanwhile: Meanwhile) {
+    let mut c = connect(&d.url).await;
+    let run = ask(&mut c, d).await;
+    let mut ending = connect(&d.url).await;
+    let end = ending.transaction().await.unwrap();
+    end.execute(
+        "UPDATE agent_runtime.runs SET status = 'ended', outcome = 'done', ended_at = now()
+         WHERE id::text = $1",
+        &[&run.id],
+    )
+    .await
+    .unwrap();
+    let (url, project, agent) = (d.url.clone(), d.project.clone(), d.agent.clone());
+    let other = tokio::spawn(async move {
+        let mut c = connect(&url).await;
+        let tx = c.transaction().await?;
+        match meanwhile {
+            Meanwhile::Retire => {
+                org::set_status(&tx, &Actor::owner(), &project, &agent, "retired", "testing")
+                    .await?;
+            }
+            Meanwhile::KillSwitch => {
+                let hold = NewHold {
+                    kind: "stop_all".into(),
+                    group_id: None,
+                    reason: "testing".into(),
+                };
+                runs::set_hold(&tx, &Actor::owner(), &project, hold).await?;
+            }
+        }
+        tx.commit().await?;
+        Ok::<(), agentfellows_control_plane::Error>(())
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    audit::append(
+        &end,
+        &d.project,
+        audit::Entry {
+            actor: Actor::owner(),
+            action: "run.done".into(),
+            target_kind: "run".into(),
+            target_id: run.id.clone(),
+            data: String::new(),
+        },
+    )
+    .await
+    .expect("the end is not a deadlock's victim");
+    end.commit().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), other)
+        .await
+        .expect("the other finishes")
+        .unwrap()
+        .expect("the other is not a deadlock's victim");
+    let ended = runs::get(&c, &d.project, &run.id).await.unwrap();
+    assert_eq!(ended.outcome.as_deref(), Some("done"), "left as it ended");
+}
