@@ -241,6 +241,17 @@ pub async fn set_hold(
         )
         .await?;
     let hold = scan_hold(&row);
+    // The kill switch stops every run: their rows are locked before the
+    // audit chain, as a run ending meanwhile takes its row and then the
+    // chain's lock (see `lock_going_of_member`).
+    if hold.kind == "stop_all" {
+        tx.query(
+            "SELECT id FROM agent_runtime.runs
+             WHERE project_id = $1::text::uuid AND status <> 'ended' ORDER BY id FOR UPDATE",
+            &[&project_id],
+        )
+        .await?;
+    }
     record(
         tx,
         project_id,
@@ -822,6 +833,11 @@ pub async fn end(
     outcome: &str,
     reason: &str,
 ) -> Result<Run, Error> {
+    // A stop ends every run below this one too: their rows are locked
+    // before this one's end writes to the audit chain.
+    if outcome == "stopped" {
+        lock_below(tx, id).await?;
+    }
     let (run, now) = finish(tx, actor, project_id, id, outcome, reason).await?;
     if now {
         if outcome == "stopped" {
@@ -831,6 +847,47 @@ pub async fn end(
         }
     }
     Ok(run)
+}
+
+/// Locks a member's runs not yet ended, with every run below them, in one
+/// order, before the caller writes to the audit chain, and answers the
+/// member's own. Ending a run takes its row and then the chain's lock; a
+/// caller that took the chain's lock first and then ended these runs
+/// would wait on a run's row while that run's own end waited on the
+/// chain: a deadlock. Locking the rows first makes it wait for such an
+/// end instead, and then finds that run ended.
+pub async fn lock_going_of_member(
+    tx: &Transaction<'_>,
+    project_id: &str,
+    member_id: &str,
+) -> Result<Vec<String>, Error> {
+    let rows = tx
+        .query(
+            "WITH RECURSIVE tree(id) AS (
+                 SELECT id FROM agent_runtime.runs
+                 WHERE project_id = $1::text::uuid AND member_id::text = $2 AND status <> 'ended'
+                 UNION ALL
+                 SELECT c.id FROM agent_runtime.runs c JOIN tree t ON c.parent_run_id = t.id)
+             SELECT r.id::text, r.member_id::text = $2 FROM agent_runtime.runs r
+             WHERE r.id IN (SELECT id FROM tree)
+             ORDER BY r.id FOR UPDATE",
+            &[&project_id, &member_id],
+        )
+        .await?;
+    // A row ended while this waited for it is locked but left out.
+    let ids: Vec<String> = rows
+        .iter()
+        .filter(|r| r.get::<_, bool>(1))
+        .map(|r| r.get(0))
+        .collect();
+    let going = tx
+        .query(
+            "SELECT id::text FROM agent_runtime.runs
+             WHERE id::text = ANY($1) AND status <> 'ended' ORDER BY created_at, id",
+            &[&ids],
+        )
+        .await?;
+    Ok(going.iter().map(|r| r.get(0)).collect())
 }
 
 /// Ends one run, and answers it with whether this call ended it.
@@ -903,6 +960,22 @@ pub async fn stop(
 
 /// Stops every run below `id` that has not ended, each recorded as
 /// `run.stopped`; none of them wakes its parent.
+/// Locks every run below `id` not yet ended, in one order.
+async fn lock_below(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
+    tx.query(
+        "WITH RECURSIVE tree(id) AS (
+             SELECT id FROM agent_runtime.runs WHERE parent_run_id::text = $1
+             UNION ALL
+             SELECT c.id FROM agent_runtime.runs c JOIN tree t ON c.parent_run_id = t.id)
+         SELECT r.id FROM agent_runtime.runs r
+         WHERE r.id IN (SELECT id FROM tree) AND r.status <> 'ended'
+         ORDER BY r.id FOR UPDATE",
+        &[&id],
+    )
+    .await?;
+    Ok(())
+}
+
 async fn stop_below(
     tx: &Transaction<'_>,
     actor: &Actor,

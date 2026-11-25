@@ -790,6 +790,13 @@ pub async fn set_status(
         }
     };
     lock(tx, project_id).await?;
+    // Its runs are locked before anything is written to the audit chain,
+    // as a run ending meanwhile takes its row and then the chain's lock.
+    let going = if status == "retired" {
+        crate::runs::lock_going_of_member(tx, project_id, id).await?
+    } else {
+        Vec::new()
+    };
     let before = member(tx, project_id, id).await?;
     if before.status == "retired" {
         if status == "paused" {
@@ -834,16 +841,8 @@ pub async fn set_status(
     )
     .await?;
     if status == "retired" {
-        let going = tx
-            .query(
-                "SELECT id::text FROM agent_runtime.runs
-                 WHERE project_id = $1::text::uuid AND member_id::text = $2 AND status <> 'ended'",
-                &[&project_id, &id],
-            )
-            .await?;
         let why = format!("{} was retired", member.place.name);
-        for row in going {
-            let run: String = row.get(0);
+        for run in going {
             crate::runs::end(tx, actor, project_id, &run, "stopped", &why).await?;
         }
     }
