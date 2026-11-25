@@ -52,3 +52,4 @@ Designs still being decided. Once decided, the decisions move into ADRs.
 | [0046](0046-a-tree-goes-on-after-its-parent-ends.md) | A tree goes on after its parent ends: a child may be asked for under a parent that ended, so an application starts the next step itself; only a stopped parent is refused | Proposed and built |
 | [0047](0047-a-prepared-runs-own-tools.md) | A prepared run's own tools and skills: the shift hook's answer may give each run `tools` and `skills`, of its agent's, as `POST /v1/runs` does | Proposed and built |
 | [0048](0048-a-runs-own-model.md) | A run's own model: `POST /v1/runs` may give a run `model` and `profile_id`, in place of its agent's or a tier's, the profile one of the project's | Proposed and built |
+| [0049](0049-a-retired-member-reinstated.md) | A retired member reinstated: setting a retired member `active` brings it back, recorded as `member.reinstated`; it leads no group until given one | Proposed and built |

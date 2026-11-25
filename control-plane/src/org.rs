@@ -153,7 +153,7 @@ pub struct Member {
     #[serde(flatten)]
     pub place: Place,
     /// `active`, `paused` (it starts no run until resumed) or `retired`
-    /// (for good).
+    /// (it starts no run until reinstated as active).
     pub status: String,
     #[serde(serialize_with = "crate::time::serialize")]
     pub created_at: DateTime<Utc>,
@@ -763,12 +763,14 @@ pub async fn move_member(
     Ok(member)
 }
 
-/// Sets a member's status, recorded as `member.paused`, `member.resumed`
-/// or `member.retired` with the reason. A paused member starts no run
-/// until it is resumed; its runs already going carry on. Retiring is for
-/// good: the member stops leading any group, its runs not yet ended are
-/// stopped, and anyone who answers to it must answer to someone else
-/// first.
+/// Sets a member's status, recorded as `member.paused`, `member.resumed`,
+/// `member.retired` or `member.reinstated` with the reason. A paused
+/// member starts no run until it is resumed; its runs already going carry
+/// on. Retiring stops the member leading any group, stops its runs not yet
+/// ended, and anyone who answers to it must answer to someone else first.
+/// A retired member comes back only as active, reinstated (RFC 0049): it
+/// leads no group again until given one, and the tree's rules are checked
+/// as for any change, so one whose manager is retired is refused.
 pub async fn set_status(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -777,7 +779,7 @@ pub async fn set_status(
     status: &str,
     reason: &str,
 ) -> Result<Member, Error> {
-    let action = match status {
+    let mut action = match status {
         "active" => "member.resumed",
         "paused" => "member.paused",
         "retired" => "member.retired",
@@ -790,10 +792,15 @@ pub async fn set_status(
     lock(tx, project_id).await?;
     let before = member(tx, project_id, id).await?;
     if before.status == "retired" {
-        return Err(Error::Invalid(format!(
-            "{} is retired, which is for good",
-            before.place.name
-        )));
+        if status == "paused" {
+            return Err(Error::Invalid(format!(
+                "{} is retired; a retired member comes back as active",
+                before.place.name
+            )));
+        }
+        if status == "active" {
+            action = "member.reinstated";
+        }
     }
     if before.status == status {
         return Ok(before);
