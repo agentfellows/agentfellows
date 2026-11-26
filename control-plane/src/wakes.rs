@@ -54,6 +54,40 @@ pub const MERGE: Merge = Merge {
     limit: Duration::from_secs(60),
 };
 
+/// How long this process's wakes wait to merge into one shift, and how
+/// often its scheduler looks for work that is due: [`MERGE`] and once a
+/// second, unless [`set_timing`] changed them before the scheduler started.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Timing {
+    pub merge: Merge,
+    pub poll: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Timing {
+        Timing {
+            merge: MERGE,
+            poll: Duration::from_secs(1),
+        }
+    }
+}
+
+/// The timing set for this process, once. `OnceLock` holds a value set at
+/// most once and read from any thread afterwards.
+static TIMING: std::sync::OnceLock<Timing> = std::sync::OnceLock::new();
+
+/// Sets this process's wake timing, before the scheduler starts. A test
+/// harness shortens it so that work it wakes need not wait seconds before
+/// it starts. Only the first call counts: answers whether this one did.
+pub fn set_timing(timing: Timing) -> bool {
+    TIMING.set(timing).is_ok()
+}
+
+/// This process's wake timing: the one set, or the default.
+pub fn timing() -> Timing {
+    TIMING.get().copied().unwrap_or_default()
+}
+
 /// A run asked for directly is not merged with others: its shift is due
 /// at once.
 const ADMIT: Merge = Merge {
@@ -244,7 +278,7 @@ pub async fn wake(
         lane,
         limits: keys,
         priority,
-        merge: MERGE,
+        merge: timing().merge,
     };
     let new = crate::scheduler::intake().ask(tx, &ask).await?;
     if new {
@@ -867,7 +901,9 @@ pub async fn start_with(
             post,
         },
     };
-    let settings = crate::scheduler::Settings::new(places, MERGE);
+    let timing = timing();
+    let mut settings = crate::scheduler::Settings::new(places, timing.merge);
+    settings.poll = timing.poll;
     AgentShift::start(database_url, pool, Arc::new(worker), settings, shutdown).await
 }
 
