@@ -25,7 +25,7 @@ use crate::Error;
 use crate::audit::{self, Actor, Entry};
 use crate::budgets::label_ok;
 use crate::scheduler::{Ask, Received, Work};
-use crate::wakes::{MERGE, Reason};
+use crate::wakes::{Reason, timing};
 
 /// The source of the ask that opens a wait.
 pub const SOURCE: &str = "wait";
@@ -176,7 +176,7 @@ pub async fn put(
         lane: lane(key),
         limits: Vec::new(),
         priority: None,
-        merge: MERGE,
+        merge: timing().merge,
     };
     crate::scheduler::intake().ask(&tx, &ask).await?;
     audit::append(
@@ -243,7 +243,7 @@ pub async fn signal(
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
     let delivered = crate::scheduler::intake()
-        .signal(&tx, &shift_key(project_id, key), data, MERGE)
+        .signal(&tx, &shift_key(project_id, key), data, timing().merge)
         .await?;
     audit::append(
         &tx,
