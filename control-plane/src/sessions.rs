@@ -362,22 +362,13 @@ pub async fn start_with(
     // run before its session is asked for.
     // Or its own, fewer (RFC 0043).
     let names = run.skills.as_ref().unwrap_or(&agent.settings.skills);
-    let skill_files = match (names.is_empty(), files) {
-        (true, _) => Vec::new(),
-        (false, None) => {
-            return end(
-                pool,
-                run,
-                "error",
-                "its skills cannot be read here: no file store",
-            )
-            .await;
-        }
-        (false, Some(broker)) => {
-            match crate::skills::resolve(pool, broker, &run.project_id, names).await {
-                Ok(f) => f,
-                Err(e) => return end(pool, run, "error", &format!("giving its skills: {e}")).await,
-            }
+    let (skill_files, homes) = if names.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        // From the library first (RFC 0052), which needs no file store.
+        match crate::skills::resolve(pool, files, &run.project_id, names).await {
+            Ok(f) => f,
+            Err(e) => return end(pool, run, "error", &format!("giving its skills: {e}")).await,
         }
     };
     // One token fetches both its inputs and its skills.
@@ -401,7 +392,7 @@ pub async fn start_with(
                 &system(),
                 &run.project_id,
                 &run.id,
-                names,
+                &homes,
                 &skill_files,
             )
             .await?;

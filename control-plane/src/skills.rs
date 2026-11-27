@@ -65,7 +65,9 @@ pub fn problems(names: &[String]) -> Vec<String> {
 /// One file of one skill, as its run is given it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkillFile {
-    /// Where it is in the project's files: `Skills/brand-voice/SKILL.md`.
+    /// Where it is kept: in the project's files,
+    /// `Skills/brand-voice/SKILL.md`, or in the library (RFC 0052),
+    /// `library:brand-voice@3/SKILL.md`.
     pub stored: String,
     /// Where the session puts it under `/skills`: `brand-voice/SKILL.md`.
     pub path: String,
@@ -73,27 +75,89 @@ pub struct SkillFile {
     pub sha256: String,
 }
 
-/// The files of the skills named, read from the project's files in the
-/// order named and by path within each. A skill with no `SKILL.md`, or
-/// more than a run may be given, is an error saying which.
+/// Where a run's skill came from (RFC 0052): the library's version, or
+/// the project's files.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Home {
+    Library(i32),
+    Files,
+}
+
+/// The files of the skills named, in the order named and by path within
+/// each: the library's current version of a skill when it holds one
+/// (RFC 0052), read from the project's files otherwise. A skill in
+/// neither, or more than a run may be given, is an error saying which.
+/// `broker` is `None` where there is no file store; then only library
+/// skills can be given.
 pub async fn resolve(
     pool: &Pool,
-    broker: &broker::Client,
+    broker: Option<&broker::Client>,
     project_id: &str,
     names: &[String],
-) -> Result<Vec<SkillFile>, Error> {
-    let (place, listed) = {
+) -> Result<(Vec<SkillFile>, Vec<(String, Home)>), Error> {
+    let (library, place, listed) = {
         let conn = pool.get().await?;
-        let place = crate::uploads::place(&**conn, project_id).await?;
+        let library = crate::skill_library::current_files(&**conn, project_id, names).await?;
+        let from_files: Vec<&String> = names
+            .iter()
+            .filter(|n| !library.iter().any(|(l, _, _)| l == *n))
+            .collect();
         let mut listed = Vec::new();
-        for name in names {
-            listed.push((name, files_of(&**conn, project_id, name).await?));
+        let place = if from_files.is_empty() || broker.is_none() {
+            None
+        } else {
+            Some(crate::uploads::place(&**conn, project_id).await?)
+        };
+        for name in from_files {
+            listed.push((name.clone(), files_of(&**conn, project_id, name).await?));
         }
-        (place, listed)
+        (library, place, listed)
     };
     let mut out = Vec::new();
+    let mut homes = Vec::new();
     let mut total = 0;
-    for (name, paths) in listed {
+    let mut add = |file: SkillFile, out: &mut Vec<SkillFile>| -> Result<(), Error> {
+        if out.len() == MAX_FILES {
+            return Err(Error::Invalid(format!(
+                "a run is given at most {MAX_FILES} skill files"
+            )));
+        }
+        total += file.bytes;
+        if total > MAX_TOTAL_BYTES {
+            return Err(Error::Invalid(format!(
+                "a run's skills are at most {} MB together",
+                MAX_TOTAL_BYTES >> 20
+            )));
+        }
+        out.push(file);
+        Ok(())
+    };
+    for name in names {
+        if let Some((_, version, files)) = library.iter().find(|(l, _, _)| l == name) {
+            for f in files {
+                add(
+                    SkillFile {
+                        stored: crate::skill_library::stored(name, *version, &f.path),
+                        path: format!("{name}/{}", f.path),
+                        bytes: f.bytes as usize,
+                        sha256: f.sha256.clone(),
+                    },
+                    &mut out,
+                )?;
+            }
+            homes.push((name.clone(), Home::Library(*version)));
+            continue;
+        }
+        let (Some(broker), Some(place)) = (broker, place.as_ref()) else {
+            return Err(Error::Invalid(format!(
+                "the skill {name} is not in the library, and there is no file store to read it from"
+            )));
+        };
+        let paths = listed
+            .iter()
+            .find(|(l, _)| l == name)
+            .map(|(_, p)| p.clone())
+            .unwrap_or_default();
         if !paths
             .iter()
             .any(|p| p == &format!("{FOLDER}/{name}/{SKILL_FILE}"))
@@ -103,11 +167,6 @@ pub async fn resolve(
             )));
         }
         for stored in paths {
-            if out.len() == MAX_FILES {
-                return Err(Error::Invalid(format!(
-                    "a run is given at most {MAX_FILES} skill files"
-                )));
-            }
             let bytes = broker
                 .file_get(&FileGet {
                     project_id: project_id.into(),
@@ -122,23 +181,20 @@ pub async fn resolve(
                 // nothing, so it is left out.
                 continue;
             }
-            total += bytes.len();
-            if total > MAX_TOTAL_BYTES {
-                return Err(Error::Invalid(format!(
-                    "a run's skills are at most {} MB together",
-                    MAX_TOTAL_BYTES >> 20
-                )));
-            }
             let path = stored[FOLDER.len() + 1..].to_string();
-            out.push(SkillFile {
-                sha256: digest(&bytes),
-                bytes: bytes.len(),
-                stored,
-                path,
-            });
+            add(
+                SkillFile {
+                    sha256: digest(&bytes),
+                    bytes: bytes.len(),
+                    stored,
+                    path,
+                },
+                &mut out,
+            )?;
         }
+        homes.push((name.clone(), Home::Files));
     }
-    Ok(out)
+    Ok((out, homes))
 }
 
 /// The files of one skill the project's files hold, by path, leaving out
@@ -169,17 +225,21 @@ async fn files_of<C: GenericClient>(
         .collect())
 }
 
-/// One of a run's skill files, read again for its session to fetch.
+/// One of a run's skill files, read again for its session to fetch:
+/// from the library's version it was given, or the project's files.
 pub async fn bytes(
     pool: &Pool,
-    broker: &broker::Client,
+    broker: Option<&broker::Client>,
     project_id: &str,
     stored: &str,
 ) -> Result<Vec<u8>, Error> {
-    let place = {
-        let conn = pool.get().await?;
-        crate::uploads::place(&**conn, project_id).await?
-    };
+    let conn = pool.get().await?;
+    if let Some((name, version, path)) = crate::skill_library::parse_stored(stored) {
+        return crate::skill_library::bytes(&**conn, project_id, name, version, path).await;
+    }
+    let place = crate::uploads::place(&**conn, project_id).await?;
+    drop(conn);
+    let broker = broker.ok_or_else(|| Error::Invalid("there is no file store".into()))?;
     broker
         .file_get(&FileGet {
             project_id: project_id.into(),
@@ -210,9 +270,19 @@ pub async fn record(
     actor: &Actor,
     project_id: &str,
     run_id: &str,
-    names: &[String],
+    homes: &[(String, Home)],
     files: &[SkillFile],
 ) -> Result<(), Error> {
+    let names: Vec<&String> = homes.iter().map(|(n, _)| n).collect();
+    let from: Vec<_> = homes
+        .iter()
+        .map(|(name, home)| match home {
+            Home::Library(version) => {
+                json!({ "name": name, "from": "library", "version": version })
+            }
+            Home::Files => json!({ "name": name, "from": "files" }),
+        })
+        .collect();
     let given: Vec<_> = files
         .iter()
         .map(|f| json!({ "path": f.path, "bytes": f.bytes, "sha256": f.sha256 }))
@@ -225,7 +295,7 @@ pub async fn record(
             action: "run.skills_given".into(),
             target_kind: "run".into(),
             target_id: run_id.into(),
-            data: audit::data(&json!({ "skills": names, "files": given })),
+            data: audit::data(&json!({ "skills": names, "from": from, "files": given })),
         },
     )
     .await?;

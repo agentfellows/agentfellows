@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 48;
+pub const SCHEMA_VERSION: i32 = 49;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -32,7 +32,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
-    V41, V42, V43, V44, V45, V46, V47, V48,
+    V41, V42, V43, V44, V45, V46, V47, V48, V49,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -874,6 +874,35 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
     WHERE inputs_token_hash IS NOT NULL;
 "#;
 
+/// Version 49: a project's skill library (RFC 0052), each save a version
+/// that never changes and a removal a version with no files, so a run
+/// keeps the files it started with. Only adds, so `OLDEST_READER` stays
+/// 35.
+const V49: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.skill_versions (
+    project_id      uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    name            text NOT NULL,
+    version         integer NOT NULL CHECK (version > 0),
+    removed         boolean NOT NULL DEFAULT false,
+    source          text,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by_kind text NOT NULL,
+    created_by_id   text NOT NULL,
+    PRIMARY KEY (project_id, name, version)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.skill_version_files (
+    project_id uuid NOT NULL,
+    name       text NOT NULL,
+    version    integer NOT NULL,
+    path       text NOT NULL,
+    content    bytea NOT NULL,
+    sha256     text NOT NULL,
+    PRIMARY KEY (project_id, name, version, path),
+    FOREIGN KEY (project_id, name, version)
+        REFERENCES agent_runtime.skill_versions (project_id, name, version)
+);
+"#;
+
 /// Version 48: whether a tool sends something out of the project (RFC
 /// 0050), so a run that read outside content may not call it. Only adds,
 /// so `OLDEST_READER` stays 35.
@@ -1389,6 +1418,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT ON agent_runtime.uploads TO {role};
          GRANT UPDATE (run_id, position) ON agent_runtime.uploads TO {role};
          GRANT UPDATE (inputs_token_hash, skill_files) ON agent_runtime.runs TO {role};
+         GRANT INSERT ON agent_runtime.skill_versions, agent_runtime.skill_version_files TO {role};
          GRANT UPDATE (admitted, lane) ON agent_runtime.runs TO {role};
          GRANT INSERT ON agent_runtime.briefs, agent_runtime.brief_entries TO {role};
          GRANT UPDATE (state, stopped_reason, updated_at, waiting_for, idle_turns, members)

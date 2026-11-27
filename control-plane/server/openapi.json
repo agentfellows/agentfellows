@@ -1961,6 +1961,235 @@
         }
       }
     },
+    "/v1/skills": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "listSkills",
+        "summary": "The skills the project's library holds now (RFC 0052)",
+        "description": "Needs the scope `agents:read`, or a person's session. A skill removed from the library is not listed.",
+        "responses": {
+          "200": {
+            "description": "The skills, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "skills"
+                  ],
+                  "properties": {
+                    "skills": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SkillListed"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/skills/{name}": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "getSkill",
+        "summary": "A skill in the library, its current version or an earlier one",
+        "description": "Needs the scope `agents:read`, or a person's session. A removed skill is not found at its current version, and is found at its earlier ones.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The skill's name: a-z, 0-9 and single hyphens, such as source-check."
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "An earlier version; the current one when absent."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version, its files without their bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "saveSkill",
+        "summary": "Save a skill's files to the library as a new version",
+        "description": "Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The skill's name: a-z, 0-9 and single hyphens, such as source-check."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "files"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "path"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string",
+                          "description": "Its words, for a text file."
+                        },
+                        "base64": {
+                          "type": "string",
+                          "description": "Its bytes in base64, for a file that is not text. Give one of text and base64."
+                        }
+                      }
+                    }
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "description": "Where it came from, such as catalog:source-check@1.2.0."
+                  },
+                  "expect_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The version this replaces, 0 for a skill not in the library; refused with 409 when it is not the current one."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Unchanged: the current version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersion"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Saved as a new version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "removeSkill",
+        "summary": "Remove a skill from the library",
+        "description": "Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Refused with 409 while an agent's current settings name the skill. Recorded as `skill.removed`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The skill's name: a-z, 0-9 and single hyphens, such as source-check."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
     "/v1/agents/{id}": {
       "get": {
         "tags": [
@@ -17055,6 +17284,103 @@
             }
           }
         ]
+      },
+      "SkillFileInfo": {
+        "type": "object",
+        "required": [
+          "path",
+          "bytes",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Its path inside the skill, such as SKILL.md."
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillVersion": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "files",
+          "source",
+          "created_at",
+          "unchanged"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileInfo"
+            }
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The application's own note of where the skill came from; never read by the server."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "unchanged": {
+            "type": "boolean",
+            "description": "True when this save made no version, its files and source being the current version's."
+          }
+        }
+      },
+      "SkillListed": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "files",
+          "bytes",
+          "source",
+          "updated_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer",
+            "description": "How many files it holds."
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "parameters": {

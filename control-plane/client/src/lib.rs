@@ -112,6 +112,10 @@ pub const OPERATIONS: &[&str] = &[
     "changeProfile",
     "listTiers",
     "setTier",
+    "listSkills",
+    "getSkill",
+    "saveSkill",
+    "removeSkill",
     "getAgent",
     "reviseAgent",
     "listRevisions",
@@ -1229,6 +1233,35 @@ impl Client {
     pub async fn restore_agent(&self, id: &str, revision: i64) -> Result<Agent, Error> {
         let body = json!({ "revision": revision });
         self.with_body(Method::POST, &format!("/v1/agents/{id}/restore"), &body)
+            .await
+    }
+
+    // The project's skill library (RFC 0052).
+
+    /// The skills the library holds now, by name.
+    pub async fn skills(&self) -> Result<Vec<LibrarySkill>, Error> {
+        field(self.get("/v1/skills").await?, "skills")
+    }
+
+    /// A skill in the library: its current version, or `version`.
+    pub async fn skill(&self, name: &str, version: Option<i32>) -> Result<SkillVersion, Error> {
+        let mut req = self.request(Method::GET, &format!("/v1/skills/{name}"));
+        if let Some(v) = version {
+            req = req.query(&[("version", v)]);
+        }
+        self.send(req).await
+    }
+
+    /// Saves a skill's files as a new version, or answers the current one
+    /// with `unchanged` when the files and source are the same.
+    pub async fn save_skill(&self, name: &str, skill: &NewSkill) -> Result<SkillVersion, Error> {
+        self.with_body(Method::PUT, &format!("/v1/skills/{name}"), skill)
+            .await
+    }
+
+    /// Removes a skill from the library; refused while an agent names it.
+    pub async fn remove_skill(&self, name: &str) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, &format!("/v1/skills/{name}")))
             .await
     }
 

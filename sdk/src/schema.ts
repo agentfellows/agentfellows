@@ -598,6 +598,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/skills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The skills the project's library holds now (RFC 0052)
+     * @description Needs the scope `agents:read`, or a person's session. A skill removed from the library is not listed.
+     */
+    get: operations["listSkills"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/skills/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A skill in the library, its current version or an earlier one
+     * @description Needs the scope `agents:read`, or a person's session. A removed skill is not found at its current version, and is found at its earlier ones.
+     */
+    get: operations["getSkill"];
+    /**
+     * Save a skill's files to the library as a new version
+     * @description Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says.
+     */
+    put: operations["saveSkill"];
+    post?: never;
+    /**
+     * Remove a skill from the library
+     * @description Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Refused with 409 while an agent's current settings name the skill. Recorded as `skill.removed`.
+     */
+    delete: operations["removeSkill"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/agents/{id}": {
     parameters: {
       query?: never;
@@ -5101,6 +5149,33 @@ export interface components {
       /** Format: date-time */
       ended_at: string | null;
     };
+    SkillFileInfo: {
+      /** @description Its path inside the skill, such as SKILL.md. */
+      path: string;
+      bytes: number;
+      sha256: string;
+    };
+    SkillVersion: {
+      name: string;
+      version: number;
+      files: components["schemas"]["SkillFileInfo"][];
+      /** @description The application's own note of where the skill came from; never read by the server. */
+      source: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** @description True when this save made no version, its files and source being the current version's. */
+      unchanged: boolean;
+    };
+    SkillListed: {
+      name: string;
+      version: number;
+      /** @description How many files it holds. */
+      files: number;
+      bytes: number;
+      source: string | null;
+      /** Format: date-time */
+      updated_at: string;
+    };
   };
   responses: {
     /** @description The request is refused; the message says why. */
@@ -6203,6 +6278,136 @@ export interface operations {
       400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+    };
+  };
+  listSkills: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The skills, by name. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            skills: components["schemas"]["SkillListed"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getSkill: {
+    parameters: {
+      query?: {
+        /** @description An earlier version; the current one when absent. */
+        version?: number;
+      };
+      header?: never;
+      path: {
+        /** @description The skill's name: a-z, 0-9 and single hyphens, such as source-check. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The version, its files without their bytes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SkillVersion"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  saveSkill: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The skill's name: a-z, 0-9 and single hyphens, such as source-check. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          files: {
+            path: string;
+            /** @description Its words, for a text file. */
+            text?: string;
+            /** @description Its bytes in base64, for a file that is not text. Give one of text and base64. */
+            base64?: string;
+          }[];
+          /** @description Where it came from, such as catalog:source-check@1.2.0. */
+          source?: string;
+          /** @description The version this replaces, 0 for a skill not in the library; refused with 409 when it is not the current one. */
+          expect_version?: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Unchanged: the current version. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SkillVersion"];
+        };
+      };
+      /** @description Saved as a new version. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SkillVersion"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  removeSkill: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The skill's name: a-z, 0-9 and single hyphens, such as source-check. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   getAgent: {

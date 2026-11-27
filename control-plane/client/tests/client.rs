@@ -349,6 +349,40 @@ async fn every_method_reads_its_answer() {
     let restored = fella.restore_agent(&ada.id, 1).await.unwrap();
     assert_eq!((restored.revision, restored.settings.run_minutes), (3, 15));
 
+    // The skill library (RFC 0052).
+    let skill = agentfellows_client::NewSkill {
+        files: vec![agentfellows_client::NewSkillFile::text(
+            "SKILL.md",
+            "---\nname: source-check\ndescription: Checking.\n---\nTwo sources.\n",
+        )],
+        source: Some("catalog:source-check@1.0.0".into()),
+        expect_version: Some(0),
+    };
+    let saved = fella.save_skill("source-check", &skill).await.unwrap();
+    assert_eq!((saved.version, saved.unchanged), (1, false));
+    let again = fella
+        .save_skill(
+            "source-check",
+            &agentfellows_client::NewSkill {
+                expect_version: Some(1),
+                ..skill.clone()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(again.unchanged);
+    assert_eq!(
+        code(fella.save_skill("source-check", &skill).await),
+        "conflict"
+    );
+    assert_eq!(fella.skills().await.unwrap()[0].files, 1);
+    assert_eq!(
+        fella.skill("source-check", Some(1)).await.unwrap().files[0].path,
+        "SKILL.md"
+    );
+    fella.remove_skill("source-check").await.unwrap();
+    assert_eq!(code(fella.skill("source-check", None).await), "not_found");
+
     // Runs, budgets and holds.
     let budget = fella
         .set_budget(&NewBudget {
