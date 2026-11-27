@@ -241,7 +241,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 216);
+    assert_eq!(operations, 220);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -15119,6 +15119,203 @@ async fn an_agents_skills_are_given_to_its_runs() {
     assert!(
         run.to_string()
             .contains("plain-notes has no Skills/plain-notes/SKILL.md"),
+        "{run}"
+    );
+}
+
+/// A project's skill library (RFC 0052): a skill saved as versions that
+/// never change, the same files again making none; a run given the
+/// library's version with no file store, fetching the version it started
+/// with after a newer one is saved; recorded without its words; removal
+/// refused while an agent names it, then kept as history.
+#[tokio::test]
+async fn a_skill_in_the_library_is_given_to_runs_by_version() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    const SKILL: &str =
+        "---\nname: source-check\ndescription: How a fact is checked.\n---\nTwo sources.\n";
+    let put = |body: Value| {
+        http()
+            .put(format!("{addr}/v1/skills/source-check"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+    };
+    let first = json!({
+        "files": [
+            { "path": "SKILL.md", "text": SKILL },
+            { "path": "examples/one.md", "base64": "IyBPbmUK" },
+        ],
+        "source": "catalog:source-check@1.0.0",
+    });
+    let r = put(first.clone()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let saved: Value = r.json().await.unwrap();
+    assert_eq!(saved["version"], 1, "{saved}");
+    assert_eq!(saved["unchanged"], false);
+    assert_eq!(saved["files"][0]["path"], "SKILL.md");
+    assert_eq!(saved["files"][1]["bytes"], 6, "{saved}");
+
+    // The same again makes no version; a stale expectation is refused.
+    let r = put(first.clone()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let again: Value = r.json().await.unwrap();
+    assert_eq!(
+        (again["version"].clone(), again["unchanged"].clone()),
+        (json!(1), json!(true))
+    );
+    let mut stale = first.clone();
+    stale["expect_version"] = json!(0);
+    assert_eq!(put(stale).await.unwrap().status(), StatusCode::CONFLICT);
+    let r = put(json!({ "files": [{ "path": "../notes.md", "text": "x" }] }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let why = r.text().await.unwrap();
+    assert!(
+        why.contains("holds a SKILL.md") && why.contains("not a path"),
+        "{why}"
+    );
+
+    // An agent naming it: its run is given version 1, with no file store.
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let settings = |skills: Value| {
+        let url = format!("{addr}/v1/agents/{agent}/settings");
+        async move {
+            let current: Value = http()
+                .get(url.replace("/settings", ""))
+                .bearer_auth(key)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let mut s = current["settings"].clone();
+            s["skills"] = skills;
+            http()
+                .put(url)
+                .bearer_auth(key)
+                .json(&s)
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    assert_eq!(settings(json!(["source-check"])).await, StatusCode::OK);
+    let run_id = ask_run(addr, key, &agent, "Check this; hang on.").await;
+    let run = wait_run(addr, key, &run_id, |r| r["session_id"].is_string()).await;
+    let manifest = fake.manifest(run["session_id"].as_str().unwrap());
+    let files = manifest["skills"]["files"].as_array().unwrap().clone();
+    let paths: Vec<&str> = files.iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert_eq!(
+        paths,
+        ["source-check/SKILL.md", "source-check/examples/one.md"]
+    );
+    let token = manifest["skills"]["token"].as_str().unwrap().to_string();
+    let fetch = |n: usize| {
+        let url = files[n]["url"].as_str().unwrap().to_string();
+        let token = token.clone();
+        async move {
+            let r = http().get(url).bearer_auth(token).send().await.unwrap();
+            assert_eq!(r.status(), StatusCode::OK);
+            r.bytes().await.unwrap().to_vec()
+        }
+    };
+    assert_eq!(fetch(1).await, b"# One\n");
+
+    // A newer version while it runs: the run keeps the one it started with.
+    let mut newer = first.clone();
+    newer["files"][0]["text"] = json!(SKILL.replace("Two sources.", "Three sources."));
+    newer["expect_version"] = json!(1);
+    let r = put(newer).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    assert_eq!(r.json::<Value>().await.unwrap()["version"], 2);
+    assert_eq!(fetch(0).await, SKILL.as_bytes());
+
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let events = audit["events"].as_array().unwrap();
+    let given = events
+        .iter()
+        .find(|e| e["action"] == "run.skills_given" && e["target_id"] == run_id.as_str())
+        .unwrap_or_else(|| panic!("no run.skills_given: {audit}"));
+    assert_eq!(
+        given["data"]["from"],
+        json!([{ "name": "source-check", "from": "library", "version": 1 }]),
+        "{given}"
+    );
+    let saves = events
+        .iter()
+        .filter(|e| e["action"] == "skill.saved")
+        .count();
+    assert_eq!(saves, 2);
+    assert!(
+        !audit.to_string().contains("Two sources."),
+        "the words were recorded"
+    );
+
+    // Listed and read, now and before.
+    let list: Value = http()
+        .get(format!("{addr}/v1/skills"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(list["skills"][0]["version"], 2, "{list}");
+    assert_eq!(list["skills"][0]["files"], 2, "{list}");
+    let get = |q: &str| {
+        http()
+            .get(format!("{addr}/v1/skills/source-check{q}"))
+            .bearer_auth(key)
+            .send()
+    };
+    let v1: Value = get("?version=1").await.unwrap().json().await.unwrap();
+    assert_eq!(v1["version"], 1);
+
+    // Removed only once no agent names it; history stays.
+    let remove = || {
+        http()
+            .delete(format!("{addr}/v1/skills/source-check"))
+            .bearer_auth(key)
+            .send()
+    };
+    let r = remove().await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert!(
+        r.text()
+            .await
+            .unwrap()
+            .contains("change their skills first")
+    );
+    assert_eq!(settings(json!([])).await, StatusCode::OK);
+    assert_eq!(remove().await.unwrap().status(), StatusCode::NO_CONTENT);
+    assert_eq!(get("").await.unwrap().status(), StatusCode::NOT_FOUND);
+    assert_eq!(get("?version=2").await.unwrap().status(), StatusCode::OK);
+
+    // A skill in neither home: the run ends before a session, saying why.
+    assert_eq!(settings(json!(["source-check"])).await, StatusCode::OK);
+    let run_id = ask_run(addr, key, &agent, "Check again.").await;
+    let run = wait_run(addr, key, &run_id, |r| r["status"] == "ended").await;
+    assert_eq!(run["outcome"], "error", "{run}");
+    assert!(run["session_id"].is_null(), "{run}");
+    assert!(
+        run["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("giving its skills"),
         "{run}"
     );
 }

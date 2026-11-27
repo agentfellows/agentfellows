@@ -251,6 +251,14 @@ pub fn router(api: Api) -> Router {
         .route("/v1/profiles/{id}", put(change_profile))
         .route("/v1/tiers", get(list_tiers))
         .route("/v1/tiers/{tier}", put(set_tier))
+        .route("/v1/skills", get(list_skills))
+        .route(
+            "/v1/skills/{name}",
+            get(get_skill)
+                .put(save_skill)
+                .delete(remove_skill)
+                .layer(axum::extract::DefaultBodyLimit::max(SKILL_REQUEST_BYTES)),
+        )
         .route("/v1/agents/{id}", get(get_agent))
         .route("/v1/agents/{id}/settings", put(revise_agent))
         .route("/v1/agents/{id}/revisions", get(agent_revisions))
@@ -1882,6 +1890,111 @@ async fn set_tier(
     Ok(Json(json!({ "tier": tier, "to": set })).into_response())
 }
 
+/// The most a request saving a skill may be (RFC 0052): 5 MB of files,
+/// with room for base64.
+const SKILL_REQUEST_BYTES: usize = 8 << 20;
+
+/// One file of a skill being saved: its words, or its bytes in base64.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillFileIn {
+    path: String,
+    text: Option<String>,
+    base64: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillIn {
+    files: Vec<SkillFileIn>,
+    source: Option<String>,
+    expect_version: Option<i32>,
+}
+
+#[derive(Deserialize)]
+struct SkillQuery {
+    version: Option<i32>,
+}
+
+async fn list_skills(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("agents:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let skills = runtime::skill_library::list(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "skills": skills })).into_response())
+}
+
+async fn get_skill(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Query(q): Query<SkillQuery>,
+) -> Answer {
+    caller.needs("agents:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let v = runtime::skill_library::get(&**conn, caller.project_id(), &name, q.version).await?;
+    Ok(Json(v).into_response())
+}
+
+/// Saves a skill's files as a new version (RFC 0052), or answers the
+/// current one, unchanged, when they are the same.
+async fn save_skill(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(body): Json<SkillIn>,
+) -> Answer {
+    use base64::Engine as _;
+    caller.needs("agents:write")?;
+    let mut files = Vec::new();
+    for f in body.files {
+        let bytes = match (f.text, f.base64) {
+            (Some(t), None) => t.into_bytes(),
+            (None, Some(b)) => base64::engine::general_purpose::STANDARD
+                .decode(b.as_bytes())
+                .map_err(|e| Error::Invalid(format!("{} is not base64: {e}", f.path)))?,
+            _ => {
+                return Err(
+                    Error::Invalid(format!("{} gives one of text and base64", f.path)).into(),
+                );
+            }
+        };
+        files.push(runtime::skill_library::NewFile {
+            path: f.path,
+            bytes,
+        });
+    }
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let saved = runtime::skill_library::save(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        &name,
+        runtime::skill_library::Save {
+            files,
+            source: body.source,
+            expect_version: body.expect_version,
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    let status = if saved.unchanged {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(saved)).into_response())
+}
+
+async fn remove_skill(State(api): State<Api>, caller: Caller, Path(name): Path<String>) -> Answer {
+    caller.needs("agents:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    runtime::skill_library::remove(&tx, &caller.actor(), caller.project_id(), &name).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 async fn get_agent(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     caller.needs("agents:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
@@ -2352,7 +2465,7 @@ async fn run_skill(
         let stored = stored.ok_or_else(missing)?;
         (row.get::<_, String>(0), stored)
     };
-    let bytes = runtime::skills::bytes(&api.pool, &api.broker, &project_id, &stored).await?;
+    let bytes = runtime::skills::bytes(&api.pool, Some(&api.broker), &project_id, &stored).await?;
     Ok((
         [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
         bytes,

@@ -2468,3 +2468,69 @@ pub struct NewBrief {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_runs: Option<i32>,
 }
+
+/// One file of a skill to save to the library (RFC 0052): its path inside
+/// the skill, and its words or its bytes in base64.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NewSkillFile {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base64: Option<String>,
+}
+
+impl NewSkillFile {
+    /// A text file.
+    pub fn text(path: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            text: Some(text.into()),
+            base64: None,
+        }
+    }
+}
+
+/// A skill to save to the library.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NewSkill {
+    pub files: Vec<NewSkillFile>,
+    /// Where it came from, the application's own note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The version it replaces, 0 for none; refused when it is not the
+    /// current one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_version: Option<i32>,
+}
+
+/// One file of a saved version, without its bytes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SkillFileInfo {
+    pub path: String,
+    pub bytes: u64,
+    pub sha256: String,
+}
+
+/// A version of a skill in the library.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SkillVersion {
+    pub name: String,
+    pub version: i32,
+    pub files: Vec<SkillFileInfo>,
+    pub source: Option<String>,
+    pub created_at: DateTime<Utc>,
+    /// True when the save made no version.
+    pub unchanged: bool,
+}
+
+/// A skill the library holds now.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LibrarySkill {
+    pub name: String,
+    pub version: i32,
+    pub files: u64,
+    pub bytes: u64,
+    pub source: Option<String>,
+    pub updated_at: DateTime<Utc>,
+}
