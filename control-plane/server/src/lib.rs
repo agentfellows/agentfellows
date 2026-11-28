@@ -2034,15 +2034,17 @@ async fn get_plugin(State(api): State<Api>, caller: Caller, Path(name): Path<Str
     Ok(Json(plugin).into_response())
 }
 
-/// Plans installing a plugin (RFC 0053): read from its source, kept an
-/// hour, nothing installed.
+/// Plans installing, updating or removing a plugin (RFC 0053): read from
+/// its source, kept an hour, nothing written. An update to the release
+/// installed already makes no plan: 200 with `unchanged`.
 async fn plan_plugin(
     State(api): State<Api>,
     caller: Caller,
     Json(body): Json<runtime::plugins::PlanRequest>,
 ) -> Answer {
     caller.needs("plugins:write")?;
-    let plan = runtime::plugins::plan(
+    use runtime::plugins::Planned;
+    let planned = runtime::plugins::plan(
         &api.pool,
         &api.plugins,
         &api.http,
@@ -2051,7 +2053,12 @@ async fn plan_plugin(
         body,
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(plan)).into_response())
+    Ok(match planned {
+        Planned::Plan(plan) => (StatusCode::CREATED, Json(plan)).into_response(),
+        Planned::Unchanged(plugin) => {
+            Json(json!({ "unchanged": true, "plugin": plugin })).into_response()
+        }
+    })
 }
 
 #[derive(Deserialize)]
@@ -2083,6 +2090,8 @@ async fn apply_plugin(
     .await?;
     Ok(match applied {
         Applied::Installed(plugin) => (StatusCode::CREATED, Json(plugin)).into_response(),
+        Applied::Updated(plugin) => Json(plugin).into_response(),
+        Applied::Removed(name) => Json(json!({ "removed": name })).into_response(),
         Applied::Changed(plan) => {
             let body = json!({
                 "error": {

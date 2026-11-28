@@ -2620,10 +2620,19 @@ pub struct Plugin {
     pub updated_at: DateTime<Utc>,
 }
 
+/// What asking for a plan answered.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PluginPlanned {
+    Plan(PluginPlan),
+    /// An update to the release installed: no plan, the plugin as it is.
+    Unchanged(Plugin),
+}
+
 /// What applying a plan did.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PluginApplied {
-    Installed(Plugin),
+    /// The plugin as installed or updated now; `None` once removed.
+    Done(Option<Plugin>),
     /// The source plans another change now: show this one and ask again.
     Changed(PluginPlan),
 }

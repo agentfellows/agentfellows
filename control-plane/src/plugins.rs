@@ -26,7 +26,10 @@ use sha2::{Digest, Sha256};
 use tokio_postgres::{GenericClient, Transaction};
 use tuff_core::lockfile::{PackArtifactSource, PackSource};
 use tuff_packs::build::build_for_targets;
-use tuff_packs::install::{Approval, Plan as TuffPlan, apply_approved, plan_install};
+use tuff_packs::install::{
+    Approval, Plan as TuffPlan, UpdateRequest, apply_approved, plan_install, plan_remove,
+    plan_update,
+};
 use tuff_packs::workspace::{Baselines, Workspace};
 
 use crate::Error;
@@ -191,9 +194,19 @@ pub struct Plugin {
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
+/// What asking for a plan answered.
+pub enum Planned {
+    Plan(PlanOut),
+    /// An update to the release installed already: no plan is made.
+    Unchanged(Plugin),
+}
+
 /// What applying did.
 pub enum Applied {
     Installed(Plugin),
+    Updated(Plugin),
+    /// The plugin's name, removed.
+    Removed(String),
     /// The plan made again is not the one shown: nothing was written, and
     /// this one replaces it, to show and ask again.
     Changed(PlanOut),
@@ -213,8 +226,20 @@ pub fn skill_source(plugin: &str, version: &str) -> String {
 /// The problems with a plan's request, each a sentence.
 pub fn problems(req: &PlanRequest, allow_local: bool) -> Vec<String> {
     let mut out = Vec::new();
-    if req.op != Op::Install {
-        out.push("only install plans are made for now".into());
+    match req.op {
+        Op::Install => {
+            if req.source.is_none() {
+                out.push("an install names its source".into());
+            }
+        }
+        Op::Update | Op::Remove => {
+            if req.name.is_none() {
+                out.push(format!("an {} names the plugin", req.op.word()));
+            }
+        }
+    }
+    if req.op == Op::Remove && (req.source.is_some() || req.trusted) {
+        out.push("a removal takes only the plugin's name".into());
     }
     if let Some(n) = &req.name
         && !name_ok(n)
@@ -224,7 +249,7 @@ pub fn problems(req: &PlanRequest, allow_local: bool) -> Vec<String> {
         ));
     }
     match &req.source {
-        None => out.push("an install names its source".into()),
+        None => {}
         Some(Source::Git { .. }) => {
             out.push("a git source is not taken yet: give an archive".into())
         }
@@ -269,7 +294,7 @@ pub fn problems(req: &PlanRequest, allow_local: bool) -> Vec<String> {
             }
         }
     }
-    if req.trusted && !matches!(req.source, Some(Source::Archive(_))) {
+    if req.trusted && req.op != Op::Remove && !matches!(req.source, Some(Source::Archive(_))) {
         out.push("only a plugin from an archive, with its fingerprint, may be trusted".into());
     }
     out
@@ -507,58 +532,123 @@ fn change_word(change: &impl Serialize) -> String {
     }
 }
 
-/// Plans installing the pack at `pack_root` into the workspace at `dir`.
-fn tuff_plan(
-    dir: &Path,
-    pack_root: &Path,
-    name: Option<&str>,
-    trusted: bool,
-) -> Result<(Made, TuffPlan), Error> {
+/// What Tuff is asked to plan.
+enum Want<'a> {
+    /// A new pack, at `pack_root`, named `name` or after the pack.
+    Install {
+        pack_root: &'a Path,
+        name: Option<&'a str>,
+    },
+    /// The installed plugin moved to the release at `pack_root`.
+    Update {
+        pack_root: &'a Path,
+        installed: &'a Plugin,
+    },
+    Remove {
+        installed: &'a Plugin,
+    },
+}
+
+/// Plans a change to the workspace at `dir`. `None` for an update to the
+/// release installed already.
+fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, TuffPlan)>, Error> {
     std::fs::create_dir_all(dir)
         .map_err(|e| Error::Invalid(format!("making {}: {e}", dir.display())))?;
     let workspace = Workspace::init(dir).map_err(tuff_error)?;
     let targets = [TARGET.to_string()];
-    let built = build_for_targets(pack_root, &targets).map_err(tuff_error)?;
-    // Said in the server's words before Tuff refuses in its own: a pack
-    // installed already, or a member whose id another pack holds.
     let lock = tuff_core::lockfile::require_lockfile(dir).map_err(tuff_error)?;
-    let pack_name = &built.artifact.metadata.name;
-    if !lock.pack_members(pack_name).is_empty() {
-        return Err(Error::Exists(format!(
-            "the pack {pack_name} is installed already"
-        )));
-    }
-    let members = tuff_packs::inspect::members(&built.artifact).map_err(tuff_error)?;
-    let taken: Vec<&str> = members
-        .iter()
-        .filter(|m| lock.capabilities.contains_key(&m.id))
-        .map(|m| m.id.as_str())
-        .collect();
-    if !taken.is_empty() {
-        return Err(Error::Exists(format!(
-            "the project has skills named {} already",
-            taken.join(", ")
-        )));
-    }
     let source = PackSource::Artifact(PackArtifactSource { registry: None });
-    let plan = plan_install(&workspace, &built.artifact, &source, &targets).map_err(tuff_error)?;
-    let meta = &built.artifact.metadata;
-    let name = match name {
-        Some(n) => n.to_string(),
-        None => {
-            let last = meta.name.rsplit('/').next().unwrap_or(&meta.name);
-            if !name_ok(last) {
-                return Err(Error::Invalid(format!(
-                    "the pack {} has no name a plugin may take: give one",
+    // A member whose id another pack holds, said in the server's words
+    // before Tuff refuses in its own.
+    let taken_by_others = |artifact: &tuff_core::pack::PackArtifact, ours: Option<&str>| {
+        let mine = ours.map(|p| lock.pack_members(p)).unwrap_or_default();
+        let members = tuff_packs::inspect::members(artifact).map_err(tuff_error)?;
+        let taken: Vec<String> = members
+            .iter()
+            .filter(|m| lock.capabilities.contains_key(&m.id) && !mine.contains(&m.id))
+            .map(|m| m.id.clone())
+            .collect();
+        if taken.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Exists(format!(
+                "the project has skills named {} already",
+                taken.join(", ")
+            )))
+        }
+    };
+    let (plan, mut notes, pack, version, name, op) = match want {
+        Want::Install { pack_root, name } => {
+            let built = build_for_targets(pack_root, &targets).map_err(tuff_error)?;
+            let meta = &built.artifact.metadata;
+            if !lock.pack_members(&meta.name).is_empty() {
+                return Err(Error::Exists(format!(
+                    "the pack {} is installed already",
                     meta.name
                 )));
             }
-            last.to_string()
+            taken_by_others(&built.artifact, None)?;
+            let name = match name {
+                Some(n) => n.to_string(),
+                None => {
+                    let last = meta.name.rsplit('/').next().unwrap_or(&meta.name);
+                    if !name_ok(last) {
+                        return Err(Error::Invalid(format!(
+                            "the pack {} has no name a plugin may take: give one",
+                            meta.name
+                        )));
+                    }
+                    last.to_string()
+                }
+            };
+            let plan =
+                plan_install(&workspace, &built.artifact, &source, &targets).map_err(tuff_error)?;
+            let (pack, version) = (meta.name.clone(), meta.version.clone());
+            (plan, built.notes.clone(), pack, version, name, Op::Install)
+        }
+        Want::Update {
+            pack_root,
+            installed,
+        } => {
+            let built = build_for_targets(pack_root, &targets).map_err(tuff_error)?;
+            let meta = &built.artifact.metadata;
+            if meta.name != installed.pack {
+                return Err(Error::Invalid(format!(
+                    "the source holds the pack {}, not {}",
+                    meta.name, installed.pack
+                )));
+            }
+            taken_by_others(&built.artifact, Some(&installed.pack))?;
+            let request = UpdateRequest {
+                pack: &installed.pack,
+                artifact: &built.artifact,
+                source: &source,
+                targets: &[],
+                force: false,
+            };
+            let Some(plan) = plan_update(&workspace, request).map_err(tuff_error)? else {
+                return Ok(None);
+            };
+            let version = meta.version.clone();
+            let notes = built.notes.clone();
+            let (pack, name) = (installed.pack.clone(), installed.name.clone());
+            (plan, notes, pack, version, name, Op::Update)
+        }
+        Want::Remove { installed } => {
+            let plan = plan_remove(&workspace, &installed.pack, false).map_err(tuff_error)?;
+            let (pack, version) = (installed.pack.clone(), installed.version.clone());
+            (
+                plan,
+                Vec::new(),
+                pack,
+                version,
+                installed.name.clone(),
+                Op::Remove,
+            )
         }
     };
     let mut skills = Vec::new();
     let mut mcp_servers = Vec::new();
-    let mut notes: Vec<String> = built.notes.clone();
     for m in &plan.members {
         match word(&m.capability_type).as_str() {
             "skill" => {
@@ -592,17 +682,31 @@ fn tuff_plan(
     notes.extend(plan.notes.iter().cloned());
     let made = Made {
         fingerprint: plan.fingerprint.clone(),
-        op: Op::Install,
+        op,
         name,
-        pack: meta.name.clone(),
-        version: meta.version.clone(),
+        pack,
+        version,
         from_version: plan.installed.as_ref().map(|r| r.version.clone()),
         trusted,
         skills,
         mcp_servers,
         notes,
     };
-    Ok((made, plan))
+    Ok(Some((made, plan)))
+}
+
+/// The skills of a pack now installed in the workspace at `dir`, each
+/// with its files: the pack's members Tuff locked that are skills.
+fn skills_installed(dir: &Path, pack: &str) -> Result<Vec<SkillFiles>, Error> {
+    let lock = tuff_core::lockfile::require_lockfile(dir).map_err(tuff_error)?;
+    let mut out = Vec::new();
+    for id in lock.pack_members(pack) {
+        let folder = dir.join(".agents/skills").join(&id);
+        if name_ok(&id) && folder.join(SKILL_FILE).is_file() {
+            out.push((id, files_of(&folder)?));
+        }
+    }
+    Ok(out)
 }
 
 /// Runs `work` on a blocking thread, as Tuff's calls write files.
@@ -614,38 +718,80 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| Error::Invalid(format!("the plugin's work stopped: {e}")))?
 }
 
-/// Refuses a plan whose plugin or skills take names the project uses: a
-/// plugin of that name, or a library skill that is not this plugin's.
-async fn check_free<C: GenericClient>(c: &C, project_id: &str, made: &Made) -> Result<(), Error> {
-    if c.query_opt(
-        "SELECT 1 FROM agent_runtime.plugins WHERE project_id::text = $1 AND name = $2",
-        &[&project_id, &made.name],
+/// The agents whose current settings name any of `skills`, each as
+/// `<agent> (<skill>)`.
+async fn naming<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    skills: &[String],
+) -> Result<Vec<String>, Error> {
+    if skills.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(c.query(
+        "SELECT m.name, s.skill FROM agent_runtime.members m
+         JOIN LATERAL (SELECT settings FROM agent_runtime.agent_revisions r
+                       WHERE r.member_id = m.id ORDER BY revision DESC LIMIT 1) r ON true
+         CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(r.settings -> 'skills', '[]')) s(skill)
+         WHERE m.project_id::text = $1 AND m.kind = 'agent' AND s.skill = ANY ($2)
+         ORDER BY m.name, s.skill",
+        &[&project_id, &skills],
     )
     .await?
-    .is_some()
-    {
-        return Err(Error::Exists(format!(
-            "the plugin {} is installed already",
-            made.name
-        )));
+    .iter()
+    .map(|r| format!("{} ({})", r.get::<_, String>(0), r.get::<_, String>(1)))
+    .collect())
+}
+
+/// Refuses a plan whose plugin or skills take names the project uses, a
+/// plugin of that name for an install or a library skill that is not this
+/// plugin's, and one that takes away a skill an agent names.
+async fn check_plan<C: GenericClient>(c: &C, project_id: &str, made: &Made) -> Result<(), Error> {
+    let installed = c
+        .query_opt(
+            "SELECT skills FROM agent_runtime.plugins WHERE project_id::text = $1 AND name = $2",
+            &[&project_id, &made.name],
+        )
+        .await?
+        .map(|r| r.get::<_, Vec<String>>(0));
+    match (made.op, &installed) {
+        (Op::Install, Some(_)) => {
+            return Err(Error::Exists(format!(
+                "the plugin {} is installed already",
+                made.name
+            )));
+        }
+        (Op::Update | Op::Remove, None) => {
+            return Err(Error::NotFound(format!("the plugin {}", made.name)));
+        }
+        _ => {}
     }
-    let ours = format!("plugin:{}@", made.name);
+    let ours = installed.unwrap_or_default();
     let library = skill_library::list(c, project_id).await?;
     let taken: Vec<&str> = made
         .skills
         .iter()
-        .filter(|s| s.change != "removed")
-        .filter(|s| {
-            library.iter().any(|l| {
-                l.name == s.name && !l.source.as_deref().is_some_and(|x| x.starts_with(&ours))
-            })
-        })
+        .filter(|s| s.change != "removed" && !ours.contains(&s.name))
+        .filter(|s| library.iter().any(|l| l.name == s.name))
         .map(|s| s.name.as_str())
         .collect();
     if !taken.is_empty() {
         return Err(Error::Exists(format!(
             "the project has skills named {} already",
             taken.join(", ")
+        )));
+    }
+    let going: Vec<String> = made
+        .skills
+        .iter()
+        .filter(|s| s.change == "removed")
+        .map(|s| s.name.clone())
+        .collect();
+    let named = naming(c, project_id, &going).await?;
+    if !named.is_empty() {
+        return Err(Error::Exists(format!(
+            "the plan takes away skills agents name: {}; change their skills first",
+            named.join(", ")
         )));
     }
     Ok(())
@@ -656,7 +802,7 @@ async fn keep(
     tx: &Transaction<'_>,
     actor: &Actor,
     project_id: &str,
-    source: &Source,
+    source: Option<&Source>,
     made: Made,
 ) -> Result<PlanOut, Error> {
     let row = tx
@@ -669,7 +815,7 @@ async fn keep(
                 &project_id,
                 &made.op.word(),
                 &made.name,
-                &serde_json::to_value(source).unwrap_or_default(),
+                &source.map(|s| serde_json::to_value(s).unwrap_or_default()),
                 &made.trusted,
                 &made.fingerprint,
                 &serde_json::to_value(&made).unwrap_or_default(),
@@ -717,8 +863,16 @@ async fn archive_of<'a>(
     Ok((a, bytes))
 }
 
-/// Makes a plan for an application and keeps it: what installing the
-/// plugin would add, nothing written but the workspace's empty lock.
+/// The installed plugin's source, as recorded.
+fn source_of(plugin: &Plugin) -> Result<Source, Error> {
+    serde_json::from_value(plugin.source.clone())
+        .map_err(|e| Error::Invalid(format!("the plugin's source: {e}")))
+}
+
+/// Makes a plan for an application and keeps it: what installing,
+/// updating or removing the plugin would do, nothing written but the
+/// workspace's empty lock. An update from the source installed, or to the
+/// release installed, makes no plan.
 pub async fn plan(
     pool: &Pool,
     home: &Home,
@@ -726,34 +880,77 @@ pub async fn plan(
     actor: &Actor,
     project_id: &str,
     req: PlanRequest,
-) -> Result<PlanOut, Error> {
+) -> Result<Planned, Error> {
     let problems = problems(&req, home.allow_local);
     if !problems.is_empty() {
         return Err(Error::Invalid(problems.join("; ")));
     }
-    let source = req.source.clone().unwrap_or(Source::Git {
-        url: String::new(),
-        git_ref: String::new(),
-    });
-    let (archive, bytes) = archive_of(http, &source).await?;
+    let installed = match (req.op, &req.name) {
+        (Op::Update | Op::Remove, Some(name)) => {
+            let conn = pool.get().await?;
+            Some(get(&**conn, project_id, name).await?)
+        }
+        _ => None,
+    };
+    let source = match (req.op, &installed) {
+        (Op::Remove, _) => None,
+        (Op::Update, Some(p)) => {
+            let now = source_of(p)?;
+            match req.source.clone() {
+                None => return Ok(Planned::Unchanged(p.clone())),
+                Some(s) if s == now => return Ok(Planned::Unchanged(p.clone())),
+                Some(s) => Some(s),
+            }
+        }
+        _ => req.source.clone(),
+    };
+    let bytes = match &source {
+        Some(s) => {
+            let (a, b) = archive_of(http, s).await?;
+            Some((a.clone(), b))
+        }
+        None => None,
+    };
     let _one = WORKING.lock().await;
-    let (dir, a, name, trusted) = (
+    let (dir, name, trusted, op, kept) = (
         home.workspace(project_id),
-        archive.clone(),
         req.name.clone(),
         req.trusted,
+        req.op,
+        installed.clone(),
     );
     let made = blocking(move || {
-        let (_tmp, pack) = unpack(&bytes, &a, name.as_deref())?;
-        tuff_plan(&dir, &pack, name.as_deref(), trusted).map(|(made, _)| made)
+        let unpacked = match &bytes {
+            Some((a, b)) => Some(unpack(b, a, name.as_deref())?),
+            None => None,
+        };
+        let pack_root = unpacked.as_ref().map(|(_, p)| p.as_path());
+        let want = match (op, pack_root, &kept) {
+            (Op::Install, Some(pack_root), _) => Want::Install {
+                pack_root,
+                name: name.as_deref(),
+            },
+            (Op::Update, Some(pack_root), Some(installed)) => Want::Update {
+                pack_root,
+                installed,
+            },
+            (Op::Remove, None, Some(installed)) => Want::Remove { installed },
+            _ => return Err(Error::Invalid("this plan cannot be made".into())),
+        };
+        Ok(tuff_plan(&dir, &want, trusted)?.map(|(made, _)| made))
     })
     .await?;
+    let Some(made) = made else {
+        return Ok(Planned::Unchanged(
+            installed.ok_or_else(|| Error::Invalid("nothing to plan".into()))?,
+        ));
+    };
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
-    check_free(&*tx, project_id, &made).await?;
-    let out = keep(&tx, actor, project_id, &source, made).await?;
+    check_plan(&*tx, project_id, &made).await?;
+    let out = keep(&tx, actor, project_id, source.as_ref(), made).await?;
     tx.commit().await?;
-    Ok(out)
+    Ok(Planned::Plan(out))
 }
 
 /// A copy of a workspace taken before Tuff writes to it, put back when the
@@ -812,13 +1009,14 @@ enum Wrote {
         lock: String,
     },
     Changed(Made),
+    Gone(String),
 }
 
 /// Applies a kept plan when it is still the change shown: the source is
 /// planned again, and Tuff applies the new plan only when its fingerprint
-/// is `fingerprint`. Installed, the plugin's skills are saved to the
-/// library and the plugin recorded, in one transaction; if that fails,
-/// the workspace is put back as it was.
+/// is `fingerprint`. Then the plugin's skills are saved to or removed from
+/// the library and the plugin recorded, in one transaction; if that
+/// fails, the workspace is put back as it was.
 pub async fn apply(
     pool: &Pool,
     home: &Home,
@@ -837,7 +1035,6 @@ pub async fn apply(
         )
         .await?
         .ok_or_else(|| Error::NotFound(format!("the plan {plan_id}")))?;
-    drop(conn);
     if let Some(ended) = row.get::<_, Option<String>>(2) {
         return Ok(Applied::Gone(format!(
             "the plan {plan_id} was {ended} already"
@@ -848,7 +1045,10 @@ pub async fn apply(
             "the plan {plan_id} expired: ask for a new one"
         )));
     }
-    let source: Source = serde_json::from_value(row.get(0))
+    let source: Option<Source> = row
+        .get::<_, Option<Value>>(0)
+        .map(serde_json::from_value)
+        .transpose()
         .map_err(|e| Error::Invalid(format!("the plan's source: {e}")))?;
     let shown: Made =
         serde_json::from_value(row.get(1)).map_err(|e| Error::Invalid(format!("the plan: {e}")))?;
@@ -857,19 +1057,59 @@ pub async fn apply(
             "{fingerprint} is not the fingerprint of the plan {plan_id}"
         )));
     }
-    let (archive, bytes) = archive_of(http, &source).await?;
+    let installed = match shown.op {
+        Op::Install => None,
+        Op::Update | Op::Remove => match get(&**conn, project_id, &shown.name).await {
+            Ok(p) => Some(p),
+            Err(Error::NotFound(_)) => {
+                return Ok(Applied::Gone(format!(
+                    "the plugin {} is not installed now",
+                    shown.name
+                )));
+            }
+            Err(e) => return Err(e),
+        },
+    };
+    drop(conn);
+    let bytes = match &source {
+        Some(s) => {
+            let (a, b) = archive_of(http, s).await?;
+            Some((a.clone(), b))
+        }
+        None => None,
+    };
     let _one = WORKING.lock().await;
     let dir = home.workspace(project_id);
-    let (a, name, trusted, approved) = (
-        archive.clone(),
+    let (name, trusted, approved, op, kept) = (
         shown.name.clone(),
         shown.trusted,
         fingerprint.to_string(),
+        shown.op,
+        installed.clone(),
     );
-    let picked = !archive.paths.is_empty();
     let wrote = blocking(move || {
-        let (_tmp, pack) = unpack(&bytes, &a, picked.then_some(name.as_str()))?;
-        let (made, tuff) = tuff_plan(&dir, &pack, Some(&name), trusted)?;
+        let unpacked = match &bytes {
+            Some((a, b)) => Some(unpack(b, a, Some(&name))?),
+            None => None,
+        };
+        let pack_root = unpacked.as_ref().map(|(_, p)| p.as_path());
+        let want = match (op, pack_root, &kept) {
+            (Op::Install, Some(pack_root), _) => Want::Install {
+                pack_root,
+                name: Some(&name),
+            },
+            (Op::Update, Some(pack_root), Some(installed)) => Want::Update {
+                pack_root,
+                installed,
+            },
+            (Op::Remove, None, Some(installed)) => Want::Remove { installed },
+            _ => return Err(Error::Invalid("this plan cannot be applied".into())),
+        };
+        let Some((made, tuff)) = tuff_plan(&dir, &want, trusted)? else {
+            return Ok(Wrote::Gone(format!(
+                "the plugin {name} is at this release already"
+            )));
+        };
         if made.fingerprint != approved {
             return Ok(Wrote::Changed(made));
         }
@@ -887,11 +1127,10 @@ pub async fn apply(
             }
         }
         let read = || -> Result<_, Error> {
-            let mut skills = Vec::new();
-            for s in made.skills.iter().filter(|s| s.change != "removed") {
-                let files = files_of(&dir.join(".agents/skills").join(&s.name))?;
-                skills.push((s.name.clone(), files));
-            }
+            let skills = match op {
+                Op::Remove => Vec::new(),
+                _ => skills_installed(&dir, &made.pack)?,
+            };
             let lock = std::fs::read_to_string(dir.join("tuff.lock"))
                 .map_err(|e| Error::Invalid(format!("reading tuff.lock: {e}")))?;
             Ok((skills, lock))
@@ -911,10 +1150,16 @@ pub async fn apply(
     .await?;
     let mut conn = pool.get().await?;
     match wrote {
+        Wrote::Gone(why) => {
+            let tx = conn.transaction().await?;
+            end_plan(&tx, plan_id, "replaced").await?;
+            tx.commit().await?;
+            Ok(Applied::Gone(why))
+        }
         Wrote::Changed(made) => {
             let tx = conn.transaction().await?;
             end_plan(&tx, plan_id, "replaced").await?;
-            let out = keep(&tx, actor, project_id, &source, made).await?;
+            let out = keep(&tx, actor, project_id, source.as_ref(), made).await?;
             tx.commit().await?;
             Ok(Applied::Changed(out))
         }
@@ -925,18 +1170,23 @@ pub async fn apply(
         } => {
             let recorded = async {
                 let tx = conn.transaction().await?;
-                let plugin = record(
-                    &tx, actor, project_id, plan_id, &source, &shown, skills, &lock,
-                )
-                .await?;
+                let done = Done {
+                    actor,
+                    project_id,
+                    plan_id,
+                    source: source.as_ref(),
+                    made: &shown,
+                    installed: installed.as_ref(),
+                };
+                let applied = record(&tx, &done, skills, &lock).await?;
                 tx.commit().await?;
-                Ok::<_, Error>(plugin)
+                Ok::<_, Error>(applied)
             }
             .await;
             match recorded {
-                Ok(plugin) => {
+                Ok(applied) => {
                     backup.drop_copy();
-                    Ok(Applied::Installed(plugin))
+                    Ok(applied)
                 }
                 Err(e) => {
                     blocking(move || backup.restore()).await?;
@@ -957,24 +1207,31 @@ async fn end_plan(tx: &Transaction<'_>, plan_id: &str, how: &str) -> Result<(), 
     Ok(())
 }
 
-/// Saves an installed plugin's skills to the library and records it.
-#[allow(clippy::too_many_arguments)]
+/// What was applied, for [`record`].
+struct Done<'a> {
+    actor: &'a Actor,
+    project_id: &'a str,
+    plan_id: &'a str,
+    source: Option<&'a Source>,
+    made: &'a Made,
+    installed: Option<&'a Plugin>,
+}
+
+/// Saves the skills an applied plan left installed to the library,
+/// removes those it took away, and records the plugin.
 async fn record(
     tx: &Transaction<'_>,
-    actor: &Actor,
-    project_id: &str,
-    plan_id: &str,
-    source: &Source,
-    made: &Made,
+    done: &Done<'_>,
     skills: Vec<SkillFiles>,
     lock: &str,
-) -> Result<Plugin, Error> {
+) -> Result<Applied, Error> {
+    let (actor, project_id, made) = (done.actor, done.project_id, done.made);
     tx.execute(
         "SELECT pg_advisory_xact_lock(hashtext('plugin ' || $1 || ' ' || $2))",
         &[&project_id, &made.name],
     )
     .await?;
-    check_free(tx, project_id, made).await?;
+    check_plan(tx, project_id, made).await?;
     let from = skill_source(&made.name, &made.version);
     let mut names = Vec::new();
     for (name, files) in skills {
@@ -996,47 +1253,100 @@ async fn record(
         .await?;
         names.push(name);
     }
-    let Source::Archive(archive) = source else {
-        return Err(Error::Invalid("only archives are installed for now".into()));
+    let before = done.installed.map(|p| p.skills.clone()).unwrap_or_default();
+    let gone: Vec<&String> = before.iter().filter(|n| !names.contains(n)).collect();
+    for name in &gone {
+        skill_library::remove(tx, actor, project_id, name).await?;
+    }
+    let fingerprint = match done.source {
+        Some(Source::Archive(a)) => a.fingerprint.clone(),
+        _ => done
+            .installed
+            .map(|p| p.fingerprint.clone())
+            .unwrap_or_default(),
     };
-    tx.execute(
-        "INSERT INTO agent_runtime.plugins
-             (project_id, name, pack, version, source, fingerprint, trusted, skills, lock)
-         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9)",
-        &[
-            &project_id,
-            &made.name,
-            &made.pack,
-            &made.version,
-            &serde_json::to_value(source).unwrap_or_default(),
-            &archive.fingerprint,
-            &made.trusted,
-            &names,
-            &lock,
-        ],
-    )
-    .await?;
-    end_plan(tx, plan_id, "applied").await?;
+    let source = done
+        .source
+        .map(|s| serde_json::to_value(s).unwrap_or_default());
+    match made.op {
+        Op::Install => {
+            tx.execute(
+                "INSERT INTO agent_runtime.plugins
+                     (project_id, name, pack, version, source, fingerprint, trusted, skills, lock)
+                 VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9)",
+                &[
+                    &project_id,
+                    &made.name,
+                    &made.pack,
+                    &made.version,
+                    &source,
+                    &fingerprint,
+                    &made.trusted,
+                    &names,
+                    &lock,
+                ],
+            )
+            .await?;
+        }
+        Op::Update => {
+            tx.execute(
+                "UPDATE agent_runtime.plugins
+                 SET version = $3, source = $4, fingerprint = $5, trusted = $6, skills = $7,
+                     lock = $8, updated_at = now()
+                 WHERE project_id::text = $1 AND name = $2",
+                &[
+                    &project_id,
+                    &made.name,
+                    &made.version,
+                    &source,
+                    &fingerprint,
+                    &made.trusted,
+                    &names,
+                    &lock,
+                ],
+            )
+            .await?;
+        }
+        Op::Remove => {
+            tx.execute(
+                "DELETE FROM agent_runtime.plugins WHERE project_id::text = $1 AND name = $2",
+                &[&project_id, &made.name],
+            )
+            .await?;
+        }
+    }
+    end_plan(tx, done.plan_id, "applied").await?;
+    let action = match made.op {
+        Op::Install => "plugin.installed",
+        Op::Update => "plugin.updated",
+        Op::Remove => "plugin.removed",
+    };
     audit::append(
         tx,
         project_id,
         Entry {
             actor: actor.clone(),
-            action: "plugin.installed".into(),
+            action: action.into(),
             target_kind: "plugin".into(),
             target_id: made.name.clone(),
             data: audit::data(&json!({
-                "plan": plan_id,
+                "plan": done.plan_id,
                 "version": made.version,
-                "source": source,
-                "fingerprint": archive.fingerprint,
+                "from_version": done.installed.map(|p| p.version.clone()),
+                "source": done.source.or(None),
+                "fingerprint": fingerprint,
                 "trusted": made.trusted,
                 "skills": names,
+                "skills_removed": gone,
             })),
         },
     )
     .await?;
-    get(tx, project_id, &made.name).await
+    Ok(match made.op {
+        Op::Install => Applied::Installed(get(tx, project_id, &made.name).await?),
+        Op::Update => Applied::Updated(get(tx, project_id, &made.name).await?),
+        Op::Remove => Applied::Removed(made.name.clone()),
+    })
 }
 
 const COLUMNS: &str =
@@ -1142,7 +1452,7 @@ mod tests {
         req.op = Op::Update;
         let found = problems(&req, false).join("\n");
         for expected in [
-            "only install plans",
+            "an update names the plugin",
             "not an https:// address",
             "64 hexadecimal digits",
             "\"../up\" is not a skill's folder",

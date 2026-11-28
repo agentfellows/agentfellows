@@ -3584,8 +3584,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Plan installing a plugin, writing nothing
-     * @description Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what installing the pack would add; the plan is kept an hour and applied only by its fingerprint. A plugin or skill name the project uses already is refused with 409. Recorded as `plugin.planned`. Only installs from an archive are planned for now.
+     * Plan installing, updating or removing a plugin, writing nothing
+     * @description Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and answers 200 with `unchanged`. A plugin or skill name the project uses already, or a skill taken away that an agent names, is refused with 409. Recorded as `plugin.planned`. Only archives are taken for now.
      */
     post: operations["planPlugin"];
     delete?: never;
@@ -3605,7 +3605,7 @@ export interface paths {
     put?: never;
     /**
      * Apply a plan, when it is still the change shown
-     * @description Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given, and the plugin's skills are saved to the skill library as one change, each with the source `plugin:<name>@<version>`. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`.
+     * @description Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`.
      */
     post: operations["applyPluginPlan"];
     delete?: never;
@@ -12221,11 +12221,24 @@ export interface operations {
           name?: string;
           /** @description The application's word that it checked this plugin at this fingerprint; only with an archive. */
           trusted?: boolean;
-          source: components["schemas"]["PluginSource"];
+          source?: components["schemas"]["PluginSource"];
         };
       };
     };
     responses: {
+      /** @description Unchanged: no plan, the plugin as it is. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @constant */
+            unchanged: true;
+            plugin: components["schemas"]["Plugin"];
+          };
+        };
+      };
       /** @description The plan. */
       201: {
         headers: {
@@ -12238,6 +12251,7 @@ export interface operations {
       400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
     };
   };
@@ -12260,6 +12274,19 @@ export interface operations {
       };
     };
     responses: {
+      /** @description Updated: the plugin now; or removed: `{removed: <name>}`. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Plugin"]
+            | {
+                removed: string;
+              };
+        };
+      };
       /** @description Installed. */
       201: {
         headers: {

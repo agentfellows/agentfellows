@@ -15671,6 +15671,258 @@ async fn a_plugin_from_an_archive_is_planned_then_applied_by_its_fingerprint() {
     assert_eq!(r.status(), StatusCode::GONE);
 }
 
+/// A project's plugins (RFC 0053), step 2: an update with no new source
+/// changes nothing; one to a new release changes a skill, adds one and
+/// takes one away, refused while an agent names the one it takes; a
+/// removal is refused the same way, then takes every skill away and the
+/// skill is the project's to save again.
+#[tokio::test]
+async fn a_plugin_is_updated_and_removed_by_plans() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    let reply = |words: &str| {
+        format!("---\nname: reply-well\ndescription: Replying to a ticket well.\n---\n{words}\n")
+    };
+    let (v1_reply, v2_reply) = (
+        reply("Thank, answer, offer."),
+        reply("Thank, answer, offer, sign."),
+    );
+    let v1: Vec<(&str, &str)> = vec![
+        ("skills/reply-well/SKILL.md", &v1_reply),
+        ("skills/close-ticket/SKILL.md", "Say what was done.\n"),
+    ];
+    let v2: Vec<(&str, &str)> = vec![
+        ("skills/reply-well/SKILL.md", &v2_reply),
+        ("skills/follow-up/SKILL.md", "Ask a week later.\n"),
+    ];
+    let (v1_gz, v2_gz) = (tar_gz(&v1), tar_gz(&v2));
+    let archives = axum::Router::new()
+        .route(
+            "/v1.tar.gz",
+            axum::routing::get(move || {
+                let b = v1_gz.clone();
+                async move { b }
+            }),
+        )
+        .route(
+            "/v2.tar.gz",
+            axum::routing::get(move || {
+                let b = v2_gz.clone();
+                async move { b }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let files_at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, archives).await.unwrap() });
+
+    let source = |release: &str, files: &[(&str, &str)], paths: &[&str], version: &str| {
+        json!({ "archive": {
+            "url": format!("{files_at}/{release}.tar.gz"),
+            "fingerprint": fingerprint(files, paths),
+            "paths": paths,
+            "version": version,
+        } })
+    };
+    let ask = |body: Value| {
+        http()
+            .post(format!("{addr}/v1/plugins/plans"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+    };
+    let apply = |plan: &Value| {
+        http()
+            .post(format!(
+                "{addr}/v1/plugins/plans/{}/apply",
+                plan["id"].as_str().unwrap()
+            ))
+            .bearer_auth(key)
+            .json(&json!({ "fingerprint": plan["fingerprint"] }))
+            .send()
+    };
+    let get = |path: String| async move {
+        http()
+            .get(format!("{addr}{path}"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap()
+    };
+    let changes = |plan: &Value| -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = plan["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s["name"].as_str().unwrap().to_string(),
+                    s["change"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    };
+
+    // Installed at 1.0.0.
+    let first = source(
+        "v1",
+        &v1,
+        &["skills/reply-well", "skills/close-ticket"],
+        "1.0.0",
+    );
+    let r = ask(json!({ "op": "install", "name": "ticket-replies", "source": first }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plan: Value = r.json().await.unwrap();
+    assert_eq!(apply(&plan).await.unwrap().status(), StatusCode::CREATED);
+
+    // No new source: nothing to plan; the same source again neither.
+    for body in [
+        json!({ "op": "update", "name": "ticket-replies" }),
+        json!({ "op": "update", "name": "ticket-replies", "source": first }),
+    ] {
+        let r = ask(body).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let same: Value = r.json().await.unwrap();
+        assert_eq!(same["unchanged"], true, "{same}");
+        assert_eq!(same["plugin"]["version"], "1.0.0");
+    }
+    let r = ask(json!({ "op": "update", "name": "no-such" }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+
+    // 1.1.0 takes close-ticket away: refused while an agent names it.
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let skills_of_agent = |skills: Value| {
+        let agent = agent.clone();
+        async move {
+            let mut s = listed_agent(addr, key, &agent).await["settings"].clone();
+            s["skills"] = skills;
+            http()
+                .put(format!("{addr}/v1/agents/{agent}/settings"))
+                .bearer_auth(key)
+                .json(&s)
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    assert_eq!(
+        skills_of_agent(json!(["close-ticket", "reply-well"])).await,
+        StatusCode::OK
+    );
+    let second = source(
+        "v2",
+        &v2,
+        &["skills/reply-well", "skills/follow-up"],
+        "1.1.0",
+    );
+    let update =
+        json!({ "op": "update", "name": "ticket-replies", "source": second, "trusted": true });
+    let r = ask(update.clone()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert!(r.text().await.unwrap().contains("(close-ticket)"));
+    assert_eq!(skills_of_agent(json!(["reply-well"])).await, StatusCode::OK);
+    let r = ask(update).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plan: Value = r.json().await.unwrap();
+    assert_eq!(plan["op"], "update", "{plan}");
+    assert_eq!(
+        (plan["from_version"].clone(), plan["version"].clone()),
+        (json!("1.0.0"), json!("1.1.0"))
+    );
+    assert_eq!(
+        changes(&plan),
+        [
+            ("close-ticket".to_string(), "removed".to_string()),
+            ("follow-up".to_string(), "new".to_string()),
+            ("reply-well".to_string(), "changed".to_string()),
+        ]
+    );
+    let r = apply(&plan).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let plugin: Value = r.json().await.unwrap();
+    assert_eq!(plugin["version"], "1.1.0", "{plugin}");
+    assert_eq!(plugin["skills"], json!(["follow-up", "reply-well"]));
+    assert_eq!(plugin["trusted"], true);
+    let reply_well: Value = get("/v1/skills/reply-well".into())
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(reply_well["version"], 2, "{reply_well}");
+    assert_eq!(reply_well["source"], "plugin:ticket-replies@1.1.0");
+    assert_eq!(
+        get("/v1/skills/close-ticket".into()).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get("/v1/skills/follow-up".into()).await.status(),
+        StatusCode::OK
+    );
+
+    // A removal takes only the name, and waits until no agent names a skill.
+    let r = ask(json!({ "op": "remove", "name": "ticket-replies", "source": second }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let remove = json!({ "op": "remove", "name": "ticket-replies" });
+    let r = ask(remove.clone()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert!(r.text().await.unwrap().contains("(reply-well)"));
+    assert_eq!(skills_of_agent(json!([])).await, StatusCode::OK);
+    let plan: Value = ask(remove).await.unwrap().json().await.unwrap();
+    assert_eq!(
+        changes(&plan),
+        [
+            ("follow-up".to_string(), "removed".to_string()),
+            ("reply-well".to_string(), "removed".to_string()),
+        ]
+    );
+    let r = apply(&plan).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(
+        r.json::<Value>().await.unwrap(),
+        json!({ "removed": "ticket-replies" })
+    );
+    assert_eq!(
+        get("/v1/plugins/ticket-replies".into()).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let library: Value = get("/v1/skills".into()).await.json().await.unwrap();
+    assert_eq!(library["skills"], json!([]), "{library}");
+
+    // The skill's name is the project's again.
+    let r = http()
+        .put(format!("{addr}/v1/skills/reply-well"))
+        .bearer_auth(key)
+        .json(&json!({ "files": [{ "path": "SKILL.md", "text": "Ours now." }] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+
+    // Recorded, with both releases.
+    let audit: Value = get("/v1/audit?limit=200".into())
+        .await
+        .json()
+        .await
+        .unwrap();
+    let events = audit["events"].as_array().unwrap();
+    let updated = events
+        .iter()
+        .find(|e| e["action"] == "plugin.updated")
+        .unwrap_or_else(|| panic!("no plugin.updated: {audit}"));
+    assert_eq!(updated["data"]["from_version"], "1.0.0", "{updated}");
+    assert_eq!(updated["data"]["skills_removed"], json!(["close-ticket"]));
+    assert!(events.iter().any(|e| e["action"] == "plugin.removed"));
+}
+
 async fn listed_agent(addr: &str, key: &str, agent: &str) -> Value {
     http()
         .get(format!("{addr}/v1/agents/{agent}"))
