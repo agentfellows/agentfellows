@@ -100,3 +100,8 @@ Step 5 built on 2026-11-28: schema version 51 (`plugins.servers`); each MCP serv
 ## What is not in this RFC
 
 A catalog of plugins: which plugins are worth listing, and checking them, is each application's work, and it supplies the source and the fingerprint. Screens: the application draws the gallery and the card. Automatic updates: an application may plan an update on a schedule and show it, but nothing is applied without its apply. Plugins that bring other parts Tuff knows, such as hooks or commands, until a harness the server runs reads them.
+
+After the five steps, on 2026-11-28, from the first application moving its own plugins onto these: a plan says what each skill and MCP server is for and whether it runs code, as Tuff reads the pack (`description`, `runs_code`), so an application can show it in its own words without reading the pack itself; and an install may be asked with `take_over`. Decided in building:
+
+- `take_over` is for an application moving skills it saved to the library by hand into the plugin they came from: a library skill under one of the plugin's skill names becomes the plugin's when its files are the plugin's exactly, by path and SHA-256; files that differ are refused with 409 when applying, and nothing changes. Without it, such a name is refused as before.
+- It is for an install only, and kept on the plan, so a plan that comes back `changed` keeps it.

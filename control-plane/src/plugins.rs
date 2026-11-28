@@ -142,6 +142,12 @@ pub struct PlanRequest {
     /// fingerprint.
     #[serde(default)]
     pub trusted: bool,
+    /// For an install: a skill already in the library under one of the
+    /// plugin's skill names is taken over by the plugin when its files
+    /// are the plugin's exactly, as when moving skills saved by hand into
+    /// the plugin they came from. Without it, such a name is refused.
+    #[serde(default)]
+    pub take_over: bool,
 }
 
 /// What a plan does to one skill.
@@ -152,6 +158,12 @@ pub struct PlannedSkill {
     pub change: String,
     /// How many of its files the plan writes or removes.
     pub files: usize,
+    /// What it is for, as the pack says; empty for a removal.
+    #[serde(default)]
+    pub description: String,
+    /// Whether it runs code on the machine, as Tuff reads the pack.
+    #[serde(default)]
+    pub runs_code: bool,
 }
 
 /// What a plan does to one MCP server of the plugin.
@@ -159,6 +171,10 @@ pub struct PlannedSkill {
 pub struct PlannedServer {
     pub name: String,
     pub change: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub runs_code: bool,
 }
 
 /// What a plan would do, as it is kept and answered.
@@ -178,6 +194,10 @@ pub struct Made {
     /// `git:<commit>` for a repository; empty for a removal.
     #[serde(default)]
     pub source_fingerprint: String,
+    /// Asked with `take_over`: library skills of the same names and files
+    /// become the plugin's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub take_over: bool,
 }
 
 /// A plan as the API answers it.
@@ -281,6 +301,9 @@ pub fn problems(req: &PlanRequest, allow_local: bool) -> Vec<String> {
     }
     if req.op == Op::Remove && (req.source.is_some() || req.trusted) {
         out.push("a removal takes only the plugin's name".into());
+    }
+    if req.take_over && req.op != Op::Install {
+        out.push("take_over is for an install".into());
     }
     if let Some(n) = &req.name
         && !name_ok(n)
@@ -634,7 +657,19 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
             )))
         }
     };
-    let (plan, mut notes, pack, version, name, op) = match want {
+    // Each member's description and whether it runs code, as Tuff reads
+    // the pack built; none for a removal.
+    let described = |artifact: &tuff_core::pack::PackArtifact| {
+        tuff_packs::inspect::members(artifact)
+            .map_err(tuff_error)
+            .map(|members| {
+                members
+                    .into_iter()
+                    .map(|m| (m.id, (m.description, m.runs_code)))
+                    .collect::<std::collections::HashMap<String, (String, bool)>>()
+            })
+    };
+    let (plan, mut notes, pack, version, name, op, about) = match want {
         Want::Install { ready, name } => {
             let built = build_for_targets(&ready.root, &targets).map_err(tuff_error)?;
             let meta = &built.artifact.metadata;
@@ -662,7 +697,8 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
                 .map_err(tuff_error)?;
             let (pack, version) = (meta.name.clone(), meta.version.clone());
             let notes = ready.notes.iter().chain(&built.notes).cloned().collect();
-            (plan, notes, pack, version, name, Op::Install)
+            let about = described(&built.artifact)?;
+            (plan, notes, pack, version, name, Op::Install, about)
         }
         Want::Update { ready, installed } => {
             // The release installed already: for a repository, Tuff plans
@@ -692,7 +728,8 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
             let version = meta.version.clone();
             let notes = ready.notes.iter().chain(&built.notes).cloned().collect();
             let (pack, name) = (installed.pack.clone(), installed.name.clone());
-            (plan, notes, pack, version, name, Op::Update)
+            let about = described(&built.artifact)?;
+            (plan, notes, pack, version, name, Op::Update, about)
         }
         Want::Remove { installed } => {
             let plan = plan_remove(&workspace, &installed.pack, false).map_err(tuff_error)?;
@@ -704,12 +741,14 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
                 version,
                 installed.name.clone(),
                 Op::Remove,
+                Default::default(),
             )
         }
     };
     let mut skills = Vec::new();
     let mut mcp_servers = Vec::new();
     for m in &plan.members {
+        let (description, runs_code) = about.get(&m.id).cloned().unwrap_or_default();
         match word(&m.capability_type).as_str() {
             "skill" => {
                 if !name_ok(&m.id) {
@@ -727,11 +766,15 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
                         .iter()
                         .filter(|f| f.path.starts_with(&under))
                         .count(),
+                    description,
+                    runs_code,
                 });
             }
             "mcp-server" => mcp_servers.push(PlannedServer {
                 name: m.id.clone(),
                 change: change_word(&m.change),
+                description,
+                runs_code,
             }),
             kind => notes.push(format!(
                 "{} is a {kind}, which this server does not use",
@@ -780,6 +823,7 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
         skills,
         mcp_servers,
         notes,
+        take_over: false,
     };
     Ok(Some((made, plan)))
 }
@@ -911,7 +955,7 @@ async fn check_plan<C: GenericClient>(c: &C, project_id: &str, made: &Made) -> R
     let taken: Vec<&str> = made
         .skills
         .iter()
-        .filter(|s| s.change != "removed" && !ours.contains(&s.name))
+        .filter(|s| s.change != "removed" && !ours.contains(&s.name) && !made.take_over)
         .filter(|s| library.iter().any(|l| l.name == s.name))
         .map(|s| s.name.as_str())
         .collect();
@@ -1191,6 +1235,7 @@ pub async fn plan(
                             "only its trust changes: its skills are outside content from now".into()
                         }],
                         source_fingerprint: p.fingerprint.clone(),
+                        take_over: false,
                     };
                     let mut conn = pool.get().await?;
                     let tx = conn.transaction().await?;
@@ -1235,11 +1280,12 @@ pub async fn plan(
         Ok(tuff_plan(&dir, &want, trusted)?.map(|(made, _)| made))
     })
     .await?;
-    let Some(made) = made else {
+    let Some(mut made) = made else {
         return Ok(Planned::Unchanged(
             installed.ok_or_else(|| Error::Invalid("nothing to plan".into()))?,
         ));
     };
+    made.take_over = req.take_over;
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
     check_plan(&*tx, project_id, &made).await?;
@@ -1457,7 +1503,8 @@ pub async fn apply(
             tx.commit().await?;
             Ok(Applied::Gone(why))
         }
-        Wrote::Changed(made) => {
+        Wrote::Changed(mut made) => {
+            made.take_over = shown.take_over;
             let tx = conn.transaction().await?;
             end_plan(&tx, plan_id, "replaced").await?;
             let out = keep(&tx, actor, project_id, source.as_ref(), made).await?;
@@ -1497,6 +1544,42 @@ pub async fn apply(
             }
         }
     }
+}
+
+/// Refuses taking over a library skill whose files are not the plugin's
+/// exactly: by path and SHA-256, the way the library compares a save.
+async fn take_over(
+    tx: &Transaction<'_>,
+    project_id: &str,
+    skills: &[SkillFiles],
+) -> Result<(), Error> {
+    let library = skill_library::list(tx, project_id).await?;
+    for (name, files) in skills {
+        if !library.iter().any(|l| &l.name == name) {
+            continue;
+        }
+        let now = skill_library::get(tx, project_id, name, None).await?;
+        let mut have: Vec<(String, String)> = now
+            .files
+            .iter()
+            .map(|f| (f.path.clone(), f.sha256.clone()))
+            .collect();
+        let mut theirs: Vec<(String, String)> = files
+            .iter()
+            .map(|(path, bytes)| {
+                use sha2::Digest;
+                (path.clone(), hex(&sha2::Sha256::digest(bytes)))
+            })
+            .collect();
+        have.sort();
+        theirs.sort();
+        if have != theirs {
+            return Err(Error::Exists(format!(
+                "the project's skill {name} is not the plugin's: its files differ, so it was not taken over"
+            )));
+        }
+    }
+    Ok(())
 }
 
 async fn end_plan(tx: &Transaction<'_>, plan_id: &str, how: &str) -> Result<(), Error> {
@@ -1546,6 +1629,9 @@ async fn record(
     )
     .await?;
     check_plan(tx, project_id, made).await?;
+    if made.take_over {
+        take_over(tx, project_id, &skills).await?;
+    }
     let from = skill_source(&made.name, &made.version);
     let mut names = Vec::new();
     for (name, files) in skills {
@@ -1832,6 +1918,7 @@ mod tests {
             op: Op::Install,
             name: name.map(str::to_string),
             trusted: false,
+            take_over: false,
         }
     }
 

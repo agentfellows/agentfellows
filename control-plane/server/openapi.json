@@ -12512,6 +12512,10 @@
                   },
                   "source": {
                     "$ref": "#/components/schemas/PluginSource"
+                  },
+                  "take_over": {
+                    "type": "boolean",
+                    "description": "For an install: a library skill under one of the plugin's skill names is taken over when its files are the plugin's exactly, in place of refusing."
                   }
                 }
               }
@@ -17834,7 +17838,9 @@
               "required": [
                 "name",
                 "change",
-                "files"
+                "files",
+                "description",
+                "runs_code"
               ],
               "properties": {
                 "name": {
@@ -17850,6 +17856,14 @@
                 },
                 "files": {
                   "type": "integer"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "What it is for, as the pack says; empty for a removal."
+                },
+                "runs_code": {
+                  "type": "boolean",
+                  "description": "Whether it runs code on the machine."
                 }
               }
             }
@@ -17860,7 +17874,9 @@
               "type": "object",
               "required": [
                 "name",
-                "change"
+                "change",
+                "description",
+                "runs_code"
               ],
               "properties": {
                 "name": {
@@ -17873,6 +17889,14 @@
                     "changed",
                     "removed"
                   ]
+                },
+                "description": {
+                  "type": "string",
+                  "description": "What it is for, as the pack says; empty for a removal."
+                },
+                "runs_code": {
+                  "type": "boolean",
+                  "description": "Whether it runs code on the machine."
                 }
               }
             }
@@ -17890,6 +17914,10 @@
           "source_fingerprint": {
             "type": "string",
             "description": "What the release is read from: the archive's fingerprint, or git:<commit>; empty for a removal."
+          },
+          "take_over": {
+            "type": "boolean",
+            "description": "Asked with take_over: library skills of the same names and files become the plugin's."
           }
         }
       },
