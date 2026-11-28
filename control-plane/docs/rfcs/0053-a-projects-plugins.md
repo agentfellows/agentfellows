@@ -1,6 +1,6 @@
 # RFC 0053: A project's plugins
 
-**Status:** Accepted, 2026-11-28; steps 1 and 2 built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
+**Status:** Accepted, 2026-11-28; steps 1 to 3 built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
 
 ## Summary
 
@@ -68,6 +68,11 @@ Step 2 built on 2026-11-28: `update` and `remove` plans, applied as installs are
 - A plan that takes away a skill an agent names is refused with 409 when planned, naming each agent and skill, and again when applied.
 - After an update, every skill of the pack is saved again; one whose files did not change makes no new version (RFC 0052). The skills the release dropped are removed from the library.
 - Applying a plan whose plugin was removed since, or that Tuff finds is the release installed now, is 410.
+
+Step 3 built on 2026-11-28: a run given a skill an untrusted plugin brought is marked as RFC 0050 marks a run given a file, so it sends only through a person's approval, its proposals marked untrusted, and what it writes to memory is untrusted; `run.skills_given` names those skills as `untrusted`. Decided in building:
+
+- Marked as a run given a file, not as one that read outside content during the run: a send that waits for a person is the check, the same one a file given to a run gets, and a skill is given at the start as a file is. A send that would run unasked waits for a person rather than being refused.
+- Changing only a plugin's trust is an update plan with the source installed and another `trusted`: no skills change and Tuff does nothing. Its fingerprint names the source, the trust before and the trust after, so it is not applied once the plugin changed (410). Raising trust needs the archive source, with its fingerprint, as installing trusted does.
 
 ## Questions
 
