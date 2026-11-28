@@ -1,6 +1,6 @@
 # RFC 0053: A project's plugins
 
-**Status:** Proposed, 2026-11-28. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
+**Status:** Accepted, 2026-11-28; step 1 built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
 
 ## Summary
 
@@ -49,6 +49,16 @@ In this order, each with its tests.
 4. **Git sources.** Tuff's `git` checkout for `{git: {url, ref}}` and `git_missing`. Exit: a plugin from a local git repository at a tag installs and updates to the next tag.
 5. **MCP servers.** Servers listed as waiting, `from_plugin` on `/v1/mcp-servers`, removal leaving added connections. Exit: a plugin's remote server is added by a person from the plugin and its tools are off until kept.
 6. **The client and the SDK.** `plan_plugin`, `apply_plugin`, `plugins`, `plugin` in the Rust client, the SDK regenerated.
+
+Step 1 built on 2026-11-28: schema version 50 (`plugins`, `plugin_plans`), the scopes `plugins:read` and `plugins:write`, `POST /v1/plugins/plans` for an install from an archive, `POST /v1/plugins/plans/{id}/apply`, `GET /v1/plugins` and `GET /v1/plugins/{name}`, `plugin_owned` on saving or removing a plugin's skill, and `plugin.planned` and `plugin.installed`; from step 6, the client's `plugins`, `plugin`, `plan_plugin` and `apply_plugin`, and the SDK's types regenerated. Decided in building:
+
+- Schema version 50, not 51: RFC 0051 is not built yet and takes the next one.
+- An archive's source takes `version` and `about` beside `paths`, since the server writes those skills as a pack of its own, named `plugin/<name>`, and a pack has a release and a line. A skill's line is its `SKILL.md`'s `description`. With `paths`, `name` is required.
+- The fingerprint, with `paths`: for each folder by its last part, a line `<last part>/<path>` and a line of the file's SHA-256, for each file by path; without, the same for every file of the archive with no folder before the path. Hidden files and folders are left out.
+- Tuff records an archive's pack as a local artifact; the server keeps the source itself, on the plugin.
+- A pack installed already, or a member whose name another pack holds, is refused with 409 in the server's words before Tuff refuses in its own.
+- Applying copies the workspace first and puts it back when saving to the database fails, so Tuff's lock and the record never disagree. One plan or apply runs at a time.
+- An apply with a fingerprint that is not its plan's is 400; the 409 `changed` is kept for a source that plans another change now.
 
 ## Questions
 

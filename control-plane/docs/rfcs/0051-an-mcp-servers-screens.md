@@ -14,7 +14,7 @@ A project's people connect MCP servers whose screens say more than text: an issu
 
 ## Design
 
-1. **Tools keep their view.** The client reads a tool's `_meta.ui`: `resourceUri` (a `ui://` address) and `visibility`, a list of `model` and `app`, both when absent. The older flat `_meta["ui/resourceUri"]` is read too, as the standard asks for now. The catalog keeps both on the tool's row (schema version 50).
+1. **Tools keep their view.** The client reads a tool's `_meta.ui`: `resourceUri` (a `ui://` address) and `visibility`, a list of `model` and `app`, both when absent. The older flat `_meta["ui/resourceUri"]` is read too, as the standard asks for now. The catalog keeps both on the tool's row (the next schema version).
 2. **Who may call a tool.** A tool whose `visibility` lacks `model` is never given to an agent: it is not in any run's tool list, and an agent that names it is refused. A tool whose `visibility` lacks `app` cannot be called from a view.
 3. **Reading a view.** `GET /v1/connections/{name}/views?uri=ui://…`, scope `connectors:call`, reads the resource through the broker with `resources/read`, as a tool call is made, with a grant for the call. It answers `{uri, mimeType, text, meta}`, where `meta` is the resource's `_meta.ui`: `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`), `permissions`, `domain` and `prefersBorder`, passed on as they are.
    - The answer is refused unless the address starts with `ui://`, a tool of the connection names it, and the `mimeType` is `text/html;profile=mcp-app`.
@@ -53,7 +53,7 @@ The server hands over HTML and checks calls; it does not decide how a screen is 
 ## Steps
 
 1. The client: `_meta.ui` on tools and `resources/read`, with tests against a recorded MCP server that has a view.
-2. The catalog and the run's tool list: `view` and `visibility` kept (schema version 50), tools without `model` left out of runs.
+2. The catalog and the run's tool list: `view` and `visibility` kept (the next schema version), tools without `model` left out of runs.
 3. `GET /v1/connections/{name}/views`, the checks, the hour's keeping, `connector.view_read`.
 4. `from_view` on application calls, with its two rules.
 5. The SDK and the example page.
