@@ -12449,8 +12449,8 @@
           "agents"
         ],
         "operationId": "planPlugin",
-        "summary": "Plan installing a plugin, writing nothing",
-        "description": "Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what installing the pack would add; the plan is kept an hour and applied only by its fingerprint. A plugin or skill name the project uses already is refused with 409. Recorded as `plugin.planned`. Only installs from an archive are planned for now.",
+        "summary": "Plan installing, updating or removing a plugin, writing nothing",
+        "description": "Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and answers 200 with `unchanged`. A plugin or skill name the project uses already, or a skill taken away that an agent names, is refused with 409. Recorded as `plugin.planned`. Only archives are taken for now.",
         "requestBody": {
           "required": true,
           "content": {
@@ -12458,8 +12458,7 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "op",
-                  "source"
+                  "op"
                 ],
                 "additionalProperties": false,
                 "properties": {
@@ -12509,6 +12508,32 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "200": {
+            "description": "Unchanged: no plan, the plugin as it is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "unchanged",
+                    "plugin"
+                  ],
+                  "properties": {
+                    "unchanged": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "plugin": {
+                      "$ref": "#/components/schemas/Plugin"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -12520,7 +12545,7 @@
         ],
         "operationId": "applyPluginPlan",
         "summary": "Apply a plan, when it is still the change shown",
-        "description": "Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given, and the plugin's skills are saved to the skill library as one change, each with the source `plugin:<name>@<version>`. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`.",
+        "description": "Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`.",
         "parameters": [
           {
             "name": "id",
@@ -12603,6 +12628,31 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Updated: the plugin now; or removed: `{removed: <name>}`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Plugin"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "removed"
+                      ],
+                      "properties": {
+                        "removed": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }

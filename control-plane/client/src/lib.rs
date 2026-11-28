@@ -1282,10 +1282,22 @@ impl Client {
     }
 
     /// Plans a change to a plugin, writing nothing; show it, then apply it
-    /// by its fingerprint.
-    pub async fn plan_plugin(&self, plan: &NewPluginPlan) -> Result<PluginPlan, Error> {
-        self.with_body(Method::POST, "/v1/plugins/plans", plan)
-            .await
+    /// by its fingerprint. An update to the release installed makes no
+    /// plan and answers the plugin as it is.
+    pub async fn plan_plugin(&self, plan: &NewPluginPlan) -> Result<PluginPlanned, Error> {
+        let answer: Value = self
+            .with_body(Method::POST, "/v1/plugins/plans", plan)
+            .await?;
+        let unread =
+            |e: serde_json::Error| Error::Transport(format!("an answer not as described: {e}"));
+        if answer["unchanged"] == true {
+            let plugin = serde_json::from_value(answer["plugin"].clone()).map_err(unread)?;
+            Ok(PluginPlanned::Unchanged(plugin))
+        } else {
+            Ok(PluginPlanned::Plan(
+                serde_json::from_value(answer).map_err(unread)?,
+            ))
+        }
     }
 
     /// Applies a plan when it is still the change shown, or answers the
@@ -1316,12 +1328,17 @@ impl Client {
                 request_id,
             });
         }
-        let plugin = refused(response)
+        let answer: Value = refused(response)
             .await?
             .json()
             .await
             .map_err(|e| Error::Transport(format!("an answer not as described: {e}")))?;
-        Ok(PluginApplied::Installed(plugin))
+        if answer.get("removed").is_some() {
+            return Ok(PluginApplied::Done(None));
+        }
+        let plugin = serde_json::from_value(answer)
+            .map_err(|e| Error::Transport(format!("an answer not as described: {e}")))?;
+        Ok(PluginApplied::Done(Some(plugin)))
     }
 
     // Runs, holds and budgets.
