@@ -2578,6 +2578,10 @@ pub struct NewPluginPlan {
     pub name: Option<String>,
     /// That the application checked this plugin at this fingerprint.
     pub trusted: bool,
+    /// For an install: library skills of the plugin's skill names, with
+    /// its files exactly, become the plugin's in place of refusing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub take_over: bool,
 }
 
 /// What a plan does to one skill or MCP server.
@@ -2589,6 +2593,12 @@ pub struct PluginPlanPart {
     /// For a skill, how many of its files change.
     #[serde(default)]
     pub files: Option<u64>,
+    /// What it is for, as the pack says; empty for a removal.
+    #[serde(default)]
+    pub description: String,
+    /// Whether it runs code on the machine.
+    #[serde(default)]
+    pub runs_code: bool,
 }
 
 /// What a plan would do, nothing written yet.

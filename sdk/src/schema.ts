@@ -5296,17 +5296,27 @@ export interface components {
         /** @enum {string} */
         change: "new" | "changed" | "removed";
         files: number;
+        /** @description What it is for, as the pack says; empty for a removal. */
+        description: string;
+        /** @description Whether it runs code on the machine. */
+        runs_code: boolean;
       }[];
       mcp_servers: {
         name: string;
         /** @enum {string} */
         change: "new" | "changed" | "removed";
+        /** @description What it is for, as the pack says; empty for a removal. */
+        description: string;
+        /** @description Whether it runs code on the machine. */
+        runs_code: boolean;
       }[];
       notes: string[];
       /** Format: date-time */
       expires_at: string;
       /** @description What the release is read from: the archive's fingerprint, or git:<commit>; empty for a removal. */
       source_fingerprint: string;
+      /** @description Asked with take_over: library skills of the same names and files become the plugin's. */
+      take_over?: boolean;
     };
     Plugin: {
       name: string;
@@ -12255,6 +12265,8 @@ export interface operations {
           /** @description The application's word that it checked this plugin at this fingerprint; only with an archive. */
           trusted?: boolean;
           source?: components["schemas"]["PluginSource"];
+          /** @description For an install: a library skill under one of the plugin's skill names is taken over when its files are the plugin's exactly, in place of refusing. */
+          take_over?: boolean;
         };
       };
     };

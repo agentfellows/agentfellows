@@ -16484,6 +16484,135 @@ async fn a_plugins_mcp_servers_wait_for_a_person() {
     assert_eq!(listed["servers"][0]["name"], "tracker", "{listed}");
 }
 
+/// RFC 0053: an install asked with `take_over` takes a library skill of
+/// the plugin's skill name, when its files are the plugin's exactly, in
+/// place of refusing it; files that differ are refused when applying. A
+/// plan says what each skill is for, as the pack does.
+#[tokio::test]
+async fn a_plugin_takes_over_library_skills_with_its_files() {
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    let skill_md = "---\nname: reply-well\ndescription: Replying to a ticket well.\n---\nThank, answer, offer.\n";
+    let repo: Vec<(&str, &str)> = vec![
+        ("skills/reply-well/SKILL.md", skill_md),
+        ("skills/reply-well/examples/one.md", "# One\n"),
+    ];
+    let gz = tar_gz(&repo);
+    let archives = axum::Router::new().route(
+        "/repo.tar.gz",
+        axum::routing::get(move || {
+            let b = gz.clone();
+            async move { b }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let files_at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, archives).await.unwrap() });
+    let picked = ["skills/reply-well"];
+    let plan = |take_over: bool| {
+        http()
+            .post(format!("{addr}/v1/plugins/plans"))
+            .bearer_auth(key)
+            .json(&json!({
+                "op": "install",
+                "name": "ticket-replies",
+                "take_over": take_over,
+                "source": { "archive": {
+                    "url": format!("{files_at}/repo.tar.gz"),
+                    "fingerprint": fingerprint(&repo, &picked),
+                    "paths": picked,
+                    "version": "1.0.0",
+                } },
+            }))
+            .send()
+    };
+    let apply = |shown: Value| {
+        http()
+            .post(format!(
+                "{addr}/v1/plugins/plans/{}/apply",
+                shown["id"].as_str().unwrap()
+            ))
+            .bearer_auth(key)
+            .json(&json!({ "fingerprint": shown["fingerprint"] }))
+            .send()
+    };
+    let save = |files: Value| {
+        http()
+            .put(format!("{addr}/v1/skills/reply-well"))
+            .bearer_auth(key)
+            .json(&json!({ "files": files, "source": "by-hand" }))
+            .send()
+    };
+
+    // Saved by hand with one file fewer: refused without take_over, and
+    // when applying with it.
+    let r = save(json!([{ "path": "SKILL.md", "text": skill_md }]))
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.text().await.unwrap());
+    let r = plan(false).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let r = plan(true).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let shown: Value = r.json().await.unwrap();
+    assert_eq!(shown["take_over"], true, "{shown}");
+    assert_eq!(
+        shown["skills"][0]["description"], "Replying to a ticket well.",
+        "{shown}"
+    );
+    assert_eq!(shown["skills"][0]["runs_code"], false);
+    let r = apply(shown).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert!(r.text().await.unwrap().contains("files differ"));
+    assert_eq!(
+        http()
+            .get(format!("{addr}/v1/plugins/ticket-replies"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // With the plugin's files exactly: taken over, the plugin's now.
+    let r = save(json!([
+        { "path": "SKILL.md", "text": skill_md },
+        { "path": "examples/one.md", "text": "# One\n" },
+    ]))
+    .await
+    .unwrap();
+    assert!(r.status().is_success());
+    let shown: Value = plan(true).await.unwrap().json().await.unwrap();
+    let r = apply(shown).await.unwrap();
+    assert_eq!(
+        r.status(),
+        StatusCode::CREATED,
+        "{}",
+        r.text().await.unwrap()
+    );
+    let skill: Value = http()
+        .get(format!("{addr}/v1/skills/reply-well"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(skill["source"], "plugin:ticket-replies@1.0.0", "{skill}");
+
+    // take_over is for an install only.
+    let r = http()
+        .post(format!("{addr}/v1/plugins/plans"))
+        .bearer_auth(key)
+        .json(&json!({ "op": "remove", "name": "ticket-replies", "take_over": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+}
+
 async fn listed_agent(addr: &str, key: &str, agent: &str) -> Value {
     http()
         .get(format!("{addr}/v1/agents/{agent}"))
