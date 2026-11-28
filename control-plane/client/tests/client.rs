@@ -383,6 +383,33 @@ async fn every_method_reads_its_answer() {
     fella.remove_skill("source-check").await.unwrap();
     assert_eq!(code(fella.skill("source-check", None).await), "not_found");
 
+    // Plugins (RFC 0053): none yet; a plan's source is checked first.
+    assert!(fella.plugins().await.unwrap().is_empty());
+    assert_eq!(code(fella.plugin("ticket-replies").await), "not_found");
+    let plan = agentfellows_client::NewPluginPlan {
+        op: agentfellows_client::PluginOp::Install,
+        source: Some(agentfellows_client::PluginSource::Archive(
+            agentfellows_client::PluginArchive {
+                url: "http://example.com/kit.tar.gz".into(),
+                fingerprint: format!("sha256:{}", "0".repeat(64)),
+                paths: vec![],
+                version: None,
+                about: None,
+            },
+        )),
+        name: None,
+        trusted: false,
+    };
+    assert_eq!(code(fella.plan_plugin(&plan).await), "invalid");
+    assert_eq!(
+        code(
+            fella
+                .apply_plugin("00000000-0000-0000-0000-000000000000", "sha256:0")
+                .await
+        ),
+        "not_found"
+    );
+
     // Runs, budgets and holds.
     let budget = fella
         .set_budget(&NewBudget {

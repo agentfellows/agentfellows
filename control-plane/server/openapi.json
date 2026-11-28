@@ -2057,7 +2057,7 @@
         ],
         "operationId": "saveSkill",
         "summary": "Save a skill's files to the library as a new version",
-        "description": "Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says.",
+        "description": "Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says. A skill an installed plugin brought is refused with 409, code `plugin_owned`.",
         "parameters": [
           {
             "name": "name",
@@ -2159,7 +2159,7 @@
         ],
         "operationId": "removeSkill",
         "summary": "Remove a skill from the library",
-        "description": "Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Refused with 409 while an agent's current settings name the skill. Recorded as `skill.removed`.",
+        "description": "Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Refused with 409 while an agent's current settings name the skill. Recorded as `skill.removed`. A skill an installed plugin brought is refused with 409, code `plugin_owned`.",
         "parameters": [
           {
             "name": "name",
@@ -12361,6 +12361,254 @@
           }
         }
       }
+    },
+    "/v1/plugins": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "listPlugins",
+        "summary": "The project's installed plugins (RFC 0053)",
+        "description": "Needs the scope `plugins:read`, or a person's session.",
+        "responses": {
+          "200": {
+            "description": "The plugins, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "plugins"
+                  ],
+                  "properties": {
+                    "plugins": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Plugin"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/plugins/{name}": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "getPlugin",
+        "summary": "An installed plugin",
+        "description": "Needs the scope `plugins:read`, or a person's session.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The plugin's name: a-z, 0-9 and single hyphens, such as ticket-replies."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plugin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/plugins/plans": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "planPlugin",
+        "summary": "Plan installing a plugin, writing nothing",
+        "description": "Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what installing the pack would add; the plan is kept an hour and applied only by its fingerprint. A plugin or skill name the project uses already is refused with 409. Recorded as `plugin.planned`. Only installs from an archive are planned for now.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "op",
+                  "source"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "install",
+                      "update",
+                      "remove"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The plugin's name; the pack's own last part when absent, and needed with paths."
+                  },
+                  "trusted": {
+                    "type": "boolean",
+                    "description": "The application's word that it checked this plugin at this fingerprint; only with an archive."
+                  },
+                  "source": {
+                    "$ref": "#/components/schemas/PluginSource"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/v1/plugins/plans/{id}/apply": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "applyPluginPlan",
+        "summary": "Apply a plan, when it is still the change shown",
+        "description": "Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given, and the plugin's skills are saved to the skill library as one change, each with the source `plugin:<name>@<version>`. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The plan's id."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fingerprint"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "fingerprint": {
+                    "type": "string",
+                    "description": "The fingerprint of the plan shown."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Installed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The plan changed: `error.code` is `changed`, and `plan` is the new one to show.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "plan"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object"
+                    },
+                    "plan": {
+                      "$ref": "#/components/schemas/PluginPlan"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The plan was applied or replaced already, or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -17375,6 +17623,227 @@
               "string",
               "null"
             ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PluginSource": {
+        "type": "object",
+        "description": "One of archive and git.",
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "type": "object",
+            "required": [
+              "url",
+              "fingerprint"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "A .tar.gz over HTTPS, its files in one folder."
+              },
+              "fingerprint": {
+                "type": "string",
+                "description": "sha256: over the files the plan reads: with paths, each folder's files by its last part and path; without, every file of the archive."
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "description": "Folders of skills to pick, such as skills/internal-comms; the server writes them as a pack named plugin/<name>."
+              },
+              "version": {
+                "type": "string",
+                "description": "The release, three numbers, with paths."
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 300,
+                "description": "A line saying what it is for, with paths."
+              }
+            }
+          },
+          "git": {
+            "type": "object",
+            "required": [
+              "url",
+              "ref"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              }
+            },
+            "description": "Not taken yet."
+          }
+        }
+      },
+      "PluginPlan": {
+        "type": "object",
+        "required": [
+          "id",
+          "fingerprint",
+          "op",
+          "name",
+          "pack",
+          "version",
+          "from_version",
+          "trusted",
+          "skills",
+          "mcp_servers",
+          "notes",
+          "expires_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "Names exactly this change; give it to apply."
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "install",
+              "update",
+              "remove"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "pack": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "from_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trusted": {
+            "type": "boolean"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "change",
+                "files"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "new",
+                    "changed",
+                    "removed"
+                  ]
+                },
+                "files": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "mcp_servers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "change"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "new",
+                    "changed",
+                    "removed"
+                  ]
+                }
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Plugin": {
+        "type": "object",
+        "required": [
+          "name",
+          "pack",
+          "version",
+          "source",
+          "fingerprint",
+          "trusted",
+          "skills",
+          "installed_at",
+          "updated_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pack": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PluginSource"
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "The source's fingerprint as installed."
+          },
+          "trusted": {
+            "type": "boolean"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The library skills it brought."
+          },
+          "installed_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "updated_at": {
             "type": "string",

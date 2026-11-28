@@ -116,6 +116,10 @@ pub const OPERATIONS: &[&str] = &[
     "getSkill",
     "saveSkill",
     "removeSkill",
+    "listPlugins",
+    "getPlugin",
+    "planPlugin",
+    "applyPluginPlan",
     "getAgent",
     "reviseAgent",
     "listRevisions",
@@ -1263,6 +1267,61 @@ impl Client {
     pub async fn remove_skill(&self, name: &str) -> Result<(), Error> {
         self.send_empty(self.request(Method::DELETE, &format!("/v1/skills/{name}")))
             .await
+    }
+
+    // A project's plugins (RFC 0053).
+
+    /// The installed plugins, by name.
+    pub async fn plugins(&self) -> Result<Vec<Plugin>, Error> {
+        field(self.get("/v1/plugins").await?, "plugins")
+    }
+
+    /// An installed plugin.
+    pub async fn plugin(&self, name: &str) -> Result<Plugin, Error> {
+        self.get(&format!("/v1/plugins/{name}")).await
+    }
+
+    /// Plans a change to a plugin, writing nothing; show it, then apply it
+    /// by its fingerprint.
+    pub async fn plan_plugin(&self, plan: &NewPluginPlan) -> Result<PluginPlan, Error> {
+        self.with_body(Method::POST, "/v1/plugins/plans", plan)
+            .await
+    }
+
+    /// Applies a plan when it is still the change shown, or answers the
+    /// plan its source makes now, to show and ask again. A plan applied,
+    /// replaced or expired is refused with 410, code `gone`.
+    pub async fn apply_plugin(&self, id: &str, fingerprint: &str) -> Result<PluginApplied, Error> {
+        let response = self
+            .request(Method::POST, &format!("/v1/plugins/plans/{id}/apply"))
+            .json(&serde_json::json!({ "fingerprint": fingerprint }))
+            .send()
+            .await?;
+        if response.status() == reqwest::StatusCode::CONFLICT {
+            let request_id = response
+                .headers()
+                .get("X-Request-Id")
+                .and_then(|v| v.to_str().ok())
+                .map(String::from);
+            let body: Value = response.json().await.unwrap_or(Value::Null);
+            if body["error"]["code"] == "changed" {
+                let plan = serde_json::from_value(body["plan"].clone())
+                    .map_err(|e| Error::Transport(format!("an answer not as described: {e}")))?;
+                return Ok(PluginApplied::Changed(plan));
+            }
+            return Err(Error::Api {
+                status: 409,
+                code: body["error"]["code"].as_str().unwrap_or("conflict").into(),
+                message: body["error"]["message"].as_str().unwrap_or("").into(),
+                request_id,
+            });
+        }
+        let plugin = refused(response)
+            .await?
+            .json()
+            .await
+            .map_err(|e| Error::Transport(format!("an answer not as described: {e}")))?;
+        Ok(PluginApplied::Installed(plugin))
     }
 
     // Runs, holds and budgets.

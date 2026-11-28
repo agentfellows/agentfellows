@@ -46,6 +46,13 @@ agent-armory = { path = "../armory" }
 # Waiting between calls, and looking up a page's address before reading it.
 tokio = { version = "1", features = ["time", "net", "sync", "process", "fs"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# A project's plugins (RFC 0053): Tuff plans, applies and locks packs,
+# without its command line, registry or signing features.
+tuff-packs = { version = "0.20", default-features = false }
+tuff-core = { version = "0.20", default-features = false }
+# A plugin's archive, a .tar.gz, unpacked in Rust.
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net"] }

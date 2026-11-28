@@ -60,3 +60,6 @@ webauthn-authenticator-rs = { version = "0.5", features = ["softpasskey"] }
 url = "2"
 # A stand-in for Google checks the PKCE verifier against its challenge.
 sha2 = "0.10"
+# Plugins' archives, served by the tests (RFC 0053).
+flate2 = "1"
+tar = { version = "0.4", default-features = false }

@@ -2524,6 +2524,110 @@ pub struct SkillVersion {
     pub unchanged: bool,
 }
 
+/// An archive a plugin comes from (RFC 0053).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PluginArchive {
+    /// A `.tar.gz` over HTTPS, its files in one folder.
+    pub url: String,
+    /// `sha256:` over the files the plan reads, as recorded when checked.
+    pub fingerprint: String,
+    /// Folders of skills to pick, such as `skills/internal-comms`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    /// The release, three numbers, with `paths`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// A line saying what it is for, with `paths`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+}
+
+/// Where a plugin comes from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginSource {
+    Archive(PluginArchive),
+    Git {
+        url: String,
+        #[serde(rename = "ref")]
+        git_ref: String,
+    },
+}
+
+/// What a plan is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginOp {
+    Install,
+    Update,
+    Remove,
+}
+
+/// A plan to ask for.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NewPluginPlan {
+    pub op: PluginOp,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<PluginSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// That the application checked this plugin at this fingerprint.
+    pub trusted: bool,
+}
+
+/// What a plan does to one skill or MCP server.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PluginPlanPart {
+    pub name: String,
+    /// `new`, `changed` or `removed`.
+    pub change: String,
+    /// For a skill, how many of its files change.
+    #[serde(default)]
+    pub files: Option<u64>,
+}
+
+/// What a plan would do, nothing written yet.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PluginPlan {
+    pub id: String,
+    /// Names exactly this change; give it to apply.
+    pub fingerprint: String,
+    pub op: PluginOp,
+    pub name: String,
+    pub pack: String,
+    pub version: String,
+    pub from_version: Option<String>,
+    pub trusted: bool,
+    pub skills: Vec<PluginPlanPart>,
+    pub mcp_servers: Vec<PluginPlanPart>,
+    pub notes: Vec<String>,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// An installed plugin.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Plugin {
+    pub name: String,
+    pub pack: String,
+    pub version: String,
+    pub source: PluginSource,
+    /// The source's fingerprint as installed.
+    pub fingerprint: String,
+    pub trusted: bool,
+    /// The library skills it brought.
+    pub skills: Vec<String>,
+    pub installed_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// What applying a plan did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PluginApplied {
+    Installed(Plugin),
+    /// The source plans another change now: show this one and ask again.
+    Changed(PluginPlan),
+}
+
 /// A skill the library holds now.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LibrarySkill {
