@@ -103,6 +103,10 @@ pub struct Api {
     /// in the schema `agent_post`; `None` until `serve` opens it, when
     /// the rooms' routes answer that rooms are not open.
     pub post: Option<agent_post::store::Store>,
+    /// Where each project's plugins are kept (RFC 0053): `serve` sets
+    /// `FELLA_PLUGINS_DIR`, or `~/.fella/plugins`; a temporary folder
+    /// otherwise.
+    pub plugins: runtime::plugins::Home,
 }
 
 /// What the server has answered since it started, for `/v1/metrics`.
@@ -155,6 +159,7 @@ impl Api {
             notices_sent: None,
             wakes: None,
             post: None,
+            plugins: runtime::plugins::Home::temporary(),
         })
     }
 }
@@ -251,6 +256,10 @@ pub fn router(api: Api) -> Router {
         .route("/v1/profiles/{id}", put(change_profile))
         .route("/v1/tiers", get(list_tiers))
         .route("/v1/tiers/{tier}", put(set_tier))
+        .route("/v1/plugins", get(list_plugins))
+        .route("/v1/plugins/plans", post(plan_plugin))
+        .route("/v1/plugins/plans/{id}/apply", post(apply_plugin))
+        .route("/v1/plugins/{name}", get(get_plugin))
         .route("/v1/skills", get(list_skills))
         .route(
             "/v1/skills/{name}",
@@ -1945,6 +1954,7 @@ async fn save_skill(
 ) -> Answer {
     use base64::Engine as _;
     caller.needs("agents:write")?;
+    refuse_plugin_owned(&api, caller.project_id(), &name).await?;
     let mut files = Vec::new();
     for f in body.files {
         let bytes = match (f.text, f.base64) {
@@ -1988,11 +1998,103 @@ async fn save_skill(
 
 async fn remove_skill(State(api): State<Api>, caller: Caller, Path(name): Path<String>) -> Answer {
     caller.needs("agents:write")?;
+    refuse_plugin_owned(&api, caller.project_id(), &name).await?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     runtime::skill_library::remove(&tx, &caller.actor(), caller.project_id(), &name).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Refuses changing a skill an installed plugin brought (RFC 0053): its
+/// next update would overwrite the change without anyone being told.
+async fn refuse_plugin_owned(api: &Api, project_id: &str, name: &str) -> Result<(), ApiError> {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    match runtime::plugins::owner_of(&**conn, project_id, name).await? {
+        Some(plugin) => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "plugin_owned",
+            format!("the skill {name} is the plugin {plugin}'s: update or remove the plugin"),
+        )),
+        None => Ok(()),
+    }
+}
+
+async fn list_plugins(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("plugins:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let plugins = runtime::plugins::list(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "plugins": plugins })).into_response())
+}
+
+async fn get_plugin(State(api): State<Api>, caller: Caller, Path(name): Path<String>) -> Answer {
+    caller.needs("plugins:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let plugin = runtime::plugins::get(&**conn, caller.project_id(), &name).await?;
+    Ok(Json(plugin).into_response())
+}
+
+/// Plans installing a plugin (RFC 0053): read from its source, kept an
+/// hour, nothing installed.
+async fn plan_plugin(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(body): Json<runtime::plugins::PlanRequest>,
+) -> Answer {
+    caller.needs("plugins:write")?;
+    let plan = runtime::plugins::plan(
+        &api.pool,
+        &api.plugins,
+        &api.http,
+        &caller.actor(),
+        caller.project_id(),
+        body,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(plan)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApplyIn {
+    fingerprint: String,
+}
+
+/// Applies a plan when it is still the change shown: 409 `changed` with
+/// the new plan when it is not, 410 when it was applied, replaced or
+/// expired.
+async fn apply_plugin(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(body): Json<ApplyIn>,
+) -> Answer {
+    use runtime::plugins::Applied;
+    caller.needs("plugins:write")?;
+    let applied = runtime::plugins::apply(
+        &api.pool,
+        &api.plugins,
+        &api.http,
+        &caller.actor(),
+        caller.project_id(),
+        &id,
+        &body.fingerprint,
+    )
+    .await?;
+    Ok(match applied {
+        Applied::Installed(plugin) => (StatusCode::CREATED, Json(plugin)).into_response(),
+        Applied::Changed(plan) => {
+            let body = json!({
+                "error": {
+                    "code": "changed",
+                    "message": "the plugin's source plans another change now: show this plan and ask again",
+                },
+                "plan": plan,
+            });
+            (StatusCode::CONFLICT, Json(body)).into_response()
+        }
+        Applied::Gone(why) => ApiError::new(StatusCode::GONE, "gone", why).into_response(),
+    })
 }
 
 async fn get_agent(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {

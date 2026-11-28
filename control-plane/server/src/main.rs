@@ -274,6 +274,12 @@ async fn serve() -> Result<(), String> {
     // server listens, and calls `/mcp` under it; the origin is where
     // people's pages are, which may be an application's own address.
     api.tools_url = var("FELLA_TOOLS_URL").unwrap_or(format!("http://{listen}/v1/tools"));
+    // Each project's plugins (RFC 0053), in the server's own folder, never
+    // the project's files.
+    api.plugins.dir = match var("FELLA_PLUGINS_DIR") {
+        Some(dir) => dir.into(),
+        None => std::path::PathBuf::from(var("HOME").unwrap_or("/".into())).join(".fella/plugins"),
+    };
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| format!("listening on {listen}: {e}"))?;

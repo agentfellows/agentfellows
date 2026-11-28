@@ -170,6 +170,8 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
     let addr = format!("http://{}", listener.local_addr().unwrap());
     api.tools_url = format!("{addr}/v1/tools");
     api.broker = runtime::broker::Client::new(&socket).unwrap();
+    // Plugins' archives come from a server of the test's own (RFC 0053).
+    api.plugins.allow_local = true;
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await.unwrap());
     api.post = Some(
         agent_post::store::Store::open(&agent_post::store::in_schema(&url))
@@ -241,7 +243,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 220);
+    assert_eq!(operations, 224);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -15318,6 +15320,367 @@ async fn a_skill_in_the_library_is_given_to_runs_by_version() {
             .starts_with("giving its skills"),
         "{run}"
     );
+}
+
+/// A `.tar.gz` of `files`, wrapped in one folder as a repository's
+/// archive is.
+fn tar_gz(files: &[(&str, &str)]) -> Vec<u8> {
+    let mut builder = tar::Builder::new(Vec::new());
+    for (path, text) in files {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(text.len() as u64);
+        h.set_mode(0o644);
+        h.set_entry_type(tar::EntryType::Regular);
+        builder
+            .append_data(&mut h, format!("kit-abc/{path}"), text.as_bytes())
+            .unwrap();
+    }
+    let tar = builder.into_inner().unwrap();
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut gz, &tar).unwrap();
+    gz.finish().unwrap()
+}
+
+/// The fingerprint of `files` as unpacked, with `paths` picked.
+fn fingerprint(files: &[(&str, &str)], paths: &[&str]) -> String {
+    let root = std::env::temp_dir().join(format!("plugin-test-{}-{}", std::process::id(), {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        MADE.fetch_add(1, Ordering::Relaxed)
+    }));
+    for (path, text) in files {
+        let at = root.join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    let paths: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
+    let found = runtime::plugins::fingerprint_of(&root, &paths).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    found
+}
+
+/// A Tuff pack of one skill, at the top of its archive.
+fn one_skill_pack(pack: &str, skill: &str) -> Vec<(String, String)> {
+    let md = format!("---\nname: {skill}\ndescription: {skill} done well.\n---\nSay it plainly.\n");
+    vec![
+        (
+            "tuff-pack.toml".into(),
+            format!(
+                "schema = 1\nname = \"{pack}\"\nversion = \"1.0.0\"\ndescription = \"One skill.\"\n\n[build]\ntargets = [\"open-agents\"]\n\n[[capabilities]]\npath = \"capabilities/{skill}\"\n"
+            ),
+        ),
+        (
+            format!("capabilities/{skill}/tuff.toml"),
+            format!(
+                "id = \"{skill}\"\nversion = \"1.0.0\"\ntype = \"skill\"\ndescription = \"{skill}\"\nfiles = [\"SKILL.md\"]\n"
+            ),
+        ),
+        (format!("capabilities/{skill}/SKILL.md"), md),
+    ]
+}
+
+/// A project's plugins (RFC 0053), step 1: a plugin picked from a
+/// repository's archive is planned, refused when its fingerprint differs,
+/// applied by its plan's fingerprint and not again; its skills are library
+/// skills from the plugin, given to a run and refused a hand edit; a plan
+/// made stale by another install comes back changed; names in use are
+/// refused.
+#[tokio::test]
+async fn a_plugin_from_an_archive_is_planned_then_applied_by_its_fingerprint() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+
+    // The repository: two skills among other files, and two packs.
+    let repo: Vec<(&str, &str)> = vec![
+        ("README.md", "A kit.\n"),
+        (
+            "skills/reply-well/SKILL.md",
+            "---\nname: reply-well\ndescription: Replying to a ticket well.\n---\nThank, answer, offer.\n",
+        ),
+        ("skills/reply-well/examples/one.md", "# One\n"),
+        (
+            "skills/close-ticket/SKILL.md",
+            "---\nname: close-ticket\ndescription: Closing a ticket.\n---\nSay what was done.\n",
+        ),
+        ("skills/other/SKILL.md", "Not picked.\n"),
+    ];
+    let packs: Vec<Vec<(String, String)>> = vec![
+        one_skill_pack("acme/kit-one", "first-reply"),
+        one_skill_pack("acme/kit-two", "second-reply"),
+    ];
+    let pack_files = |i: usize| -> Vec<(&str, &str)> {
+        packs[i]
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect()
+    };
+    let (repo_gz, one_gz, two_gz) = (
+        tar_gz(&repo),
+        tar_gz(&pack_files(0)),
+        tar_gz(&pack_files(1)),
+    );
+    let archives = axum::Router::new()
+        .route(
+            "/repo.tar.gz",
+            axum::routing::get(move || {
+                let b = repo_gz.clone();
+                async move { b }
+            }),
+        )
+        .route(
+            "/one.tar.gz",
+            axum::routing::get(move || {
+                let b = one_gz.clone();
+                async move { b }
+            }),
+        )
+        .route(
+            "/two.tar.gz",
+            axum::routing::get(move || {
+                let b = two_gz.clone();
+                async move { b }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let files_at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, archives).await.unwrap() });
+
+    let picked = ["skills/reply-well", "skills/close-ticket"];
+    let plan = |source: Value, name: Option<&str>| {
+        let mut body = json!({ "op": "install", "source": source, "trusted": true });
+        if let Some(n) = name {
+            body["name"] = json!(n);
+        }
+        http()
+            .post(format!("{addr}/v1/plugins/plans"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+    };
+    let replies = |fingerprint: &str| {
+        json!({ "archive": {
+            "url": format!("{files_at}/repo.tar.gz"),
+            "fingerprint": fingerprint,
+            "paths": picked,
+            "version": "1.0.0",
+            "about": "Replying to tickets.",
+        } })
+    };
+
+    // A download that is not the one checked is refused.
+    let wrong = format!("sha256:{}", "0".repeat(64));
+    let r = plan(replies(&wrong), Some("ticket-replies")).await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    assert!(r.text().await.unwrap().contains("fingerprint differs"));
+
+    // The plan: two new skills, nothing installed yet.
+    let checked = fingerprint(&repo, &picked);
+    let r = plan(replies(&checked), Some("ticket-replies"))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let shown: Value = r.json().await.unwrap();
+    assert_eq!(shown["op"], "install", "{shown}");
+    assert_eq!(shown["pack"], "plugin/ticket-replies", "{shown}");
+    assert_eq!(shown["version"], "1.0.0");
+    assert_eq!(shown["trusted"], true);
+    let mut skills: Vec<(String, String)> = shown["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["name"].as_str().unwrap().to_string(),
+                s["change"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    skills.sort();
+    assert_eq!(
+        skills,
+        [
+            ("close-ticket".to_string(), "new".to_string()),
+            ("reply-well".to_string(), "new".to_string())
+        ]
+    );
+    let listed = |path: &'static str| async move {
+        http()
+            .get(format!("{addr}{path}"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()
+    };
+    assert_eq!(listed("/v1/skills").await["skills"], json!([]));
+    assert_eq!(listed("/v1/plugins").await["plugins"], json!([]));
+
+    // Applied only by its own fingerprint, and only once.
+    let apply = |id: &str, fingerprint: &str| {
+        http()
+            .post(format!("{addr}/v1/plugins/plans/{id}/apply"))
+            .bearer_auth(key)
+            .json(&json!({ "fingerprint": fingerprint }))
+            .send()
+    };
+    let id = shown["id"].as_str().unwrap();
+    let fp = shown["fingerprint"].as_str().unwrap();
+    assert_eq!(
+        apply(id, "sha256:other").await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    let r = apply(id, fp).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plugin: Value = r.json().await.unwrap();
+    assert_eq!(plugin["name"], "ticket-replies", "{plugin}");
+    assert_eq!(plugin["fingerprint"], checked.as_str());
+    assert_eq!(plugin["trusted"], true);
+    assert_eq!(plugin["skills"].as_array().unwrap().len(), 2, "{plugin}");
+    let r = apply(id, fp).await.unwrap();
+    assert_eq!(r.status(), StatusCode::GONE);
+
+    // Its skills are the library's, from the plugin, and not for editing.
+    let library = listed("/v1/skills").await;
+    let names: Vec<&str> = library["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            assert_eq!(s["source"], "plugin:ticket-replies@1.0.0", "{s}");
+            s["name"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(names, ["close-ticket", "reply-well"]);
+    let reply_well = listed("/v1/skills/reply-well").await;
+    let paths: Vec<&str> = reply_well["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert!(
+        paths.contains(&"SKILL.md") && paths.contains(&"examples/one.md"),
+        "{reply_well}"
+    );
+    let r = http()
+        .put(format!("{addr}/v1/skills/reply-well"))
+        .bearer_auth(key)
+        .json(&json!({ "files": [{ "path": "SKILL.md", "text": "Mine now." }] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert!(r.text().await.unwrap().contains("plugin_owned"));
+    let r = http()
+        .delete(format!("{addr}/v1/skills/reply-well"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        listed("/v1/plugins/ticket-replies").await["version"],
+        "1.0.0"
+    );
+
+    // Installing it again, or another plugin with its skills, is refused.
+    let r = plan(replies(&checked), Some("ticket-replies"))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let r = plan(replies(&checked), Some("more-replies")).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert!(r.text().await.unwrap().contains("reply-well"));
+
+    // A run of an agent naming one is given the library's version.
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let url = format!("{addr}/v1/agents/{agent}/settings");
+    let current = listed_agent(addr, key, &agent).await;
+    let mut s = current["settings"].clone();
+    s["skills"] = json!(["reply-well"]);
+    let r = http()
+        .put(url)
+        .bearer_auth(key)
+        .json(&s)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let run_id = ask_run(addr, key, &agent, "Reply to this; hang on.").await;
+    wait_run(addr, key, &run_id, |r| r["session_id"].is_string()).await;
+    let audit = listed("/v1/audit?limit=200").await;
+    let events = audit["events"].as_array().unwrap();
+    let given = events
+        .iter()
+        .find(|e| e["action"] == "run.skills_given" && e["target_id"] == run_id.as_str())
+        .unwrap_or_else(|| panic!("no run.skills_given: {audit}"));
+    assert_eq!(given["data"]["from"][0]["from"], "library", "{given}");
+    let installed = events
+        .iter()
+        .find(|e| e["action"] == "plugin.installed")
+        .unwrap_or_else(|| panic!("no plugin.installed: {audit}"));
+    assert_eq!(installed["data"]["fingerprint"], checked.as_str());
+    assert!(events.iter().any(|e| e["action"] == "plugin.planned"));
+
+    // Two plans made together: once one is applied, the other is a
+    // different change, and comes back to be shown again.
+    let pack = |n: &str, i: usize| {
+        json!({ "archive": {
+            "url": format!("{files_at}/{n}.tar.gz"),
+            "fingerprint": fingerprint(&pack_files(i), &[]),
+        } })
+    };
+    let one: Value = plan(pack("one", 0), None)
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let two: Value = plan(pack("two", 1), None)
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(one["name"], "kit-one", "{one}");
+    let r = apply(
+        one["id"].as_str().unwrap(),
+        one["fingerprint"].as_str().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let r = apply(
+        two["id"].as_str().unwrap(),
+        two["fingerprint"].as_str().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let changed: Value = r.json().await.unwrap();
+    assert_eq!(changed["error"]["code"], "changed", "{changed}");
+    assert_ne!(changed["plan"]["id"], two["id"]);
+    let r = apply(
+        two["id"].as_str().unwrap(),
+        two["fingerprint"].as_str().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.status(), StatusCode::GONE);
+}
+
+async fn listed_agent(addr: &str, key: &str, agent: &str) -> Value {
+    http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
 }
 
 /// RFC 0041: a run starts a child, which carries its labels and whose

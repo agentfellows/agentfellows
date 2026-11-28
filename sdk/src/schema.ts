@@ -632,13 +632,13 @@ export interface paths {
     get: operations["getSkill"];
     /**
      * Save a skill's files to the library as a new version
-     * @description Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says.
+     * @description Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says. A skill an installed plugin brought is refused with 409, code `plugin_owned`.
      */
     put: operations["saveSkill"];
     post?: never;
     /**
      * Remove a skill from the library
-     * @description Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Refused with 409 while an agent's current settings name the skill. Recorded as `skill.removed`.
+     * @description Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Refused with 409 while an agent's current settings name the skill. Recorded as `skill.removed`. A skill an installed plugin brought is refused with 409, code `plugin_owned`.
      */
     delete: operations["removeSkill"];
     options?: never;
@@ -3534,6 +3534,86 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/plugins": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's installed plugins (RFC 0053)
+     * @description Needs the scope `plugins:read`, or a person's session.
+     */
+    get: operations["listPlugins"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/plugins/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * An installed plugin
+     * @description Needs the scope `plugins:read`, or a person's session.
+     */
+    get: operations["getPlugin"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/plugins/plans": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Plan installing a plugin, writing nothing
+     * @description Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what installing the pack would add; the plan is kept an hour and applied only by its fingerprint. A plugin or skill name the project uses already is refused with 409. Recorded as `plugin.planned`. Only installs from an archive are planned for now.
+     */
+    post: operations["planPlugin"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/plugins/plans/{id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Apply a plan, when it is still the change shown
+     * @description Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given, and the plugin's skills are saved to the skill library as one change, each with the source `plugin:<name>@<version>`. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`.
+     */
+    post: operations["applyPluginPlan"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5173,6 +5253,67 @@ export interface components {
       files: number;
       bytes: number;
       source: string | null;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    /** @description One of archive and git. */
+    PluginSource: {
+      archive?: {
+        /** @description A .tar.gz over HTTPS, its files in one folder. */
+        url: string;
+        /** @description sha256: over the files the plan reads: with paths, each folder's files by its last part and path; without, every file of the archive. */
+        fingerprint: string;
+        /** @description Folders of skills to pick, such as skills/internal-comms; the server writes them as a pack named plugin/<name>. */
+        paths?: string[];
+        /** @description The release, three numbers, with paths. */
+        version?: string;
+        /** @description A line saying what it is for, with paths. */
+        about?: string;
+      };
+      /** @description Not taken yet. */
+      git?: {
+        url: string;
+        ref: string;
+      };
+    };
+    PluginPlan: {
+      id: string;
+      /** @description Names exactly this change; give it to apply. */
+      fingerprint: string;
+      /** @enum {string} */
+      op: "install" | "update" | "remove";
+      name: string;
+      pack: string;
+      version: string;
+      from_version: string | null;
+      trusted: boolean;
+      skills: {
+        name: string;
+        /** @enum {string} */
+        change: "new" | "changed" | "removed";
+        files: number;
+      }[];
+      mcp_servers: {
+        name: string;
+        /** @enum {string} */
+        change: "new" | "changed" | "removed";
+      }[];
+      notes: string[];
+      /** Format: date-time */
+      expires_at: string;
+    };
+    Plugin: {
+      name: string;
+      pack: string;
+      version: string;
+      source: components["schemas"]["PluginSource"];
+      /** @description The source's fingerprint as installed. */
+      fingerprint: string;
+      trusted: boolean;
+      /** @description The library skills it brought. */
+      skills: string[];
+      /** Format: date-time */
+      installed_at: string;
       /** Format: date-time */
       updated_at: string;
     };
@@ -12012,6 +12153,147 @@ export interface operations {
         };
       };
       404: components["responses"]["NotFound"];
+    };
+  };
+  listPlugins: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The plugins, by name. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            plugins: components["schemas"]["Plugin"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getPlugin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The plugin's name: a-z, 0-9 and single hyphens, such as ticket-replies. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The plugin. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Plugin"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  planPlugin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @enum {string} */
+          op: "install" | "update" | "remove";
+          /** @description The plugin's name; the pack's own last part when absent, and needed with paths. */
+          name?: string;
+          /** @description The application's word that it checked this plugin at this fingerprint; only with an archive. */
+          trusted?: boolean;
+          source: components["schemas"]["PluginSource"];
+        };
+      };
+    };
+    responses: {
+      /** @description The plan. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PluginPlan"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  applyPluginPlan: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The plan's id. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The fingerprint of the plan shown. */
+          fingerprint: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Installed. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Plugin"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The plan changed: `error.code` is `changed`, and `plan` is the new one to show. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: Record<string, never>;
+            plan: components["schemas"]["PluginPlan"];
+          };
+        };
+      };
+      /** @description The plan was applied or replaced already, or expired. */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": Record<string, never>;
+        };
+      };
     };
   };
 }
