@@ -387,6 +387,23 @@ pub async fn start_with(
         )
         .await?;
         if !skill_files.is_empty() {
+            // A skill from a plugin nobody checked is outside content
+            // (RFC 0053): the run sends only through a person, as when a
+            // file is given to it.
+            let library: Vec<String> = homes
+                .iter()
+                .filter(|(_, h)| matches!(h, crate::skills::Home::Library(_)))
+                .map(|(n, _)| n.clone())
+                .collect();
+            let untrusted =
+                crate::plugins::untrusted_skills(&*tx, &run.project_id, &library).await?;
+            if !untrusted.is_empty() {
+                tx.execute(
+                    "UPDATE agent_runtime.runs SET memory_untrusted = true WHERE id::text = $1",
+                    &[&run.id],
+                )
+                .await?;
+            }
             crate::skills::record(
                 &tx,
                 &system(),
@@ -394,6 +411,7 @@ pub async fn start_with(
                 &run.id,
                 &homes,
                 &skill_files,
+                &untrusted,
             )
             .await?;
         }

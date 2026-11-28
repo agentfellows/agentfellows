@@ -15923,6 +15923,194 @@ async fn a_plugin_is_updated_and_removed_by_plans() {
     assert!(events.iter().any(|e| e["action"] == "plugin.removed"));
 }
 
+/// A project's plugins (RFC 0053), step 3: a skill from a plugin nobody
+/// checked is outside content, so a run given it sends only through a
+/// person, the proposal marked untrusted; trusting the plugin later is a
+/// plan of its own, after which a run sends as any does.
+#[tokio::test]
+async fn an_untrusted_plugins_skills_are_outside_content() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    let files: Vec<(&str, &str)> = vec![(
+        "skills/launch-notes/SKILL.md",
+        "---\nname: launch-notes\ndescription: Writing launch notes.\n---\nShort.\n",
+    )];
+    let gz = tar_gz(&files);
+    let archives = axum::Router::new().route(
+        "/kit.tar.gz",
+        axum::routing::get(move || {
+            let b = gz.clone();
+            async move { b }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let files_at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, archives).await.unwrap() });
+    let source = json!({ "archive": {
+        "url": format!("{files_at}/kit.tar.gz"),
+        "fingerprint": fingerprint(&files, &["skills/launch-notes"]),
+        "paths": ["skills/launch-notes"],
+        "version": "1.0.0",
+    } });
+    let ask = |body: Value| {
+        http()
+            .post(format!("{addr}/v1/plugins/plans"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+    };
+    let apply = |plan: Value| async move {
+        http()
+            .post(format!(
+                "{addr}/v1/plugins/plans/{}/apply",
+                plan["id"].as_str().unwrap()
+            ))
+            .bearer_auth(key)
+            .json(&json!({ "fingerprint": plan["fingerprint"] }))
+            .send()
+            .await
+            .unwrap()
+    };
+
+    // Installed as nobody checked it.
+    let plan: Value = ask(json!({ "op": "install", "name": "launch-kit", "source": source }))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(plan["trusted"], false, "{plan}");
+    assert_eq!(apply(plan).await.status(), StatusCode::CREATED);
+
+    // An agent with its skill and a tool that sends.
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, done) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    let added = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(key)
+        .json(&json!({ "name": "posts.send", "kind": "webhook", "url": app, "sends": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), StatusCode::CREATED);
+    let mut settings = listed_agent(addr, key, &agent).await["settings"].clone();
+    settings["tools"] = json!(["posts.send"]);
+    settings["skills"] = json!(["launch-notes"]);
+    let r = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(key)
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let send = |task: &'static str| {
+        let agent = agent.clone();
+        let fake = &fake;
+        async move {
+            let run = ask_run(addr, key, &agent, task).await;
+            let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+            let session = started["session_id"].as_str().unwrap().to_string();
+            let service = fake.manifest(&session)["tools"]["services"][0].clone();
+            let answer = mcp(
+                service["url"].as_str().unwrap(),
+                service["token"].as_str().unwrap(),
+                &session,
+                "tools/call",
+                json!({ "name": "posts.send", "arguments": { "text": "Launch day" } }),
+            )
+            .await
+            .1;
+            (run, answer)
+        }
+    };
+
+    // Its run's send waits for a person, marked untrusted.
+    let (run, waiting) = send("hang around, writing notes").await;
+    assert_eq!(
+        waiting["result"]["structuredContent"]["status"], "pending",
+        "{waiting}"
+    );
+    assert_eq!(done.load(Ordering::Relaxed), 0, "not done before a yes");
+    let listed: Value = http()
+        .get(format!("{addr}/v1/proposals?status=pending"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["proposals"][0]["untrusted"], true, "{listed}");
+    let audit: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let given = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "run.skills_given" && e["target_id"] == run.as_str())
+        .unwrap_or_else(|| panic!("no run.skills_given: {audit}"));
+    assert_eq!(
+        given["data"]["untrusted"],
+        json!(["launch-notes"]),
+        "{given}"
+    );
+
+    // Trusting it is a plan of its own, with nothing for Tuff to do.
+    let r = ask(json!({ "op": "update", "name": "launch-kit", "source": source }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK, "the same trust: unchanged");
+    let trust: Value = ask(
+        json!({ "op": "update", "name": "launch-kit", "source": source,
+                                    "trusted": true }),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(trust["skills"], json!([]), "{trust}");
+    assert_eq!(trust["trusted"], true);
+    assert!(
+        trust["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("only its trust changes")
+    );
+    let r = apply(trust.clone()).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.json::<Value>().await.unwrap()["trusted"], true);
+    assert_eq!(apply(trust).await.status(), StatusCode::GONE);
+
+    // Now its run sends as any run does.
+    let (_, sent) = send("hang around, sending notes").await;
+    assert_ne!(sent["result"]["isError"], true, "{sent}");
+    assert_eq!(
+        sent["result"]["structuredContent"]["status"].as_str(),
+        None,
+        "{sent}"
+    );
+    assert_eq!(done.load(Ordering::Relaxed), 1, "the send was done");
+}
+
 async fn listed_agent(addr: &str, key: &str, agent: &str) -> Value {
     http()
         .get(format!("{addr}/v1/agents/{agent}"))
