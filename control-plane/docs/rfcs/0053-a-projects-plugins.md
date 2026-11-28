@@ -1,6 +1,6 @@
 # RFC 0053: A project's plugins
 
-**Status:** Accepted, 2026-11-28; steps 1 to 4 built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
+**Status:** Accepted, 2026-11-28; steps 1 to 5 built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
 
 ## Summary
 
@@ -81,6 +81,14 @@ Step 4 built on 2026-11-28: `{git: {url, ref?, path?}}`, checked out by Tuff's l
 - An update of a repository's plugin looks the source up again, with or without the source given: its tag or branch may name a newer commit. At the commit installed it makes no plan, asked before Tuff, which plans a change at the same commit.
 - Applying checks the repository out again at the same ref, so a branch or tag that moved since the plan comes back as 409 `changed`, with the new plan.
 - A repository's plugin is never trusted: the next commit is nobody's check.
+
+Step 5 built on 2026-11-28: schema version 51 (`plugins.servers`); each MCP server of a plugin is read from what Tuff wrote to `.agents/mcp.json` and kept on the plugin as `servers`, waiting; `from_plugin: {plugin, server}` on `POST /v1/mcp-servers` and `POST /v1/mcp-programs`, still a passkey person's alone, recorded as `plugin.server_added`. Decided in building:
+
+- A waiting server keeps what a person needs to add it and nothing secret: a remote server's address and the names of its headers that carry a secret, or a program's command and the names of its environment variables. The values come from the person when they add it, as for any MCP server.
+- Added from a plugin, the address or command is the plugin's: one given that differs is refused, so a person cannot be led to add something other than what the plugin named. A server added already is 409.
+- An update keeps which servers a person added, by name; a server the release drops leaves the plugin, and an MCP server a person added from it stays.
+- A plan says which servers will wait, and a removal's plan which added servers stay.
+- A program from a plugin still runs only in RFC 0018's sandbox, with the folders and network a person gives it when adding it.
 
 ## Questions
 
