@@ -2547,10 +2547,15 @@ pub struct PluginArchive {
 #[serde(rename_all = "snake_case")]
 pub enum PluginSource {
     Archive(PluginArchive),
+    /// A repository at a tag, branch or commit; the newest release tag
+    /// when `git_ref` is `None`.
     Git {
         url: String,
-        #[serde(rename = "ref")]
-        git_ref: String,
+        #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+        git_ref: Option<String>,
+        /// The folder holding the pack, when it is not at the top.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
     },
 }
 
@@ -2601,6 +2606,10 @@ pub struct PluginPlan {
     pub skills: Vec<PluginPlanPart>,
     pub mcp_servers: Vec<PluginPlanPart>,
     pub notes: Vec<String>,
+    /// What the release is read from: the archive's fingerprint, or
+    /// `git:<commit>`; empty for a removal.
+    #[serde(default)]
+    pub source_fingerprint: String,
     pub expires_at: DateTime<Utc>,
 }
 

@@ -16111,6 +16111,184 @@ async fn an_untrusted_plugins_skills_are_outside_content() {
     assert_eq!(done.load(Ordering::Relaxed), 1, "the send was done");
 }
 
+/// Runs `git` in `dir`, as a person with no settings of their own.
+fn git_in(dir: &std::path::Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// A repository holding `files`, committed on `main`.
+fn git_repo(files: &[(String, String)]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("plugin-repo-{}-{}", std::process::id(), {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        MADE.fetch_add(1, Ordering::Relaxed)
+    }));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    git_in(&dir, &["init", "-q", "-b", "main"]);
+    git_write(&dir, files, "first");
+    dir
+}
+
+/// Writes `files` into the repository at `dir` and commits them.
+fn git_write(dir: &std::path::Path, files: &[(String, String)], message: &str) {
+    for (path, text) in files {
+        let at = dir.join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    git_in(dir, &["add", "."]);
+    git_in(dir, &["commit", "-q", "-m", message]);
+}
+
+/// A project's plugins (RFC 0053), step 4: a plugin from a git
+/// repository, at its newest release tag when no ref is given; an update
+/// looks the repository up again, unchanged at the same commit and moving
+/// to a newer tag; a branch that moved between the plan and its apply
+/// comes back changed; a repository's plugin is never trusted.
+#[tokio::test]
+async fn a_plugin_from_a_git_repository_installs_and_updates() {
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    let ask = |body: Value| {
+        http()
+            .post(format!("{addr}/v1/plugins/plans"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+    };
+    let apply = |plan: &Value| {
+        http()
+            .post(format!(
+                "{addr}/v1/plugins/plans/{}/apply",
+                plan["id"].as_str().unwrap()
+            ))
+            .bearer_auth(key)
+            .json(&json!({ "fingerprint": plan["fingerprint"] }))
+            .send()
+    };
+    let pack = one_skill_pack("acme/launch-kit", "launch-check");
+    let repo = git_repo(&pack);
+    git_in(&repo, &["tag", "v1.0.0"]);
+    let url = repo.to_string_lossy().to_string();
+
+    // Never trusted: nobody checked a repository's next commit.
+    let r = ask(json!({ "op": "install", "source": { "git": { "url": url } }, "trusted": true }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // At its newest release tag.
+    let r = ask(json!({ "op": "install", "source": { "git": { "url": url } } }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plan: Value = r.json().await.unwrap();
+    assert_eq!(plan["name"], "launch-kit", "{plan}");
+    assert_eq!(plan["version"], "1.0.0");
+    let commit = plan["source_fingerprint"].as_str().unwrap().to_string();
+    assert!(commit.starts_with("git:") && commit.len() == 44, "{plan}");
+    let r = apply(&plan).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plugin: Value = r.json().await.unwrap();
+    assert_eq!(plugin["fingerprint"], commit.as_str(), "{plugin}");
+    assert_eq!(plugin["trusted"], false);
+    assert_eq!(plugin["skills"], json!(["launch-check"]));
+
+    // Looked up again: the same commit is unchanged.
+    let update = json!({ "op": "update", "name": "launch-kit" });
+    let r = ask(update.clone()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.json::<Value>().await.unwrap()["unchanged"], true);
+
+    // A newer release tag is an update.
+    let newer: Vec<(String, String)> = pack
+        .iter()
+        .map(|(p, t)| {
+            (
+                p.clone(),
+                t.replace("1.0.0", "1.1.0")
+                    .replace("Say it plainly.", "Say it plainly, then check it."),
+            )
+        })
+        .collect();
+    git_write(&repo, &newer, "second");
+    git_in(&repo, &["tag", "v1.1.0"]);
+    let r = ask(update).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plan: Value = r.json().await.unwrap();
+    assert_eq!(
+        (plan["from_version"].clone(), plan["version"].clone()),
+        (json!("1.0.0"), json!("1.1.0")),
+        "{plan}"
+    );
+    assert_eq!(plan["skills"][0]["change"], "changed");
+    let r = apply(&plan).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let plugin: Value = r.json().await.unwrap();
+    assert_eq!(plugin["version"], "1.1.0", "{plugin}");
+    assert_ne!(plugin["fingerprint"], commit.as_str());
+    let skill: Value = http()
+        .get(format!("{addr}/v1/skills/launch-check"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(skill["version"], 2, "{skill}");
+    assert_eq!(skill["source"], "plugin:launch-kit@1.1.0");
+
+    // A branch that moves between the plan and its apply.
+    let other = git_repo(&one_skill_pack("acme/notes-kit", "release-notes"));
+    let source = json!({ "git": { "url": other.to_string_lossy(), "ref": "main" } });
+    let plan: Value = ask(json!({ "op": "install", "source": source }))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    git_write(
+        &other,
+        &[(
+            "capabilities/release-notes/SKILL.md".into(),
+            "---\nname: release-notes\ndescription: Notes.\n---\nLonger now.\n".into(),
+        )],
+        "moved",
+    );
+    let r = apply(&plan).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let changed: Value = r.json().await.unwrap();
+    assert_eq!(changed["error"]["code"], "changed", "{changed}");
+    assert_ne!(
+        changed["plan"]["source_fingerprint"],
+        plan["source_fingerprint"]
+    );
+    let r = apply(&changed["plan"]).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    std::fs::remove_dir_all(&repo).unwrap();
+    std::fs::remove_dir_all(&other).unwrap();
+}
+
 async fn listed_agent(addr: &str, key: &str, agent: &str) -> Value {
     http()
         .get(format!("{addr}/v1/agents/{agent}"))

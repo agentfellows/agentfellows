@@ -26,6 +26,8 @@ use sha2::{Digest, Sha256};
 use tokio_postgres::{GenericClient, Transaction};
 use tuff_core::lockfile::{PackArtifactSource, PackSource};
 use tuff_packs::build::build_for_targets;
+use tuff_packs::git::{CheckoutRequest, checkout};
+use tuff_packs::import::source_pack_of;
 use tuff_packs::install::{
     Approval, Plan as TuffPlan, UpdateRequest, apply_approved, plan_install, plan_remove,
     plan_update,
@@ -95,10 +97,16 @@ pub struct Archive {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Source {
     Archive(Archive),
+    /// A repository Tuff checks out with `git`, at a tag, branch or
+    /// commit; the newest release tag when `ref` is absent. An update
+    /// looks it up again.
     Git {
         url: String,
-        #[serde(rename = "ref")]
-        git_ref: String,
+        #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+        git_ref: Option<String>,
+        /// The folder holding the pack, when it is not at the top.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
     },
 }
 
@@ -166,6 +174,10 @@ pub struct Made {
     pub skills: Vec<PlannedSkill>,
     pub mcp_servers: Vec<PlannedServer>,
     pub notes: Vec<String>,
+    /// What the release is read from: an archive's fingerprint, or
+    /// `git:<commit>` for a repository; empty for a removal.
+    #[serde(default)]
+    pub source_fingerprint: String,
 }
 
 /// A plan as the API answers it.
@@ -199,6 +211,8 @@ pub enum Planned {
     Plan(PlanOut),
     /// An update to the release installed already: no plan is made.
     Unchanged(Plugin),
+    /// The source is a git repository and this machine has no `git`.
+    GitMissing,
 }
 
 /// What applying did.
@@ -212,6 +226,8 @@ pub enum Applied {
     Changed(PlanOut),
     /// The plan was applied or replaced already, or expired.
     Gone(String),
+    /// The source is a git repository and this machine has no `git`.
+    GitMissing,
 }
 
 /// One plan or apply at a time, since each reads and writes a workspace
@@ -250,8 +266,25 @@ pub fn problems(req: &PlanRequest, allow_local: bool) -> Vec<String> {
     }
     match &req.source {
         None => {}
-        Some(Source::Git { .. }) => {
-            out.push("a git source is not taken yet: give an archive".into())
+        Some(Source::Git { url, git_ref, path }) => {
+            let local = allow_local && (url.starts_with('/') || url.starts_with("file://"));
+            let https = url.starts_with("https://") && url.len() > "https://".len();
+            if url.len() > 500 || !(https || local) || url.chars().any(char::is_whitespace) {
+                out.push(format!("{url} is not an https:// address of a repository"));
+            }
+            if let Some(r) = git_ref
+                && (r.is_empty()
+                    || r.len() > 200
+                    || r.starts_with('-')
+                    || r.chars().any(|c| c.is_whitespace() || c.is_control()))
+            {
+                out.push(format!("{r:?} is not a tag, branch or commit"));
+            }
+            if let Some(p) = path
+                && !folder_ok(p)
+            {
+                out.push(format!("{p:?} is not a folder inside the repository"));
+            }
         }
         Some(Source::Archive(a)) => {
             if let Some(p) = download::address_problem(&a.url, allow_local) {
@@ -536,12 +569,12 @@ fn change_word(change: &impl Serialize) -> String {
 enum Want<'a> {
     /// A new pack, at `pack_root`, named `name` or after the pack.
     Install {
-        pack_root: &'a Path,
+        ready: &'a Ready,
         name: Option<&'a str>,
     },
-    /// The installed plugin moved to the release at `pack_root`.
+    /// The installed plugin moved to the release made ready.
     Update {
-        pack_root: &'a Path,
+        ready: &'a Ready,
         installed: &'a Plugin,
     },
     Remove {
@@ -557,7 +590,6 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
     let workspace = Workspace::init(dir).map_err(tuff_error)?;
     let targets = [TARGET.to_string()];
     let lock = tuff_core::lockfile::require_lockfile(dir).map_err(tuff_error)?;
-    let source = PackSource::Artifact(PackArtifactSource { registry: None });
     // A member whose id another pack holds, said in the server's words
     // before Tuff refuses in its own.
     let taken_by_others = |artifact: &tuff_core::pack::PackArtifact, ours: Option<&str>| {
@@ -578,8 +610,8 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
         }
     };
     let (plan, mut notes, pack, version, name, op) = match want {
-        Want::Install { pack_root, name } => {
-            let built = build_for_targets(pack_root, &targets).map_err(tuff_error)?;
+        Want::Install { ready, name } => {
+            let built = build_for_targets(&ready.root, &targets).map_err(tuff_error)?;
             let meta = &built.artifact.metadata;
             if !lock.pack_members(&meta.name).is_empty() {
                 return Err(Error::Exists(format!(
@@ -601,16 +633,19 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
                     last.to_string()
                 }
             };
-            let plan =
-                plan_install(&workspace, &built.artifact, &source, &targets).map_err(tuff_error)?;
+            let plan = plan_install(&workspace, &built.artifact, &ready.source, &targets)
+                .map_err(tuff_error)?;
             let (pack, version) = (meta.name.clone(), meta.version.clone());
-            (plan, built.notes.clone(), pack, version, name, Op::Install)
+            let notes = ready.notes.iter().chain(&built.notes).cloned().collect();
+            (plan, notes, pack, version, name, Op::Install)
         }
-        Want::Update {
-            pack_root,
-            installed,
-        } => {
-            let built = build_for_targets(pack_root, &targets).map_err(tuff_error)?;
+        Want::Update { ready, installed } => {
+            // The release installed already: for a repository, Tuff plans
+            // a change even at the same commit, so it is asked first.
+            if ready.fingerprint == installed.fingerprint {
+                return Ok(None);
+            }
+            let built = build_for_targets(&ready.root, &targets).map_err(tuff_error)?;
             let meta = &built.artifact.metadata;
             if meta.name != installed.pack {
                 return Err(Error::Invalid(format!(
@@ -622,7 +657,7 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
             let request = UpdateRequest {
                 pack: &installed.pack,
                 artifact: &built.artifact,
-                source: &source,
+                source: &ready.source,
                 targets: &[],
                 force: false,
             };
@@ -630,7 +665,7 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
                 return Ok(None);
             };
             let version = meta.version.clone();
-            let notes = built.notes.clone();
+            let notes = ready.notes.iter().chain(&built.notes).cloned().collect();
             let (pack, name) = (installed.pack.clone(), installed.name.clone());
             (plan, notes, pack, version, name, Op::Update)
         }
@@ -680,7 +715,12 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
         }
     }
     notes.extend(plan.notes.iter().cloned());
+    let source_fingerprint = match want {
+        Want::Install { ready, .. } | Want::Update { ready, .. } => ready.fingerprint.clone(),
+        Want::Remove { .. } => String::new(),
+    };
     let made = Made {
+        source_fingerprint,
         fingerprint: plan.fingerprint.clone(),
         op,
         name,
@@ -848,19 +888,86 @@ async fn keep(
     })
 }
 
-/// Downloads a request's archive. Only archives are planned for now, as
-/// [`problems`] says.
-async fn archive_of<'a>(
-    http: &reqwest::Client,
-    source: &'a Source,
-) -> Result<(&'a Archive, Vec<u8>), Error> {
-    let Source::Archive(a) = source else {
-        return Err(Error::Invalid(
-            "a git source is not taken yet: give an archive".into(),
-        ));
-    };
-    let bytes = download::fetch(http, &a.url, download::MAX_DOWNLOAD).await?;
-    Ok((a, bytes))
+/// A source fetched as far as it is before the blocking work: an
+/// archive downloaded, or a repository's address, checked out there.
+enum Fetched {
+    Archive(Archive, Vec<u8>),
+    Git {
+        url: String,
+        git_ref: Option<String>,
+        path: Option<String>,
+    },
+}
+
+/// Fetches a source: downloads an archive. A repository is checked out
+/// later, by [`ready`], since `git` blocks.
+async fn fetch(http: &reqwest::Client, source: &Source) -> Result<Fetched, Error> {
+    Ok(match source {
+        Source::Archive(a) => Fetched::Archive(
+            a.clone(),
+            download::fetch(http, &a.url, download::MAX_DOWNLOAD).await?,
+        ),
+        Source::Git { url, git_ref, path } => Fetched::Git {
+            url: url.clone(),
+            git_ref: git_ref.clone(),
+            path: path.clone(),
+        },
+    })
+}
+
+/// Whether the `git` program runs on this machine.
+pub async fn git_ready() -> bool {
+    tokio::process::Command::new("git")
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .is_ok_and(|out| out.status.success())
+}
+
+/// A pack ready for Tuff: its folder, where Tuff's lock will say it came
+/// from, its source's fingerprint and what reading it had to say. The
+/// temporary folders holding it are kept until it is dropped.
+struct Ready {
+    root: PathBuf,
+    source: PackSource,
+    fingerprint: String,
+    notes: Vec<String>,
+    _kept: Vec<Box<dyn std::any::Any + Send>>,
+}
+
+/// Unpacks an archive or checks out a repository, for Tuff to plan.
+fn ready(fetched: &Fetched, name: Option<&str>) -> Result<Ready, Error> {
+    match fetched {
+        Fetched::Archive(a, bytes) => {
+            let (tmp, root) = unpack(bytes, a, name)?;
+            Ok(Ready {
+                root,
+                source: PackSource::Artifact(PackArtifactSource { registry: None }),
+                fingerprint: a.fingerprint.clone(),
+                notes: Vec::new(),
+                _kept: vec![Box::new(tmp)],
+            })
+        }
+        Fetched::Git { url, git_ref, path } => {
+            let checked_out = checkout(CheckoutRequest {
+                url,
+                path: path.as_deref(),
+                git_ref: git_ref.as_deref(),
+                plugin: None,
+                allow_remote: false,
+            })
+            .map_err(tuff_error)?;
+            let pack = source_pack_of(&checked_out).map_err(tuff_error)?;
+            Ok(Ready {
+                root: pack.root.clone(),
+                fingerprint: format!("git:{}", checked_out.source.git_ref),
+                source: PackSource::Git(checked_out.source.clone()),
+                notes: pack.notes.clone(),
+                _kept: vec![Box::new(checked_out), Box::new(pack)],
+            })
+        }
+    }
 }
 
 /// The fingerprint of a plan that changes only a plugin's trust: what it
@@ -955,7 +1062,12 @@ pub async fn plan(
         (Op::Remove, _) => None,
         (Op::Update, Some(p)) => {
             let now = source_of(p)?;
+            let git = matches!(now, Source::Git { .. });
             match req.source.clone() {
+                // A repository is looked up again: its tag or branch may
+                // name a newer commit now.
+                None if git => Some(now),
+                Some(s) if git && s == now => Some(s),
                 None => return Ok(Planned::Unchanged(p.clone())),
                 Some(s) if s == now && req.trusted == p.trusted => {
                     return Ok(Planned::Unchanged(p.clone()));
@@ -978,6 +1090,7 @@ pub async fn plan(
                         } else {
                             "only its trust changes: its skills are outside content from now".into()
                         }],
+                        source_fingerprint: p.fingerprint.clone(),
                     };
                     let mut conn = pool.get().await?;
                     let tx = conn.transaction().await?;
@@ -990,11 +1103,11 @@ pub async fn plan(
         }
         _ => req.source.clone(),
     };
-    let bytes = match &source {
-        Some(s) => {
-            let (a, b) = archive_of(http, s).await?;
-            Some((a.clone(), b))
-        }
+    if matches!(source, Some(Source::Git { .. })) && !git_ready().await {
+        return Ok(Planned::GitMissing);
+    }
+    let fetched = match &source {
+        Some(s) => Some(fetch(http, s).await?),
         None => None,
     };
     let _one = WORKING.lock().await;
@@ -1006,20 +1119,16 @@ pub async fn plan(
         installed.clone(),
     );
     let made = blocking(move || {
-        let unpacked = match &bytes {
-            Some((a, b)) => Some(unpack(b, a, name.as_deref())?),
+        let readied = match &fetched {
+            Some(f) => Some(ready(f, name.as_deref())?),
             None => None,
         };
-        let pack_root = unpacked.as_ref().map(|(_, p)| p.as_path());
-        let want = match (op, pack_root, &kept) {
-            (Op::Install, Some(pack_root), _) => Want::Install {
-                pack_root,
+        let want = match (op, &readied, &kept) {
+            (Op::Install, Some(ready), _) => Want::Install {
+                ready,
                 name: name.as_deref(),
             },
-            (Op::Update, Some(pack_root), Some(installed)) => Want::Update {
-                pack_root,
-                installed,
-            },
+            (Op::Update, Some(ready), Some(installed)) => Want::Update { ready, installed },
             (Op::Remove, None, Some(installed)) => Want::Remove { installed },
             _ => return Err(Error::Invalid("this plan cannot be made".into())),
         };
@@ -1162,11 +1271,11 @@ pub async fn apply(
     {
         return apply_trust(pool, actor, project_id, plan_id, &shown, p).await;
     }
-    let bytes = match &source {
-        Some(s) => {
-            let (a, b) = archive_of(http, s).await?;
-            Some((a.clone(), b))
-        }
+    if matches!(source, Some(Source::Git { .. })) && !git_ready().await {
+        return Ok(Applied::GitMissing);
+    }
+    let fetched = match &source {
+        Some(s) => Some(fetch(http, s).await?),
         None => None,
     };
     let _one = WORKING.lock().await;
@@ -1179,20 +1288,16 @@ pub async fn apply(
         installed.clone(),
     );
     let wrote = blocking(move || {
-        let unpacked = match &bytes {
-            Some((a, b)) => Some(unpack(b, a, Some(&name))?),
+        let readied = match &fetched {
+            Some(f) => Some(ready(f, Some(&name))?),
             None => None,
         };
-        let pack_root = unpacked.as_ref().map(|(_, p)| p.as_path());
-        let want = match (op, pack_root, &kept) {
-            (Op::Install, Some(pack_root), _) => Want::Install {
-                pack_root,
+        let want = match (op, &readied, &kept) {
+            (Op::Install, Some(ready), _) => Want::Install {
+                ready,
                 name: Some(&name),
             },
-            (Op::Update, Some(pack_root), Some(installed)) => Want::Update {
-                pack_root,
-                installed,
-            },
+            (Op::Update, Some(ready), Some(installed)) => Want::Update { ready, installed },
             (Op::Remove, None, Some(installed)) => Want::Remove { installed },
             _ => return Err(Error::Invalid("this plan cannot be applied".into())),
         };
@@ -1349,12 +1454,12 @@ async fn record(
     for name in &gone {
         skill_library::remove(tx, actor, project_id, name).await?;
     }
-    let fingerprint = match done.source {
-        Some(Source::Archive(a)) => a.fingerprint.clone(),
-        _ => done
+    let fingerprint = match made.op {
+        Op::Remove => done
             .installed
             .map(|p| p.fingerprint.clone())
             .unwrap_or_default(),
+        _ => made.source_fingerprint.clone(),
     };
     let source = done
         .source
@@ -1575,18 +1680,25 @@ mod tests {
         ] {
             assert!(found.contains(expected), "{expected} in {found}");
         }
-        let git = PlanRequest {
-            trusted: true,
-            ..request(
+        let git = |url: &str, git_ref: &str| {
+            request(
                 Source::Git {
-                    url: "https://example.com/kit".into(),
-                    git_ref: "v1.0.0".into(),
+                    url: url.into(),
+                    git_ref: Some(git_ref.into()),
+                    path: Some("packs/kit".into()),
                 },
                 None,
             )
         };
-        let found = problems(&git, false).join("\n");
-        assert!(found.contains("git source"), "{found}");
+        assert!(problems(&git("https://example.com/kit", "v1.0.0"), false).is_empty());
+        assert!(problems(&git("/tmp/kit", "v1.0.0"), true).is_empty());
+        let trusted = PlanRequest {
+            trusted: true,
+            ..git("/tmp/kit", "--upload-pack=x")
+        };
+        let found = problems(&trusted, false).join("\n");
+        assert!(found.contains("not an https:// address"), "{found}");
+        assert!(found.contains("not a tag, branch or commit"), "{found}");
         assert!(found.contains("may be trusted"), "{found}");
     }
 
@@ -1599,7 +1711,9 @@ mod tests {
         assert!(matches!(s, Source::Archive(ref a) if a.paths.is_empty()));
         let g: Source =
             serde_json::from_value(json!({ "git": { "url": "u", "ref": "v1.0.0" } })).unwrap();
-        assert!(matches!(g, Source::Git { ref git_ref, .. } if git_ref == "v1.0.0"));
+        assert!(
+            matches!(g, Source::Git { ref git_ref, .. } if git_ref.as_deref() == Some("v1.0.0"))
+        );
     }
 
     #[test]
