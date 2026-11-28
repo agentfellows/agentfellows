@@ -272,6 +272,7 @@ pub async fn record(
     run_id: &str,
     homes: &[(String, Home)],
     files: &[SkillFile],
+    untrusted: &[String],
 ) -> Result<(), Error> {
     let names: Vec<&String> = homes.iter().map(|(n, _)| n).collect();
     let from: Vec<_> = homes
@@ -295,7 +296,12 @@ pub async fn record(
             action: "run.skills_given".into(),
             target_kind: "run".into(),
             target_id: run_id.into(),
-            data: audit::data(&json!({ "skills": names, "from": from, "files": given })),
+            data: audit::data(&json!({
+                "skills": names,
+                "from": from,
+                "files": given,
+                "untrusted": untrusted,
+            })),
         },
     )
     .await?;

@@ -12450,7 +12450,7 @@
         ],
         "operationId": "planPlugin",
         "summary": "Plan installing, updating or removing a plugin, writing nothing",
-        "description": "Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and answers 200 with `unchanged`. A plugin or skill name the project uses already, or a skill taken away that an agent names, is refused with 409. Recorded as `plugin.planned`. Only archives are taken for now.",
+        "description": "Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and answers 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is refused with 409. Recorded as `plugin.planned`. Only archives are taken for now.",
         "requestBody": {
           "required": true,
           "content": {

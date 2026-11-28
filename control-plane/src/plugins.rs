@@ -863,6 +863,65 @@ async fn archive_of<'a>(
     Ok((a, bytes))
 }
 
+/// The fingerprint of a plan that changes only a plugin's trust: what it
+/// is installed from, and its trust before and after, so a plan made
+/// before the plugin changed is not applied after.
+fn trust_fingerprint(p: &Plugin, to: bool) -> String {
+    format!("trust:{}:{}:{}", p.fingerprint, p.trusted, to)
+}
+
+/// Applies a plan that changes only an installed plugin's trust.
+async fn apply_trust(
+    pool: &Pool,
+    actor: &Actor,
+    project_id: &str,
+    plan_id: &str,
+    shown: &Made,
+    installed: &Plugin,
+) -> Result<Applied, Error> {
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    if trust_fingerprint(installed, shown.trusted) != shown.fingerprint {
+        end_plan(&tx, plan_id, "replaced").await?;
+        tx.commit().await?;
+        return Ok(Applied::Gone(format!(
+            "the plugin {} changed since the plan was made: ask for a new one",
+            shown.name
+        )));
+    }
+    tx.execute(
+        "UPDATE agent_runtime.plugins SET trusted = $3, updated_at = now()
+         WHERE project_id::text = $1 AND name = $2",
+        &[&project_id, &shown.name, &shown.trusted],
+    )
+    .await?;
+    end_plan(&tx, plan_id, "applied").await?;
+    audit::append(
+        &tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "plugin.updated".into(),
+            target_kind: "plugin".into(),
+            target_id: shown.name.clone(),
+            data: audit::data(&json!({
+                "plan": plan_id,
+                "version": installed.version,
+                "from_version": installed.version,
+                "fingerprint": installed.fingerprint,
+                "trusted": shown.trusted,
+                "was_trusted": installed.trusted,
+                "skills": installed.skills,
+                "skills_removed": [],
+            })),
+        },
+    )
+    .await?;
+    let plugin = get(&*tx, project_id, &shown.name).await?;
+    tx.commit().await?;
+    Ok(Applied::Updated(plugin))
+}
+
 /// The installed plugin's source, as recorded.
 fn source_of(plugin: &Plugin) -> Result<Source, Error> {
     serde_json::from_value(plugin.source.clone())
@@ -898,7 +957,34 @@ pub async fn plan(
             let now = source_of(p)?;
             match req.source.clone() {
                 None => return Ok(Planned::Unchanged(p.clone())),
-                Some(s) if s == now => return Ok(Planned::Unchanged(p.clone())),
+                Some(s) if s == now && req.trusted == p.trusted => {
+                    return Ok(Planned::Unchanged(p.clone()));
+                }
+                // Only its trust changes: nothing for Tuff to do.
+                Some(s) if s == now => {
+                    let made = Made {
+                        fingerprint: trust_fingerprint(p, req.trusted),
+                        op: Op::Update,
+                        name: p.name.clone(),
+                        pack: p.pack.clone(),
+                        version: p.version.clone(),
+                        from_version: Some(p.version.clone()),
+                        trusted: req.trusted,
+                        skills: Vec::new(),
+                        mcp_servers: Vec::new(),
+                        notes: vec![if req.trusted {
+                            "only its trust changes: its skills are the project's own from now"
+                                .into()
+                        } else {
+                            "only its trust changes: its skills are outside content from now".into()
+                        }],
+                    };
+                    let mut conn = pool.get().await?;
+                    let tx = conn.transaction().await?;
+                    let out = keep(&tx, actor, project_id, Some(&s), made).await?;
+                    tx.commit().await?;
+                    return Ok(Planned::Plan(out));
+                }
                 Some(s) => Some(s),
             }
         }
@@ -1071,6 +1157,11 @@ pub async fn apply(
         },
     };
     drop(conn);
+    if let Some(p) = &installed
+        && shown.fingerprint.starts_with("trust:")
+    {
+        return apply_trust(pool, actor, project_id, plan_id, &shown, p).await;
+    }
     let bytes = match &source {
         Some(s) => {
             let (a, b) = archive_of(http, s).await?;
@@ -1390,6 +1481,27 @@ pub async fn list<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Plugi
     .await?
     .iter()
     .map(plugin_of)
+    .collect())
+}
+
+/// Those of `skills` an untrusted plugin brought: outside content, since
+/// nobody checked them (RFC 0053).
+pub async fn untrusted_skills<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    skills: &[String],
+) -> Result<Vec<String>, Error> {
+    if skills.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(c.query(
+        "SELECT DISTINCT s FROM agent_runtime.plugins p, unnest(p.skills) s
+         WHERE p.project_id::text = $1 AND NOT p.trusted AND s = ANY ($2) ORDER BY s",
+        &[&project_id, &skills],
+    )
+    .await?
+    .iter()
+    .map(|r| r.get(0))
     .collect())
 }
 
