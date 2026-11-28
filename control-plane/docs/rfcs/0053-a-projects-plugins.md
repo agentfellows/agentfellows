@@ -1,6 +1,6 @@
 # RFC 0053: A project's plugins
 
-**Status:** Accepted, 2026-11-28; steps 1 to 3 built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
+**Status:** Accepted, 2026-11-28; steps 1 to 4 built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
 
 ## Summary
 
@@ -73,6 +73,14 @@ Step 3 built on 2026-11-28: a run given a skill an untrusted plugin brought is m
 
 - Marked as a run given a file, not as one that read outside content during the run: a send that waits for a person is the check, the same one a file given to a run gets, and a skill is given at the start as a file is. A send that would run unasked waits for a person rather than being refused.
 - Changing only a plugin's trust is an update plan with the source installed and another `trusted`: no skills change and Tuff does nothing. Its fingerprint names the source, the trust before and the trust after, so it is not applied once the plugin changed (410). Raising trust needs the archive source, with its fingerprint, as installing trusted does.
+
+Step 4 built on 2026-11-28: `{git: {url, ref?, path?}}`, checked out by Tuff's library (`git::checkout`, then `import::source_pack_of`, so a Claude Code plugin in a repository is imported as Tuff imports one), and 409 `git_missing` when the server's machine has no `git`. Decided in building:
+
+- `ref` is optional: without it, the newest release tag, as Tuff chooses. `path` names the pack's folder when it is not at the top. The address is `https://`; a test server may also take a folder on its machine.
+- A plugin from a repository records `git:<commit>` as its fingerprint, and each plan answers its `source_fingerprint`, the archive's or the commit.
+- An update of a repository's plugin looks the source up again, with or without the source given: its tag or branch may name a newer commit. At the commit installed it makes no plan, asked before Tuff, which plans a change at the same commit.
+- Applying checks the repository out again at the same ref, so a branch or tag that moved since the plan comes back as 409 `changed`, with the new plan.
+- A repository's plugin is never trusted: the next commit is nobody's check.
 
 ## Questions
 
