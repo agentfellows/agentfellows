@@ -2058,7 +2058,17 @@ async fn plan_plugin(
         Planned::Unchanged(plugin) => {
             Json(json!({ "unchanged": true, "plugin": plugin })).into_response()
         }
+        Planned::GitMissing => git_missing().into_response(),
     })
+}
+
+/// A plugin from a git repository, on a machine without `git`.
+fn git_missing() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "git_missing",
+        "a plugin from a git repository needs git on the server's machine",
+    )
 }
 
 #[derive(Deserialize)]
@@ -2103,6 +2113,7 @@ async fn apply_plugin(
             (StatusCode::CONFLICT, Json(body)).into_response()
         }
         Applied::Gone(why) => ApiError::new(StatusCode::GONE, "gone", why).into_response(),
+        Applied::GitMissing => git_missing().into_response(),
     })
 }
 

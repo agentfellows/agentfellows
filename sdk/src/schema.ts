@@ -3585,7 +3585,7 @@ export interface paths {
     put?: never;
     /**
      * Plan installing, updating or removing a plugin, writing nothing
-     * @description Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and answers 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is refused with 409. Recorded as `plugin.planned`. Only archives are taken for now.
+     * @description Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and answers 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is refused with 409. Recorded as `plugin.planned`. A git source on a machine without git is refused with 409, code `git_missing`.
      */
     post: operations["planPlugin"];
     delete?: never;
@@ -3605,7 +3605,7 @@ export interface paths {
     put?: never;
     /**
      * Apply a plan, when it is still the change shown
-     * @description Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`.
+     * @description Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is refused with 409, code `git_missing`.
      */
     post: operations["applyPluginPlan"];
     delete?: never;
@@ -5270,10 +5270,14 @@ export interface components {
         /** @description A line saying what it is for, with paths. */
         about?: string;
       };
-      /** @description Not taken yet. */
+      /** @description A repository Tuff checks out with git; an update looks it up again. Never trusted. */
       git?: {
+        /** @description The repository's https:// address. */
         url: string;
-        ref: string;
+        /** @description A tag, branch or commit; the newest release tag when absent. */
+        ref?: string;
+        /** @description The folder holding the pack, when it is not at the top. */
+        path?: string;
       };
     };
     PluginPlan: {
@@ -5301,6 +5305,8 @@ export interface components {
       notes: string[];
       /** Format: date-time */
       expires_at: string;
+      /** @description What the release is read from: the archive's fingerprint, or git:<commit>; empty for a removal. */
+      source_fingerprint: string;
     };
     Plugin: {
       name: string;
