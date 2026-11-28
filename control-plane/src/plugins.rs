@@ -200,10 +200,35 @@ pub struct Plugin {
     pub fingerprint: String,
     pub trusted: bool,
     pub skills: Vec<String>,
+    /// Its MCP servers, each waiting for a person to add it.
+    pub servers: Vec<WaitingServer>,
     #[serde(serialize_with = "crate::time::serialize")]
     pub installed_at: chrono::DateTime<chrono::Utc>,
     #[serde(serialize_with = "crate::time::serialize")]
     pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// An MCP server a plugin brought, never started or reached by
+/// installing it: a person adds it as any MCP server is added, with its
+/// sign-in or secrets, its tools off until kept.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WaitingServer {
+    pub name: String,
+    /// `http` for a remote server, `stdio` for a program.
+    pub transport: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// A program's command and its arguments.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command: Vec<String>,
+    /// The names of a program's environment variables, its secrets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
+    /// The names of a remote server's headers that carry a secret.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<String>,
+    /// The MCP server a person added from it, once one did.
+    pub added: Option<String>,
 }
 
 /// What asking for a plan answered.
@@ -715,6 +740,30 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
         }
     }
     notes.extend(plan.notes.iter().cloned());
+    let arriving: Vec<&str> = mcp_servers
+        .iter()
+        .filter(|m| m.change == "new")
+        .map(|m| m.name.as_str())
+        .collect();
+    if !arriving.is_empty() && op != Op::Remove {
+        notes.push(format!(
+            "its MCP servers wait for a person to add them, each with its own sign-in: {}",
+            arriving.join(", ")
+        ));
+    }
+    if let Want::Remove { installed } = want {
+        let added: Vec<&str> = installed
+            .servers
+            .iter()
+            .filter_map(|w| w.added.as_deref())
+            .collect();
+        if !added.is_empty() {
+            notes.push(format!(
+                "the MCP servers a person added from it stay, as they are the person's: {}",
+                added.join(", ")
+            ));
+        }
+    }
     let source_fingerprint = match want {
         Want::Install { ready, .. } | Want::Update { ready, .. } => ready.fingerprint.clone(),
         Want::Remove { .. } => String::new(),
@@ -733,6 +782,57 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
         notes,
     };
     Ok(Some((made, plan)))
+}
+
+/// The MCP servers of a pack now installed in the workspace at `dir`, as
+/// Tuff wrote them to `.agents/mcp.json`, none of them added yet.
+fn servers_installed(dir: &Path, pack: &str) -> Result<Vec<WaitingServer>, Error> {
+    let lock = tuff_core::lockfile::require_lockfile(dir).map_err(tuff_error)?;
+    let config = match std::fs::read_to_string(dir.join(".agents/mcp.json")) {
+        Ok(text) => serde_json::from_str::<Value>(&text)
+            .map_err(|e| Error::Invalid(format!("reading .agents/mcp.json: {e}")))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(Error::Invalid(format!("reading .agents/mcp.json: {e}"))),
+    };
+    let names = |v: &Value| -> Vec<String> {
+        v.as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for id in lock.pack_members(pack) {
+        let entry = &config["mcpServers"][&id];
+        if let Some(url) = entry["url"].as_str() {
+            out.push(WaitingServer {
+                name: id,
+                transport: "http".into(),
+                url: Some(url.to_string()),
+                command: Vec::new(),
+                env: Vec::new(),
+                headers: names(&entry["headers"]),
+                added: None,
+            });
+        } else if let Some(command) = entry["command"].as_str() {
+            let mut line = vec![command.to_string()];
+            line.extend(
+                entry["args"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|a| a.as_str().map(str::to_string)),
+            );
+            out.push(WaitingServer {
+                name: id,
+                transport: "stdio".into(),
+                url: None,
+                command: line,
+                env: names(&entry["env"]),
+                headers: Vec::new(),
+                added: None,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// The skills of a pack now installed in the workspace at `dir`, each
@@ -1201,6 +1301,7 @@ enum Wrote {
     Done {
         backup: Backup,
         skills: Vec<SkillFiles>,
+        servers: Vec<WaitingServer>,
         lock: String,
     },
     Changed(Made),
@@ -1323,18 +1424,22 @@ pub async fn apply(
             }
         }
         let read = || -> Result<_, Error> {
-            let skills = match op {
-                Op::Remove => Vec::new(),
-                _ => skills_installed(&dir, &made.pack)?,
+            let (skills, servers) = match op {
+                Op::Remove => (Vec::new(), Vec::new()),
+                _ => (
+                    skills_installed(&dir, &made.pack)?,
+                    servers_installed(&dir, &made.pack)?,
+                ),
             };
             let lock = std::fs::read_to_string(dir.join("tuff.lock"))
                 .map_err(|e| Error::Invalid(format!("reading tuff.lock: {e}")))?;
-            Ok((skills, lock))
+            Ok((skills, servers, lock))
         };
         match read() {
-            Ok((skills, lock)) => Ok(Wrote::Done {
+            Ok((skills, servers, lock)) => Ok(Wrote::Done {
                 backup,
                 skills,
+                servers,
                 lock,
             }),
             Err(e) => {
@@ -1362,6 +1467,7 @@ pub async fn apply(
         Wrote::Done {
             backup,
             skills,
+            servers,
             lock,
         } => {
             let recorded = async {
@@ -1374,7 +1480,7 @@ pub async fn apply(
                     made: &shown,
                     installed: installed.as_ref(),
                 };
-                let applied = record(&tx, &done, skills, &lock).await?;
+                let applied = record(&tx, &done, skills, servers, &lock).await?;
                 tx.commit().await?;
                 Ok::<_, Error>(applied)
             }
@@ -1419,8 +1525,20 @@ async fn record(
     tx: &Transaction<'_>,
     done: &Done<'_>,
     skills: Vec<SkillFiles>,
+    mut servers: Vec<WaitingServer>,
     lock: &str,
 ) -> Result<Applied, Error> {
+    // A server a person added from the release before stays added.
+    if let Some(p) = done.installed {
+        for w in &mut servers {
+            w.added = p
+                .servers
+                .iter()
+                .find(|old| old.name == w.name)
+                .and_then(|old| old.added.clone());
+        }
+    }
+    let servers = serde_json::to_value(&servers).unwrap_or_default();
     let (actor, project_id, made) = (done.actor, done.project_id, done.made);
     tx.execute(
         "SELECT pg_advisory_xact_lock(hashtext('plugin ' || $1 || ' ' || $2))",
@@ -1468,8 +1586,9 @@ async fn record(
         Op::Install => {
             tx.execute(
                 "INSERT INTO agent_runtime.plugins
-                     (project_id, name, pack, version, source, fingerprint, trusted, skills, lock)
-                 VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9)",
+                     (project_id, name, pack, version, source, fingerprint, trusted, skills, lock,
+                      servers)
+                 VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
                 &[
                     &project_id,
                     &made.name,
@@ -1480,6 +1599,7 @@ async fn record(
                     &made.trusted,
                     &names,
                     &lock,
+                    &servers,
                 ],
             )
             .await?;
@@ -1488,7 +1608,7 @@ async fn record(
             tx.execute(
                 "UPDATE agent_runtime.plugins
                  SET version = $3, source = $4, fingerprint = $5, trusted = $6, skills = $7,
-                     lock = $8, updated_at = now()
+                     lock = $8, servers = $9, updated_at = now()
                  WHERE project_id::text = $1 AND name = $2",
                 &[
                     &project_id,
@@ -1499,6 +1619,7 @@ async fn record(
                     &made.trusted,
                     &names,
                     &lock,
+                    &servers,
                 ],
             )
             .await?;
@@ -1546,7 +1667,7 @@ async fn record(
 }
 
 const COLUMNS: &str =
-    "name, pack, version, source, fingerprint, trusted, skills, installed_at, updated_at";
+    "name, pack, version, source, fingerprint, trusted, skills, installed_at, updated_at, servers";
 
 fn plugin_of(r: &tokio_postgres::Row) -> Plugin {
     Plugin {
@@ -1559,7 +1680,71 @@ fn plugin_of(r: &tokio_postgres::Row) -> Plugin {
         skills: r.get(6),
         installed_at: r.get(7),
         updated_at: r.get(8),
+        servers: serde_json::from_value(r.get(9)).unwrap_or_default(),
     }
+}
+
+/// A server a plugin brought, for a person to add: refused when the
+/// plugin has no such server, or a person added it already.
+pub async fn waiting<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    plugin: &str,
+    server: &str,
+) -> Result<WaitingServer, Error> {
+    let p = get(c, project_id, plugin).await?;
+    let w = p
+        .servers
+        .into_iter()
+        .find(|w| w.name == server)
+        .ok_or_else(|| Error::NotFound(format!("the server {server} of the plugin {plugin}")))?;
+    if let Some(added) = &w.added {
+        return Err(Error::Exists(format!(
+            "the server {server} of the plugin {plugin} was added already, as {added}"
+        )));
+    }
+    Ok(w)
+}
+
+/// Records that a person added a plugin's server as the MCP server
+/// `added`, in the transaction that adds it.
+pub async fn mark_added(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    plugin: &str,
+    server: &str,
+    added: &str,
+) -> Result<(), Error> {
+    let mut p = get(tx, project_id, plugin).await?;
+    for w in &mut p.servers {
+        if w.name == server {
+            w.added = Some(added.to_string());
+        }
+    }
+    tx.execute(
+        "UPDATE agent_runtime.plugins SET servers = $3, updated_at = now()
+         WHERE project_id::text = $1 AND name = $2",
+        &[
+            &project_id,
+            &plugin,
+            &serde_json::to_value(&p.servers).unwrap_or_default(),
+        ],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "plugin.server_added".into(),
+            target_kind: "plugin".into(),
+            target_id: plugin.into(),
+            data: audit::data(&json!({ "server": server, "added_as": added })),
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 /// An installed plugin.

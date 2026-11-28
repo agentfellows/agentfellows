@@ -4198,12 +4198,50 @@ fn signs_in(connector: &str) -> bool {
 #[serde(deny_unknown_fields)]
 struct NewMcpServer {
     name: String,
+    /// The server's address; taken from the plugin's server when
+    /// `from_plugin` names one.
+    #[serde(default)]
     url: String,
+    /// The plugin's waiting server it is added from (RFC 0053).
+    #[serde(default)]
+    from_plugin: Option<FromPlugin>,
     title: String,
     #[serde(default)]
     category: String,
     /// The name the server's sign-in page shows the application by.
     client_name: String,
+}
+
+/// A plugin's waiting MCP server, which a person adds (RFC 0053).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FromPlugin {
+    plugin: String,
+    server: String,
+}
+
+/// The waiting server `from` names, checked to be of `transport`.
+async fn plugin_server(
+    api: &Api,
+    project_id: &str,
+    from: &FromPlugin,
+    transport: &str,
+) -> Result<runtime::plugins::WaitingServer, ApiError> {
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let w = runtime::plugins::waiting(&**conn, project_id, &from.plugin, &from.server).await?;
+    if w.transport != transport {
+        let route = if w.transport == "http" {
+            "/v1/mcp-servers"
+        } else {
+            "/v1/mcp-programs"
+        };
+        return Err(Error::Invalid(format!(
+            "the server {} of the plugin {} is added at {route}",
+            from.server, from.plugin
+        ))
+        .into());
+    }
+    Ok(w)
 }
 
 /// A program on this machine to add as an MCP server (RFC 0018).
@@ -4214,7 +4252,13 @@ struct NewMcpProgram {
     title: String,
     #[serde(default)]
     category: String,
+    /// The command and its arguments; taken from the plugin's server when
+    /// `from_plugin` names one.
+    #[serde(default)]
     command: Vec<String>,
+    /// The plugin's waiting server it is added from (RFC 0053).
+    #[serde(default)]
+    from_plugin: Option<FromPlugin>,
     /// Its environment, by name, with values that may be keys: they go to
     /// the broker and are never answered.
     #[serde(default)]
@@ -4240,8 +4284,21 @@ async fn add_mcp_program(
         .passkey_person("add a program as an MCP server")
         .map(|(p, _)| p)?;
     let project = person.project_id.clone();
+    let mut command = req.command;
+    if let Some(from) = &req.from_plugin {
+        let w = plugin_server(&api, &project, from, "stdio").await?;
+        if command.is_empty() {
+            command = w.command.clone();
+        } else if command != w.command {
+            return Err(Error::Invalid(format!(
+                "the plugin's server runs {:?}",
+                w.command.join(" ")
+            ))
+            .into());
+        }
+    }
     let program = runtime::mcp::Program {
-        command: req.command,
+        command,
         env: req.env.keys().cloned().collect(),
         read: req.read,
         change: req.change,
@@ -4260,6 +4317,17 @@ async fn add_mcp_program(
             &program,
         )
         .await?;
+        if let Some(from) = &req.from_plugin {
+            runtime::plugins::mark_added(
+                &tx,
+                &person.actor(),
+                &project,
+                &from.plugin,
+                &from.server,
+                &added.name,
+            )
+            .await?;
+        }
         tx.commit().await.map_err(Error::from)?;
         added
     };
@@ -4437,9 +4505,19 @@ async fn add_mcp_server(
     Json(req): Json<NewMcpServer>,
 ) -> Answer {
     let person = caller.passkey_person("add an MCP server").map(|(p, _)| p)?;
+    let mut url = req.url.trim().to_string();
+    if let Some(from) = &req.from_plugin {
+        let w = plugin_server(&api, &person.project_id, from, "http").await?;
+        let theirs = w.url.clone().unwrap_or_default();
+        if url.is_empty() {
+            url = theirs;
+        } else if url != theirs {
+            return Err(Error::Invalid(format!("the plugin's server is at {theirs}")).into());
+        }
+    }
     let server = runtime::mcp::Server {
         name: req.name,
-        url: req.url.trim().to_string(),
+        url,
         title: req.title.trim().to_string(),
         category: req.category,
         client_name: req.client_name.trim().to_string(),
@@ -4447,6 +4525,17 @@ async fn add_mcp_server(
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let added = runtime::mcp::add(&tx, &person.actor(), &person.project_id, &server).await?;
+    if let Some(from) = &req.from_plugin {
+        runtime::plugins::mark_added(
+            &tx,
+            &person.actor(),
+            &person.project_id,
+            &from.plugin,
+            &from.server,
+            &added.name,
+        )
+        .await?;
+    }
     tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::CREATED, Json(added)).into_response())
 }

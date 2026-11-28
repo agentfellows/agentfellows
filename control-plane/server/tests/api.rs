@@ -16289,6 +16289,201 @@ async fn a_plugin_from_a_git_repository_installs_and_updates() {
     std::fs::remove_dir_all(&other).unwrap();
 }
 
+/// A project's plugins (RFC 0053), step 5: a plugin's MCP servers are
+/// never started or reached by installing it; each waits on the plugin
+/// for a person, who adds it from there as any MCP server is added; a
+/// removal leaves what a person added.
+#[tokio::test]
+async fn a_plugins_mcp_servers_wait_for_a_person() {
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let files: Vec<(&str, &str)> = vec![
+        (
+            "tuff-pack.toml",
+            "schema = 1\nname = \"acme/desk-kit\"\nversion = \"1.0.0\"\ndescription = \"A desk.\"\n\n[build]\ntargets = [\"open-agents\"]\n\n[[capabilities]]\npath = \"capabilities/reply-well\"\n\n[[capabilities]]\npath = \"capabilities/tracker\"\n\n[[capabilities]]\npath = \"capabilities/notes\"\n",
+        ),
+        (
+            "capabilities/reply-well/tuff.toml",
+            "id = \"reply-well\"\nversion = \"1.0.0\"\ntype = \"skill\"\ndescription = \"Replying.\"\nfiles = [\"SKILL.md\"]\n",
+        ),
+        (
+            "capabilities/reply-well/SKILL.md",
+            "---\nname: reply-well\ndescription: Replying.\n---\nThank first.\n",
+        ),
+        (
+            "capabilities/tracker/tuff.toml",
+            "id = \"tracker\"\nversion = \"1.0.0\"\ntype = \"mcp-server\"\ndescription = \"The ticket system.\"\n\n[server]\ntransport = \"http\"\nurl = \"https://mcp.example.test/mcp\"\n\n[server.headers]\nAuthorization = { from_env = \"TRACKER_TOKEN\", format = \"Bearer {}\" }\n",
+        ),
+        (
+            "capabilities/notes/tuff.toml",
+            "id = \"notes\"\nversion = \"1.0.0\"\ntype = \"mcp-server\"\ndescription = \"Notes.\"\n\n[server]\ntransport = \"stdio\"\ncommand = \"npx\"\nargs = [\"-y\", \"notes-server\"]\n\n[server.env]\nNOTES_TOKEN = { from_env = \"NOTES_TOKEN\" }\n",
+        ),
+    ];
+    let gz = tar_gz(&files);
+    let archives = axum::Router::new().route(
+        "/desk.tar.gz",
+        axum::routing::get(move || {
+            let b = gz.clone();
+            async move { b }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let files_at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, archives).await.unwrap() });
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    // Planned: two servers arrive, and wait.
+    let source = json!({ "archive": {
+        "url": format!("{files_at}/desk.tar.gz"),
+        "fingerprint": fingerprint(&files, &[]),
+    } });
+    let (status, plan) = send(
+        Method::POST,
+        "/v1/plugins/plans",
+        key,
+        Some(json!({ "op": "install", "source": source })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{plan}");
+    let mut servers: Vec<&str> = plan["mcp_servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    servers.sort();
+    assert_eq!(servers, ["notes", "tracker"], "{plan}");
+    assert!(
+        plan["notes"].to_string().contains("wait for a person"),
+        "{plan}"
+    );
+    let (status, plugin) = send(
+        Method::POST,
+        &format!("/v1/plugins/plans/{}/apply", plan["id"].as_str().unwrap()),
+        key,
+        Some(json!({ "fingerprint": plan["fingerprint"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{plugin}");
+    assert_eq!(plugin["skills"], json!(["reply-well"]));
+    let server = |plugin: &Value, name: &str| -> Value {
+        plugin["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {plugin}"))
+            .clone()
+    };
+    assert_eq!(
+        server(&plugin, "tracker"),
+        json!({ "name": "tracker", "transport": "http", "url": "https://mcp.example.test/mcp",
+                "headers": ["Authorization"], "added": null })
+    );
+    assert_eq!(
+        server(&plugin, "notes"),
+        json!({ "name": "notes", "transport": "stdio", "command": ["npx", "-y", "notes-server"],
+                "env": ["NOTES_TOKEN"], "added": null })
+    );
+    let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
+    assert_eq!(listed["servers"], json!([]), "nothing reached: {listed}");
+
+    // A person adds one from the plugin, as any MCP server is added.
+    let from = |name: &str, server: &str, url: Option<&str>| {
+        let mut body = json!({ "name": name, "title": "Tracker", "client_name": "Desk",
+                               "from_plugin": { "plugin": "desk-kit", "server": server } });
+        if let Some(u) = url {
+            body["url"] = json!(u);
+        }
+        body
+    };
+    let (status, _) = send(
+        Method::POST,
+        "/v1/mcp-servers",
+        key,
+        Some(from("tracker", "tracker", None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
+    let (status, why) = send(
+        Method::POST,
+        "/v1/mcp-servers",
+        &session,
+        Some(from(
+            "tracker",
+            "tracker",
+            Some("https://elsewhere.test/mcp"),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    let (status, why) = send(
+        Method::POST,
+        "/v1/mcp-servers",
+        &session,
+        Some(from("notes", "notes", None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(why.to_string().contains("/v1/mcp-programs"), "{why}");
+    let (status, added) = send(
+        Method::POST,
+        "/v1/mcp-servers",
+        &session,
+        Some(from("tracker", "tracker", None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    assert_eq!(added["url"], "https://mcp.example.test/mcp", "{added}");
+    let (_, plugin) = send(Method::GET, "/v1/plugins/desk-kit", key, None).await;
+    assert_eq!(server(&plugin, "tracker")["added"], "tracker", "{plugin}");
+    let (status, _) = send(
+        Method::POST,
+        "/v1/mcp-servers",
+        &session,
+        Some(from("tracker-two", "tracker", None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "added once");
+    let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
+    assert_eq!(listed["servers"][0]["name"], "tracker", "{listed}");
+    assert_eq!(listed["servers"][0]["signed_in"], false, "{listed}");
+
+    // Removed: what the person added stays.
+    let (_, plan) = send(
+        Method::POST,
+        "/v1/plugins/plans",
+        key,
+        Some(json!({ "op": "remove", "name": "desk-kit" })),
+    )
+    .await;
+    assert!(plan["notes"].to_string().contains("stay"), "{plan}");
+    let (status, _) = send(
+        Method::POST,
+        &format!("/v1/plugins/plans/{}/apply", plan["id"].as_str().unwrap()),
+        key,
+        Some(json!({ "fingerprint": plan["fingerprint"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
+    assert_eq!(listed["servers"][0]["name"], "tracker", "{listed}");
+}
+
 async fn listed_agent(addr: &str, key: &str, agent: &str) -> Value {
     http()
         .get(format!("{addr}/v1/agents/{agent}"))

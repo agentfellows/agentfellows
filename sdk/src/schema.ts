@@ -2789,7 +2789,7 @@ export interface paths {
     put?: never;
     /**
      * Add an MCP server as a connection
-     * @description A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next.
+     * @description A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is refused, and a server added already is 409.
      */
     post: operations["addMcpServer"];
     delete?: never;
@@ -2809,7 +2809,7 @@ export interface paths {
     put?: never;
     /**
      * Add a program on this machine as an MCP server
-     * @description A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`.
+     * @description A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`. With `from_plugin`, the command is the plugin's server's, a different one is refused, and a server added already is 409.
      */
     post: operations["addMcpProgram"];
     delete?: never;
@@ -5322,6 +5322,23 @@ export interface components {
       installed_at: string;
       /** Format: date-time */
       updated_at: string;
+      servers: components["schemas"]["PluginServer"][];
+    };
+    /** @description An MCP server a plugin brought: never started or reached by installing it; a person adds it as any MCP server is added, with `from_plugin`. */
+    PluginServer: {
+      name: string;
+      /** @enum {string} */
+      transport: "http" | "stdio";
+      /** @description A remote server's address. */
+      url?: string;
+      /** @description A program's command and arguments. */
+      command?: string[];
+      /** @description A program's environment variables, its secrets, by name. */
+      env?: string[];
+      /** @description A remote server's headers that carry a secret, by name. */
+      headers?: string[];
+      /** @description The MCP server a person added from it, once one did. */
+      added: string | null;
     };
   };
   responses: {
@@ -10758,13 +10775,18 @@ export interface operations {
         "application/json": {
           /** @description The connection's name: its tools are `<name>.<verb>`. */
           name: string;
-          /** @description The server's address, https. */
-          url: string;
+          /** @description The server's address, https. Taken from the plugin's server with `from_plugin`. */
+          url?: string;
           title: string;
           /** @description What kind of service it is, such as `work`. */
           category?: string;
           /** @description The name the server's sign-in page shows the application by. */
           client_name: string;
+          /** @description A plugin's waiting server to add it from (RFC 0053): its address or command is taken from the plugin, and the plugin records what it was added as. */
+          from_plugin?: {
+            plugin: string;
+            server: string;
+          };
         };
       };
     };
@@ -10798,7 +10820,7 @@ export interface operations {
           /** @description What kind of service it is, such as `documents`. */
           category?: string;
           /** @description The command and its arguments, such as `npx`, `-y`, `@modelcontextprotocol/server-filesystem@2.2.0`, `/Users/me/Brand`. */
-          command: string[];
+          command?: string[];
           /** @description Environment variables by name; values may be keys. */
           env?: {
             [key: string]: string;
@@ -10809,6 +10831,11 @@ export interface operations {
           change?: string[];
           /** @description Whether it may reach the internet; off by default. */
           network?: boolean;
+          /** @description A plugin's waiting server to add it from (RFC 0053): its address or command is taken from the plugin, and the plugin records what it was added as. */
+          from_plugin?: {
+            plugin: string;
+            server: string;
+          };
         };
       };
     };

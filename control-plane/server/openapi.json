@@ -9696,7 +9696,7 @@
         ],
         "operationId": "addMcpServer",
         "summary": "Add an MCP server as a connection",
-        "description": "A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next.",
+        "description": "A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is refused, and a server added already is 409.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9706,7 +9706,6 @@
                 "additionalProperties": false,
                 "required": [
                   "name",
-                  "url",
                   "title",
                   "client_name"
                 ],
@@ -9717,7 +9716,7 @@
                   },
                   "url": {
                     "type": "string",
-                    "description": "The server's address, https."
+                    "description": "The server's address, https. Taken from the plugin's server with `from_plugin`."
                   },
                   "title": {
                     "type": "string"
@@ -9729,6 +9728,23 @@
                   "client_name": {
                     "type": "string",
                     "description": "The name the server's sign-in page shows the application by."
+                  },
+                  "from_plugin": {
+                    "type": "object",
+                    "required": [
+                      "plugin",
+                      "server"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A plugin's waiting server to add it from (RFC 0053): its address or command is taken from the plugin, and the plugin records what it was added as.",
+                    "properties": {
+                      "plugin": {
+                        "type": "string"
+                      },
+                      "server": {
+                        "type": "string"
+                      }
+                    }
                   }
                 }
               }
@@ -9761,7 +9777,7 @@
         ],
         "operationId": "addMcpProgram",
         "summary": "Add a program on this machine as an MCP server",
-        "description": "A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`.",
+        "description": "A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`. With `from_plugin`, the command is the plugin's server's, a different one is refused, and a server added already is 409.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9771,8 +9787,7 @@
                 "additionalProperties": false,
                 "required": [
                   "name",
-                  "title",
-                  "command"
+                  "title"
                 ],
                 "properties": {
                   "name": {
@@ -9817,6 +9832,23 @@
                   "network": {
                     "type": "boolean",
                     "description": "Whether it may reach the internet; off by default."
+                  },
+                  "from_plugin": {
+                    "type": "object",
+                    "required": [
+                      "plugin",
+                      "server"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A plugin's waiting server to add it from (RFC 0053): its address or command is taken from the plugin, and the plugin records what it was added as.",
+                    "properties": {
+                      "plugin": {
+                        "type": "string"
+                      },
+                      "server": {
+                        "type": "string"
+                      }
+                    }
                   }
                 }
               }
@@ -17872,7 +17904,8 @@
           "trusted",
           "skills",
           "installed_at",
-          "updated_at"
+          "updated_at",
+          "servers"
         ],
         "properties": {
           "name": {
@@ -17908,6 +17941,65 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginServer"
+            }
+          }
+        }
+      },
+      "PluginServer": {
+        "type": "object",
+        "required": [
+          "name",
+          "transport",
+          "added"
+        ],
+        "description": "An MCP server a plugin brought: never started or reached by installing it; a person adds it as any MCP server is added, with `from_plugin`.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "http",
+              "stdio"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "A remote server's address."
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A program's command and arguments."
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A program's environment variables, its secrets, by name."
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A remote server's headers that carry a secret, by name."
+          },
+          "added": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The MCP server a person added from it, once one did."
           }
         }
       }

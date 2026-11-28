@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 50;
+pub const SCHEMA_VERSION: i32 = 51;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -32,7 +32,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
-    V41, V42, V43, V44, V45, V46, V47, V48, V49, V50,
+    V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -874,6 +874,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
     WHERE inputs_token_hash IS NOT NULL;
 "#;
 
+/// Version 51: a plugin's MCP servers (RFC 0053), each waiting for a
+/// person to add it, with the MCP server it was added as. Only adds, so
+/// `OLDEST_READER` stays 35.
+const V51: &str = r#"
+ALTER TABLE agent_runtime.plugins ADD COLUMN IF NOT EXISTS servers jsonb NOT NULL DEFAULT '[]';
+"#;
+
 /// Version 50: a project's plugins (RFC 0053): each installed one with
 /// its source, release, trust, skills and Tuff's lock, and the plans an
 /// application asks for, kept an hour, applied only by their fingerprint.
@@ -1456,7 +1463,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT ON agent_runtime.skill_versions, agent_runtime.skill_version_files TO {role};
          GRANT INSERT ON agent_runtime.plugins, agent_runtime.plugin_plans TO {role};
          GRANT UPDATE (ended, ended_at) ON agent_runtime.plugin_plans TO {role};
-         GRANT UPDATE (version, source, fingerprint, trusted, skills, lock, updated_at),
+         GRANT UPDATE (version, source, fingerprint, trusted, skills, lock, updated_at, servers),
              DELETE ON agent_runtime.plugins TO {role};
          GRANT UPDATE (admitted, lane) ON agent_runtime.runs TO {role};
          GRANT INSERT ON agent_runtime.briefs, agent_runtime.brief_entries TO {role};

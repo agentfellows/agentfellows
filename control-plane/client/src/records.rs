@@ -2625,6 +2625,9 @@ pub struct Plugin {
     pub trusted: bool,
     /// The library skills it brought.
     pub skills: Vec<String>,
+    /// Its MCP servers, each waiting for a person to add it.
+    #[serde(default)]
+    pub servers: Vec<PluginServer>,
     pub installed_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -2635,6 +2638,27 @@ pub enum PluginPlanned {
     Plan(PluginPlan),
     /// An update to the release installed: no plan, the plugin as it is.
     Unchanged(Plugin),
+}
+
+/// An MCP server a plugin brought, which a person adds as any MCP server
+/// is added.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PluginServer {
+    pub name: String,
+    /// `http` for a remote server, `stdio` for a program.
+    pub transport: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub command: Vec<String>,
+    /// A program's environment variables, its secrets, by name.
+    #[serde(default)]
+    pub env: Vec<String>,
+    /// A remote server's headers that carry a secret, by name.
+    #[serde(default)]
+    pub headers: Vec<String>,
+    /// The MCP server a person added from it, once one did.
+    pub added: Option<String>,
 }
 
 /// What applying a plan did.
