@@ -1,6 +1,6 @@
 # RFC 0053: A project's plugins
 
-**Status:** Accepted, 2026-11-28; step 1 built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
+**Status:** Accepted, 2026-11-28; steps 1 and 2 built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers) and [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs).
 
 ## Summary
 
@@ -59,6 +59,15 @@ Step 1 built on 2026-11-28: schema version 50 (`plugins`, `plugin_plans`), the s
 - A pack installed already, or a member whose name another pack holds, is refused with 409 in the server's words before Tuff refuses in its own.
 - Applying copies the workspace first and puts it back when saving to the database fails, so Tuff's lock and the record never disagree. One plan or apply runs at a time.
 - An apply with a fingerprint that is not its plan's is 400; the 409 `changed` is kept for a source that plans another change now.
+
+Step 2 built on 2026-11-28: `update` and `remove` plans, applied as installs are, recorded as `plugin.updated` (with both releases and the skills taken away) and `plugin.removed`. Decided in building:
+
+- An update names the plugin. With no source, or the source installed, it makes no plan and answers 200 with `unchanged: true` and the plugin as it is, since an archive is pinned; a git source (step 4) is looked up again instead. To the release installed, the same.
+- An update's `trusted` is its own: an update from an archive the application did not check leaves the plugin untrusted, whatever it was.
+- A removal takes only the plugin's name; a source or `trusted` with it is 400.
+- A plan that takes away a skill an agent names is refused with 409 when planned, naming each agent and skill, and again when applied.
+- After an update, every skill of the pack is saved again; one whose files did not change makes no new version (RFC 0052). The skills the release dropped are removed from the library.
+- Applying a plan whose plugin was removed since, or that Tuff finds is the release installed now, is 410.
 
 ## Questions
 
