@@ -2061,9 +2061,14 @@ async fn get_plugin(State(api): State<Api>, caller: Caller, Path(name): Path<Str
 /// person deciding whether to trust it, never a decision.
 async fn scan_plugin(State(api): State<Api>, caller: Caller, Path(name): Path<String>) -> Answer {
     caller.needs("plugins:read")?;
-    let scan =
-        runtime::plugins::scan_installed(&api.pool, &api.plugins, caller.project_id(), &name)
-            .await?;
+    let scan = runtime::plugins::scan_installed(
+        &api.pool,
+        &api.plugins,
+        &api.http,
+        caller.project_id(),
+        &name,
+    )
+    .await?;
     Ok(Json(scan).into_response())
 }
 

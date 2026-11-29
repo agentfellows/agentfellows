@@ -54,6 +54,9 @@ pub struct Home {
     /// Whether an archive may come over plain HTTP from this machine, as
     /// tests serve one; never set by `serve`.
     pub allow_local: bool,
+    /// The OSV server a scan looks libraries up at (RFC 0058); `None`
+    /// looks nothing up.
+    pub osv: Option<String>,
 }
 
 impl Home {
@@ -63,6 +66,7 @@ impl Home {
         Home {
             dir: std::env::temp_dir().join(format!("fella-plugins-{}", std::process::id())),
             allow_local: false,
+            osv: None,
         }
     }
 
@@ -524,6 +528,7 @@ fn every_file(root: &Path) -> Result<Vec<(String, Vec<u8>)>, Error> {
 pub async fn scan_installed(
     pool: &Pool,
     home: &Home,
+    http: &reqwest::Client,
     project_id: &str,
     name: &str,
 ) -> Result<crate::plugin_scan::Scan, Error> {
@@ -541,7 +546,9 @@ pub async fn scan_installed(
             }
         }
     }
-    Ok(crate::plugin_scan::scan(&files))
+    let mut scan = crate::plugin_scan::scan(&files);
+    crate::plugin_libraries::look_up(http, home.osv.as_deref(), &mut scan).await;
+    Ok(scan)
 }
 
 fn files_of(root: &Path) -> Result<Vec<(String, Vec<u8>)>, Error> {
@@ -1526,6 +1533,9 @@ pub async fn plan(
         ));
     };
     made.take_over = req.take_over;
+    if let Some(scan) = made.scan.as_mut() {
+        crate::plugin_libraries::look_up(http, home.osv.as_deref(), scan).await;
+    }
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
     check_plan(&*tx, project_id, &made).await?;
@@ -1590,7 +1600,7 @@ enum Wrote {
         servers: Vec<WaitingServer>,
         lock: String,
     },
-    Changed(Made),
+    Changed(Box<Made>),
     Gone(String),
 }
 
@@ -1694,7 +1704,7 @@ pub async fn apply(
             )));
         };
         if made.fingerprint != approved {
-            return Ok(Wrote::Changed(made));
+            return Ok(Wrote::Changed(Box::new(made)));
         }
         let backup = Backup::take(&dir)?;
         let workspace = Workspace::open(&dir).map_err(tuff_error)?;
@@ -1702,7 +1712,7 @@ pub async fn apply(
             Ok(Approval::Applied(_)) => {}
             Ok(Approval::Changed(_)) => {
                 backup.drop_copy();
-                return Ok(Wrote::Changed(made));
+                return Ok(Wrote::Changed(Box::new(made)));
             }
             Err(e) => {
                 backup.restore()?;
@@ -1743,8 +1753,12 @@ pub async fn apply(
             tx.commit().await?;
             Ok(Applied::Gone(why))
         }
-        Wrote::Changed(mut made) => {
+        Wrote::Changed(made) => {
+            let mut made = *made;
             made.take_over = shown.take_over;
+            if let Some(scan) = made.scan.as_mut() {
+                crate::plugin_libraries::look_up(http, home.osv.as_deref(), scan).await;
+            }
             let tx = conn.transaction().await?;
             end_plan(&tx, plan_id, "replaced").await?;
             let out = keep(&tx, actor, project_id, source.as_ref(), made).await?;

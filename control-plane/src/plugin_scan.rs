@@ -11,13 +11,13 @@
 use serde::{Deserialize, Serialize};
 
 /// The scanner and its version, so an application can say what ran.
-pub const SCANNER: &str = "agentfellows-scan 1";
+pub const SCANNER: &str = "agentfellows-scan 2";
 
 /// The largest file read, in bytes; a larger one is listed as not read.
 const MAX_FILE: usize = 512 * 1024;
 
 /// At most this many findings of one kind are listed; the rest counted.
-const PER_KIND: usize = 20;
+pub(crate) const PER_KIND: usize = 20;
 
 /// The shortest run of base64 letters taken as an encoded block.
 const ENCODED_RUN: usize = 200;
@@ -37,7 +37,8 @@ pub enum Level {
 pub struct Finding {
     pub level: Level,
     /// `hidden_text`, `instruction`, `secret`, `risky_command`,
-    /// `runs_code`, `encoded`, `address`, `libraries` or `not_read`.
+    /// `vulnerable_library`, `runs_code`, `encoded`, `address`, `libraries`
+    /// or `not_read`.
     pub kind: String,
     pub file: String,
     /// The line, from 1; none for a finding about the whole file.
@@ -59,6 +60,11 @@ pub struct Scan {
     /// Findings beyond those listed, of a kind found many times.
     #[serde(default)]
     pub more: usize,
+    /// The libraries its dependency lists name at an exact version
+    /// (RFC 0058), looked up for known vulnerabilities when the server
+    /// asks an OSV server.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub libraries: Vec<crate::plugin_libraries::Library>,
 }
 
 /// Scans `files`, each a path inside the plugin and its bytes.
@@ -66,6 +72,7 @@ pub fn scan(files: &[(String, Vec<u8>)]) -> Scan {
     let mut found: Vec<Finding> = Vec::new();
     let mut read = 0;
     let mut hosts: Vec<String> = Vec::new();
+    let mut libraries = Vec::new();
     for (path, bytes) in files {
         if is_program(path) {
             found.push(whole(
@@ -80,7 +87,7 @@ pub fn scan(files: &[(String, Vec<u8>)]) -> Scan {
                 Level::Note,
                 "libraries",
                 path,
-                "A list of libraries it depends on. They are not yet looked up for known vulnerabilities.",
+                "A list of libraries it depends on. They were not looked up for known vulnerabilities.",
             ));
         }
         if bytes.len() > MAX_FILE {
@@ -102,6 +109,9 @@ pub fn scan(files: &[(String, Vec<u8>)]) -> Scan {
             continue;
         };
         read += 1;
+        if is_dependency_list(path) {
+            libraries.extend(crate::plugin_libraries::in_file(path, text).0);
+        }
         for (n, line) in text.lines().enumerate() {
             let at = Some(n + 1);
             let mut add = |level, kind: &str, what: String| {
@@ -156,7 +166,9 @@ pub fn scan(files: &[(String, Vec<u8>)]) -> Scan {
             }
         }
     }
-    summed(found, read)
+    let mut scan = summed(found, read);
+    scan.libraries = libraries;
+    scan
 }
 
 /// Counts and trims `found`: checks first, at most `PER_KIND` of a kind.
@@ -180,6 +192,7 @@ fn summed(mut found: Vec<Finding>, files: usize) -> Scan {
         notes,
         findings: listed,
         more,
+        libraries: Vec::new(),
     }
 }
 
@@ -349,10 +362,12 @@ fn is_dependency_list(path: &str) -> bool {
     matches!(
         name.as_str(),
         "package.json"
+            | "package-lock.json"
             | "requirements.txt"
             | "pyproject.toml"
             | "pipfile"
             | "cargo.toml"
+            | "cargo.lock"
             | "go.mod"
             | "gemfile"
             | "composer.json"

@@ -16207,7 +16207,7 @@ async fn a_plugin_from_a_git_repository_installs_and_updates() {
     let commit = plan["source_fingerprint"].as_str().unwrap().to_string();
     assert!(commit.starts_with("git:") && commit.len() == 44, "{plan}");
     // Scanned as it is read (RFC 0056): a plain skill, nothing to read.
-    assert_eq!(plan["scan"]["scanner"], "agentfellows-scan 1", "{plan}");
+    assert_eq!(plan["scan"]["scanner"], "agentfellows-scan 2", "{plan}");
     assert!(plan["scan"]["files"].as_u64().unwrap() >= 1, "{plan}");
     assert_eq!(plan["scan"]["checks"], 0, "{plan}");
     let r = apply(&plan).await.unwrap();
