@@ -14944,7 +14944,7 @@ async fn a_quiet_room_is_summed_up_in_the_files() {
         .await
         .unwrap();
     assert_eq!(asked, 0);
-    let written = std::fs::read_to_string(folder.join("Shared/Rooms/Launch - week 1.md")).unwrap();
+    let written = std::fs::read_to_string(folder.join("Shared/Room - Launch - week 1.md")).unwrap();
     assert!(written.contains("# Launch - week 1"), "{written}");
 }
 
