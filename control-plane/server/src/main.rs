@@ -280,6 +280,13 @@ async fn serve() -> Result<(), String> {
         Some(dir) => dir.into(),
         None => std::path::PathBuf::from(var("HOME").unwrap_or("/".into())).join(".fella/plugins"),
     };
+    // Where a plugin's scan looks its libraries up (RFC 0058): OSV's own
+    // server unless `FELLA_OSV_URL` names another; `off` looks nothing up.
+    api.plugins.osv = match var("FELLA_OSV_URL").as_deref() {
+        Some("off") => None,
+        Some(url) if !url.is_empty() => Some(url.to_string()),
+        _ => Some(runtime::plugin_libraries::OSV.to_string()),
+    };
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| format!("listening on {listen}: {e}"))?;

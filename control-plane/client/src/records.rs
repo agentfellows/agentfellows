@@ -2657,6 +2657,22 @@ pub struct PluginScan {
     /// Findings beyond those listed.
     #[serde(default)]
     pub more: usize,
+    /// The libraries its dependency lists name at an exact version (RFC
+    /// 0058), looked up in OSV when the server asks an OSV server.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub libraries: Vec<PluginLibrary>,
+}
+
+/// A library a plugin's dependency list names at an exact version.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginLibrary {
+    /// `PyPI`, `npm`, `crates.io` or `Go`.
+    pub ecosystem: String,
+    pub name: String,
+    pub version: String,
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
 }
 
 /// One thing a scan found.
@@ -2665,7 +2681,8 @@ pub struct PluginFinding {
     /// `check` or `note`.
     pub level: String,
     /// `hidden_text`, `instruction`, `secret`, `risky_command`,
-    /// `runs_code`, `encoded`, `address`, `libraries` or `not_read`.
+    /// `vulnerable_library`, `runs_code`, `encoded`, `address`,
+    /// `libraries` or `not_read`.
     pub kind: String,
     pub file: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

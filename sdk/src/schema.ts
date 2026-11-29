@@ -5408,7 +5408,7 @@ export interface components {
     };
     /** @description A scan of a plugin's files (RFC 0056): pattern checks, advice for a person deciding whether to trust it. It can miss real problems and flag harmless things. */
     PluginScan: {
-      /** @description The scanner and its version, such as agentfellows-scan 1. */
+      /** @description The scanner and its version, such as agentfellows-scan 2. */
       scanner: string;
       /** @description How many files were read. */
       files: number;
@@ -5420,6 +5420,17 @@ export interface components {
       findings: components["schemas"]["PluginFinding"][];
       /** @description Findings beyond those listed. */
       more: number;
+      /** @description The libraries its dependency lists name at an exact version (RFC 0058), looked up in OSV for known vulnerabilities when the server asks an OSV server; absent when there are none. */
+      libraries?: components["schemas"]["PluginLibrary"][];
+    };
+    PluginLibrary: {
+      /** @description OSV's name for where it comes from: PyPI, npm, crates.io or Go. */
+      ecosystem: string;
+      name: string;
+      version: string;
+      /** @description The dependency list that names it. */
+      file: string;
+      line?: number;
     };
     PluginFinding: {
       /** @enum {string} */
@@ -5430,6 +5441,7 @@ export interface components {
         | "instruction"
         | "secret"
         | "risky_command"
+        | "vulnerable_library"
         | "runs_code"
         | "encoded"
         | "address"

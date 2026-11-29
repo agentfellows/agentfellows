@@ -18208,7 +18208,7 @@
         "properties": {
           "scanner": {
             "type": "string",
-            "description": "The scanner and its version, such as agentfellows-scan 1."
+            "description": "The scanner and its version, such as agentfellows-scan 2."
           },
           "files": {
             "type": "integer",
@@ -18232,6 +18232,41 @@
           "more": {
             "type": "integer",
             "description": "Findings beyond those listed."
+          },
+          "libraries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginLibrary"
+            },
+            "description": "The libraries its dependency lists name at an exact version (RFC 0058), looked up in OSV for known vulnerabilities when the server asks an OSV server; absent when there are none."
+          }
+        }
+      },
+      "PluginLibrary": {
+        "type": "object",
+        "required": [
+          "ecosystem",
+          "name",
+          "version",
+          "file"
+        ],
+        "properties": {
+          "ecosystem": {
+            "type": "string",
+            "description": "OSV's name for where it comes from: PyPI, npm, crates.io or Go."
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string",
+            "description": "The dependency list that names it."
+          },
+          "line": {
+            "type": "integer"
           }
         }
       },
@@ -18258,6 +18293,7 @@
               "instruction",
               "secret",
               "risky_command",
+              "vulnerable_library",
               "runs_code",
               "encoded",
               "address",
