@@ -12539,6 +12539,48 @@
         }
       }
     },
+    "/v1/plugins/{name}/scan": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "scanPlugin",
+        "summary": "Scan an installed plugin again",
+        "description": "Needs the scope `plugins:read`, or a person's session. Reads the files of the plugin's skills as the project's workspace holds them and answers what pattern checks found (RFC 0056). Advice only: it trusts nothing.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The plugin's name: a-z, 0-9 and single hyphens, such as ticket-replies."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The scan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginScan"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/v1/plugins/plans": {
       "post": {
         "tags": [
@@ -18006,6 +18048,14 @@
           "take_over": {
             "type": "boolean",
             "description": "Asked with take_over: library skills of the same names and files become the plugin's."
+          },
+          "scan": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PluginScan"
+              }
+            ],
+            "description": "What a scan of the release's files found; absent for a removal or a change of trust alone."
           }
         }
       },
@@ -18131,6 +18181,91 @@
           },
           "text": {
             "type": "string"
+          }
+        }
+      },
+      "PluginScan": {
+        "type": "object",
+        "description": "A scan of a plugin's files (RFC 0056): pattern checks, advice for a person deciding whether to trust it. It can miss real problems and flag harmless things.",
+        "required": [
+          "scanner",
+          "files",
+          "checks",
+          "notes",
+          "findings",
+          "more"
+        ],
+        "properties": {
+          "scanner": {
+            "type": "string",
+            "description": "The scanner and its version, such as agentfellows-scan 1."
+          },
+          "files": {
+            "type": "integer",
+            "description": "How many files were read."
+          },
+          "checks": {
+            "type": "integer",
+            "description": "Findings worth reading before trusting it."
+          },
+          "notes": {
+            "type": "integer",
+            "description": "Findings worth knowing."
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginFinding"
+            },
+            "description": "Checks first; at most 20 of a kind."
+          },
+          "more": {
+            "type": "integer",
+            "description": "Findings beyond those listed."
+          }
+        }
+      },
+      "PluginFinding": {
+        "type": "object",
+        "required": [
+          "level",
+          "kind",
+          "file",
+          "what"
+        ],
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "check",
+              "note"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "hidden_text",
+              "instruction",
+              "secret",
+              "risky_command",
+              "runs_code",
+              "encoded",
+              "address",
+              "libraries",
+              "not_read"
+            ]
+          },
+          "file": {
+            "type": "string",
+            "description": "The file's path inside the plugin."
+          },
+          "line": {
+            "type": "integer",
+            "description": "The line, from 1; absent for a finding about the whole file."
+          },
+          "what": {
+            "type": "string",
+            "description": "What was found, in a sentence a person reads."
           }
         }
       }

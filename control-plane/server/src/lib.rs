@@ -260,6 +260,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/plugins/plans", post(plan_plugin))
         .route("/v1/plugins/plans/{id}/apply", post(apply_plugin))
         .route("/v1/plugins/{name}", get(get_plugin))
+        .route("/v1/plugins/{name}/scan", get(scan_plugin))
         .route("/v1/skills", get(list_skills))
         .route("/v1/skills/{name}/file", get(skill_file))
         .route(
@@ -2054,6 +2055,16 @@ async fn get_plugin(State(api): State<Api>, caller: Caller, Path(name): Path<Str
     let conn = api.pool.get().await.map_err(Error::from)?;
     let plugin = runtime::plugins::get(&**conn, caller.project_id(), &name).await?;
     Ok(Json(plugin).into_response())
+}
+
+/// Scans an installed plugin's files again (RFC 0056): advice for a
+/// person deciding whether to trust it, never a decision.
+async fn scan_plugin(State(api): State<Api>, caller: Caller, Path(name): Path<String>) -> Answer {
+    caller.needs("plugins:read")?;
+    let scan =
+        runtime::plugins::scan_installed(&api.pool, &api.plugins, caller.project_id(), &name)
+            .await?;
+    Ok(Json(scan).into_response())
 }
 
 /// Plans installing, updating or removing a plugin (RFC 0053): read from

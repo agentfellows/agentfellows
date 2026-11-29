@@ -58,6 +58,7 @@ pub mod notes;
 pub mod notices;
 pub mod org;
 pub mod people;
+pub mod plugin_scan;
 pub mod plugins;
 pub mod profiles;
 pub mod proposals;
