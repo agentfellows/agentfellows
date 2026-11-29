@@ -1299,6 +1299,11 @@ impl Client {
         self.get(&format!("/v1/plugins/{name}")).await
     }
 
+    /// Scans an installed plugin's files again (RFC 0056).
+    pub async fn plugin_scan(&self, name: &str) -> Result<PluginScan, Error> {
+        self.get(&format!("/v1/plugins/{name}/scan")).await
+    }
+
     /// Plans a change to a plugin, writing nothing; show it, then apply it
     /// by its fingerprint. An update to the release installed makes no
     /// plan and answers the plugin as it is.

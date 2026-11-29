@@ -2625,7 +2625,44 @@ pub struct PluginPlan {
     /// `git:<commit>`; empty for a removal.
     #[serde(default)]
     pub source_fingerprint: String,
+    /// What a scan of the release's files found (RFC 0056); none for a
+    /// removal or a change of trust alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<PluginScan>,
     pub expires_at: DateTime<Utc>,
+}
+
+/// A scan of a plugin's files (RFC 0056): pattern checks, advice for a
+/// person deciding whether to trust it. It can miss real problems and
+/// flag harmless things.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginScan {
+    /// The scanner and its version.
+    pub scanner: String,
+    /// How many files were read.
+    pub files: usize,
+    /// Findings worth reading before trusting it.
+    pub checks: usize,
+    /// Findings worth knowing.
+    pub notes: usize,
+    pub findings: Vec<PluginFinding>,
+    /// Findings beyond those listed.
+    #[serde(default)]
+    pub more: usize,
+}
+
+/// One thing a scan found.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PluginFinding {
+    /// `check` or `note`.
+    pub level: String,
+    /// `hidden_text`, `instruction`, `secret`, `risky_command`,
+    /// `runs_code`, `encoded`, `address`, `libraries` or `not_read`.
+    pub kind: String,
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    pub what: String,
 }
 
 /// An installed plugin.

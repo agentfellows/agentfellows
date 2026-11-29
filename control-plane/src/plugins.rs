@@ -205,6 +205,10 @@ pub struct Made {
     /// become the plugin's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub take_over: bool,
+    /// What a scan of the release's files found (RFC 0056); none for a
+    /// removal or a change of trust alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<crate::plugin_scan::Scan>,
 }
 
 /// A plan as the API answers it.
@@ -483,6 +487,63 @@ pub fn fingerprint_of(root: &Path, paths: &[String]) -> Result<String, Error> {
 
 /// Every file of a folder, by path inside it with `/`, sorted, leaving
 /// out hidden files and folders.
+/// Every file under `root` but a repository's own `.git`, each by its
+/// path from `root`, for a scan (RFC 0056): hidden files too, since what
+/// a person does not see is what a scan is for.
+fn every_file(root: &Path) -> Result<Vec<(String, Vec<u8>)>, Error> {
+    let read =
+        |p: &Path, e: std::io::Error| Error::Invalid(format!("reading {}: {e}", p.display()));
+    let mut out = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for e in std::fs::read_dir(&folder).map_err(|e| read(&folder, e))? {
+            let e = e.map_err(|e| read(&folder, e))?;
+            if e.file_name() == ".git" {
+                continue;
+            }
+            let path = e.path();
+            let kind = e.file_type().map_err(|e| read(&path, e))?;
+            if kind.is_dir() {
+                folders.push(path);
+            } else if kind.is_file() {
+                let rel = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.push((rel, std::fs::read(&path).map_err(|e| read(&path, e))?));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+/// Scans an installed plugin again (RFC 0056): the files of its skills as
+/// the project's workspace holds them.
+pub async fn scan_installed(
+    pool: &Pool,
+    home: &Home,
+    project_id: &str,
+    name: &str,
+) -> Result<crate::plugin_scan::Scan, Error> {
+    let plugin = {
+        let conn = pool.get().await?;
+        get(&**conn, project_id, name).await?
+    };
+    let skills = home.workspace(project_id).join(".agents").join("skills");
+    let mut files = Vec::new();
+    for skill in &plugin.skills {
+        let dir = skills.join(skill);
+        if dir.is_dir() {
+            for (path, bytes) in every_file(&dir)? {
+                files.push((format!("{skill}/{path}"), bytes));
+            }
+        }
+    }
+    Ok(crate::plugin_scan::scan(&files))
+}
+
 fn files_of(root: &Path) -> Result<Vec<(String, Vec<u8>)>, Error> {
     let read =
         |p: &Path, e: std::io::Error| Error::Invalid(format!("reading {}: {e}", p.display()));
@@ -877,6 +938,12 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
         Want::Install { ready, .. } | Want::Update { ready, .. } => ready.fingerprint.clone(),
         Want::Remove { .. } => String::new(),
     };
+    let scan = match want {
+        Want::Install { ready, .. } | Want::Update { ready, .. } => {
+            Some(crate::plugin_scan::scan(&every_file(&ready.root)?))
+        }
+        Want::Remove { .. } => None,
+    };
     let made = Made {
         source_fingerprint,
         fingerprint: plan.fingerprint.clone(),
@@ -890,6 +957,7 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
         mcp_servers,
         notes,
         take_over: false,
+        scan,
     };
     Ok(Some((made, plan)))
 }
@@ -1258,6 +1326,7 @@ async fn trust_only(
         }],
         source_fingerprint: p.fingerprint.clone(),
         take_over: false,
+        scan: None,
     };
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;

@@ -3594,6 +3594,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/plugins/{name}/scan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Scan an installed plugin again
+     * @description Needs the scope `plugins:read`, or a person's session. Reads the files of the plugin's skills as the project's workspace holds them and answers what pattern checks found (RFC 0056). Advice only: it trusts nothing.
+     */
+    get: operations["scanPlugin"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/plugins/plans": {
     parameters: {
       query?: never;
@@ -5343,6 +5363,8 @@ export interface components {
       source_fingerprint: string;
       /** @description Asked with take_over: library skills of the same names and files become the plugin's. */
       take_over?: boolean;
+      /** @description What a scan of the release's files found; absent for a removal or a change of trust alone. */
+      scan?: components["schemas"]["PluginScan"];
     };
     Plugin: {
       name: string;
@@ -5379,6 +5401,42 @@ export interface components {
     SkillFileText: {
       path: string;
       text: string;
+    };
+    /** @description A scan of a plugin's files (RFC 0056): pattern checks, advice for a person deciding whether to trust it. It can miss real problems and flag harmless things. */
+    PluginScan: {
+      /** @description The scanner and its version, such as agentfellows-scan 1. */
+      scanner: string;
+      /** @description How many files were read. */
+      files: number;
+      /** @description Findings worth reading before trusting it. */
+      checks: number;
+      /** @description Findings worth knowing. */
+      notes: number;
+      /** @description Checks first; at most 20 of a kind. */
+      findings: components["schemas"]["PluginFinding"][];
+      /** @description Findings beyond those listed. */
+      more: number;
+    };
+    PluginFinding: {
+      /** @enum {string} */
+      level: "check" | "note";
+      /** @enum {string} */
+      kind:
+        | "hidden_text"
+        | "instruction"
+        | "secret"
+        | "risky_command"
+        | "runs_code"
+        | "encoded"
+        | "address"
+        | "libraries"
+        | "not_read";
+      /** @description The file's path inside the plugin. */
+      file: string;
+      /** @description The line, from 1; absent for a finding about the whole file. */
+      line?: number;
+      /** @description What was found, in a sentence a person reads. */
+      what: string;
     };
   };
   responses: {
@@ -12303,6 +12361,32 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Plugin"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  scanPlugin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The plugin's name: a-z, 0-9 and single hyphens, such as ticket-replies. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The scan. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PluginScan"];
         };
       };
       401: components["responses"]["Unauthenticated"];

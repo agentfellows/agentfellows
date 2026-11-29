@@ -16206,12 +16206,28 @@ async fn a_plugin_from_a_git_repository_installs_and_updates() {
     assert_eq!(plan["version"], "1.0.0");
     let commit = plan["source_fingerprint"].as_str().unwrap().to_string();
     assert!(commit.starts_with("git:") && commit.len() == 44, "{plan}");
+    // Scanned as it is read (RFC 0056): a plain skill, nothing to read.
+    assert_eq!(plan["scan"]["scanner"], "agentfellows-scan 1", "{plan}");
+    assert!(plan["scan"]["files"].as_u64().unwrap() >= 1, "{plan}");
+    assert_eq!(plan["scan"]["checks"], 0, "{plan}");
     let r = apply(&plan).await.unwrap();
     assert_eq!(r.status(), StatusCode::CREATED);
     let plugin: Value = r.json().await.unwrap();
     assert_eq!(plugin["fingerprint"], commit.as_str(), "{plugin}");
     assert_eq!(plugin["trusted"], false);
     assert_eq!(plugin["skills"], json!(["launch-check"]));
+    // Installed, it is scanned again on request.
+    let again: Value = http()
+        .get(format!("{addr}/v1/plugins/launch-kit/scan"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(again["files"].as_u64().unwrap() >= 1, "{again}");
+    assert_eq!(again["checks"], 0, "{again}");
 
     // Looked up again: the same commit is unchanged.
     let update = json!({ "op": "update", "name": "launch-kit" });
