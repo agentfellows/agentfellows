@@ -119,6 +119,7 @@ pub const OPERATIONS: &[&str] = &[
     "removeSkill",
     "listPlugins",
     "getPlugin",
+    "scanPlugin",
     "planPlugin",
     "applyPluginPlan",
     "getAgent",
