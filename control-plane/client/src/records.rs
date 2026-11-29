@@ -2556,6 +2556,11 @@ pub enum PluginSource {
         /// The folder holding the pack, when it is not at the top.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
+        /// Folders of skills in a repository that is no pack, or `.` for
+        /// a skill at the top; checked out at `git_ref` or the default
+        /// branch (RFC 0054).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paths: Vec<String>,
     },
 }
 
@@ -2689,4 +2694,17 @@ pub struct LibrarySkill {
     pub bytes: u64,
     pub source: Option<String>,
     pub updated_at: DateTime<Utc>,
+    /// What it is for, from its SKILL.md (RFC 0054).
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The installed plugin it belongs to (RFC 0054).
+    #[serde(default)]
+    pub plugin: Option<String>,
+}
+
+/// One text file of a library skill (RFC 0054).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SkillFileText {
+    pub path: String,
+    pub text: String,
 }

@@ -63,6 +63,17 @@ pub struct Listed {
     pub source: Option<String>,
     #[serde(serialize_with = "crate::time::serialize")]
     pub updated_at: chrono::DateTime<chrono::Utc>,
+    /// What it is for, from its SKILL.md's front matter (RFC 0054).
+    pub description: Option<String>,
+    /// The installed plugin it belongs to, when one holds it (RFC 0054).
+    pub plugin: Option<String>,
+}
+
+/// A text file of a skill, as the API answers it (RFC 0054).
+#[derive(Debug, Clone, Serialize)]
+pub struct FileText {
+    pub path: String,
+    pub text: String,
 }
 
 /// The problem with a file's path inside a skill, if any: relative, with
@@ -319,7 +330,13 @@ pub async fn list<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Liste
     let rows = c
         .query(
             "SELECT v.name, v.version, v.source, v.created_at,
-                    count(f.path), coalesce(sum(length(f.content)), 0)::bigint
+                    count(f.path), coalesce(sum(length(f.content)), 0)::bigint,
+                    (SELECT m.content FROM agent_runtime.skill_version_files m
+                     WHERE m.project_id::text = $1 AND m.name = v.name
+                       AND m.version = v.version AND m.path = 'SKILL.md'),
+                    (SELECT p.name FROM agent_runtime.plugins p
+                     WHERE p.project_id::text = $1 AND v.name = ANY (p.skills)
+                     ORDER BY p.name LIMIT 1)
              FROM (SELECT DISTINCT ON (name) name, version, removed, source, created_at
                    FROM agent_runtime.skill_versions WHERE project_id::text = $1
                    ORDER BY name, version DESC) v
@@ -340,8 +357,32 @@ pub async fn list<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Liste
             updated_at: r.get(3),
             files: r.get(4),
             bytes: r.get(5),
+            description: r
+                .get::<_, Option<Vec<u8>>>(6)
+                .and_then(|b| crate::skills::description_of(&String::from_utf8_lossy(&b))),
+            plugin: r.get(7),
         })
         .collect())
+}
+
+/// One file of a skill as text: of `version`, or the current one
+/// (RFC 0054). Not found when the skill, the version or the file is
+/// missing; refused when the file is not UTF-8 text.
+pub async fn file_text<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+    path: &str,
+    version: Option<i32>,
+) -> Result<FileText, Error> {
+    let v = get(c, project_id, name, version).await?;
+    let bytes = bytes(c, project_id, name, v.version, path).await?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| Error::Invalid(format!("{path} of the skill {name} is not text")))?;
+    Ok(FileText {
+        path: path.into(),
+        text,
+    })
 }
 
 /// Removes a skill from the library, as a version with no files. Refused

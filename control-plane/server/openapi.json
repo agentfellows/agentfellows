@@ -2190,6 +2190,70 @@
         }
       }
     },
+    "/v1/skills/{name}/file": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "getSkillFile",
+        "summary": "One file of a library skill, as text",
+        "description": "Needs the scope `agents:read`, or a person's session. Not found when the skill, the version or the file is missing; refused when the file is not UTF-8 text.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The skill's name."
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The file's path inside the skill, such as SKILL.md."
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "An earlier version; the current one when absent."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillFileText"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/v1/agents/{id}": {
       "get": {
         "tags": [
@@ -17688,7 +17752,9 @@
           "files",
           "bytes",
           "source",
-          "updated_at"
+          "updated_at",
+          "description",
+          "plugin"
         ],
         "properties": {
           "name": {
@@ -17713,6 +17779,20 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, from its SKILL.md's front matter."
+          },
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The installed plugin it belongs to, when one holds it."
           }
         }
       },
@@ -17775,6 +17855,14 @@
               "path": {
                 "type": "string",
                 "description": "The folder holding the pack, when it is not at the top."
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "description": "Folders of skills in a repository that is no pack, such as skills/release-notes, or . for a skill at the top; the server checks the repository out at ref or its default branch and writes them as a pack named plugin/<name>. With paths, give no path."
               }
             }
           }
@@ -18028,6 +18116,21 @@
               "null"
             ],
             "description": "The MCP server a person added from it, once one did."
+          }
+        }
+      },
+      "SkillFileText": {
+        "type": "object",
+        "required": [
+          "path",
+          "text"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
           }
         }
       }

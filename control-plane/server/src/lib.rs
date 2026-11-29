@@ -261,6 +261,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/plugins/plans/{id}/apply", post(apply_plugin))
         .route("/v1/plugins/{name}", get(get_plugin))
         .route("/v1/skills", get(list_skills))
+        .route("/v1/skills/{name}/file", get(skill_file))
         .route(
             "/v1/skills/{name}",
             get(get_skill)
@@ -1942,6 +1943,27 @@ async fn get_skill(
     let conn = api.pool.get().await.map_err(Error::from)?;
     let v = runtime::skill_library::get(&**conn, caller.project_id(), &name, q.version).await?;
     Ok(Json(v).into_response())
+}
+
+#[derive(Deserialize)]
+struct SkillFileQuery {
+    path: String,
+    version: Option<i32>,
+}
+
+/// One file of a library skill as text (RFC 0054).
+async fn skill_file(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Query(q): Query<SkillFileQuery>,
+) -> Answer {
+    caller.needs("agents:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let f =
+        runtime::skill_library::file_text(&**conn, caller.project_id(), &name, &q.path, q.version)
+            .await?;
+    Ok(Json(f).into_response())
 }
 
 /// Saves a skill's files as a new version (RFC 0052), or answers the

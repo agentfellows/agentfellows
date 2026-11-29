@@ -114,6 +114,7 @@ pub const OPERATIONS: &[&str] = &[
     "setTier",
     "listSkills",
     "getSkill",
+    "getSkillFile",
     "saveSkill",
     "removeSkill",
     "listPlugins",
@@ -1250,6 +1251,23 @@ impl Client {
     /// A skill in the library: its current version, or `version`.
     pub async fn skill(&self, name: &str, version: Option<i32>) -> Result<SkillVersion, Error> {
         let mut req = self.request(Method::GET, &format!("/v1/skills/{name}"));
+        if let Some(v) = version {
+            req = req.query(&[("version", v)]);
+        }
+        self.send(req).await
+    }
+
+    /// One file of a library skill as text, of `version` or the current
+    /// one (RFC 0054).
+    pub async fn skill_file(
+        &self,
+        name: &str,
+        path: &str,
+        version: Option<i32>,
+    ) -> Result<SkillFileText, Error> {
+        let mut req = self
+            .request(Method::GET, &format!("/v1/skills/{name}/file"))
+            .query(&[("path", path)]);
         if let Some(v) = version {
             req = req.query(&[("version", v)]);
         }
