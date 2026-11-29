@@ -1016,16 +1016,19 @@ pub const SUMMARY_LABEL: &str = "room-summary:";
 /// How long a room is quiet after new messages before its summary.
 pub const QUIET_HOURS: i64 = 6;
 
-/// Where rooms' summaries are kept in the project's files.
-pub const SUMMARIES_FOLDER: &str = "Shared/Rooms";
+/// Where rooms' summaries are kept in the project's files: the shared
+/// folder itself, each named `Room - <title>` so it stays apart from the
+/// files people keep there.
+pub const SUMMARIES_FOLDER: &str = "Shared";
 
 /// Whether `run` writes a room's summary: given no tools.
 pub fn is_summary(run: &Run) -> bool {
     run.labels.iter().any(|l| l.starts_with(SUMMARY_LABEL))
 }
 
-/// A room's summary file, by its title: plain characters only, `Room` and
-/// its id's start when nothing of the title is left.
+/// A room's summary file, by its title: `Room - <title>`, plain
+/// characters only, or `Room` and its id's start when nothing of the
+/// title is left.
 pub fn summary_path(id: &str, title: &str) -> String {
     let clean: String = title
         .chars()
@@ -1044,7 +1047,7 @@ pub fn summary_path(id: &str, title: &str) -> String {
     let name = if clean.is_empty() {
         format!("Room {}", id.chars().take(8).collect::<String>())
     } else {
-        clean.chars().take(80).collect()
+        format!("Room - {}", clean.chars().take(80).collect::<String>())
     };
     format!("{SUMMARIES_FOLDER}/{name}.md")
 }
@@ -1116,6 +1119,9 @@ pub async fn summarise_quiet(
                     .next()
                     .unwrap_or(&path)
                     .trim_end_matches(".md");
+                // The file is named `Room - <title>`; its heading is the
+                // room's title alone.
+                let title = title.strip_prefix("Room - ").unwrap_or(title);
                 format!("# {title}\n\n{answer}\n")
             };
             let w = crate::knowledge::Writer {
@@ -1317,16 +1323,13 @@ mod summary_tests {
     fn a_rooms_summary_is_kept_by_its_title() {
         assert_eq!(
             summary_path("abc", "Launch plan"),
-            "Shared/Rooms/Launch plan.md"
+            "Shared/Room - Launch plan.md"
         );
         assert_eq!(
             summary_path("abc", "Q4 / pricing?"),
-            "Shared/Rooms/Q4 - pricing.md"
+            "Shared/Room - Q4 - pricing.md"
         );
-        assert_eq!(
-            summary_path("abcdefghij", "!!!"),
-            "Shared/Rooms/Room abcdefgh.md"
-        );
+        assert_eq!(summary_path("abcdefghij", "!!!"), "Shared/Room abcdefgh.md");
         let task = summary_task("Launch", &["Rosa: ship Friday".into()]);
         assert!(task.contains("the room \"Launch\""));
         assert!(task.ends_with("- Rosa: ship Friday"));
