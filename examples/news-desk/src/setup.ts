@@ -83,6 +83,9 @@ export async function setUp(fella: Client, s: Settings): Promise<string> {
       input_schema: PUBLISH_SCHEMA,
       needs_approval: true,
       approval_hours: 24,
+      // It puts a post out of the project: a run that read the web may
+      // not call it unasked (RFC 0050), and its card says what it read.
+      sends: true,
     },
   ];
   for (const tool of wanted) {
