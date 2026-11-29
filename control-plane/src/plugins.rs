@@ -409,8 +409,18 @@ pub fn problems(req: &PlanRequest, allow_local: bool) -> Vec<String> {
             }
         }
     }
-    if req.trusted && req.op != Op::Remove && !matches!(req.source, Some(Source::Archive(_))) {
-        out.push("only a plugin from an archive, with its fingerprint, may be trusted".into());
+    let checkable = match &req.source {
+        Some(Source::Archive(_)) => true,
+        Some(Source::Git {
+            git_ref: Some(r), ..
+        }) => full_commit(r),
+        _ => false,
+    };
+    if req.trusted && req.op != Op::Remove && !checkable {
+        out.push(
+            "only a plugin from an archive with its fingerprint, or from a repository at a commit named in full, may be trusted"
+                .into(),
+        );
     }
     out
 }
@@ -1221,6 +1231,75 @@ fn skills_from_repository(
     })
 }
 
+/// A plan that changes only an installed plugin's trust, to `to`, kept
+/// for applying.
+async fn trust_only(
+    pool: &Pool,
+    actor: &Actor,
+    project_id: &str,
+    p: &Plugin,
+    s: &Source,
+    to: bool,
+) -> Result<Planned, Error> {
+    let made = Made {
+        fingerprint: trust_fingerprint(p, to),
+        op: Op::Update,
+        name: p.name.clone(),
+        pack: p.pack.clone(),
+        version: p.version.clone(),
+        from_version: Some(p.version.clone()),
+        trusted: to,
+        skills: Vec::new(),
+        mcp_servers: Vec::new(),
+        notes: vec![if to {
+            "only its trust changes: its skills are the project's own from now".into()
+        } else {
+            "only its trust changes: its skills are outside content from now".into()
+        }],
+        source_fingerprint: p.fingerprint.clone(),
+        take_over: false,
+    };
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    let out = keep(&tx, actor, project_id, Some(s), made).await?;
+    tx.commit().await?;
+    Ok(Planned::Plan(out))
+}
+
+/// Whether `s` names the repository `p` is installed from (`now`) at the
+/// very commit installed, in full: what a person can have checked, so a
+/// plugin from a repository may be trusted only so (RFC 0055).
+fn pinned_to(s: &Source, now: &Source, p: &Plugin) -> bool {
+    match (s, now) {
+        (
+            Source::Git {
+                url,
+                git_ref: Some(commit),
+                path,
+                paths,
+            },
+            Source::Git {
+                url: url_now,
+                path: path_now,
+                paths: paths_now,
+                ..
+            },
+        ) => {
+            url == url_now
+                && path == path_now
+                && paths == paths_now
+                && full_commit(commit)
+                && p.fingerprint == format!("git:{commit}")
+        }
+        _ => false,
+    }
+}
+
+/// A commit named in full, 40 hexadecimal digits.
+fn full_commit(r: &str) -> bool {
+    r.len() == 40 && r.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// The fingerprint of a plan that changes only a plugin's trust: what it
 /// is installed from, and its trust before and after, so a plan made
 /// before the plugin changed is not applied after.
@@ -1317,6 +1396,14 @@ pub async fn plan(
             match req.source.clone() {
                 // A repository is looked up again: its tag or branch may
                 // name a newer commit now.
+                // The commit installed, named in full: a person checked it
+                // and may trust it, or take that back (RFC 0055).
+                Some(s) if pinned_to(&s, &now, p) && req.trusted == p.trusted => {
+                    return Ok(Planned::Unchanged(p.clone()));
+                }
+                Some(s) if pinned_to(&s, &now, p) => {
+                    return trust_only(pool, actor, project_id, p, &s, req.trusted).await;
+                }
                 None if git => Some(now),
                 Some(s) if git && s == now => Some(s),
                 None => return Ok(Planned::Unchanged(p.clone())),
@@ -1325,30 +1412,7 @@ pub async fn plan(
                 }
                 // Only its trust changes: nothing for Tuff to do.
                 Some(s) if s == now => {
-                    let made = Made {
-                        fingerprint: trust_fingerprint(p, req.trusted),
-                        op: Op::Update,
-                        name: p.name.clone(),
-                        pack: p.pack.clone(),
-                        version: p.version.clone(),
-                        from_version: Some(p.version.clone()),
-                        trusted: req.trusted,
-                        skills: Vec::new(),
-                        mcp_servers: Vec::new(),
-                        notes: vec![if req.trusted {
-                            "only its trust changes: its skills are the project's own from now"
-                                .into()
-                        } else {
-                            "only its trust changes: its skills are outside content from now".into()
-                        }],
-                        source_fingerprint: p.fingerprint.clone(),
-                        take_over: false,
-                    };
-                    let mut conn = pool.get().await?;
-                    let tx = conn.transaction().await?;
-                    let out = keep(&tx, actor, project_id, Some(&s), made).await?;
-                    tx.commit().await?;
-                    return Ok(Planned::Plan(out));
+                    return trust_only(pool, actor, project_id, p, &s, req.trusted).await;
                 }
                 Some(s) => Some(s),
             }
@@ -2080,6 +2144,17 @@ mod tests {
         assert!(found.contains("not an https:// address"), "{found}");
         assert!(found.contains("not a tag, branch or commit"), "{found}");
         assert!(found.contains("may be trusted"), "{found}");
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let pinned = PlanRequest {
+            trusted: true,
+            ..git("https://example.com/kit", commit)
+        };
+        assert!(problems(&pinned, false).is_empty());
+        let short = PlanRequest {
+            trusted: true,
+            ..git("https://example.com/kit", &commit[..12])
+        };
+        assert!(problems(&short, false).join("").contains("may be trusted"));
     }
 
     #[test]

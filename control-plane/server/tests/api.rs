@@ -16219,6 +16219,28 @@ async fn a_plugin_from_a_git_repository_installs_and_updates() {
     assert_eq!(r.status(), StatusCode::OK);
     assert_eq!(r.json::<Value>().await.unwrap()["unchanged"], true);
 
+    // Trusted at the commit installed, named in full (RFC 0055): only its
+    // trust changes. A short commit, or another one, is refused.
+    let full = commit.trim_start_matches("git:").to_string();
+    let at = |r: &str| {
+        json!({ "op": "update", "name": "launch-kit", "trusted": true,
+        "source": { "git": { "url": url, "ref": r } } })
+    };
+    let r = ask(at(&full[..12])).await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let r = ask(at(&full)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plan: Value = r.json().await.unwrap();
+    assert!(
+        plan["notes"].to_string().contains("only its trust changes"),
+        "{plan}"
+    );
+    let r = apply(&plan).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.json::<Value>().await.unwrap()["trusted"], true);
+    let r = ask(at(&full)).await.unwrap();
+    assert_eq!(r.json::<Value>().await.unwrap()["unchanged"], true);
+
     // A newer release tag is an update.
     let newer: Vec<(String, String)> = pack
         .iter()
@@ -16246,6 +16268,7 @@ async fn a_plugin_from_a_git_repository_installs_and_updates() {
     let plugin: Value = r.json().await.unwrap();
     assert_eq!(plugin["version"], "1.1.0", "{plugin}");
     assert_ne!(plugin["fingerprint"], commit.as_str());
+    assert_eq!(plugin["trusted"], false, "a newer commit nobody checked");
     let skill: Value = http()
         .get(format!("{addr}/v1/skills/launch-check"))
         .bearer_auth(key)
