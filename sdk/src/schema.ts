@@ -646,6 +646,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/skills/{name}/file": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One file of a library skill, as text
+     * @description Needs the scope `agents:read`, or a person's session. Not found when the skill, the version or the file is missing; refused when the file is not UTF-8 text.
+     */
+    get: operations["getSkillFile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/agents/{id}": {
     parameters: {
       query?: never;
@@ -5255,6 +5275,10 @@ export interface components {
       source: string | null;
       /** Format: date-time */
       updated_at: string;
+      /** @description What it is for, from its SKILL.md's front matter. */
+      description: string | null;
+      /** @description The installed plugin it belongs to, when one holds it. */
+      plugin: string | null;
     };
     /** @description One of archive and git. */
     PluginSource: {
@@ -5278,6 +5302,8 @@ export interface components {
         ref?: string;
         /** @description The folder holding the pack, when it is not at the top. */
         path?: string;
+        /** @description Folders of skills in a repository that is no pack, such as skills/release-notes, or . for a skill at the top; the server checks the repository out at ref or its default branch and writes them as a pack named plugin/<name>. With paths, give no path. */
+        paths?: string[];
       };
     };
     PluginPlan: {
@@ -5349,6 +5375,10 @@ export interface components {
       headers?: string[];
       /** @description The MCP server a person added from it, once one did. */
       added: string | null;
+    };
+    SkillFileText: {
+      path: string;
+      text: string;
     };
   };
   responses: {
@@ -6582,6 +6612,38 @@ export interface operations {
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+    };
+  };
+  getSkillFile: {
+    parameters: {
+      query: {
+        /** @description The file's path inside the skill, such as SKILL.md. */
+        path: string;
+        /** @description An earlier version; the current one when absent. */
+        version?: number;
+      };
+      header?: never;
+      path: {
+        /** @description The skill's name. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file's text. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SkillFileText"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
   getAgent: {
