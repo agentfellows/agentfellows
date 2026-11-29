@@ -243,7 +243,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 224);
+    assert_eq!(operations, 225);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -16287,6 +16287,161 @@ async fn a_plugin_from_a_git_repository_installs_and_updates() {
     assert_eq!(r.status(), StatusCode::CREATED);
     std::fs::remove_dir_all(&repo).unwrap();
     std::fs::remove_dir_all(&other).unwrap();
+}
+
+/// Skills from a repository (RFC 0054): a repository that is no pack
+/// gives the skills in the folders named, or the one at its top, as a
+/// plugin of its own, checked out at its default branch; a folder with no
+/// SKILL.md is refused; a later commit is an update; the library lists
+/// each skill with its line and its plugin, and reads a file of one.
+#[tokio::test]
+async fn skills_from_a_repository_install_and_are_read() {
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    let ask = |body: Value| {
+        http()
+            .post(format!("{addr}/v1/plugins/plans"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+    };
+    let apply = |plan: &Value| {
+        http()
+            .post(format!(
+                "{addr}/v1/plugins/plans/{}/apply",
+                plan["id"].as_str().unwrap()
+            ))
+            .bearer_auth(key)
+            .json(&json!({ "fingerprint": plan["fingerprint"] }))
+            .send()
+    };
+    let get = |path: String| http().get(format!("{addr}{path}")).bearer_auth(key).send();
+    let notes =
+        "---\nname: release-notes\ndescription: Writes release notes.\n---\nSay what changed.\n";
+    let repo = git_repo(&[
+        ("skills/release-notes/SKILL.md".into(), notes.into()),
+        (
+            "skills/release-notes/example.md".into(),
+            "An example.\n".into(),
+        ),
+        ("skills/empty/README.md".into(), "Nothing here.\n".into()),
+    ]);
+    let url = repo.to_string_lossy().to_string();
+
+    // A folder with no SKILL.md, and paths with no name.
+    let r = ask(json!({ "op": "install", "name": "empty-kit",
+        "source": { "git": { "url": url, "paths": ["skills/empty"] } } }))
+    .await
+    .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let body: Value = r.json().await.unwrap();
+    assert!(
+        body.to_string().contains("no SKILL.md in skills/empty"),
+        "{body}"
+    );
+    let r = ask(json!({ "op": "install",
+        "source": { "git": { "url": url, "paths": ["skills/release-notes"] } } }))
+    .await
+    .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // One skill picked from the repository.
+    let source = json!({ "git": { "url": url, "paths": ["skills/release-notes"] } });
+    let r = ask(json!({ "op": "install", "name": "notes-kit", "source": source }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plan: Value = r.json().await.unwrap();
+    assert_eq!(plan["skills"][0]["name"], "release-notes", "{plan}");
+    assert_eq!(plan["skills"][0]["description"], "Writes release notes.");
+    let commit = plan["source_fingerprint"].as_str().unwrap().to_string();
+    assert!(commit.starts_with("git:") && commit.len() == 44, "{plan}");
+    let r = apply(&plan).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plugin: Value = r.json().await.unwrap();
+    assert_eq!(plugin["skills"], json!(["release-notes"]), "{plugin}");
+    assert_eq!(plugin["trusted"], false);
+
+    // Listed with its line and its plugin, and read file by file.
+    let listed: Value = get("/v1/skills".into())
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let skill = listed["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "release-notes")
+        .unwrap()
+        .clone();
+    assert_eq!(skill["description"], "Writes release notes.", "{skill}");
+    assert_eq!(skill["plugin"], "notes-kit");
+    let r = get("/v1/skills/release-notes/file?path=SKILL.md".into())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let file: Value = r.json().await.unwrap();
+    assert_eq!(file, json!({ "path": "SKILL.md", "text": notes }));
+    let r = get("/v1/skills/release-notes/file?path=example.md&version=1".into())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let r = get("/v1/skills/release-notes/file?path=missing.md".into())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    let r = get("/v1/skills/no-such-skill/file?path=SKILL.md".into())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+
+    // A later commit is an update; the same commit is unchanged.
+    let update = json!({ "op": "update", "name": "notes-kit" });
+    let r = ask(update.clone()).await.unwrap();
+    assert_eq!(r.json::<Value>().await.unwrap()["unchanged"], true);
+    git_write(
+        &repo,
+        &[(
+            "skills/release-notes/SKILL.md".into(),
+            notes.replace("Say what changed.", "Say what changed, then why."),
+        )],
+        "second",
+    );
+    let r = ask(update).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plan: Value = r.json().await.unwrap();
+    assert_eq!(plan["skills"][0]["change"], "changed", "{plan}");
+    let r = apply(&plan).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let file: Value = get("/v1/skills/release-notes/file?path=SKILL.md".into())
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        file["text"].as_str().unwrap().contains("then why"),
+        "{file}"
+    );
+
+    // A skill at a repository's top takes the plugin's name.
+    let top = git_repo(&[(
+        "SKILL.md".into(),
+        "---\nname: top-skill\ndescription: At the top.\n---\nHello.\n".into(),
+    )]);
+    let r = ask(json!({ "op": "install", "name": "top-skill",
+        "source": { "git": { "url": top.to_string_lossy(), "paths": ["."] } } }))
+    .await
+    .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let plan: Value = r.json().await.unwrap();
+    assert_eq!(plan["skills"][0]["name"], "top-skill", "{plan}");
+    let r = apply(&plan).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    std::fs::remove_dir_all(&repo).unwrap();
+    std::fs::remove_dir_all(&top).unwrap();
 }
 
 /// A project's plugins (RFC 0053), step 5: a plugin's MCP servers are

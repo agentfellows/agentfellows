@@ -22,6 +22,20 @@ pub const FOLDER: &str = "Skills";
 /// The file every skill holds at its top.
 pub const SKILL_FILE: &str = "SKILL.md";
 
+/// The `description:` of a SKILL.md's front matter, when it has one.
+pub fn description_of(skill_md: &str) -> Option<String> {
+    let rest = skill_md.strip_prefix("---")?;
+    let (front, _) = rest.split_once("\n---")?;
+    front.lines().find_map(|l| {
+        let v = l.strip_prefix("description:")?.trim();
+        let v = v
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .unwrap_or(v);
+        (!v.is_empty()).then(|| v.to_string())
+    })
+}
+
 /// At most this many skills an agent names.
 pub const MAX_SKILLS: usize = 20;
 

@@ -38,7 +38,7 @@ use crate::Error;
 use crate::audit::{self, Actor, Entry};
 use crate::download;
 use crate::skill_library::{self, NewFile, Save};
-use crate::skills::{SKILL_FILE, name_ok};
+use crate::skills::{SKILL_FILE, description_of, name_ok};
 
 /// The layout Tuff installs packs in: skills in `.agents/skills/<id>/`.
 pub const TARGET: &str = "open-agents";
@@ -107,6 +107,13 @@ pub enum Source {
         /// The folder holding the pack, when it is not at the top.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
+        /// Folders of skills to take from a repository that is no pack
+        /// (RFC 0054), such as `skills/release-notes`, or `.` for a skill
+        /// at the top; the server writes a pack of them, as for an
+        /// archive's `paths`. The repository is checked out at `ref`, or
+        /// its default branch, never at a release tag it looks up.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paths: Vec<String>,
     },
 }
 
@@ -314,7 +321,12 @@ pub fn problems(req: &PlanRequest, allow_local: bool) -> Vec<String> {
     }
     match &req.source {
         None => {}
-        Some(Source::Git { url, git_ref, path }) => {
+        Some(Source::Git {
+            url,
+            git_ref,
+            path,
+            paths,
+        }) => {
             let local = allow_local && (url.starts_with('/') || url.starts_with("file://"));
             let https = url.starts_with("https://") && url.len() > "https://".len();
             if url.len() > 500 || !(https || local) || url.chars().any(char::is_whitespace) {
@@ -332,6 +344,28 @@ pub fn problems(req: &PlanRequest, allow_local: bool) -> Vec<String> {
                 && !folder_ok(p)
             {
                 out.push(format!("{p:?} is not a folder inside the repository"));
+            }
+            if !paths.is_empty() {
+                if path.is_some() {
+                    out.push("paths are folders from the repository's top: give no path".into());
+                }
+                if paths.len() > MAX_PATHS {
+                    out.push(format!("at most {MAX_PATHS} paths"));
+                }
+                let name = req.name.as_deref().unwrap_or_default();
+                if req.name.is_none() {
+                    out.push("a plugin picked from paths is given a name".into());
+                }
+                let labels: Vec<&str> = paths.iter().map(|p| skill_id(p, name)).collect();
+                for (i, p) in paths.iter().enumerate() {
+                    if p != "." && (!folder_ok(p) || !name_ok(labels[i])) {
+                        out.push(format!(
+                            "{p:?} is not a skill's folder: . for the top, or relative, parts joined by /, ending in the skill's name"
+                        ));
+                    } else if labels[..i].contains(&labels[i]) {
+                        out.push(format!("two paths end in {}", labels[i]));
+                    }
+                }
             }
         }
         Some(Source::Archive(a)) => {
@@ -512,20 +546,6 @@ fn toml_string(text: &str) -> String {
     out
 }
 
-/// The `description:` of a SKILL.md's front matter, when it has one.
-fn description_of(skill_md: &str) -> Option<String> {
-    let rest = skill_md.strip_prefix("---")?;
-    let (front, _) = rest.split_once("\n---")?;
-    front.lines().find_map(|l| {
-        let v = l.strip_prefix("description:")?.trim();
-        let v = v
-            .strip_prefix('"')
-            .and_then(|v| v.strip_suffix('"'))
-            .unwrap_or(v);
-        (!v.is_empty()).then(|| v.to_string())
-    })
-}
-
 fn writing(e: std::io::Error) -> Error {
     Error::Invalid(format!("writing the pack: {e}"))
 }
@@ -545,23 +565,59 @@ fn unpack(bytes: &[u8], a: &Archive, name: Option<&str>) -> Result<(TempFolder, 
     if a.paths.is_empty() {
         return Ok((tmp, source));
     }
-    let name = name.unwrap_or_default();
-    let version = a.version.clone().unwrap_or_default();
-    let pack = tmp.0.join("pack");
+    let pack = write_pack(
+        &tmp.0,
+        &source,
+        &a.paths,
+        name.unwrap_or_default(),
+        a.version.as_deref().unwrap_or_default(),
+        a.about.as_deref(),
+    )?;
+    Ok((tmp, pack))
+}
+
+/// The id of the skill at `path`: its folder's last part, or the plugin's
+/// name for `.`, a skill at a repository's top.
+fn skill_id<'a>(path: &'a str, name: &'a str) -> &'a str {
+    if path == "." {
+        name
+    } else {
+        path.rsplit('/').next().unwrap_or(path)
+    }
+}
+
+/// Writes a pack named `plugin/<name>` of the skills in `paths` under
+/// `source`, into `<within>/pack`, and answers its folder. Each folder
+/// must hold a SKILL.md.
+fn write_pack(
+    within: &Path,
+    source: &Path,
+    paths: &[String],
+    name: &str,
+    version: &str,
+    about: Option<&str>,
+) -> Result<PathBuf, Error> {
+    let pack = within.join("pack");
     let mut manifest = format!(
         "schema = 1\nname = {}\nversion = {}\ndescription = {}\n\n[build]\ntargets = [\"{TARGET}\"]\n",
         toml_string(&format!("plugin/{name}")),
-        toml_string(&version),
-        toml_string(a.about.as_deref().unwrap_or(name)),
+        toml_string(version),
+        toml_string(about.unwrap_or(name)),
     );
-    for path in &a.paths {
-        let id = path.rsplit('/').next().unwrap_or(path);
+    for path in paths {
+        let id = skill_id(path, name);
+        let folder = source.join(path);
+        if !folder.join(SKILL_FILE).is_file() {
+            return Err(Error::Invalid(format!(
+                "there is no {SKILL_FILE} in {path}"
+            )));
+        }
         manifest.push_str(&format!(
             "\n[[capabilities]]\npath = {}\n",
             toml_string(&format!("capabilities/{id}"))
         ));
         let into = pack.join("capabilities").join(id);
-        let files = files_of(&source.join(path))?;
+        let files = files_of(&folder)?;
         for (inside, data) in &files {
             let target = into.join(inside);
             if let Some(parent) = target.parent() {
@@ -580,7 +636,7 @@ fn unpack(bytes: &[u8], a: &Archive, name: Option<&str>) -> Result<(TempFolder, 
             format!(
                 "id = {}\nversion = {}\ntype = \"skill\"\ndescription = {}\nfiles = [{}]\n",
                 toml_string(id),
-                toml_string(&version),
+                toml_string(version),
                 toml_string(&about),
                 listed.join(", ")
             ),
@@ -588,7 +644,7 @@ fn unpack(bytes: &[u8], a: &Archive, name: Option<&str>) -> Result<(TempFolder, 
         .map_err(writing)?;
     }
     std::fs::write(pack.join("tuff-pack.toml"), manifest).map_err(writing)?;
-    Ok((tmp, pack))
+    Ok(pack)
 }
 
 fn tuff_error(e: tuff_packs::TuffError) -> Error {
@@ -1040,6 +1096,7 @@ enum Fetched {
         url: String,
         git_ref: Option<String>,
         path: Option<String>,
+        paths: Vec<String>,
     },
 }
 
@@ -1051,10 +1108,16 @@ async fn fetch(http: &reqwest::Client, source: &Source) -> Result<Fetched, Error
             a.clone(),
             download::fetch(http, &a.url, download::MAX_DOWNLOAD).await?,
         ),
-        Source::Git { url, git_ref, path } => Fetched::Git {
+        Source::Git {
+            url,
+            git_ref,
+            path,
+            paths,
+        } => Fetched::Git {
             url: url.clone(),
             git_ref: git_ref.clone(),
             path: path.clone(),
+            paths: paths.clone(),
         },
     })
 }
@@ -1093,7 +1156,15 @@ fn ready(fetched: &Fetched, name: Option<&str>) -> Result<Ready, Error> {
                 _kept: vec![Box::new(tmp)],
             })
         }
-        Fetched::Git { url, git_ref, path } => {
+        Fetched::Git {
+            url,
+            git_ref,
+            paths,
+            ..
+        } if !paths.is_empty() => skills_from_repository(url, git_ref.as_deref(), paths, name),
+        Fetched::Git {
+            url, git_ref, path, ..
+        } => {
             let checked_out = checkout(CheckoutRequest {
                 url,
                 path: path.as_deref(),
@@ -1112,6 +1183,42 @@ fn ready(fetched: &Fetched, name: Option<&str>) -> Result<Ready, Error> {
             })
         }
     }
+}
+
+/// Checks out a repository that is no pack (RFC 0054), at `git_ref` or
+/// its default branch, and writes a pack of the skills in `paths`. Its
+/// fingerprint is the commit, so a later commit is an update.
+fn skills_from_repository(
+    url: &str,
+    git_ref: Option<&str>,
+    paths: &[String],
+    name: Option<&str>,
+) -> Result<Ready, Error> {
+    use tuff_core::git;
+    // A commit is checked out after a full clone; a tag or branch is
+    // cloned at itself; nothing named, the default branch.
+    let commit_like =
+        |r: &str| r.len() >= 7 && r.len() <= 40 && r.bytes().all(|b| b.is_ascii_hexdigit());
+    let (guard, checkout, _) = match git_ref {
+        Some(r) if commit_like(r) => git::clone_to_temp(url, Some(r)),
+        Some(r) => git::clone_tag_to_temp(url, r),
+        None => git::clone_to_temp(url, None),
+    }
+    .map_err(tuff_error)?;
+    let commit = git::resolve_ref(&checkout).map_err(tuff_error)?;
+    let tmp = TempFolder::new()?;
+    let name = name.unwrap_or_default();
+    // The commit's first digits in the version, so each commit is a
+    // release of its own to Tuff.
+    let version = format!("0.0.0-g{}", &commit[..12.min(commit.len())]);
+    let root = write_pack(&tmp.0, &checkout, paths, name, &version, None)?;
+    Ok(Ready {
+        root,
+        source: PackSource::Artifact(PackArtifactSource { registry: None }),
+        fingerprint: format!("git:{commit}"),
+        notes: Vec::new(),
+        _kept: vec![Box::new(tmp), Box::new(guard)],
+    })
 }
 
 /// The fingerprint of a plan that changes only a plugin's trust: what it
@@ -1958,6 +2065,7 @@ mod tests {
                     url: url.into(),
                     git_ref: Some(git_ref.into()),
                     path: Some("packs/kit".into()),
+                    paths: Vec::new(),
                 },
                 None,
             )
@@ -2014,5 +2122,47 @@ mod tests {
         assert_ne!(fingerprint_of(&root.0, &picked).unwrap(), one);
         assert_ne!(fingerprint_of(&root.0, &[]).unwrap(), whole);
         assert!(fingerprint_of(&root.0, &["skills".to_string()]).is_err());
+    }
+
+    /// RFC 0054: a repository's skill folders need a name, no `path`, and
+    /// folders ending in a skill's name, `.` for the top.
+    #[test]
+    fn skills_from_a_repository_are_checked() {
+        let skills = |paths: &[&str], name: Option<&str>, path: Option<&str>| PlanRequest {
+            name: name.map(str::to_string),
+            ..request(
+                Source::Git {
+                    url: "https://example.com/skills".into(),
+                    git_ref: None,
+                    path: path.map(str::to_string),
+                    paths: paths.iter().map(|p| p.to_string()).collect(),
+                },
+                None,
+            )
+        };
+        assert!(
+            problems(
+                &skills(&["skills/release-notes"], Some("notes"), None),
+                false
+            )
+            .is_empty()
+        );
+        assert!(problems(&skills(&["."], Some("notes"), None), false).is_empty());
+        let found = [
+            problems(&skills(&["skills/release-notes"], None, None), false),
+            problems(
+                &skills(&["skills/release-notes"], Some("notes"), Some("x")),
+                false,
+            ),
+            problems(&skills(&["skills/Bad_Name"], Some("notes"), None), false),
+            problems(&skills(&["a/notes", "b/notes"], Some("notes"), None), false),
+            problems(&skills(&[".", "x/notes"], Some("notes"), None), false),
+        ]
+        .map(|p| p.join("\n"));
+        assert!(found[0].contains("given a name"), "{}", found[0]);
+        assert!(found[1].contains("give no path"), "{}", found[1]);
+        assert!(found[2].contains("not a skill's folder"), "{}", found[2]);
+        assert!(found[3].contains("two paths end in notes"), "{}", found[3]);
+        assert!(found[4].contains("two paths end in notes"), "{}", found[4]);
     }
 }
