@@ -37,5 +37,6 @@ name = "post"
 about = "Propose a Bluesky post"
 description = "Proposes a post from the project's Bluesky account: up to 300 characters, and a page it links to, shown under it as a card. It is published only if a person approves it; until then it waits as a proposal."
 level = "write"
+public = true
 ask_first = true
 input = { type = "object", properties = { text = { type = "string", maxLength = 300, description = "The post." }, url = { type = "string", description = "A page to link to, shown as a card." } }, required = ["text"], additionalProperties = false }

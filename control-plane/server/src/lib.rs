@@ -3478,6 +3478,7 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
                 json!({
                     "tool": runtime::connectors::tool_name(&k.name, a),
                     "about": a.about, "level": a.level, "ask_first": a.needs_approval, "outside": a.outside,
+                    "public": a.public,
                 })
             })
             .collect();

@@ -339,6 +339,11 @@ pub struct Action {
     /// public page, needs no grant.
     #[serde(default = "yes")]
     pub uses_key: bool,
+    /// What it does reaches people outside the project, as a post, an
+    /// email or a comment on a public page does, and cannot be taken back
+    /// once they have seen it (RFC 0057).
+    #[serde(default)]
+    pub public: bool,
     /// JSON Schema of its input.
     pub input: Value,
     /// What the engine sends; none for a native connector's action.
