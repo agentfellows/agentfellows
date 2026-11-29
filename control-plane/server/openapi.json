@@ -14352,7 +14352,8 @@
                 "needs_approval",
                 "uses_key",
                 "about",
-                "level"
+                "level",
+                "public"
               ],
               "properties": {
                 "name": {
@@ -14376,6 +14377,10 @@
                 "uses_key": {
                   "type": "boolean",
                   "description": "It uses the connector's key; one that does not, such as reading a public page, needs no grant."
+                },
+                "public": {
+                  "type": "boolean",
+                  "description": "It reaches people outside the project, as a post, an email or a comment on a public page does, and cannot be taken back (RFC 0057)."
                 },
                 "about": {
                   "type": "string",
@@ -16378,7 +16383,8 @@
                 "about",
                 "level",
                 "ask_first",
-                "outside"
+                "outside",
+                "public"
               ],
               "properties": {
                 "tool": {
@@ -16405,6 +16411,10 @@
                 "outside": {
                   "type": "boolean",
                   "description": "Its answers are text from strangers."
+                },
+                "public": {
+                  "type": "boolean",
+                  "description": "It reaches people outside the project, as a post, an email or a comment on a public page does, and cannot be taken back (RFC 0057)."
                 }
               }
             }

@@ -108,6 +108,9 @@ pub struct Action {
     /// What it can do (RFC 0013): read, write, or destructive, which no
     /// project uses until a person adds it to the catalog.
     pub level: Level,
+    /// It reaches people outside the project and cannot be taken back
+    /// (RFC 0057).
+    pub public: bool,
 }
 
 pub use agent_armory::Level;
@@ -200,6 +203,7 @@ fn from_catalog(name: &'static str) -> Connector {
                         needs_approval: a.ask_first,
                         uses_key: a.uses_key,
                         level: a.level,
+                        public: a.public,
                     })
                     .collect(),
                 limits: Limits {
@@ -1365,6 +1369,21 @@ mod tests {
         }
         assert!(action("web.nothing").is_none());
         assert!(find("web").is_ok());
+    }
+
+    /// RFC 0057: an action that reaches people changes something, and the
+    /// catalog's posts and emails say so.
+    #[test]
+    fn a_public_action_is_one_that_changes() {
+        for c in all() {
+            for a in c.actions.iter().filter(|a| a.public) {
+                assert_ne!(a.level, Level::Read, "{}", a.name);
+            }
+        }
+        for name in ["bluesky.post", "gmail.send", "github.comment"] {
+            assert!(action(name).unwrap().1.public, "{name}");
+        }
+        assert!(!action("google_drive.create_doc").unwrap().1.public);
     }
 
     #[test]

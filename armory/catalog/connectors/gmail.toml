@@ -26,6 +26,7 @@ recipient or recipients in `to`, a `subject` and the `text`; `cc` and `reply_to`
 A line break in any address or in the subject is refused. Answers the message's `id` and \
 `threadId`. It cannot be taken back once sent."""
 level = "write"
+public = true
 input = { type = "object", properties = { to = { description = "One address, or a list of addresses." }, subject = { type = "string", maxLength = 300, description = "The subject line, on one line." }, text = { type = "string", maxLength = 50000, description = "The message, as plain text with its own line breaks." }, cc = { description = "One address, or a list of addresses, to copy." }, reply_to = { description = "One address, or a list of addresses, replies should go to." } }, required = ["to", "subject", "text"], additionalProperties = false }
 request = { method = "POST", path = "/gmail/v1/users/me/messages/send", json = { raw = "{{input | email}}" } }
 answer = { keep = ["/id", "/threadId"] }

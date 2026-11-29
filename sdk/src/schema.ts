@@ -4192,6 +4192,8 @@ export interface components {
         needs_approval: boolean;
         /** @description It uses the connector's key; one that does not, such as reading a public page, needs no grant. */
         uses_key: boolean;
+        /** @description It reaches people outside the project, as a post, an email or a comment on a public page does, and cannot be taken back (RFC 0057). */
+        public: boolean;
         /** @description What it does, in words for people; `description` is the model's. */
         about: string;
         /**
@@ -4806,6 +4808,8 @@ export interface components {
         ask_first: boolean;
         /** @description Its answers are text from strangers. */
         outside: boolean;
+        /** @description It reaches people outside the project, as a post, an email or a comment on a public page does, and cannot be taken back (RFC 0057). */
+        public: boolean;
       }[];
       sign_in_lapsed: components["schemas"]["SignInLapsed"];
     };

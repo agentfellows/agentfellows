@@ -1291,6 +1291,10 @@ pub struct ConnectorAction {
     pub needs_approval: bool,
     /// It uses the connector's key; one that does not needs no grant.
     pub uses_key: bool,
+    /// It reaches people outside the project and cannot be taken back
+    /// (RFC 0057).
+    #[serde(default)]
+    pub public: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -1399,6 +1403,10 @@ pub struct ConnectionAction {
     pub ask_first: bool,
     /// Its answers are text from strangers.
     pub outside: bool,
+    /// It reaches people outside the project and cannot be taken back
+    /// (RFC 0057).
+    #[serde(default)]
+    pub public: bool,
 }
 
 /// The project's connections, and the broker's store.

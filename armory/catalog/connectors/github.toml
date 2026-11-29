@@ -84,6 +84,7 @@ name = "comment"
 about = "Comment on an issue"
 description = "Posts a comment on an issue. Answers the comment's `id`."
 level = "write"
+public = true
 input = { type = "object", properties = { number = { type = "integer", description = "The issue's number." }, body = { type = "string", description = "The comment's text, in Markdown." } }, required = ["number", "body"], additionalProperties = false }
 request = { method = "POST", path = "/repos/{{setting.repo.owner}}/{{setting.repo.name}}/issues/{{input.number}}/comments", json = { body = "{{input.body}}" } }
 answer = { keep = ["/id"] }
@@ -94,6 +95,7 @@ about = "Open an issue"
 description = """Opens a new issue with a title and a body in Markdown, and labels if given \
 (a label the repository does not have is made). Answers the issue's `number` and `html_url`."""
 level = "write"
+public = true
 input = { type = "object", properties = { title = { type = "string", maxLength = 256, description = "The issue's title." }, body = { type = "string", maxLength = 60000, description = "The issue's text, in Markdown." }, labels = { type = "array", description = "Names of labels to put on it." } }, required = ["title", "body"], additionalProperties = false }
 request = { method = "POST", path = "/repos/{{setting.repo.owner}}/{{setting.repo.name}}/issues", json = { title = "{{input.title}}", body = "{{input.body}}", labels = "{{input.labels}}" } }
 answer = { keep = ["/number", "/html_url"] }
@@ -103,6 +105,7 @@ name = "edit_comment"
 about = "Edit a comment"
 description = "Replaces the text of a comment by its id. Answers the `id`."
 level = "write"
+public = true
 input = { type = "object", properties = { id = { type = "integer", description = "The comment's id, as posting it answered." }, body = { type = "string", description = "The comment's text, in Markdown." } }, required = ["id", "body"], additionalProperties = false }
 request = { method = "PATCH", path = "/repos/{{setting.repo.owner}}/{{setting.repo.name}}/issues/comments/{{input.id}}", json = { body = "{{input.body}}" } }
 answer = { json = { id = "{{input.id}}" } }
