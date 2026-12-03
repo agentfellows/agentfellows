@@ -1,0 +1,110 @@
+# RFC 0059: Growing the catalogue without writing connectors by hand
+
+**Status:** Proposed, 2026-12-03. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data), whose step 6 it details.
+
+## In one paragraph
+
+A connector in agent-armory is a file, so adding a service needs no code. But each file is still written by a person, and the catalogue has eleven. This RFC adds four things so the catalogue can grow to the services people actually use: a command that drafts a connector file from a service's published API description, with its tests; a stand-in server that answers like the service, so a connector can be tried end to end with no account; a reviewed list of the official MCP servers that companies run themselves, read from the official MCP Registry; and, last, the broker offering every connection as one MCP server to any AI app on the machine.
+
+## Words used here
+
+- **A connector file** (a manifest) says a service's address, how to sign in, and each action: the request it sends, the answer it keeps, and its level (read, write or destructive).
+- **Recordings** are a connector file's tests: for each action, the request the engine must send and the answer to give back, played with no network.
+- **An API description** is the file many services publish to describe their API, in the OpenAPI format: every address, what it takes and what it answers, often with examples.
+- **An MCP server** is a service's own door for AI agents. When a company runs one, its actions can be used without any connector file.
+- **The official MCP Registry** (`registry.modelcontextprotocol.io`) is the public list of MCP servers, with an API to search it.
+
+## Why
+
+Take a marketing agent for a small business. Its person wants it to add a launch to their calendar, draft the week's newsletter, post to Mastodon, and say how many people visited the site after a post. None of those services is in the catalogue. Each one written by hand is a day: reading the API's pages, writing the file, writing recordings, trying it. At that pace the catalogue stays small, and an application built on AgentFellows cannot offer the services its users ask for.
+
+Most of that day is mechanical. The service has already written down every address, input and answer in its API description; a good share of services now run an MCP server of their own. What a person should still do is the judgement: which actions to offer, how risky each one is, and how to say what it does in plain words.
+
+## How others do it
+
+- **Composio, Nango and Pipedream** hold many integrations, but run them in their own cloud and hold their customers' tokens there; here tokens stay in the project's broker. Nango's licence is Elastic 2.0, not open source; Composio's runtime is not open.
+- **Activepieces** (MIT) has over two hundred integrations, each a small TypeScript program, and offers all of them through one MCP server. Its integrations are a good reference for a service's quirks, but each is code, which this design avoids.
+- **Tools generated from API descriptions** are many and poorly described when shipped as generated. Those who ship them well pick a few operations, rewrite the words, and mark the risky ones (RFC 0013, How others do it).
+
+## The design
+
+```mermaid
+flowchart LR
+    desc["A service's API description<br/>(OpenAPI)"] --> draft["armory draft<br/>a connector file and its recordings"]
+    draft --> review["A person trims it:<br/>which actions, levels, words"]
+    review --> file["catalog/connectors/x.toml"]
+    desc --> standin["armory stand-in<br/>answers like the service"]
+    file --> try["Tried end to end<br/>against the stand-in"]
+    standin --> try
+    reg["Official MCP Registry"] --> list["catalog/mcp.toml<br/>reviewed official servers"]
+    file --> broker["fella-broker"]
+    list --> broker
+    broker --> door["Step 5: one MCP server<br/>for any AI app on the machine"]
+```
+
+### 1. Drafting a connector file from an API description
+
+`armory draft <address or file of an API description>` writes a connector file and its recordings, for a person to finish.
+
+- **What it fills in.** The hosts and base address; the provider, from the description's security section (an API key in a header, a bearer token or OAuth 2 with its addresses); and one action for each operation, with its input as the operation's parameters and body, its request, and its paging when the description shows a cursor or page number.
+- **Levels, guessed safely.** A `GET` is read, a `POST`, `PUT` or `PATCH` is write, a `DELETE` is destructive. An operation whose words say send, publish, post, email or charge is marked `public` (RFC 0057). The guess only ever errs towards more caution; the person may lower it.
+- **What the answer keeps.** The fields the description's answer lists, at most the first level and arrays cut, so an answer stays small; the person widens it where an action needs more.
+- **Recordings from the examples.** Each operation's example request and answer become a recording. An operation with no example gets one made from its schema, marked `made_up = true`, so the person knows it proves less.
+- **Words.** The description's own summaries are copied as `about` and `description`. With `--words`, a model rewrites them for people and for agents, and the cost is printed first. Nothing else is written by a model.
+- **Big APIs.** A description with more than 40 operations drafts none until `--only` names the operations or tags wanted. A connector is a choice of actions, not a copy of an API.
+- **Nothing ships unchecked.** The draft is a file like any other: `Manifest::check` and its recordings must pass before it joins the catalogue, exactly as for a file written by hand.
+
+### 2. A stand-in that answers like the service
+
+`armory stand-in <API description> --port <n>` runs a local server that answers each operation with its example, or with an answer made from its schema. It accepts any key and checks nothing but the request's shape: the path, the method, required inputs and their types, and answers a clear error when they are wrong.
+
+A connection is pointed at it through the connector's `base_setting` (as the Notion connector already does for its tests), which only a person may set. So an application can try the whole path with no account at the service: an agent is given the action, calls it, the call goes through the gateway, the policy and the broker, the stand-in answers, and the agent reads the result.
+
+The stand-in is for trying and for tests; it never runs in a project's broker and is not a connector.
+
+### 3. The official MCP servers, as a reviewed list
+
+`catalog/mcp.toml` lists MCP servers that a company runs for its own service, each with its address, the company, its sign-in (from the server's metadata, as `mcp` already reads it) and the date it was last checked.
+
+- `armory registry` reads the official MCP Registry by search and by `updated_since`, and prints servers that are remote, run by the service's own company (the registry's namespace matches the service's domain), and not yet listed. A person adds the ones worth listing. Nothing joins the list by itself: a server's tools reach agents, so a person decides.
+- The registry's own guidance is that applications read it through a list of their own rather than directly; this is that list.
+- A listed server is connected exactly as any MCP server is today: signed in through the broker, its tools given levels from their annotations, every write tool asking first until a person says otherwise.
+- When the company adds a tool to its server, it appears in the connection's tools at the next listing, with no release. When it removes one, it disappears and any agent given it loses it.
+
+### 4. Checks every connector passes
+
+Whichever way it was made, a connector joins the catalogue when:
+
+1. `Manifest::check` passes and its recordings pass (an MCP server: its listing passes against a recorded MCP session, as `tests/mcp.rs` does);
+2. it has been tried end to end against the stand-in, or for an MCP server a recorded one;
+3. its `tried` field says when someone last ran each action against the real service, or is empty. The catalogue lists `tried` so an application can mark a connector as tried or not.
+
+### 5. Later: every connection as one MCP server
+
+`fella-broker` may offer a project's connections, at the levels a person set, as one MCP server on the machine, so any AI app a person uses there (a desktop assistant, an editor) reaches the same services through the same broker, with keys never leaving it and every write still waiting for a person. This is the gateway's MCP door (`server/src/mcp.rs`), opened to a person's own apps with a key of their own; its scopes and how a person approves an app are left to their own RFC once steps 1 to 4 are used.
+
+## What does not change
+
+- The broker is the only program that reads a key or a token.
+- Every rule of RFC 0013 holds for a drafted file: listed hosts, HTTPS, a key only where its provider says, answers cut, templates that only fill values.
+- A destructive action starts Off; a `public` action asks first.
+
+## Steps
+
+1. `armory draft`, with recordings from examples, safe levels, `--only` and `--words`; tested on three published API descriptions of different shapes (a key in a header, bearer, OAuth 2).
+2. `armory stand-in`, and a test that drafts a connector, starts the stand-in, connects to it through `base_setting` and has a run call each action.
+3. `catalog/mcp.toml`, `armory registry`, and the catalogue listing them beside the files.
+4. `tried` in the manifest and the listings.
+5. Every connection as one MCP server, in its own RFC.
+
+## Exit criteria
+
+1. A connector drafted from a published API description, trimmed by a person, passes its recordings and is used by an agent in a run against the stand-in, with no account at the service.
+2. A company's official MCP server, added from the reviewed list, is connected and its new tool appears with no release.
+3. No step adds a place a key is held, or a way for an agent to reach a host its connector does not list.
+
+## Questions
+
+1. **Words by a model.** Should `--words` exist at all, or should a person always write an action's words? Recommended: offer it, print the cost, and keep the person's review required.
+2. **Activepieces as a reference.** Its integrations are MIT-licensed. Should drafts note, where one was read for a service's quirks, that it was, with the licence? Recommended: yes, in the file's header comment.
+3. **The stand-in in the catalogue's tests.** Should every catalogue connector with a published description be tried against a stand-in in CI? Recommended: yes, for the drafted ones.
