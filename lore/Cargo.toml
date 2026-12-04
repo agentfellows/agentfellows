@@ -25,7 +25,7 @@ tokio = { version = "1", features = ["rt"] }
 tokio-postgres = { version = "0.7", optional = true }
 deadpool-postgres = { version = "0.14", optional = true }
 # SQLite compiled in, with full-text search (FTS5), so there is nothing to install.
-rusqlite = { version = "0.37", features = ["bundled"], optional = true }
+rusqlite = { version = "0.43", features = ["bundled"], optional = true }
 # MCP's JSON-RPC messages and the command line's export.
 serde_json = { version = "1", optional = true }
 
