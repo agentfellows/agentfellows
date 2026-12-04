@@ -13698,7 +13698,8 @@
               "pi",
               "opencode",
               "claude-code",
-              "kodelet"
+              "kodelet",
+              "talk"
             ]
           },
           "thinking": {
@@ -13747,7 +13748,8 @@
               "pi",
               "opencode",
               "claude-code",
-              "kodelet"
+              "kodelet",
+              "talk"
             ],
             "description": "pi when not given."
           },
