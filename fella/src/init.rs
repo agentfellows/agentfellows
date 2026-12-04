@@ -146,7 +146,11 @@ FELLA_APP_ROLE={APP_ROLE}"
             format!(
                 "{database}
 FELLA_AW_KEY={aw_key}
-FELLA_SERVICES=FELLA_AW_KEY=http://127.0.0.1:{aw}"
+FELLA_SERVICES=FELLA_AW_KEY=http://127.0.0.1:{aw}
+# git fetches a plugin from the address that was checked, and no other.
+GIT_CONFIG_COUNT=1
+GIT_CONFIG_KEY_0=http.followRedirects
+GIT_CONFIG_VALUE_0=false"
             ),
         ),
     ] {
