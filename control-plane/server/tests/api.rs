@@ -18,7 +18,7 @@ static MADE: AtomicU64 = AtomicU64::new(0);
 
 /// Every profile's key, for the fake agent-workspace.
 fn fake_keys() -> runtime::profiles::KeyLookup {
-    Arc::new(|_: &str| Some(common::KEY.to_string()))
+    Arc::new(|_: &str, _: &str| Some(common::KEY.to_string()))
 }
 
 /// Where people's pages are, for their passkeys.

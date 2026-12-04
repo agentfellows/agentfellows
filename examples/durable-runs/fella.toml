@@ -14,6 +14,7 @@ name = "durable-runs"
 FELLA_DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:5439/durable_runs"
 # The key the server gives agent-workspace, and the key agent-workspace takes.
 AW_DURABLE_RUNS_KEY = "durable-runs-dev"
+FELLA_SERVICES = "AW_DURABLE_RUNS_KEY=http://127.0.0.1:7181"
 AW_API_KEY = "durable-runs-dev"
 AW_HOME = "~/.fella/durable-runs/aw"
 # The key broker's socket and key file, this example's own.
