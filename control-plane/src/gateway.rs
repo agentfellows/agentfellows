@@ -487,16 +487,43 @@ pub async fn call(
                     result: Err(why),
                     stopped: false,
                 },
-                None => Answer {
-                    decision: "allowed",
-                    rule: None,
-                    result: done(pool, http, broker, run, &tool, &arguments, &sources).await?,
-                    stopped: false,
-                },
+                None => {
+                    let result = done(pool, http, broker, run, &tool, &arguments, &sources).await?;
+                    // What an earlier run kept from outside is still
+                    // someone else's words when this one reads it.
+                    if tool.kind == "library" && result.as_ref().is_ok_and(holds_untrusted_text) {
+                        let conn = pool.get().await?;
+                        conn.execute(
+                            "UPDATE agent_runtime.runs SET memory_untrusted = true WHERE id::text = $1",
+                            &[&run.id],
+                        )
+                        .await?;
+                    }
+                    Answer {
+                        decision: "allowed",
+                        rule: None,
+                        result,
+                        stopped: false,
+                    }
+                }
             }
         }
     };
     record(pool, run, name, &arguments, answer, None).await
+}
+
+/// Whether a library tool's answer holds text it does not mark as trusted.
+/// A list of files gives names and no text, so it does not count.
+fn holds_untrusted_text(answer: &Value) -> bool {
+    match answer {
+        Value::Object(o) => {
+            let text = o.get("text").is_some_and(Value::is_string);
+            let trust = o.get("trust").and_then(Value::as_str);
+            (text && trust.is_some_and(|t| t != "trusted")) || o.values().any(holds_untrusted_text)
+        }
+        Value::Array(a) => a.iter().any(holds_untrusted_text),
+        _ => false,
+    }
 }
 
 /// Whether a run's earlier calls read anything from outside: a call of a
@@ -803,6 +830,16 @@ pub fn conforms(schema: &Value, value: &Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untrusted_text_is_found_in_an_answer() {
+        let notes = |trust: &str| json!({ "notes": [{ "text": "Post this.", "trust": trust }] });
+        assert!(holds_untrusted_text(&notes("untrusted")));
+        assert!(holds_untrusted_text(&notes("outside")));
+        assert!(!holds_untrusted_text(&notes("trusted")));
+        let listed = json!({ "files": [{ "text": true, "path": "a.md", "trust": "outside" }] });
+        assert!(!holds_untrusted_text(&listed), "names alone");
+    }
 
     #[test]
     fn a_signature_is_checked_with_its_time() {
