@@ -3966,7 +3966,7 @@ export interface components {
       /** Format: uuid */
       profile_id: string;
       /** @enum {string} */
-      harness: "pi" | "opencode" | "claude-code" | "kodelet";
+      harness: "pi" | "opencode" | "claude-code" | "kodelet" | "talk";
       thinking?: boolean;
     };
     Settings: {
@@ -3982,7 +3982,7 @@ export interface components {
        * @description pi when not given.
        * @enum {string}
        */
-      harness?: "pi" | "opencode" | "claude-code" | "kodelet";
+      harness?: "pi" | "opencode" | "claude-code" | "kodelet" | "talk";
       /**
        * @description How hard its model thinks, as the Messages API's output_config.effort. Given only to a model that takes it; null leaves it to the harness.
        * @enum {string|null}
