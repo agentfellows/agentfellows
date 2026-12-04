@@ -53,7 +53,7 @@ flowchart LR
 - **Programs of the same user are trusted.** Any program running as the broker's user can open its socket or read a file store of keys. Run other software as another user.
 - **The record can be rewritten by the database's owner.** Each event is chained to the one before, so a partial change shows; a whole new chain does not. Keep a copy elsewhere if you need proof.
 - **`git` connects by itself.** A plugin's repository address is checked first, but a redirect after that is not.
-- **Many callers at once.** One caller may ask 300 times a second, and no more. The server does not hold back many at once, or a slow connection: a proxy in front can.
+- **Many callers at once.** One caller may ask 300 times a second, and no more. The server does not hold back many at once, or a slow connection: a proxy in front can. A plugin's repository has no size limit: git gives up only on a stalled download.
 - **A passkey signs a challenge, not the words on the screen.** A compromised application could show one thing and have another approved.
 
 ## What is left to you
