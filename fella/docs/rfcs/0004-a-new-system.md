@@ -1,0 +1,21 @@
+# RFC 0004: A new system
+
+**Status:** Proposed and built, 2026-12-04. The install of the repository's [RFC 0001](../../../docs/rfcs/0001-a-first-release.md), step 3.
+
+## Summary
+
+`fella init DIR` makes a new AgentFellows system in a folder: the parts file, the database, the settings and the keys. `fella up` then runs it. Before this, a stranger had to copy an example's parts file and change it by hand.
+
+## The design
+
+- **It only writes files.** Nothing starts and nothing outside the folder changes. The supervisor still knows nothing about the parts it runs (ADR 0002): the parts file is text that `init` writes.
+- **Everything the system keeps is in the folder,** the broker's socket and keys too, but for the database's Docker volume. Its ports are free ones when it is made. A second system on the machine is never touched.
+- **Keys are made at random,** in a file only its owner reads. An application is given `app.env`, which names its API key's file and holds no key itself.
+- **A folder that has a system is refused:** its keys open a database already made.
+- **The programs** are those beside `fella`, or on the `PATH`; `--aw` names agent-workspace's.
+- **The default model is `qwen2.5:7b`.** `qwen3.5:9b` sometimes spends its whole reply thinking and answers nothing. It is the better one for agents with tools.
+
+## Not in this RFC
+
+- **A person's first passkey.** It needs a page to make it on, and the server has none. An application serves it, as `examples/news-desk` does.
+- **Installing without building,** which waits for a release.

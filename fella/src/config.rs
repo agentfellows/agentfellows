@@ -275,7 +275,7 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
 
 /// Names are used in file names and launchd labels: lower case letters,
 /// digits and dashes.
-fn check_name(what: &str, name: &str) -> Result<(), String> {
+pub fn check_name(what: &str, name: &str) -> Result<(), String> {
     let ok = !name.is_empty()
         && name
             .chars()

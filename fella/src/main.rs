@@ -5,6 +5,7 @@
 //! few, and the help text below is the reference for them.
 
 mod config;
+mod init;
 mod launchd;
 mod logs;
 mod places;
@@ -25,6 +26,7 @@ const HELP: &str = "fella: run an agent system's parts on one machine
 usage: fella <command> [options]
 
 commands:
+  init DIR   make a new AgentFellows system in DIR; --model MODEL, --aw PATH
   up         start the system now and at every login (macOS); --foreground to run here
   down       stop the system; it stays stopped until `fella up`
   restart    down, then up
@@ -115,6 +117,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("fella {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
+        "init" => init::run(rest),
         "update" => {
             let [dir] = rest else {
                 return Err("usage: fella update app/versions/<version>".into());

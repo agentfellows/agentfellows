@@ -6,6 +6,7 @@ fella is the command-line tool of AgentFellows, open-source agent infrastructure
 
 ## What works today
 
+- **A new system,** `fella init DIR`: an AgentFellows server and everything it needs, in a folder of its own ([RFC 0004](docs/rfcs/0004-a-new-system.md)).
 - **A parts file,** `fella.toml`: each part's program, its folder and environment, the parts it starts after, and how to tell it is ready (a TCP port, a Unix socket, or an HTTP check answering 2xx). A part can run once, such as a migration, and a part can be optional.
 - **A supervisor** that starts each part when the parts before it are ready, restarts a part that fails with pauses that double up to a minute, gives up on a part after 5 failures in 10 minutes, and stops everything in reverse order: TERM to each part's process group, then KILL after its stop timeout.
 - **Logs and status:** one log file a part, and a status file (JSON) any other program can read.
@@ -56,6 +57,7 @@ Per part: `ready_timeout` (seconds, default 60: a part not ready by then is stop
 ## Commands
 
 ```
+fella init DIR   make a new AgentFellows system in DIR (RFC 0004); --model MODEL, --aw PATH
 fella up         start now and at every login (macOS); --foreground to run in this terminal
 fella down       stop; stays stopped until fella up
 fella restart
