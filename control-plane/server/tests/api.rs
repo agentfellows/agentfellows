@@ -84,6 +84,34 @@ async fn start_with_google(google: &str) -> Started {
     start_full(off, off, off, Some(google)).await
 }
 
+/// The database `url` as the role a server runs as, which `fella-server
+/// migrate` grants only what it needs: a grant left out fails a test here.
+async fn as_app(url: &str) -> String {
+    const ROLE: &str = "fella_test_app";
+    let owner = connect(url).await;
+    // The role is the whole server's, and tests start side by side.
+    owner
+        .batch_execute(&format!(
+            "DO $$ BEGIN CREATE ROLE {ROLE} LOGIN PASSWORD '{ROLE}';
+             EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"
+        ))
+        .await
+        .unwrap();
+    let grants = [
+        runtime::schema::grant_sql(ROLE),
+        agent_coffer::schema::grant_sql(ROLE),
+        agent_herald::grant_sql(ROLE),
+        agent_shift::grant_sql(ROLE),
+        agent_lore::grant_sql(ROLE),
+        agent_post::store::grant_sql(ROLE),
+    ];
+    owner.batch_execute(&grants.join("\n")).await.unwrap();
+    let mut app = url::Url::parse(url).unwrap();
+    app.set_username(ROLE).unwrap();
+    app.set_password(Some(ROLE)).unwrap();
+    app.to_string()
+}
+
 async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option<&str>) -> Started {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -118,11 +146,12 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
         agent_post::store::migrate_in(&tx).await.unwrap();
         tx.commit().await.unwrap();
     }
+    let app_url = as_app(&url).await;
 
     let dir = std::env::temp_dir().join(format!("fb-{}-{n}", std::process::id()));
     let (socket, secrets) = (dir.join("broker.sock"), dir.join("secrets"));
     let broker = agentfellows_server::broker::Broker::new(
-        pool(&url).unwrap(),
+        pool(&app_url).unwrap(),
         runtime::secrets::SecretStore::file(&secrets),
     )
     .with_search_url(runtime::web::Engine::Brave, brave)
@@ -151,7 +180,7 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
         std::future::pending(),
     ));
 
-    let mut api = Api::new(pool(&url).unwrap(), ORIGIN, fake_keys())
+    let mut api = Api::new(pool(&app_url).unwrap(), ORIGIN, fake_keys())
         .await
         .unwrap();
     let mut conn = api.pool.get().await.unwrap();
@@ -176,13 +205,13 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
     api.http = api.http.everywhere();
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await.unwrap());
     api.post = Some(
-        agent_post::store::Store::open(&agent_post::store::in_schema(&url))
+        agent_post::store::Store::open(&agent_post::store::in_schema(&app_url))
             .await
             .unwrap(),
     );
     api.wakes = Some(
         runtime::wakes::start_with(
-            &url,
+            &app_url,
             api.pool.clone(),
             api.post.clone(),
             runtime::wakes::Places::default(),
