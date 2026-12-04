@@ -190,6 +190,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/people/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove a person who has left
+     * @description Needs another person's passkey session; a key and a device's session are refused. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. Recorded as `person.removed`.
+     */
+    delete: operations["removePerson"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/passkeys/register/start": {
     parameters: {
       query?: never;
@@ -3777,6 +3797,11 @@ export interface components {
       created_at: string;
       /** @description How many passkeys the person has registered. */
       passkeys: number;
+      /**
+       * Format: date-time
+       * @description When they were removed from the project; not there for someone who was not.
+       */
+      removed_at?: string;
     };
     SignedIn: {
       person: components["schemas"]["Person"];
@@ -5830,6 +5855,32 @@ export interface operations {
       400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+    };
+  };
+  removePerson: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The person, removed. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Person"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
   startRegistration: {
