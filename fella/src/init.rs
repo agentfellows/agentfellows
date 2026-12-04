@@ -148,9 +148,14 @@ FELLA_APP_ROLE={APP_ROLE}"
 FELLA_AW_KEY={aw_key}
 FELLA_SERVICES=FELLA_AW_KEY=http://127.0.0.1:{aw}
 # git fetches a plugin from the address that was checked, and no other.
-GIT_CONFIG_COUNT=1
+# It gives up on a download slower than 1 kB a second for 30 seconds.
+GIT_CONFIG_COUNT=3
 GIT_CONFIG_KEY_0=http.followRedirects
-GIT_CONFIG_VALUE_0=false"
+GIT_CONFIG_VALUE_0=false
+GIT_CONFIG_KEY_1=http.lowSpeedLimit
+GIT_CONFIG_VALUE_1=1000
+GIT_CONFIG_KEY_2=http.lowSpeedTime
+GIT_CONFIG_VALUE_2=30"
             ),
         ),
     ] {
@@ -236,6 +241,9 @@ FELLA_ORIGIN = "http://localhost:{server}"
 FELLA_BROKER_SOCKET = "{at}/broker/broker.sock"
 FELLA_SECRETS_FILE = "{at}/broker/secrets.json"
 FELLA_PLUGINS_DIR = "{at}/plugins"
+# This system's keys and agents' sessions, which no MCP program may read,
+# whatever folder it is given.
+FELLA_PROGRAMS_NEVER = "{at}/env:{at}/key:{at}/aw"
 AW_HOME = "{at}/aw"
 
 [[part]]
