@@ -317,13 +317,24 @@ fn header(text: &str) -> (Map<String, Value>, &str) {
     (fields, body.strip_prefix('\n').unwrap_or(body))
 }
 
-/// A file's trust: outside content when its header says so.
+/// A file's trust: outside content when its header says so. Read more
+/// freely than [`header`], as an editor may have rewritten it: any trust but
+/// `trusted` counts as outside, however the header's lines end.
 fn trust_of(text: &str) -> &'static str {
-    let (fields, _) = header(text);
-    match fields.get("trust").and_then(Value::as_str) {
-        Some("outside") => "outside",
-        _ => "trusted",
+    let mut lines = text.trim_start_matches('\u{feff}').lines().map(str::trim);
+    if lines.next() != Some("---") {
+        return "trusted";
     }
+    let outside = lines.take_while(|l| *l != "---").any(|l| {
+        l.split_once(':').is_some_and(|(name, value)| {
+            name.trim().eq_ignore_ascii_case("trust")
+                && !value
+                    .trim()
+                    .trim_matches(['"', '\''])
+                    .eq_ignore_ascii_case("trusted")
+        })
+    });
+    if outside { "outside" } else { "trusted" }
 }
 
 /// A file cut into passages at its headings, each under its heading path
@@ -1069,6 +1080,17 @@ mod tests {
         );
         assert_eq!(trust_of(text), "outside");
         assert_eq!(trust_of("# Plain"), "trusted");
+        for rewritten in [
+            "---\r\ntrust: outside\r\n---\r\nHi",
+            "---\nTrust: \"Outside\"\n---\nHi",
+            "\u{feff}---\ntrust: outside\nno end",
+        ] {
+            assert_eq!(trust_of(rewritten), "outside", "{rewritten:?}");
+        }
+        assert_eq!(
+            trust_of("---\ntrust: trusted\n---\ntrust: outside"),
+            "trusted"
+        );
     }
 
     #[test]
