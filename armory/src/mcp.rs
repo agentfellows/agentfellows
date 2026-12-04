@@ -165,6 +165,16 @@ impl Mcp {
             None => well_known(&url, "oauth-protected-resource")?,
         };
         let resource: Value = self.get_json(&metadata_url).await?;
+        // The token would be for what the answer names, so it must be this
+        // server (RFC 9728, section 3.3).
+        let named = resource["resource"].as_str();
+        if let Some(named) = named
+            && self.address(named)?.origin() != url.origin()
+        {
+            return Err(format!(
+                "{url} asks for a sign-in to {named}, another server"
+            ));
+        }
         let issuer = resource["authorization_servers"]
             .get(0)
             .and_then(Value::as_str)

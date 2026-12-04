@@ -132,6 +132,31 @@ fn mcp(base: &str, headers: &HeaderMap, m: Value, seen: &Mutex<Vec<String>>) -> 
     }
 }
 
+/// A server cannot have a person sign in to another one.
+#[tokio::test]
+async fn a_sign_in_is_for_the_server_asked() {
+    let app = axum::Router::new()
+        .route(
+            "/mcp",
+            axum::routing::post(|| async { StatusCode::UNAUTHORIZED }),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource/mcp",
+            get(|| async {
+                axum::Json(json!({
+                    "resource": "http://127.0.0.1:1/mcp",
+                    "authorization_servers": ["http://127.0.0.1:1"],
+                }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}/mcp", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let m = Mcp::new("test").unwrap().reaching_this_machine();
+    let why = m.discover(&server).await.unwrap_err();
+    assert!(why.contains("another server"), "{why}");
+}
+
 #[tokio::test]
 async fn a_servers_tools_are_found_and_called() {
     let (base, seen) = stand_in().await;
