@@ -911,6 +911,55 @@ async fn a_person_registers_a_passkey_and_signs_in_with_it() {
 }
 
 #[tokio::test]
+async fn a_key_invites_only_the_first_person() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let (addr, key) = start().await;
+    let invite = |token: String, name: &'static str| {
+        let r = http()
+            .post(format!("{addr}/v1/people"))
+            .bearer_auth(token)
+            .json(&json!({ "name": name }));
+        async move {
+            let r = r.send().await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap())
+        }
+    };
+    // An invite kept back from before anyone had a passkey.
+    let (status, kept) = invite(key.clone(), "Kept back").await;
+    assert_eq!(status, StatusCode::CREATED);
+    let session = signed_in_person(&addr, &key, "Rosa").await;
+
+    let (status, refused) = invite(key.clone(), "Another").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    let started: Value = http()
+        .post(format!("{addr}/v1/passkeys/register/start"))
+        .json(&json!({ "invite": kept["invite"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let credential = WebauthnAuthenticator::new(SoftPasskey::new(true))
+        .do_registration(
+            url::Url::parse(ORIGIN).unwrap(),
+            serde_json::from_value(started["options"].clone()).unwrap(),
+        )
+        .unwrap();
+    let late = http()
+        .post(format!("{addr}/v1/passkeys/register/finish"))
+        .json(&json!({ "ceremony": started["ceremony"], "credential": credential }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(late.status(), StatusCode::FORBIDDEN);
+
+    let (status, invited) = invite(session, "Ada").await;
+    assert_eq!(status, StatusCode::CREATED, "{invited}");
+}
+
+#[tokio::test]
 async fn a_key_needs_the_people_scopes() {
     let (addr, key) = start().await;
     let made: Value = http()
@@ -3853,7 +3902,7 @@ async fn a_person_reads_their_notices_on_their_feed() {
     let s = start_with_broker("http://127.0.0.1:9/").await;
     let (addr, key) = (s.addr.as_str(), s.key.as_str());
     let rosa = signed_in_person(addr, key, "Rosa").await;
-    let ben = signed_in_person(addr, key, "Ben").await;
+    let ben = signed_in_person(addr, &rosa, "Ben").await;
     let feed = |session: &str, query: &str| {
         let r = http()
             .get(format!("{addr}/v1/notices/feed{query}"))
@@ -3947,7 +3996,7 @@ async fn an_application_tells_its_people() {
     let s = start_with_broker("http://127.0.0.1:9/").await;
     let (addr, key) = (s.addr.as_str(), s.key.as_str());
     let rosa = signed_in_person(addr, key, "Rosa").await;
-    let ben = signed_in_person(addr, key, "Ben").await;
+    let ben = signed_in_person(addr, &rosa, "Ben").await;
     let call = |method: reqwest::Method, path: &str, who: &str, body: Option<Value>| {
         let mut req = http()
             .request(method, format!("{addr}{path}"))
