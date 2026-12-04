@@ -52,13 +52,27 @@ fn epoch() -> DateTime<Utc> {
     DateTime::UNIX_EPOCH
 }
 
-/// Where a profile's API key comes from: the environment, unless a test
-/// supplies its own lookup.
-pub type KeyLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// The API key in the variable named first, for the service at the URL
+/// named second: from the environment, unless a test supplies its own lookup.
+pub type KeyLookup = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 
-/// Reads keys from the program's environment.
-pub fn env_keys() -> KeyLookup {
-    Arc::new(|name: &str| std::env::var(name).ok())
+/// Reads keys from the program's environment, each only for the services
+/// `allowed` pairs it with: `VARIABLE=URL`, separated by commas. A profile
+/// is written by an application, which could otherwise have any variable,
+/// such as the database's password, sent to an address of its own.
+pub fn env_keys(allowed: &str) -> KeyLookup {
+    let allowed: Vec<(String, String)> = allowed
+        .split(',')
+        .filter_map(|pair| pair.trim().split_once('='))
+        .map(|(name, url)| (name.to_string(), url.trim_end_matches('/').to_string()))
+        .collect();
+    Arc::new(move |name: &str, url: &str| {
+        allowed
+            .iter()
+            .any(|(n, u)| n == name && u == url)
+            .then(|| std::env::var(name).ok())
+            .flatten()
+    })
 }
 
 /// An environment variable name: capitals, digits and underscores, not
@@ -343,11 +357,11 @@ fn reqwest_url_ok(s: &str) -> bool {
 /// An agent-workspace client for the profile's service, with the key read
 /// through `keys`.
 pub fn client(p: &Profile, keys: &KeyLookup) -> Result<agent_workspace::Client, Error> {
-    match keys(&p.key_env) {
+    match keys(&p.key_env, &p.service_url) {
         Some(key) if !key.is_empty() => Ok(agent_workspace::Client::new(&p.service_url, &key)),
         _ => Err(Error::Invalid(format!(
-            "profile {:?}: {} is not set in the control plane's environment",
-            p.name, p.key_env
+            "profile {:?}: the server has no key in {} for {}: set it, and list {}={} in FELLA_SERVICES",
+            p.name, p.key_env, p.service_url, p.key_env, p.service_url
         ))),
     }
 }
@@ -364,11 +378,22 @@ mod tests {
             key_env: "AW_LOCAL_KEY".into(),
             ..Default::default()
         };
-        let none: KeyLookup = Arc::new(|_: &str| None);
+        let none: KeyLookup = Arc::new(|_: &str, _: &str| None);
         let err = client(&p, &none).unwrap_err();
-        assert!(err.to_string().contains("AW_LOCAL_KEY is not set"), "{err}");
-        let some: KeyLookup = Arc::new(|_: &str| Some("a-key".into()));
+        assert!(err.to_string().contains("no key in AW_LOCAL_KEY"), "{err}");
+        let some: KeyLookup = Arc::new(|_: &str, _: &str| Some("a-key".into()));
         assert!(client(&p, &some).is_ok());
+    }
+
+    #[test]
+    fn a_variable_is_read_only_for_its_service() {
+        // PATH and HOME are set wherever the tests run.
+        let keys = env_keys("PATH=http://127.0.0.1:7171/, OTHER=http://127.0.0.1:7172");
+        assert!(keys("PATH", "http://127.0.0.1:7171").is_some());
+        assert!(keys("PATH", "http://attacker.example").is_none());
+        assert!(keys("PATH", "http://127.0.0.1:7172").is_none());
+        assert!(keys("HOME", "http://127.0.0.1:7171").is_none());
+        assert!(env_keys("")("PATH", "http://127.0.0.1:7171").is_none());
     }
 
     #[test]

@@ -15,6 +15,7 @@ FELLA_DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:5439/news_desk"
 FELLA_ORIGIN = "http://localhost:7090"
 # The key the server gives agent-workspace, and the key agent-workspace takes.
 AW_NEWS_DESK_KEY = "news-desk-dev"
+FELLA_SERVICES = "AW_NEWS_DESK_KEY=http://127.0.0.1:7181"
 AW_API_KEY = "news-desk-dev"
 FELLA_KEY_FILE = "~/.config/news-desk/key"
 

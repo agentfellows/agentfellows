@@ -17,6 +17,7 @@ fella-broker serve            # beside it: the only program that reads connector
 
 - `FELLA_OWNER_DATABASE_URL`: the role that owns the database, for `migrate`, when the server runs as another role. With `FELLA_APP_ROLE`, `migrate` grants that role what the server needs: it reads, adds and revokes, and never deletes or rewrites the audit chain.
 - `FELLA_LISTEN`: the address to answer on, `127.0.0.1:7080` by default.
+- `FELLA_SERVICES`: the agent-workspace services the server may use, each with the variable that holds its key: `AW_LOCAL_KEY=http://127.0.0.1:7171`, separated by commas. A profile that names another pair cannot start a run, so an application cannot have the server's other variables sent anywhere.
 - `FELLA_ORIGIN`: where people's pages are served, `http://localhost:7080` by default. A passkey belongs to this origin's host name, and browsers refuse passkeys on a bare IP address.
 - `FELLA_TOOLS_URL`: the tool service's address as agent-workspace reaches it, which calls `/mcp` under it: `/v1/tools` at the address the server listens on by default.
 - `FELLA_BROKER_SOCKET`: where `fella-broker` listens and the server reaches it, `~/.fella/broker/broker.sock` by default, in a directory only their user may open.

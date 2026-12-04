@@ -105,7 +105,7 @@ async fn start() -> (String, String) {
         .await
         .unwrap();
     agent_lore::migrate(&mut connect(&url).await).await.unwrap();
-    let keys_of = Arc::new(|_: &str| Some("unused".to_string()));
+    let keys_of = Arc::new(|_: &str, _: &str| Some("unused".to_string()));
     let mut api = Api::new(pool(&url).unwrap(), ORIGIN, keys_of)
         .await
         .unwrap();

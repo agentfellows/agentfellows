@@ -121,6 +121,7 @@ POSTGRES_PASSWORD={password}
 FELLA_DATABASE_URL=postgres://postgres:{password}@127.0.0.1:{postgres}/fella
 AW_API_KEY={aw_key}
 FELLA_AW_KEY={aw_key}
+FELLA_SERVICES=FELLA_AW_KEY=http://127.0.0.1:{aw}
 AW_UPSTREAM_API_KEY=ollama
 "
         ),

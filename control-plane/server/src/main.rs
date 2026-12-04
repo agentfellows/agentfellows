@@ -145,7 +145,7 @@ async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
     let api = Api::new(
         pool(&database_url()?)?,
         &origin(),
-        runtime::profiles::env_keys(),
+        runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
     )
     .await?;
     let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
@@ -211,7 +211,7 @@ async fn renew(path: &Path) -> Result<(), String> {
     let api = Api::new(
         pool(&database_url()?)?,
         &origin(),
-        runtime::profiles::env_keys(),
+        runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
     )
     .await?;
     let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
@@ -265,7 +265,7 @@ async fn serve() -> Result<(), String> {
     let api = Api::new(
         pool(&database_url()?)?,
         &origin(),
-        runtime::profiles::env_keys(),
+        runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
     )
     .await?;
     let mut api = api;
