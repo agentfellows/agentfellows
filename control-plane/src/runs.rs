@@ -1041,44 +1041,54 @@ async fn wake_parent(tx: &Transaction<'_>, child: &Run) -> Result<(), Error> {
         "The run {} you started for {name} has ended: {outcome}.\n\nIts task: {task}\n\n{what}",
         child.id
     );
-    let mut data = serde_json::json!({
+    let data = serde_json::json!({
         "parent_run_id": parent.id, "child_run_id": child.id, "outcome": outcome,
     });
+    let key = format!("run:{}:ended", child.id);
+    go_on(tx, &parent, CHILD_SOURCE, key, told, data).await
+}
+
+/// Wakes a run's agent to go on with that run's work, told `told`: on its
+/// lane, with its labels, once per `key`, and the same kind of work as it
+/// was (RFC 0044).
+pub(crate) async fn go_on(
+    tx: &Transaction<'_>,
+    run: &Run,
+    source: &str,
+    key: String,
+    told: String,
+    mut data: serde_json::Value,
+) -> Result<(), Error> {
     // A project with a shift hook decides what the woken run is (RFC
     // 0042): the wake prepares, and the application is given the task it
     // would have run, so its own limits hold the run as they hold every
     // other it starts.
-    let prepare = crate::shift_hook::get(tx, &child.project_id)
-        .await?
-        .is_some();
+    let prepare = crate::shift_hook::get(tx, &run.project_id).await?.is_some();
     if prepare {
         data["task"] = serde_json::json!(told);
     }
     let wake = crate::wakes::NewWake {
-        agent_id: parent.agent_id.clone(),
+        agent_id: run.agent_id.clone(),
         task: if prepare { String::new() } else { told },
-        labels: parent
+        labels: run
             .labels
             .iter()
             .filter(|l| !is_servers_label(l))
             .cloned()
             .collect(),
-        key: Some(format!("run:{}:ended", child.id)),
+        key: Some(key),
         prepare,
         data,
         present: true,
-        lane: parent.lane.clone(),
-        direct: !parent
-            .labels
-            .iter()
-            .any(|l| l == crate::wake_settings::WOKEN),
+        lane: run.lane.clone(),
+        direct: !run.labels.iter().any(|l| l == crate::wake_settings::WOKEN),
         ..Default::default()
     };
     crate::wakes::wake(
         tx,
         &crate::wakes::actor(),
-        &child.project_id,
-        CHILD_SOURCE,
+        &run.project_id,
+        source,
         &wake,
         None,
     )
