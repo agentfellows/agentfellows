@@ -93,6 +93,7 @@ pub const OPERATIONS: &[&str] = &[
     "listTools",
     "addTool",
     "replaceTool",
+    "removePerson",
     "removeTool",
     "signInConnection",
     "getConnectionLimits",
@@ -969,6 +970,13 @@ impl Client {
     /// passkey.
     pub async fn invite_person(&self, name: &str) -> Result<Invited, Error> {
         self.with_body(Method::POST, "/v1/people", &json!({ "name": name }))
+            .await
+    }
+
+    /// Removes a person who has left: they can no longer sign in. Only
+    /// another person, with a passkey's session, may.
+    pub async fn remove_person(&self, id: &str) -> Result<Person, Error> {
+        self.send(self.request(Method::DELETE, &format!("/v1/people/{id}")))
             .await
     }
 

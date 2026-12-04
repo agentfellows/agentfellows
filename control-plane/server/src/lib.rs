@@ -224,6 +224,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/audit/areas", get(audit_areas))
         .route("/v1/audit/events", post(record_events))
         .route("/v1/people", get(list_people).post(invite_person))
+        .route("/v1/people/{id}", delete(remove_person))
         .route("/v1/passkeys/register/start", post(start_registration))
         .route("/v1/passkeys/register/finish", post(finish_registration))
         .route("/v1/passkeys/sign-in/start", post(start_sign_in))
@@ -1257,6 +1258,16 @@ async fn invite_person(
         "expires_at": runtime::gojson::time(&invited.expires_at),
     });
     Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+/// Removes a person who has left, by another with a passkey's session.
+async fn remove_person(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    let (by, _) = caller.passkey_person("remove a person")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let removed = people::remove(&tx, by, &id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(removed).into_response())
 }
 
 async fn list_people(State(api): State<Api>, caller: Caller) -> Answer {

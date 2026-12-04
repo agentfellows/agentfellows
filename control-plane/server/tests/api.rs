@@ -243,7 +243,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 226);
+    assert_eq!(operations, 227);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -957,6 +957,79 @@ async fn a_key_invites_only_the_first_person() {
 
     let (status, invited) = invite(session, "Ada").await;
     assert_eq!(status, StatusCode::CREATED, "{invited}");
+}
+
+#[tokio::test]
+async fn a_removed_person_cannot_sign_in() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let (addr, key) = start().await;
+    let send = |method: reqwest::Method, path: String, token: String, body: Value| {
+        let r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(token)
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+    let rosa = signed_in_person(&addr, &key, "Rosa").await;
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let ben = person_with_passkey(&addr, &rosa, "Ben", &mut device).await;
+    let session = sign_in(&addr, &ben, &mut device).await;
+    let path = format!("/v1/people/{ben}");
+    let made = send(
+        Method::POST,
+        "/v1/recovery-codes".into(),
+        session.clone(),
+        json!({}),
+    )
+    .await
+    .1;
+    let code = made["recovery_codes"][0].as_str().unwrap().to_string();
+    // A sign-in begun before the removal and finished after it.
+    let started = send(
+        Method::POST,
+        "/v1/passkeys/sign-in/start".into(),
+        String::new(),
+        json!({ "person_id": ben }),
+    )
+    .await
+    .1;
+    let assertion = device
+        .do_authentication(
+            url::Url::parse(ORIGIN).unwrap(),
+            serde_json::from_value(started["options"].clone()).unwrap(),
+        )
+        .unwrap();
+
+    let (status, _) = send(Method::DELETE, path.clone(), key.clone(), Value::Null).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "never a key");
+    let (status, _) = send(Method::DELETE, path.clone(), session.clone(), Value::Null).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "never themselves");
+    let (status, removed) = send(Method::DELETE, path.clone(), rosa.clone(), Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert!(removed["removed_at"].is_string(), "{removed}");
+
+    let (status, _) = send(Method::GET, "/v1/project".into(), session, Value::Null).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "their session ended");
+    for (path, body) in [
+        (
+            "/v1/passkeys/sign-in/finish",
+            json!({ "ceremony": started["ceremony"], "credential": assertion }),
+        ),
+        ("/v1/passkeys/sign-in/start", json!({ "person_id": ben })),
+        ("/v1/recovery-codes/sign-in", json!({ "code": code })),
+    ] {
+        let (status, answer) = send(Method::POST, path.into(), String::new(), body).await;
+        assert!(status.is_client_error(), "{path}: {status} {answer}");
+    }
+    let (status, _) = send(Method::DELETE, path, rosa.clone(), Value::Null).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "already removed");
+    let (status, _) = send(Method::GET, "/v1/project".into(), rosa, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 #[tokio::test]

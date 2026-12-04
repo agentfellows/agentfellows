@@ -741,6 +741,51 @@
         }
       }
     },
+    "/v1/people/{id}": {
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "removePerson",
+        "summary": "Remove a person who has left",
+        "description": "Needs another person's passkey session; a key and a device's session are refused. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. Recorded as `person.removed`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person, removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/v1/passkeys/register/start": {
       "post": {
         "tags": [
@@ -13125,6 +13170,11 @@
           "passkeys": {
             "type": "integer",
             "description": "How many passkeys the person has registered."
+          },
+          "removed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When they were removed from the project; not there for someone who was not."
           }
         }
       },
