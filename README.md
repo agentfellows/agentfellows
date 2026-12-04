@@ -59,7 +59,7 @@ The SDK is TypeScript, with pnpm, in `sdk/`: its README says how to build and te
 
 ## Contributing
 
-Enable the commit message check once per clone: `git config core.hooksPath .githooks`. Commits follow [Conventional Commits](https://www.conventionalcommits.org), with the product's folder as the scope: `fix(coffer): ...`, `docs(lore): ...`.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
 
 ## License
 
