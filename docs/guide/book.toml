@@ -10,3 +10,14 @@ build-dir = "book"
 [output.html]
 git-repository-url = "https://github.com/kannandreams/agentfellows"
 edit-url-template = "https://github.com/kannandreams/agentfellows/edit/main/docs/guide/{path}"
+# The look is the landing page's: one stylesheet and one script over mdBook's
+# own pages, so a new mdBook needs no new template.
+additional-css = ["theme/agentfellows.css"]
+additional-js = ["theme/agentfellows.js"]
+# The paper look, until the reader chooses the dark one.
+default-theme = "light"
+preferred-dark-theme = "light"
+no-section-label = true
+
+[output.html.print]
+enable = false
