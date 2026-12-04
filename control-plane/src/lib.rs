@@ -57,6 +57,7 @@ pub mod memory_pass;
 pub mod notes;
 pub mod notices;
 pub mod org;
+pub mod outbound;
 pub mod people;
 pub mod plugin_libraries;
 pub mod plugin_scan;

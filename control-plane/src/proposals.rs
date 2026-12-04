@@ -34,6 +34,7 @@ use crate::audit::{self, Actor, Entry};
 use crate::broker::{self, Perform};
 use crate::connectors;
 use crate::gateway;
+use crate::outbound::Outbound;
 use crate::people::Person;
 use crate::runs::Run;
 
@@ -456,7 +457,7 @@ fn told(p: &Proposal, task: &str, trusted_tool: bool) -> String {
 /// failed. A proposal not approved, or already done, is left as it is.
 pub async fn carry_out(
     pool: &Pool,
-    http: &reqwest::Client,
+    http: &Outbound,
     broker: &broker::Client,
     project_id: &str,
     id: &str,

@@ -19,6 +19,7 @@ fella-broker serve            # beside it: the only program that reads connector
 - `FELLA_LISTEN`: the address to answer on, `127.0.0.1:7080` by default.
 - `FELLA_SERVICES`: the agent-workspace services the server may use, each with the variable that holds its key: `AW_LOCAL_KEY=http://127.0.0.1:7171`, separated by commas. A profile that names another pair cannot start a run, so an application cannot have the server's other variables sent anywhere.
 - `FELLA_ORIGIN`: where people's pages are served, `http://localhost:7080` by default. A passkey belongs to this origin's host name, and browsers refuse passkeys on a bare IP address.
+- `FELLA_PRIVATE_ADDRESSES`: applications on this machine or a private network that the server may call, for webhook tools, shift hooks and events: `http://localhost:7090`, separated by commas. The one at `FELLA_ORIGIN` is always among them. Any other private address is refused, so a project cannot have the server call its neighbours.
 - `FELLA_TOOLS_URL`: the tool service's address as agent-workspace reaches it, which calls `/mcp` under it: `/v1/tools` at the address the server listens on by default.
 - `FELLA_BROKER_SOCKET`: where `fella-broker` listens and the server reaches it, `~/.fella/broker/broker.sock` by default, in a directory only their user may open.
 

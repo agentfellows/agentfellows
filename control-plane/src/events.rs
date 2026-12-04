@@ -27,6 +27,7 @@ use tokio_postgres::{GenericClient, Transaction};
 use crate::Error;
 use crate::audit::{self, Actor, Entry, Event};
 use crate::gateway::{self, SIGNATURE_HEADER};
+use crate::outbound::Outbound;
 
 /// The most events one batch carries.
 pub const BATCH: i64 = 100;
@@ -264,7 +265,7 @@ enum Attempt {
 /// Delivers what is due at every project's endpoint: one batch each.
 /// Answers how many batches were taken. A refusal is kept on the endpoint,
 /// never an error; only the database failing is.
-pub async fn deliver_due(pool: &Pool, http: &reqwest::Client) -> Result<usize, Error> {
+pub async fn deliver_due(pool: &Pool, http: &Outbound) -> Result<usize, Error> {
     // Leased, so two servers never deliver the same batch at once; the
     // lease ends with the attempt.
     let due: Vec<(String, Endpoint)> = {
@@ -346,7 +347,7 @@ pub async fn deliver_due(pool: &Pool, http: &reqwest::Client) -> Result<usize, E
 /// those the prefixes pass, posted signed.
 async fn attempt(
     pool: &Pool,
-    http: &reqwest::Client,
+    http: &Outbound,
     project: &str,
     endpoint: &Endpoint,
 ) -> Result<Attempt, Error> {
@@ -382,7 +383,11 @@ async fn attempt(
     };
     let body = serde_json::to_vec(&json!({ "events": wanted })).unwrap_or_default();
     let signature = gateway::sign(&secret, Utc::now().timestamp(), &body);
-    let sent = http
+    let client = match http.to(&endpoint.url).await {
+        Ok(client) => client,
+        Err(why) => return Ok(Attempt::Refused(why)),
+    };
+    let sent = client
         .post(&endpoint.url)
         .header("Content-Type", "application/json")
         .header(SIGNATURE_HEADER, signature)

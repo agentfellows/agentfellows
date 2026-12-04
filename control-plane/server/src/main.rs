@@ -269,6 +269,11 @@ async fn serve() -> Result<(), String> {
     )
     .await?;
     let mut api = api;
+    // An application on this machine or its network is reached only when
+    // it is at the origin or listed.
+    let private = var("FELLA_PRIVATE_ADDRESSES").unwrap_or_default();
+    api.http = runtime::outbound::Outbound::new(&format!("{},{private}", origin()))
+        .map_err(|e| format!("FELLA_PRIVATE_ADDRESSES: {e}"))?;
     let listen = var("FELLA_LISTEN").unwrap_or("127.0.0.1:7080".into());
     // agent-workspace reaches the tool service on this machine, where the
     // server listens, and calls `/mcp` under it; the origin is where
@@ -310,6 +315,7 @@ async fn serve() -> Result<(), String> {
         api.pool.clone(),
         api.post.clone(),
         places,
+        api.http.clone(),
         std::future::pending(),
     )
     .await

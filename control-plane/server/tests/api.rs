@@ -172,6 +172,8 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
     api.broker = runtime::broker::Client::new(&socket).unwrap();
     // Plugins' archives come from a server of the test's own (RFC 0053).
     api.plugins.allow_local = true;
+    // Its webhooks and events go to servers of its own too.
+    api.http = api.http.everywhere();
     api.notices_sent = Some(agentfellows_server::run_notices(&api.pool).await.unwrap());
     api.post = Some(
         agent_post::store::Store::open(&agent_post::store::in_schema(&url))
@@ -184,6 +186,7 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
             api.pool.clone(),
             api.post.clone(),
             runtime::wakes::Places::default(),
+            api.http.clone(),
             std::future::pending(),
         )
         .await

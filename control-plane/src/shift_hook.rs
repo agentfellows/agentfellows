@@ -18,6 +18,7 @@ use tokio_postgres::{GenericClient, Transaction};
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
 use crate::gateway;
+use crate::outbound::Outbound;
 
 /// How long the application has to answer.
 pub const HOOK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -131,7 +132,7 @@ pub async fn remove(tx: &Transaction<'_>, actor: &Actor, project_id: &str) -> Re
 /// again.
 pub async fn prepare(
     pool: &Pool,
-    http: &reqwest::Client,
+    http: &Outbound,
     project_id: &str,
     body: Value,
 ) -> Result<Answer, Error> {

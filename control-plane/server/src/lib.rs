@@ -85,8 +85,9 @@ pub struct Api {
     /// calls `/mcp` under it: `serve` sets it to `/v1/tools` where the
     /// server listens.
     pub tools_url: String,
-    /// The client webhook tools are called with.
-    pub http: reqwest::Client,
+    /// The way to the addresses a project names, such as its webhook
+    /// tools': public ones, and at first the private one at `origin`.
+    pub http: runtime::outbound::Outbound,
     /// The way to `fella-broker`, which does connector actions and keeps
     /// the keys; by default at `FELLA_BROKER_SOCKET` or
     /// `~/.fella/broker/broker.sock`.
@@ -154,7 +155,7 @@ impl Api {
             counters: Arc::new(Counters::default()),
             keys,
             tools_url: format!("{}/v1/tools", origin.trim_end_matches('/')),
-            http: reqwest::Client::new(),
+            http: runtime::outbound::Outbound::new(origin)?,
             broker: runtime::broker::Client::new(runtime::broker::default_socket()?)?,
             notices_sent: None,
             wakes: None,
