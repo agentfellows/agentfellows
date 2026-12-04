@@ -26,7 +26,7 @@ sequenceDiagram
 
 - **One agent, Ada,** with a daily budget of $1, on `qwen3.5:9b` through Ollama: free, and on your own machine.
 - **Three tools:** `web.search`, the web connector through Brave Search, with its key kept by `fella-broker`; `posts.draft`, this app's webhook, which keeps the draft; and `posts.publish`, a webhook that needs a person's approval.
-- **A person** who joins with a passkey. Only they can give the project the Brave key or decide a proposal; the app's own API key cannot.
+- **A person** who joins with a passkey. Only they can give the project the Brave key or decide a proposal; the app's own API key cannot. The app's key can invite only this first person.
 - **The audit log,** where every step is recorded as who did it: the app's key, Ada, the person or the server.
 
 The app is one Node process with no framework and no build step (`src/server.ts`, `src/setup.ts`, `src/tools.ts`), and one page (`public/index.html`, `public/app.ts`, served with their types stripped). It sets up its project through the API on its first start, and does nothing again that is already there. Drafts are kept in `.data/drafts.json`.

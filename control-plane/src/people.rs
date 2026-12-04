@@ -99,7 +99,29 @@ fn scan(row: &tokio_postgres::Row) -> Person {
     }
 }
 
-/// Adds a person to a project and makes the code that invites them.
+/// Whether anyone in the project has a passkey.
+async fn has_passkey<C: GenericClient>(c: &C, project_id: &str) -> Result<bool, Error> {
+    let row = c
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM agent_runtime.passkeys k
+             JOIN agent_runtime.people p ON p.id = k.person_id
+             WHERE p.project_id::text = $1)",
+            &[&project_id],
+        )
+        .await?;
+    Ok(row.get(0))
+}
+
+fn only_the_first() -> Error {
+    Error::Forbidden(
+        "an API key may invite only a project's first person: a signed-in person invites the others"
+            .into(),
+    )
+}
+
+/// Adds a person to a project and makes the code that invites them. A key
+/// may do so only until someone has a passkey: whoever holds the code can
+/// become that person, and decide what a key never may.
 pub async fn invite(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -113,6 +135,9 @@ pub async fn invite(
         ));
     }
     project(tx, project_id).await?;
+    if actor.kind == "key" && has_passkey(tx, project_id).await? {
+        return Err(only_the_first());
+    }
     let row = tx
         .query_one(
             "INSERT INTO agent_runtime.people (project_id, name, created_by_kind, created_by_id)
@@ -212,6 +237,23 @@ pub async fn add_passkey(
         .await?
         .ok_or_else(|| Error::Invalid("this invite was used or has expired".into()))?;
     let person = get(tx, &used.get::<_, String>(0)).await?;
+    // A key may have made several invites before anyone registered: only
+    // the first one used counts. The lock makes two used at once take turns.
+    tx.execute(
+        "SELECT pg_advisory_xact_lock(hashtext('first-person:' || $1::text))",
+        &[&person.project_id],
+    )
+    .await?;
+    let by_key: bool = tx
+        .query_one(
+            "SELECT created_by_kind = 'key' FROM agent_runtime.people WHERE id::text = $1",
+            &[&person.id],
+        )
+        .await?
+        .get(0);
+    if by_key && has_passkey(tx, &person.project_id).await? {
+        return Err(only_the_first());
+    }
     let name = if name.trim().is_empty() {
         "passkey"
     } else {
