@@ -46,7 +46,7 @@ flowchart LR
 
 ## Known limits
 
-- **Reading can carry data out.** A run that read outside content may still read web pages, and the address it asks for can hold text. Give an agent web reading or private content, not both, when that matters.
+- **A search carries its words out.** A run that read outside content may still search, and the search service sees what it searches for. It opens only web addresses it was given, and any other waits for a person.
 - **Flags are only as good as who sets them.** A webhook tool counts as reading outside content or as sending only when it is marked so. A key with `agents:write` sets those marks and whether a tool needs approval: give that scope sparingly. An MCP server's own word decides whether a tool of its only reads.
 - **The knowledge store trusts its files.** One whose header does not say it came from outside is taken as the project's own.
 - **The `talk` harness has no sandbox.** It runs no code, only a conversation with the server's tools.
