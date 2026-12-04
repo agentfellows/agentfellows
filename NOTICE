@@ -1,0 +1,6 @@
+AgentFellows
+Copyright 2026 The AgentFellows Authors
+
+vendor/agent-workspace is a copy of agent-workspace's Rust SDK
+(https://github.com/kannandreams/agent-workspace), under the Apache
+License 2.0.
