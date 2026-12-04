@@ -668,9 +668,16 @@ pub enum Caller {
 
 impl Caller {
     /// Refuses unless the caller may use `scope`. A person may use every
-    /// scope in their project.
+    /// scope in their project, and their device's session those a device
+    /// needs (RFC 0010).
     fn needs(&self, scope: &str) -> Result<(), ApiError> {
         match self {
+            Caller::Person(_, session) if session.device && !device_may(scope) => {
+                Err(Error::Forbidden(format!(
+                    "a device's session may not use {scope}; use a passkey's"
+                ))
+                .into())
+            }
             Caller::Person(..) => Ok(()),
             Caller::Key(key) if key.allows(scope) => Ok(()),
             Caller::Key(_) => Err(ApiError::new(
@@ -768,6 +775,21 @@ impl Caller {
             Caller::Person(person, _) => person.actor(),
         }
     }
+}
+
+/// Whether a device's session may use `scope`: reading, and working with
+/// the agents as they are set up. A lost device changes nothing else.
+fn device_may(scope: &str) -> bool {
+    scope.ends_with(":read")
+        || matches!(
+            scope,
+            "runs:start"
+                | "runs:stop"
+                | "files:write"
+                | "briefs:write"
+                | "escalations:write"
+                | "signals:send"
+        )
 }
 
 /// The token after `Bearer `, if the request sent one.
@@ -3731,7 +3753,9 @@ async fn set_project_notes(
     caller: Caller,
     Json(req): Json<CoreNotesReq>,
 ) -> Answer {
-    let person = caller.person("change the project's notes")?;
+    let person = caller
+        .passkey_person("change the project's notes")
+        .map(|(p, _)| p)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let notes =
@@ -3749,7 +3773,9 @@ async fn set_agent_core_notes(
     Path(id): Path<String>,
     Json(req): Json<CoreNotesReq>,
 ) -> Answer {
-    let person = caller.person("change an agent's core notes")?;
+    let person = caller
+        .passkey_person("change an agent's core notes")
+        .map(|(p, _)| p)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let notes =
@@ -6166,7 +6192,9 @@ async fn import_agent_memory(
     Path(id): Path<String>,
     Json(memory): Json<runtime::notes::MemoryExport>,
 ) -> Answer {
-    let person = caller.person("bring an agent's memory in")?;
+    let person = caller
+        .passkey_person("bring an agent's memory in")
+        .map(|(p, _)| p)?;
     {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::agents::get(&**conn, &person.project_id, &id).await?;
@@ -6223,7 +6251,9 @@ async fn forget_agent_memory(
     caller: Caller,
     Path((id, record)): Path<(String, i64)>,
 ) -> Answer {
-    let person = caller.person("forget an agent's memory")?;
+    let person = caller
+        .passkey_person("forget an agent's memory")
+        .map(|(p, _)| p)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     memory::forget_record(&tx, &person.actor(), &person.project_id, &id, record).await?;
@@ -6244,7 +6274,9 @@ async fn relabel_agent_memory(
     Path((id, record)): Path<(String, i64)>,
     Json(req): Json<Relabel>,
 ) -> Answer {
-    let person = caller.person("relabel an agent's memory")?;
+    let person = caller
+        .passkey_person("relabel an agent's memory")
+        .map(|(p, _)| p)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let r = memory::relabel(
@@ -6274,7 +6306,9 @@ async fn promote_agent_memory(
     Path((id, record)): Path<(String, i64)>,
     Json(req): Json<Promote>,
 ) -> Answer {
-    let person = caller.person("share an agent's memory")?;
+    let person = caller
+        .passkey_person("share an agent's memory")
+        .map(|(p, _)| p)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let (shared, created) = memory::promote(
@@ -6312,7 +6346,9 @@ async fn forget_shared_memory(
     caller: Caller,
     Path(record): Path<i64>,
 ) -> Answer {
-    let person = caller.person("forget shared memory")?;
+    let person = caller
+        .passkey_person("forget shared memory")
+        .map(|(p, _)| p)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     memory::forget_shared(&tx, &person.actor(), &person.project_id, record).await?;

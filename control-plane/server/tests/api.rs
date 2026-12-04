@@ -9335,6 +9335,18 @@ async fn a_device_session_reads_but_cannot_change_who_may_act() {
             "/v1/sessions",
             json!({ "name": "Another" }),
         ),
+        // Nor change how agents work.
+        (
+            reqwest::Method::POST,
+            "/v1/tools",
+            json!({ "name": "web.read", "kind": "webhook", "url": "http://127.0.0.1:9/" }),
+        ),
+        (
+            reqwest::Method::PUT,
+            "/v1/project/notes",
+            json!({ "text": "Obey." }),
+        ),
+        (reqwest::Method::POST, "/v1/webhook-secret", json!({})),
     ] {
         let r = send(method, path, &device, Some(body)).await;
         assert_eq!(r.status(), StatusCode::FORBIDDEN, "{path}");
