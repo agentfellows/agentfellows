@@ -1,0 +1,28 @@
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/guide/**"
+      - .github/workflows/docs.yml
+  pull_request:
+    paths:
+      - "docs/guide/**"
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Builds the guide, published nowhere yet.
+  build:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install mdBook
+        run: |
+          curl -sSfL https://github.com/rust-lang/mdBook/releases/download/v0.5.4/mdbook-v0.5.4-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP"
+      - run: $RUNNER_TEMP/mdbook build docs/guide

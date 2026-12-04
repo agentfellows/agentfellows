@@ -1,0 +1,12 @@
+[book]
+title = "AgentFellows"
+description = "Open-source infrastructure for applications that run AI agents"
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+
+[output.html]
+git-repository-url = "https://github.com/kannandreams/agentfellows"
+edit-url-template = "https://github.com/kannandreams/agentfellows/edit/main/docs/guide/{path}"

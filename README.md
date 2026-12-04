@@ -2,6 +2,10 @@
 
 Open-source infrastructure for applications that run AI agents: one server, one API (`/v1`), and the command `fella` that runs it on your machine or in your cloud. [agentfellows.dev](https://agentfellows.dev)
 
+## Start here
+
+The [quickstart](docs/guide/src/quickstart.md) takes you from nothing to one agent answering one question, on your own machine. The rest of the guide is in [`docs/guide/`](docs/guide/src/SUMMARY.md); `mdbook serve docs/guide` shows it as a site.
+
 ## Features
 
 - **Execution:** sandboxed agents on your model and your harness; durable runs, woken by events, schedules, timers, signals and answers, with bursts merged and waits that survive restarts; runs at once, within limits per agent, per model and per machine.
