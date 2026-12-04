@@ -97,7 +97,7 @@ export interface paths {
     put?: never;
     /**
      * Make a key
-     * @description Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. Recorded as `key.created`.
+     * @description Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
      */
     post: operations["createKey"];
     delete?: never;
@@ -181,7 +181,7 @@ export interface paths {
     put?: never;
     /**
      * Invite a person
-     * @description Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The answer's invite lets the person register a passkey, once, within 24 hours; it is never shown again. Recorded as `person.invited`.
+     * @description Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The answer's invite lets the person register a passkey, once, within 24 hours; it is never shown again. Recorded as `person.invited`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
      */
     post: operations["invitePerson"];
     delete?: never;
@@ -202,7 +202,7 @@ export interface paths {
     post?: never;
     /**
      * Remove a person who has left
-     * @description Needs another person's passkey session; a key and a device's session are refused. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. Recorded as `person.removed`.
+     * @description Needs another person's passkey session; a key and a device's session are refused. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. Recorded as `person.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
      */
     delete: operations["removePerson"];
     options?: never;
@@ -325,7 +325,7 @@ export interface paths {
     put?: never;
     /**
      * Issue a session to one of the person's devices
-     * @description A passkey's session only, never a device's or a key. The device session lasts 30 days from its last use and at most 90 from now, and may not issue sessions, add passkeys, make recovery codes or API keys, invite people, or change a connection's keys or where they are sent. Recorded as `session.issued` with its name. The token is in this answer only.
+     * @description A passkey's session only, never a device's or a key. The device session lasts 30 days from its last use and at most 90 from now, and may read, start and stop runs, answer, and work with files, rooms and briefs, but change nothing about how agents are set up, who may act or what keys are kept. Recorded as `session.issued` with its name. The token is in this answer only. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
      */
     post: operations["issueSession"];
     delete?: never;
@@ -2461,7 +2461,7 @@ export interface paths {
     put?: never;
     /**
      * Start adding another passkey
-     * @description A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded.
+     * @description A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
      */
     post: operations["startAddingPasskey"];
     delete?: never;
@@ -2501,7 +2501,7 @@ export interface paths {
     put?: never;
     /**
      * New recovery codes
-     * @description A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes.
+     * @description A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
      */
     post: operations["newRecoveryCodes"];
     delete?: never;
