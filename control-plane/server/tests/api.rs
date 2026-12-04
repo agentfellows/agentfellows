@@ -9398,6 +9398,56 @@ async fn a_device_session_reads_but_cannot_change_who_may_act() {
     }
 }
 
+/// A session signed in for a while ago gives no one a way in: the person
+/// signs in again first.
+#[tokio::test]
+async fn an_older_session_gives_no_one_a_way_in() {
+    let (addr, key, url) = start_on_db().await;
+    let session = signed_in_person(&addr, &key, "Ada").await;
+    let db = connect(&url).await;
+    let ask = |path: &str, body: Value| {
+        let r = http()
+            .post(format!("{addr}{path}"))
+            .bearer_auth(&session)
+            .json(&body)
+            .send();
+        async move {
+            let r = r.await.unwrap();
+            (r.status(), r.json::<Value>().await.unwrap())
+        }
+    };
+    let gives = [
+        ("/v1/passkeys/add/start", json!({})),
+        ("/v1/recovery-codes", json!({})),
+        ("/v1/keys", json!({ "name": "x", "scopes": ["runs:read"] })),
+        ("/v1/sessions", json!({ "name": "Phone" })),
+        ("/v1/people", json!({ "name": "Ben" })),
+    ];
+    for (path, body) in &gives {
+        let (status, answer) = ask(path, body.clone()).await;
+        assert!(status.is_success(), "{path}: {answer}");
+    }
+    db.execute(
+        "UPDATE agent_runtime.sessions SET created_at = now() - interval '11 minutes'",
+        &[],
+    )
+    .await
+    .unwrap();
+    for (path, body) in &gives {
+        let (status, answer) = ask(path, body.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(answer["error"]["code"], "sign_in_again", "{path}");
+    }
+    // Everything else goes on.
+    let read = http()
+        .get(format!("{addr}/v1/passkeys"))
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(read.status(), StatusCode::OK);
+}
+
 /// RFC 0010: a passkey session is renewed while used, 12 hours from its
 /// last use and at most 7 days from its ceremony; one used every hour for
 /// 13 hours is still accepted.

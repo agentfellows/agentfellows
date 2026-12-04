@@ -485,7 +485,14 @@ pub async fn confirmed(
 pub struct Session {
     pub id: String,
     pub device: bool,
+    /// Whether the person signed in for it in the last [`FRESH_MINUTES`].
+    pub fresh: bool,
 }
+
+/// How long after signing in a session may give someone a way in, or take
+/// one away. A session found later, in a log or on an unlocked machine,
+/// may not.
+pub const FRESH_MINUTES: i64 = 10;
 
 /// The person a session belongs to, and the session, while it has not
 /// ended or expired. A session's `expires_at` is fixed when it opens: the
@@ -506,7 +513,8 @@ pub async fn session<C: GenericClient>(
         .query_opt(
             &format!(
                 "SELECT person_id::text, id::text, name IS NOT NULL,
-                     last_used_at IS NULL OR last_used_at < now() - interval '1 minute'
+                     last_used_at IS NULL OR last_used_at < now() - interval '1 minute',
+                     created_at > now() - make_interval(mins => $4::int)
                  FROM agent_runtime.sessions
                  WHERE hash = $1 AND ended_at IS NULL AND {ENDS} > now()
                    AND NOT EXISTS (SELECT 1 FROM agent_runtime.people p
@@ -516,6 +524,7 @@ pub async fn session<C: GenericClient>(
                 &hash(token),
                 &(SESSION_HOURS as i32),
                 &(DEVICE_SESSION_DAYS as i32),
+                &(FRESH_MINUTES as i32),
             ],
         )
         .await?;
@@ -524,6 +533,7 @@ pub async fn session<C: GenericClient>(
     };
     let (person_id, id, device, stale): (String, String, bool, bool) =
         (r.get(0), r.get(1), r.get(2), r.get(3));
+    let fresh: bool = r.get(4);
     if stale {
         c.execute(
             "UPDATE agent_runtime.sessions SET last_used_at = now() WHERE id = $1::text::uuid",
@@ -532,7 +542,7 @@ pub async fn session<C: GenericClient>(
         .await?;
     }
     let person = get(c, &person_id).await?;
-    Ok(Some((person, Session { id, device })))
+    Ok(Some((person, Session { id, device, fresh })))
 }
 
 /// When a session ends if not used again: its longest, or the window from

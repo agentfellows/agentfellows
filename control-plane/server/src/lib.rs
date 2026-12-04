@@ -723,6 +723,23 @@ impl Caller {
         }
     }
 
+    /// Refuses a session not signed in for just now, letting a key by: for
+    /// what gives someone a way in or takes one away. The application signs
+    /// the person in again and repeats the request with the new session.
+    fn fresh(&self, what: &str) -> Result<(), ApiError> {
+        match self {
+            Caller::Person(_, session) if !session.fresh => Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "sign_in_again",
+                format!(
+                    "sign in again to {what}: it needs a sign-in from the last {} minutes",
+                    people::FRESH_MINUTES
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// Refuses a device's session, letting a key or a passkey's session by.
     fn not_device(&self, what: &str) -> Result<(), ApiError> {
         match self {
@@ -1023,6 +1040,7 @@ async fn create_key(
 ) -> Answer {
     caller.needs("keys:write")?;
     caller.not_device("make API keys")?;
+    caller.fresh("make API keys")?;
     // A key may only give scopes it carries itself.
     for s in &req.scopes {
         caller.needs(s)?;
@@ -1248,6 +1266,7 @@ async fn invite_person(
 ) -> Answer {
     caller.needs("people:write")?;
     caller.not_device("invite people")?;
+    caller.fresh("invite people")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let invited = people::invite(&tx, &caller.actor(), caller.project_id(), &req.name).await?;
@@ -1263,6 +1282,7 @@ async fn invite_person(
 /// Removes a person who has left, by another with a passkey's session.
 async fn remove_person(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     let (by, _) = caller.passkey_person("remove a person")?;
+    caller.fresh("remove a person")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let removed = people::remove(&tx, by, &id).await?;
@@ -1347,6 +1367,7 @@ async fn start_adding_passkey(State(api): State<Api>, caller: Caller) -> Answer 
         .passkey_person("add a passkey")
         .map(|(p, _)| p)?
         .clone();
+    caller.fresh("add a passkey")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     let existing: Vec<webauthn_rs::prelude::Passkey> = people::passkeys(&**conn, &person.id)
         .await?
@@ -1393,6 +1414,7 @@ async fn new_recovery_codes(State(api): State<Api>, caller: Caller) -> Answer {
         .passkey_person("make recovery codes")
         .map(|(p, _)| p)?
         .clone();
+    caller.fresh("make recovery codes")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let codes = people::make_recovery_codes(&tx, &person).await?;
@@ -1498,6 +1520,7 @@ async fn issue_session(
     Json(req): Json<IssueSession>,
 ) -> Answer {
     let (person, session) = caller.passkey_person("issue a session")?;
+    caller.fresh("issue a session")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let issued = people::issue_device(&tx, person, session, &req.name).await?;
