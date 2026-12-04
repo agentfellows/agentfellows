@@ -21,3 +21,12 @@ no-section-label = true
 
 [output.html.print]
 enable = false
+
+# The API's pages are folded until one is open.
+[output.html.fold]
+enable = true
+level = 0
+
+# Writes the API reference from the server's OpenAPI description.
+[preprocessor.api]
+command = "node reference.mjs"

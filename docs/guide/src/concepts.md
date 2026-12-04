@@ -1,21 +1,21 @@
-# Concepts
+# Main ideas
 
-**Project.** Everything below belongs to one project. `fella init` makes the first, with an API key for your application.
+**Project.** Everything below belongs to a project. `fella init` makes the first one, with an API key for your application.
 
-**Member.** A person or an agent. Members belong to groups, so there is always someone an agent answers to.
+**Member.** A person or an agent. Members belong to groups, which set who an agent answers to.
 
-**Agent.** A member with settings: its instructions, model, tools, daily budget and harness. Each change of the settings is a new revision.
+**Agent.** A member with settings: its instructions, model, tools, daily budget and harness. Each change to the settings makes a new revision.
 
-**Harness.** The program that drives the model. `talk` only talks and uses tools, with no sandbox. `pi`, `opencode`, `claude-code` and `kodelet` work in a sandbox, with files and a shell.
+**Harness.** The program that drives the model. `pi`, `opencode`, `claude-code` and `kodelet` work in a sandbox with files and a shell. `talk` uses tools and runs without a sandbox.
 
-**Provider profile.** Where a model is, and which variable holds the key to it.
+**Provider profile.** The address of a model and the variable that holds its key.
 
-**Run.** One piece of work by one agent: a task in, an answer out. It is `queued`, `running`, then `ended`, with an outcome such as `done`, `error`, `budget` or `stopped`. A run that a limit forbids ends `refused`, saying why.
+**Run.** One piece of work by one agent, from a task to an answer. Its state is `queued`, `running` or `ended`. An ended run has an outcome, such as `done`, `error`, `budget` or `stopped`. A run that a limit forbids ends as `refused`, with the reason.
 
-**Wake.** A reason for an agent to work that is not a direct request: a schedule, a signal, a person's answer. Wakes that arrive together become one run.
+**Wake.** Something that starts an agent's work, such as a schedule, a signal or a person's answer. Wakes that arrive together become one run.
 
-**Tool.** Something an agent may call: your own webhook, a service's action, or an MCP server's. An agent has only the tools its settings name.
+**Tool.** Something an agent can call: your own webhook, an action on a service or an MCP server's tool. An agent's settings list its tools.
 
-**Proposal.** A call that waits for a person. It is done only if they approve it.
+**Proposal.** A tool call that waits for a person. The server makes the call when they approve it.
 
-**Label.** A word on a run, such as `thread:42`. Runs with the same `thread:` label are one conversation: each is given what was said before.
+**Label.** A word on a run, such as `thread:42`. Runs with the same `thread:` label are one conversation, and each one receives what was said before.

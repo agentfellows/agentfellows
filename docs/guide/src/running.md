@@ -1,6 +1,6 @@
 # Running a system
 
-`fella init DIR` makes a system that lives in one folder:
+`fella init DIR` makes a system in one folder:
 
 | File | What it is |
 |---|---|
@@ -12,9 +12,9 @@
 | `aw/` | What agent-workspace keeps, and the models' prices |
 | `broker/` | The keys to outside services |
 
-Never commit the folder or share it: it holds keys.
+The folder holds keys. Keep it out of version control.
 
-The ports are chosen when the system is made, from those free at the time, so several systems can run on one machine. To change one, change it everywhere it is written in the folder.
+`fella init` chooses ports that are free, so several systems can run on one machine. To change a port, change it in every file in the folder that names it.
 
 ## Commands
 
@@ -26,7 +26,7 @@ fella logs server -c DIR/fella.toml
 fella down -c DIR/fella.toml
 ```
 
-A part that fails is started again. Stopping keeps all data.
+`fella` restarts a part that fails. `fella down` keeps all data.
 
 ## Another model
 
@@ -34,7 +34,7 @@ A part that fails is started again. Stopping keeps all data.
 
 ## Removing a system
 
-This deletes its data for good:
+These commands delete the system and its data:
 
 ```sh
 fella down -c DIR/fella.toml

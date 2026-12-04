@@ -1,0 +1,59 @@
+# Credential broker
+
+Agents use outside services without seeing their keys. A person gives each key once. A separate program, the broker, keeps the keys and makes the calls.
+
+The examples use two clients of the [SDK](sdk.md): `fella`, with your application's key, and `person`, with a signed-in person's session.
+
+## Give a key
+
+Only a signed-in person can give a key:
+
+```ts
+await orThrow(
+  person.PUT("/v1/connections/{name}/secrets/{secret}", {
+    params: { path: { name: "web", secret: "brave_search_api_key" } },
+    body: { value: braveKey },
+  }),
+);
+```
+
+`POST /v1/connections/{name}/secrets/{secret}/check` tries the key against its service.
+
+For Google's services, a person signs in with their Google account. `POST /v1/connections/{name}/sign-in` answers the page to open.
+
+## Let agents use it
+
+Add the service's action to the tool catalog, then name it in an agent's `tools`:
+
+```ts
+await orThrow(fella.POST("/v1/tools", { body: { name: "web.search", kind: "connector" } }));
+```
+
+Each run gets a grant for the keys its tools need. The grant ends with the run.
+
+## Services
+
+| Connection | What it does |
+|---|---|
+| `web` | Search the web and read pages |
+| `github`, `linear`, `notion` | Read and change issues and pages |
+| `gmail`, `gmail_inbox` | Send and read email |
+| `google_drive`, `google_sheets` | Work with documents and spreadsheets |
+| `bluesky` | Search and post |
+| `elevenlabs`, `fal` | Make speech and images |
+
+`GET /v1/connections` lists each one's actions and the keys it needs. For a second account with a service, add a connection with a name of its own.
+
+To reach any other service, add an [MCP server or a webhook](tools.md).
+
+## Where keys are kept
+
+`FELLA_SECRETS_STORE` sets the store:
+
+| Value | Store |
+|---|---|
+| `file` | A file only you can read. The default |
+| `keychain` | The macOS Keychain |
+| `google` | Google Cloud Secret Manager |
+
+Reference: [Credential broker API](api/keys.md).
