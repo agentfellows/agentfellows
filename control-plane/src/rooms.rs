@@ -39,6 +39,10 @@ use crate::wakes::{self, NewWake};
 /// The label a room's runs carry, `room:<id>`.
 pub const LABEL: &str = "room:";
 
+/// The label of a post whose run read outside content (RFC 0021): a run
+/// given the post is marked too.
+const OUTSIDE: &str = "outside";
+
 /// The source of a wake from what a person said in a room. A shift of
 /// these wakes alone has a person waiting on it, so working hours do not
 /// hold it ([`crate::wake_settings::hold`]).
@@ -708,6 +712,7 @@ pub async fn context(store: &Store, pool: &Pool, run: &Run) -> Result<Option<Str
     let first_new = all.len().saturating_sub(unread);
     let conn = pool.get().await?;
     // Newest first within the budget, then put back in order.
+    let mut outside = false;
     let mut lines: Vec<String> = Vec::new();
     let mut used = 0;
     for (i, m) in all.iter().enumerate().rev().take(CONTEXT_POSTS) {
@@ -732,9 +737,13 @@ pub async fn context(store: &Store, pool: &Pool, run: &Run) -> Result<Option<Str
         if used > CONTEXT_CHARS && !lines.is_empty() {
             break;
         }
+        outside |= m.labels.as_ref().is_some_and(|l| l.contains_key(OUTSIDE));
         lines.push(line);
     }
     lines.reverse();
+    if outside {
+        crate::memory::mark_untrusted(&**conn, &run.id).await?;
+    }
     let names: Vec<String> = members(&**conn, ns, &info.members)
         .await?
         .into_iter()
@@ -785,6 +794,10 @@ pub async fn answered(store: &Store, pool: &Pool, run: &Run) -> Result<Option<Me
             return Ok(Some(message));
         }
     }
+    let outside = {
+        let conn = pool.get().await?;
+        crate::memory::read_outside(&**conn, run).await?
+    };
     let (message, _) = store
         .post(
             &run.project_id,
@@ -797,7 +810,7 @@ pub async fn answered(store: &Store, pool: &Pool, run: &Run) -> Result<Option<Me
                 kind: Some("answer".into()),
                 thread: None,
                 in_reply_to: None,
-                labels: None,
+                labels: outside.then(|| [(OUTSIDE.to_string(), true.into())].into_iter().collect()),
                 mentions: None,
             },
         )

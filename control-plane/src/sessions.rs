@@ -507,6 +507,18 @@ pub async fn start_with(
         )
         .await?;
     }
+    // What another agent passes on may hold a stranger's words too. When
+    // that cannot be told, the run is taken to have been given some.
+    {
+        let conn = pool.get().await?;
+        let passed_on = memory::passed_on(&**conn, run).await.unwrap_or_else(|e| {
+            eprintln!("fella-server: what run {} was passed: {e}", run.id);
+            true
+        });
+        if passed_on {
+            memory::mark_untrusted(&**conn, &run.id).await?;
+        }
+    }
     // Memory never stops a run: a pack that cannot be built is left out.
     // A summary run is given its task alone.
     let memory = if summary_run {

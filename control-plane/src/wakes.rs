@@ -184,6 +184,10 @@ pub struct NewWake {
     /// as woken work. Set by the server alone, never by a caller.
     #[serde(skip)]
     pub direct: bool,
+    /// Its task may hold what another run read from outside, so its run is
+    /// marked (RFC 0050). Set by the server alone, never by a caller.
+    #[serde(skip)]
+    pub outside: bool,
 }
 
 /// What a wake carries to its shift, in agent-shift's `reason`.
@@ -207,6 +211,9 @@ pub struct Reason {
     /// It continues work asked for directly ([`NewWake::direct`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub direct: bool,
+    /// Its task may hold outside content ([`NewWake::outside`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
     /// A run asked for directly that this wake admits (RFC 0035).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admit: Option<String>,
@@ -253,6 +260,7 @@ pub async fn wake(
         data: w.data.clone(),
         present: w.present,
         direct: w.direct,
+        outside: w.outside,
         admit: None,
         wait: None,
     };
@@ -669,6 +677,7 @@ impl Starter {
                 Ended::Failed(format!("a run did not end done: {record}"))
             });
         }
+        let outside = reasons.iter().any(|r| r.outside);
         let planned: Vec<PreparedRun> = if reasons.iter().any(|r| r.prepare) {
             let wakes: Vec<Value> = wakes
                 .iter()
@@ -721,7 +730,9 @@ impl Starter {
             let own = run_label(&shift.key, i);
             labels.retain(|l| *l != shift_label(&shift.key));
             labels.push(own.clone());
-            let run = self.run_one(&project_id, shift, p, &labels, &own).await?;
+            let run = self
+                .run_one(&project_id, shift, p, &labels, &own, outside)
+                .await?;
             // A brief's piece left open by a run that ended takes its
             // answer, or is marked as one it could not do (RFC 0025).
             if let Err(e) = crate::briefs::run_ended(&self.pool, &run).await {
@@ -757,6 +768,7 @@ impl Starter {
         p: &PreparedRun,
         labels: &[String],
         own: &str,
+        outside: bool,
     ) -> Result<runs::Run, Error> {
         let run = {
             let mut conn = self.pool.get().await?;
@@ -785,6 +797,9 @@ impl Starter {
                         None,
                     )
                     .await?;
+                    if outside {
+                        crate::memory::mark_untrusted(&*tx, &r.id).await?;
+                    }
                     tx.commit().await?;
                     r
                 }
