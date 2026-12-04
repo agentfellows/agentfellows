@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::manifest::{Level, OAuth2};
+use crate::net;
 
 /// The protocol version this client speaks.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -125,6 +126,19 @@ impl Mcp {
         Ok(url)
     }
 
+    /// An address `server` names. A public server may name only public
+    /// ones, so none leads this client into its own network; one on a
+    /// private network may name its neighbours.
+    async fn named(&self, server: &Url, text: &str) -> Result<Url, String> {
+        let url = self.address(text)?;
+        if !net::leads_out(&url).await && net::leads_out(server).await {
+            return Err(format!(
+                "{server} names {url}, which is not a public address"
+            ));
+        }
+        Ok(url)
+    }
+
     /// How `server` is signed in to: asked once without a token, its
     /// answer names its resource's metadata, which names its
     /// authorization server.
@@ -147,7 +161,7 @@ impl Mcp {
         }
         let named = resource_metadata(resp.headers());
         let metadata_url = match named {
-            Some(u) => self.address(&u)?,
+            Some(u) => self.named(&url, &u).await?,
             None => well_known(&url, "oauth-protected-resource")?,
         };
         let resource: Value = self.get_json(&metadata_url).await?;
@@ -155,15 +169,23 @@ impl Mcp {
             .get(0)
             .and_then(Value::as_str)
             .ok_or("the server names no authorization server")?;
-        let issuer = self.address(issuer)?;
+        let issuer = self.named(&url, issuer).await?;
         let auth: Value = self
             .get_json(&well_known(&issuer, "oauth-authorization-server")?)
             .await?;
-        let field = |name: &str| -> Result<String, String> {
+        let field = async |name: &str| -> Result<String, String> {
             let text = auth[name]
                 .as_str()
                 .ok_or_else(|| format!("the authorization server names no {name}"))?;
-            Ok(self.address(text)?.to_string())
+            Ok(self.named(&url, text).await?.to_string())
+        };
+        let revoke = match auth["revocation_endpoint"].as_str() {
+            Some(r) => self.named(&url, r).await.ok().map(String::from),
+            None => None,
+        };
+        let registration = match auth["registration_endpoint"].as_str() {
+            Some(r) => Some(self.named(&url, r).await?.to_string()),
+            None => None,
         };
         if !auth["code_challenge_methods_supported"]
             .as_array()
@@ -182,12 +204,9 @@ impl Mcp {
             .unwrap_or_default();
         Ok(Discovered {
             oauth: OAuth2 {
-                authorize: field("authorization_endpoint")?,
-                token: field("token_endpoint")?,
-                revoke: auth["revocation_endpoint"]
-                    .as_str()
-                    .and_then(|r| self.address(r).ok())
-                    .map(String::from),
+                authorize: field("authorization_endpoint").await?,
+                token: field("token_endpoint").await?,
+                revoke,
                 extra_authorize: Default::default(),
                 resource: Some(
                     resource["resource"]
@@ -196,10 +215,7 @@ impl Mcp {
                         .unwrap_or_else(|| url.to_string()),
                 ),
             },
-            registration: auth["registration_endpoint"]
-                .as_str()
-                .map(|r| self.address(r).map(String::from))
-                .transpose()?,
+            registration,
             scopes,
         })
     }
