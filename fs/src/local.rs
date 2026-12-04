@@ -91,6 +91,21 @@ impl Local {
     }
 }
 
+/// Refuses what is not a plain file. Opening a named pipe would wait for
+/// another program, perhaps for ever.
+async fn a_file(real: &Path, path: &Rel) -> Result<(), Error> {
+    let meta = tokio::fs::metadata(real)
+        .await
+        .map_err(|e| from_io(e, path))?;
+    if meta.is_dir() {
+        return Err(Error::Refused(format!("{path} is a folder, not a file")));
+    }
+    if !meta.is_file() {
+        return Err(Error::Refused(format!("{path} is not a plain file")));
+    }
+    Ok(())
+}
+
 fn from_io(e: std::io::Error, path: &Rel) -> Error {
     match e.kind() {
         ErrorKind::NotFound => Error::NotFound(path.to_string()),
@@ -145,13 +160,7 @@ impl Backend for Local {
 
     async fn read(&self, path: &Rel, max: usize) -> Result<(Vec<u8>, bool), Error> {
         let real = self.existing(path).await?;
-        if tokio::fs::metadata(&real)
-            .await
-            .map_err(|e| from_io(e, path))?
-            .is_dir()
-        {
-            return Err(Error::Refused(format!("{path} is a folder, not a file")));
-        }
+        a_file(&real, path).await?;
         let file = tokio::fs::File::open(&real)
             .await
             .map_err(|e| from_io(e, path))?;
@@ -171,7 +180,10 @@ impl Backend for Local {
         }
         let target = if replace {
             match self.existing(path).await {
-                Ok(real) => real,
+                Ok(real) => {
+                    a_file(&real, path).await?;
+                    real
+                }
                 Err(Error::NotFound(_)) => self.to_make(path).await?,
                 Err(e) => return Err(e),
             }
@@ -294,6 +306,22 @@ mod tests {
         let (entries, _) = l.list(&Rel::root(), 10).await.unwrap();
         let names: Vec<String> = entries.iter().map(|e| e.path.to_string()).collect();
         assert_eq!(names, ["drafts", "logo.txt", "same.txt"]);
+    }
+
+    #[tokio::test]
+    async fn a_pipe_is_refused_without_waiting() {
+        let (p, l) = place("pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(p.join("place/pipe"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let wait = std::time::Duration::from_secs(5);
+        let path = rel("pipe");
+        let read = tokio::time::timeout(wait, l.read(&path, 10)).await;
+        assert!(matches!(read, Ok(Err(Error::Refused(_)))), "{read:?}");
+        let write = tokio::time::timeout(wait, l.write(&path, b"x", true)).await;
+        assert!(matches!(write, Ok(Err(Error::Refused(_)))), "{write:?}");
     }
 
     #[tokio::test]
