@@ -2759,9 +2759,20 @@ pub fn bind(socket: &Path) -> Result<UnixListener, String> {
     let dir = socket
         .parent()
         .ok_or_else(|| format!("{}: a socket needs a directory", socket.display()))?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    let bad = |e: std::io::Error| format!("{}: {e}", dir.display());
+    // Only a folder made here is closed to others: one that was there, such
+    // as /tmp, may be shared.
+    if !dir.exists() {
+        std::fs::create_dir_all(dir).map_err(bad)?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(bad)?;
+    }
+    let mode = std::fs::metadata(dir).map_err(bad)?.permissions().mode();
+    if mode & 0o077 != 0 {
+        return Err(format!(
+            "{} is open to other users: give the broker's socket a folder only you may open (chmod 700)",
+            dir.display()
+        ));
+    }
     if socket.exists() {
         std::fs::remove_file(socket).map_err(|e| format!("{}: {e}", socket.display()))?;
     }
