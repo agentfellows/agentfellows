@@ -181,7 +181,7 @@ export interface paths {
     put?: never;
     /**
      * Invite a person
-     * @description Needs the scope `people:write`, or a person's session. The answer's invite lets the person register a passkey, once, within 24 hours; it is never shown again. Recorded as `person.invited`.
+     * @description Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The answer's invite lets the person register a passkey, once, within 24 hours; it is never shown again. Recorded as `person.invited`.
      */
     post: operations["invitePerson"];
     delete?: never;
