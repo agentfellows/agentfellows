@@ -29,7 +29,7 @@ No tool deletes. Each tool's MCP annotations say whether it reads, writes or may
 
 ## Paths
 
-Every path is inside the place, such as `drafts/post.md`: never from `/` or `~`, never `.` or `..`. A link inside the folder that leads outside it reaches nothing.
+Every path is inside the place, such as `drafts/post.md`: never from `/` or `~`, never `.` or `..`. A link inside the folder that leads outside it reaches nothing. Another program that can change the folder could swap a file for such a link just as it is opened: the macOS sandbox the control plane runs `fella-fs` under stops that.
 
 ## Safety
 
