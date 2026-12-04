@@ -356,7 +356,98 @@ pub async fn decide(
     )
     .await?;
     crate::escalations::after_proposal(tx, &person.project_id, &p.id, status).await?;
+    // An approved one resumes the work once it is done.
+    if !approve {
+        resume(tx, &person.project_id, &p).await?;
+    }
     Ok(p)
+}
+
+/// The source of the wake a decision sends the agent that waited for it.
+pub const SOURCE: &str = "proposal";
+
+/// Whether a run that ended left this proposal waiting for a person: made
+/// by the run and not decided when it ended. It stays true once the
+/// proposal is decided, so the run's AG-UI events never change.
+pub(crate) fn interrupts(run: &Run, decided_at: Option<DateTime<Utc>>) -> bool {
+    run.outcome.as_deref() == Some("done")
+        && run
+            .ended_at
+            .is_some_and(|ended| decided_at.is_none_or(|decided| decided > ended))
+}
+
+/// Goes on with the work a decided proposal interrupted (RFC 0015 step 2):
+/// the agent is woken in the same thread with what was decided. Nothing
+/// when the run belongs to no thread, or was still going when the person
+/// decided. A wake that fails is reported and rolled back alone: it must
+/// never undo the record that an action was done, or it would be done again.
+async fn resume(tx: &Transaction<'_>, project_id: &str, p: &Proposal) -> Result<(), Error> {
+    tx.batch_execute("SAVEPOINT proposal_resume").await?;
+    match wake_proposer(tx, project_id, p).await {
+        Ok(()) => {
+            tx.batch_execute("RELEASE SAVEPOINT proposal_resume")
+                .await?
+        }
+        Err(e) => {
+            eprintln!("fella-server: resuming after proposal {}: {e}", p.id);
+            tx.batch_execute("ROLLBACK TO SAVEPOINT proposal_resume")
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+async fn wake_proposer(tx: &Transaction<'_>, project_id: &str, p: &Proposal) -> Result<(), Error> {
+    let Some(run_id) = &p.run_id else {
+        return Ok(());
+    };
+    let run = crate::runs::get(tx, project_id, run_id).await?;
+    if crate::memory::thread_of(&run).is_none() || !interrupts(&run, p.decided_at) {
+        return Ok(());
+    }
+    // What an outside tool answered, and arguments written after reading
+    // outside content, may carry a stranger's words. A task is trusted, so
+    // neither is put in one (RFC 0050).
+    let trusted_tool = agents::tools(tx, project_id)
+        .await?
+        .iter()
+        .any(|t| t.name == p.tool && !t.outside);
+    let told = told(p, &run.task, trusted_tool);
+    let data = json!({ "proposal_id": p.id, "run_id": run.id, "status": p.status });
+    let key = format!("proposal:{}:decided", p.id);
+    crate::runs::go_on(tx, &run, SOURCE, key, told, data).await
+}
+
+/// What the agent is told of a decided proposal.
+fn told(p: &Proposal, task: &str, trusted_tool: bool) -> String {
+    let cut = |text: &str, most: usize| text.chars().take(most).collect::<String>();
+    let mut out = format!("A person has decided the call of {} you proposed: ", p.tool);
+    out.push_str(match (p.status.as_str(), p.failure.is_empty()) {
+        ("approved", true) => "approved, and it is done. Do not call it again for this.",
+        ("approved", false) => "approved, but it failed.",
+        _ => "declined. It was not done.",
+    });
+    if !p.untrusted {
+        out.push_str(&format!(
+            "\n\nIts arguments: {}",
+            cut(&p.arguments.to_string(), 1_000)
+        ));
+    }
+    if trusted_tool {
+        if !p.failure.is_empty() {
+            out.push_str(&format!("\n\nWhy it failed: {}", cut(&p.failure, 1_000)));
+        } else if let Some(result) = &p.result {
+            out.push_str(&format!(
+                "\n\nIts result: {}",
+                cut(&result.to_string(), 4_000)
+            ));
+        }
+    }
+    out.push_str(&format!(
+        "\n\nThe task you proposed it for: {}\n\nGo on with that task, if anything is left to do.",
+        cut(task, 1_000)
+    ));
+    out
 }
 
 /// Does an approved proposal's action, once, and keeps what it answered:
@@ -472,6 +563,7 @@ pub async fn carry_out(
         },
     )
     .await?;
+    resume(&tx, project_id, &done).await?;
     tx.commit().await?;
     Ok(done)
 }
@@ -593,4 +685,47 @@ pub async fn expire(pool: &Pool) -> Result<usize, Error> {
     }
     tx.commit().await?;
     Ok(rows.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decided(untrusted: bool) -> Proposal {
+        let now = Utc::now();
+        Proposal {
+            id: "p".into(),
+            run_id: Some("r".into()),
+            agent_id: Some("a".into()),
+            proposed_by: Actor {
+                kind: "agent".into(),
+                id: "a".into(),
+            },
+            tool: "posts.publish".into(),
+            arguments: json!({ "text": "the words" }),
+            untrusted,
+            status: "approved".into(),
+            expires_at: now,
+            created_at: now,
+            decided_by: None,
+            decided_at: Some(now),
+            result: Some(json!("the answer")),
+            failure: String::new(),
+            done_at: Some(now),
+        }
+    }
+
+    /// A task is trusted, so a stranger's words never reach one.
+    #[test]
+    fn an_agent_is_not_told_outside_content() {
+        let all = told(&decided(false), "Launch", true);
+        assert!(all.contains("the words") && all.contains("the answer"));
+        let outside_arguments = told(&decided(true), "Launch", true);
+        assert!(!outside_arguments.contains("the words"));
+        let outside_tool = told(&decided(false), "Launch", false);
+        assert!(!outside_tool.contains("the answer"));
+        let mut failed = decided(false);
+        failed.failure = "the page said no".into();
+        assert!(!told(&failed, "Launch", false).contains("the page said no"));
+    }
 }

@@ -2,18 +2,21 @@
 //! agent works, in the shape AG-UI's clients know, built from what the
 //! server already holds. The run's lifecycle is its own; each tool call
 //! is the gateway's record of it, its arguments and its result; the text
-//! is the harness's output; a proposal waiting for a person is a custom
-//! event. Nothing here comes from the agent's say-so about what it did.
+//! is the harness's output; a proposal is a custom event, and one left
+//! waiting for a person when the run ends is AG-UI's interrupt. Nothing
+//! here comes from the agent's say-so about what it did.
 //!
 //! The events are answered as the run's list so far, each with a key that
 //! never changes, so a client shows each once however often it asks.
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio_postgres::GenericClient;
 
 use crate::Error;
 use crate::memory;
+use crate::proposals;
 use crate::runs::Run;
 
 /// The most characters of a tool's result an event carries: an answer can
@@ -81,16 +84,26 @@ pub async fn events<C: GenericClient>(c: &C, run: &Run, output: &str) -> Result<
             ));
         }
     }
+    // The call that made a proposal has the proposal's id in its answer.
     let proposals = c
         .query(
-            "SELECT id::text, tool, arguments, status FROM agent_runtime.proposals
-             WHERE run_id::text = $1 ORDER BY created_at, id",
+            "SELECT id::text, tool, arguments, status, decided_at, expires_at,
+                 (SELECT c.id::text FROM agent_runtime.tool_calls c
+                  WHERE c.run_id = p.run_id AND c.tool = p.tool
+                    AND c.result->>'proposal_id' = p.id::text LIMIT 1)
+             FROM agent_runtime.proposals p
+             WHERE p.run_id::text = $1 ORDER BY p.created_at, p.id",
             &[&run.id],
         )
         .await?;
+    // Those left waiting for a person when the run ended.
+    let mut interrupts: Vec<Value> = Vec::new();
     for r in &proposals {
         let (id, tool, arguments, status): (String, String, Value, String) =
             (r.get(0), r.get(1), r.get(2), r.get(3));
+        if proposals::interrupts(run, r.get(4)) {
+            interrupts.push(interrupt(&id, &tool, r.get(5), r.get(6)));
+        }
         // Each change of its status is an event of its own.
         out.push(keyed(
             format!("proposal.{id}.{status}"),
@@ -124,11 +137,12 @@ pub async fn events<C: GenericClient>(c: &C, run: &Run, output: &str) -> Result<
         ));
         let outcome = run.outcome.as_deref().unwrap_or("ended");
         out.push(if outcome == "done" {
-            keyed(
-                "run.finished",
-                json!({ "type": "RUN_FINISHED", "threadId": thread, "runId": run.id,
-                        "result": { "outcome": outcome } }),
-            )
+            let mut event = json!({ "type": "RUN_FINISHED", "threadId": thread, "runId": run.id,
+                                    "result": { "outcome": outcome } });
+            if !interrupts.is_empty() {
+                event["outcome"] = json!({ "type": "interrupt", "interrupts": interrupts });
+            }
+            keyed("run.finished", event)
         } else {
             let why = if run.reason.trim().is_empty() {
                 outcome.to_string()
@@ -142,6 +156,23 @@ pub async fn events<C: GenericClient>(c: &C, run: &Run, output: &str) -> Result<
         });
     }
     Ok(out)
+}
+
+/// A proposal waiting for a person, as AG-UI's interrupt: its id is the
+/// proposal's, which is decided through the proposal's own routes.
+fn interrupt(id: &str, tool: &str, expires_at: DateTime<Utc>, call: Option<String>) -> Value {
+    let mut out = json!({
+        "id": id,
+        "reason": "confirmation",
+        "message": format!("{tool} waits for a person's approval."),
+        "expiresAt": crate::gojson::time(&expires_at),
+    });
+    // AG-UI's `tool_call` must name the call.
+    if let Some(call) = call {
+        out["reason"] = json!("tool_call");
+        out["toolCallId"] = json!(call);
+    }
+    out
 }
 
 /// `text` within [`MAX_RESULT`] characters.

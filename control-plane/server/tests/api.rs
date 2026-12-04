@@ -10659,6 +10659,164 @@ async fn a_run_reads_as_ag_ui_events() {
     assert_eq!(ended["events"][2]["event"]["delta"], "Here is the draft.");
 }
 
+/// RFC 0015 step 2: a run in a thread that ends with proposals waiting
+/// finishes with AG-UI's interrupt, one for each; deciding them wakes its
+/// agent in the same thread with what was decided, and the run's events
+/// stay as they were. A run in no thread is interrupted too, and wakes no
+/// one.
+#[tokio::test]
+async fn a_proposal_interrupts_a_run_and_deciding_it_resumes_the_work() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let (addr, key) = (addr.as_str(), key.as_str());
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let send = |method: reqwest::Method, path: String, body: Value| async move {
+        let r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        let status = r.status();
+        let body: Value = r.json().await.unwrap();
+        assert!(status.is_success(), "{path}: {body}");
+        body
+    };
+    let get = |path: String| send(reqwest::Method::GET, path, json!({}));
+    let secret = send(
+        reqwest::Method::POST,
+        "/v1/webhook-secret".into(),
+        json!({}),
+    )
+    .await;
+    let (app, done) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    send(
+        reqwest::Method::POST,
+        "/v1/tools".into(),
+        json!({ "name": "posts.publish", "kind": "webhook", "url": app, "needs_approval": true }),
+    )
+    .await;
+    let profile = get(format!("/v1/agents/{agent}")).await["settings"]["profile_id"].clone();
+    send(
+        reqwest::Method::PUT,
+        format!("/v1/agents/{agent}/settings"),
+        json!({ "instructions": "Publish posts.", "profile_id": profile, "model": "qwen2.5:7b",
+                "daily_budget_usd": 5.0, "tools": ["posts.publish"] }),
+    )
+    .await;
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let rosa = person_with_passkey(addr, key, "Rosa", &mut device).await;
+
+    // Asks for a run that proposes each text and then ends.
+    let fake = &fake;
+    let agent = agent.as_str();
+    let proposing = |labels: Value, texts: Vec<&'static str>| async move {
+        let run = send(
+            reqwest::Method::POST,
+            "/v1/runs".into(),
+            json!({ "agent_id": agent, "task": "linger over the launch", "labels": labels }),
+        )
+        .await["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+        let session = started["session_id"].as_str().unwrap();
+        let service = fake.manifest(session)["tools"]["services"][0].clone();
+        let mut proposals = Vec::new();
+        for text in texts {
+            let (_, proposed) = mcp(
+                service["url"].as_str().unwrap(),
+                service["token"].as_str().unwrap(),
+                session,
+                "tools/call",
+                json!({ "name": "posts.publish", "arguments": { "text": text } }),
+            )
+            .await;
+            let id = proposed["result"]["structuredContent"]["proposal_id"].as_str();
+            proposals.push(id.unwrap().to_string());
+        }
+        let ended = wait_run(addr, key, &run, |r| r["status"] == "ended").await;
+        assert_eq!(ended["outcome"], "done", "{ended}");
+        (run, proposals)
+    };
+    let finished = |run: String| async move {
+        let events = get(format!("/v1/runs/{run}/ag-ui")).await;
+        events["events"].as_array().unwrap().last().unwrap()["event"].clone()
+    };
+
+    let (run, proposals) = proposing(json!(["thread:launch"]), vec!["Day one", "Day two"]).await;
+    let before = finished(run.clone()).await;
+    assert_eq!(before["type"], "RUN_FINISHED", "{before}");
+    assert_eq!(before["threadId"], "launch");
+    assert_eq!(before["outcome"]["type"], "interrupt", "{before}");
+    let interrupts = before["outcome"]["interrupts"].as_array().unwrap();
+    let ids: Vec<&str> = interrupts
+        .iter()
+        .map(|i| i["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, proposals);
+    let events = get(format!("/v1/runs/{run}/ag-ui")).await;
+    for i in interrupts {
+        assert_eq!(i["reason"], "tool_call", "{i}");
+        assert!(i["expiresAt"].is_string(), "{i}");
+        assert!(
+            events["events"].as_array().unwrap().iter().any(|e| {
+                e["event"]["type"] == "TOOL_CALL_START"
+                    && e["event"]["toolCallId"] == i["toolCallId"]
+            }),
+            "it names one of the run's calls: {i}"
+        );
+    }
+
+    let (alone, unthreaded) = proposing(json!(["desk:1"]), vec!["Day three"]).await;
+    assert_eq!(finished(alone).await["outcome"]["type"], "interrupt");
+
+    // One approved, one declined, and the one in no thread approved.
+    for (id, decision) in [
+        (&unthreaded[0], "approve"),
+        (&proposals[0], "approve"),
+        (&proposals[1], "decline"),
+    ] {
+        let signed = passkey_decision(addr, key, id, &rosa, decision, &mut device).await;
+        send(
+            reqwest::Method::POST,
+            format!("/v1/proposals/{id}/decide/finish"),
+            signed,
+        )
+        .await;
+    }
+    assert_eq!(done.load(Ordering::Relaxed), 2);
+
+    // The wakes may be merged into one run or be two.
+    let mut told = String::new();
+    for _ in 0..600 {
+        let runs = get("/v1/runs?label=thread:launch&status=ended".into()).await;
+        told = runs["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["id"] != run.as_str())
+            .map(|r| r["task"].as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if told.contains("approved, and it is done") && told.contains("declined") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(told.contains("approved, and it is done"), "{told}");
+    assert!(told.contains("Draft: Day one"), "its result: {told}");
+    assert!(told.contains("declined. It was not done."), "{told}");
+    assert_eq!(finished(run).await, before, "a run's events never change");
+    let alone = get("/v1/runs?label=desk:1".into()).await;
+    assert_eq!(alone["runs"].as_array().unwrap().len(), 1, "{alone}");
+}
+
 /// RFC 0018: a program on this machine as an MCP server. A person adds it
 /// with its command, environment and folders; a package without an exact
 /// version is refused; its tools are listed from a copy started in its

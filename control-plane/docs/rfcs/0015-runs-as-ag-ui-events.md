@@ -1,6 +1,6 @@
 # RFC 0015: Runs as AG-UI events
 
-**Status:** Accepted, 2026-11-03, step 1 built.
+**Status:** Accepted, 2026-11-03, steps 1 and 2 built.
 
 ## Summary
 
@@ -20,3 +20,13 @@ An application that shows an agent at work needs the run as it happens: its tool
 1. The events, as above. Exit: a client draws a run's calls, text and end from them alone.
 2. Interrupts: a proposal waiting for a person as `RUN_FINISHED` with an interrupt outcome, deciding it resuming the work.
 3. A run started by AG-UI's `RunAgentInput`: a thread and a message, nothing else from the client.
+
+## As built
+
+Step 2, on 2026-12-03. A run that ends done with proposals still waiting finishes with `RUN_FINISHED`'s `outcome` `{"type": "interrupt", "interrupts": [...]}`, one for each: the proposal's id, the reason `tool_call` with the call's id, a message and when it expires. Decided in building:
+
+- **The event never changes.** What counts is whether the proposal waited when the run ended, so `RUN_FINISHED` reads the same once it is decided. AG-UI marks `outcome` as a draft.
+- **Deciding wakes the agent in the same thread,** once for each proposal, with what was decided, as a child's end wakes its parent's agent: on the run's lane, the same kind of work, through the shift hook when there is one. An approved proposal wakes it once its action is done.
+- **Only a run with a `thread:` label is resumed.** Another has no conversation to go on with; it is still shown as interrupted. A proposal decided while its run was going, or one that expired, wakes no one.
+- **No outside content in the task.** The agent is not told an outside tool's result or failure, nor arguments marked untrusted.
+- **A person decides through the proposal's own routes,** not AG-UI's `resume`, which belongs to step 3.
