@@ -49,6 +49,12 @@ pub struct Person {
     pub created_at: DateTime<Utc>,
     /// How many passkeys the person has registered.
     pub passkeys: i64,
+    /// When they were removed from the project: they can no longer sign in.
+    #[serde(
+        serialize_with = "crate::time::serialize_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub removed_at: Option<DateTime<Utc>>,
 }
 
 impl Person {
@@ -87,7 +93,7 @@ pub struct StoredPasskey {
 }
 
 const PERSON_COLUMNS: &str = "p.id::text, p.project_id::text, p.name, p.created_at,
-     (SELECT count(*) FROM agent_runtime.passkeys k WHERE k.person_id = p.id)";
+     (SELECT count(*) FROM agent_runtime.passkeys k WHERE k.person_id = p.id), p.removed_at";
 
 fn scan(row: &tokio_postgres::Row) -> Person {
     Person {
@@ -96,6 +102,7 @@ fn scan(row: &tokio_postgres::Row) -> Person {
         name: row.get(2),
         created_at: row.get(3),
         passkeys: row.get(4),
+        removed_at: row.get(5),
     }
 }
 
@@ -290,7 +297,7 @@ pub async fn passkeys<C: GenericClient>(
     let rows = c
         .query(
             "SELECT id::text, credential FROM agent_runtime.passkeys
-             WHERE person_id::text = $1 ORDER BY created_at",
+             WHERE person_id::text = $1 AND credential <> '{}' ORDER BY created_at",
             &[&person_id],
         )
         .await?;
@@ -347,13 +354,76 @@ pub async fn used_passkey(
     passkey_id: &str,
     credential: &Value,
 ) -> Result<(), Error> {
+    let used = tx
+        .execute(
+            "UPDATE agent_runtime.passkeys SET credential = $2, last_used_at = now()
+             WHERE id::text = $1 AND credential <> '{}'",
+            &[&passkey_id, credential],
+        )
+        .await?;
+    if used == 0 {
+        return Err(Error::Forbidden(
+            "this person was removed from the project".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Removes someone who has left: every way they had of signing in stops
+/// working at once, and their history stays. Done by another person, so a
+/// project always keeps someone who can sign in. Recorded as
+/// `person.removed`.
+pub async fn remove(tx: &Transaction<'_>, by: &Person, id: &str) -> Result<Person, Error> {
+    // Two people removing each other take turns, and the second is refused.
     tx.execute(
-        "UPDATE agent_runtime.passkeys SET credential = $2, last_used_at = now()
-         WHERE id::text = $1",
-        &[&passkey_id, credential],
+        "SELECT pg_advisory_xact_lock(hashtext('remove-person:' || $1::text))",
+        &[&by.project_id],
     )
     .await?;
-    Ok(())
+    if get(tx, &by.id).await?.removed_at.is_some() {
+        return Err(Error::Forbidden("you were removed from the project".into()));
+    }
+    let person = get(tx, id).await?;
+    if person.project_id != by.project_id {
+        return Err(Error::NotFound("person".into()));
+    }
+    if person.id == by.id {
+        return Err(Error::Invalid(
+            "you cannot remove yourself: ask another person".into(),
+        ));
+    }
+    if person.removed_at.is_some() {
+        return Err(Error::Invalid(format!(
+            "{} was removed already",
+            person.name
+        )));
+    }
+    // Sessions last, so one being opened meanwhile is ended too: each way in
+    // is a row that the opening also changes, so this waits for it. A
+    // passkey's credential is emptied, which an older release cannot use
+    // either.
+    for change in [
+        "UPDATE agent_runtime.people SET removed_at = now() WHERE id::text = $1",
+        "UPDATE agent_runtime.invites SET used_at = now() WHERE person_id::text = $1 AND used_at IS NULL",
+        "UPDATE agent_runtime.recovery_codes SET used_at = now() WHERE person_id::text = $1 AND used_at IS NULL",
+        "UPDATE agent_runtime.passkeys SET credential = '{}' WHERE person_id::text = $1",
+        "UPDATE agent_runtime.sessions SET ended_at = now() WHERE person_id::text = $1 AND ended_at IS NULL",
+    ] {
+        tx.execute(change, &[&person.id]).await?;
+    }
+    audit::append(
+        tx,
+        &by.project_id,
+        Entry {
+            actor: by.actor(),
+            action: "person.removed".into(),
+            target_kind: "person".into(),
+            target_id: person.id.clone(),
+            data: audit::data(&serde_json::json!({ "name": person.name })),
+        },
+    )
+    .await?;
+    get(tx, &person.id).await
 }
 
 /// What a person confirmed with their passkey (RFC 0011): the words the
@@ -438,7 +508,9 @@ pub async fn session<C: GenericClient>(
                 "SELECT person_id::text, id::text, name IS NOT NULL,
                      last_used_at IS NULL OR last_used_at < now() - interval '1 minute'
                  FROM agent_runtime.sessions
-                 WHERE hash = $1 AND ended_at IS NULL AND {ENDS} > now()"
+                 WHERE hash = $1 AND ended_at IS NULL AND {ENDS} > now()
+                   AND NOT EXISTS (SELECT 1 FROM agent_runtime.people p
+                                   WHERE p.id = person_id AND p.removed_at IS NOT NULL)"
             ),
             &[
                 &hash(token),

@@ -404,6 +404,9 @@ pub struct Person {
     pub created_at: DateTime<Utc>,
     /// How many passkeys the person has registered.
     pub passkeys: i64,
+    /// When they were removed from the project, if they were.
+    #[serde(default)]
+    pub removed_at: Option<DateTime<Utc>>,
 }
 
 /// A person invited, with the one-time invite, `fi_...`, shown only now.

@@ -471,6 +471,7 @@ const RELEASED: &[&str] = &[
     "2e0b9cfacef065ec2f491226693f0f25e97fb756a2371ed2096a1319cd072bbe",
     "ed1cee6696dccad0b685f5cdf6a9a3027d1db0b9f99d54308e11ecece3f2aec9",
     "c9af83e0ba86ef956409b6fa287ab2571c948e7f058f590bdca725b1e58e42e7",
+    "1fc63273af49aa916387b99f8a88ffe877816be0cb05448fad317ff53bba9de3",
 ];
 
 #[test]
