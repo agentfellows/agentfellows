@@ -1045,12 +1045,14 @@ async fn wake_parent(tx: &Transaction<'_>, child: &Run) -> Result<(), Error> {
         "parent_run_id": parent.id, "child_run_id": child.id, "outcome": outcome,
     });
     let key = format!("run:{}:ended", child.id);
-    go_on(tx, &parent, CHILD_SOURCE, key, told, data).await
+    // Its answer may hold what it read from outside.
+    let outside = crate::memory::tainted(tx, child).await?;
+    go_on(tx, &parent, CHILD_SOURCE, key, told, data, outside).await
 }
 
 /// Wakes a run's agent to go on with that run's work, told `told`: on its
 /// lane, with its labels, once per `key`, and the same kind of work as it
-/// was (RFC 0044).
+/// was (RFC 0044). `outside` says that `told` may hold outside content.
 pub(crate) async fn go_on(
     tx: &Transaction<'_>,
     run: &Run,
@@ -1058,6 +1060,7 @@ pub(crate) async fn go_on(
     key: String,
     told: String,
     mut data: serde_json::Value,
+    outside: bool,
 ) -> Result<(), Error> {
     // A project with a shift hook decides what the woken run is (RFC
     // 0042): the wake prepares, and the application is given the task it
@@ -1082,6 +1085,7 @@ pub(crate) async fn go_on(
         present: true,
         lane: run.lane.clone(),
         direct: !run.labels.iter().any(|l| l == crate::wake_settings::WOKEN),
+        outside,
         ..Default::default()
     };
     crate::wakes::wake(

@@ -415,7 +415,8 @@ async fn wake_proposer(tx: &Transaction<'_>, project_id: &str, p: &Proposal) -> 
     let told = told(p, &run.task, trusted_tool);
     let data = json!({ "proposal_id": p.id, "run_id": run.id, "status": p.status });
     let key = format!("proposal:{}:decided", p.id);
-    crate::runs::go_on(tx, &run, SOURCE, key, told, data).await
+    let outside = crate::memory::tainted(tx, &run).await?;
+    crate::runs::go_on(tx, &run, SOURCE, key, told, data, outside).await
 }
 
 /// What the agent is told of a decided proposal.

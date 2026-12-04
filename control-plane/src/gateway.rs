@@ -493,11 +493,7 @@ pub async fn call(
                     // someone else's words when this one reads it.
                     if tool.kind == "library" && result.as_ref().is_ok_and(holds_untrusted_text) {
                         let conn = pool.get().await?;
-                        conn.execute(
-                            "UPDATE agent_runtime.runs SET memory_untrusted = true WHERE id::text = $1",
-                            &[&run.id],
-                        )
-                        .await?;
+                        crate::memory::mark_untrusted(&**conn, &run.id).await?;
                     }
                     Answer {
                         decision: "allowed",
@@ -514,7 +510,7 @@ pub async fn call(
 
 /// Whether a library tool's answer holds text it does not mark as trusted.
 /// A list of files gives names and no text, so it does not count.
-fn holds_untrusted_text(answer: &Value) -> bool {
+pub(crate) fn holds_untrusted_text(answer: &Value) -> bool {
     match answer {
         Value::Object(o) => {
             let text = o.get("text").is_some_and(Value::is_string);

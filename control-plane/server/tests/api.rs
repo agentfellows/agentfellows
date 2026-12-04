@@ -17127,6 +17127,169 @@ async fn listed_agent(addr: &str, key: &str, agent: &str) -> Value {
 /// answer, even with woken work off, as the parent was asked for
 /// directly; stopping a run stops every run below it, and wakes no one; a
 /// child is never asked for under a run that has ended, or too deep.
+/// What one run read from outside marks the runs it reaches through a child,
+/// a brief or a room, and no others (RFC 0050).
+#[tokio::test]
+async fn outside_content_stays_marked_between_agents() {
+    let fake = common::Fake::start().await;
+    let (addr, key, db) = start_on_db().await;
+    let agent = agent_on(&addr, &key, &fake, 50.0).await;
+    let db = connect(&db).await;
+    let send = |path: String, token: String, body: Value| {
+        let r = http()
+            .post(format!("{addr}{path}"))
+            .bearer_auth(token)
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            let body: Value = r.json().await.unwrap_or(Value::Null);
+            assert!(status.is_success(), "{status} {body}");
+            body
+        }
+    };
+    let ask = |body: Value| {
+        let (asked, addr, key) = (send("/v1/runs".into(), key.clone(), body), &addr, &key);
+        async move {
+            let id = asked.await["id"].as_str().unwrap().to_string();
+            wait_run(addr, key, &id, |r| r["session_id"].is_string()).await;
+            id
+        }
+    };
+    let mark = async |run: &str| {
+        db.execute(
+            "UPDATE agent_runtime.runs SET memory_untrusted = true WHERE id::text = $1",
+            &[&run],
+        )
+        .await
+        .unwrap();
+    };
+    let marked = async |run: &str| -> bool {
+        db.query_one(
+            "SELECT memory_untrusted FROM agent_runtime.runs WHERE id::text = $1",
+            &[&run],
+        )
+        .await
+        .unwrap()
+        .get(0)
+    };
+    // The newest run with this label, once it has a session and is not `not`.
+    let newest = async |label: &str, not: &[&str]| -> String {
+        for _ in 0..600 {
+            let row = db
+                .query_opt(
+                    "SELECT id::text FROM agent_runtime.runs
+                     WHERE $1 = ANY(labels) AND session_id IS NOT NULL AND NOT (id::text = ANY($2))
+                     ORDER BY created_at DESC LIMIT 1",
+                    &[&label, &not],
+                )
+                .await
+                .unwrap();
+            if let Some(r) = row {
+                return r.get(0);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("no run labelled {label}");
+    };
+
+    // From a parent to its child, and from a child to the run its end wakes.
+    let parent = ask(
+        json!({ "agent_id": agent, "task": "linger one", "labels": ["chat:1"], "lane": "chat:1" }),
+    )
+    .await;
+    let clean =
+        ask(json!({ "agent_id": agent, "task": "linger two", "parent_run_id": parent })).await;
+    assert!(
+        !marked(&clean).await,
+        "its parent read nothing from outside"
+    );
+    mark(&clean).await;
+    let woken = newest("chat:1", &[&parent, &clean]).await;
+    assert!(marked(&woken).await, "woken with what its child answered");
+    let parent = ask(json!({ "agent_id": agent, "task": "linger three", "labels": ["chat:2"], "lane": "chat:2" })).await;
+    mark(&parent).await;
+    let child =
+        ask(json!({ "agent_id": agent, "task": "linger four", "parent_run_id": parent })).await;
+    assert!(marked(&child).await, "its parent wrote its task");
+
+    // Between a brief's runs.
+    let brief = "brief:0196f6a2-0000-7000-8000-000000000001";
+    let other = "brief:0196f6a2-0000-7000-8000-000000000002";
+    let first =
+        ask(json!({ "agent_id": agent, "task": "Plan.", "labels": [brief], "lane": "b:1" })).await;
+    assert!(!marked(&first).await);
+    mark(&first).await;
+    let second =
+        ask(json!({ "agent_id": agent, "task": "Write.", "labels": [brief], "lane": "b:2" })).await;
+    assert!(marked(&second).await, "another run of the same brief");
+    let apart =
+        ask(json!({ "agent_id": agent, "task": "Write.", "labels": [other], "lane": "b:3" })).await;
+    assert!(!marked(&apart).await, "another brief");
+
+    // In a room: the answer of a run that read outside content marks the
+    // next run given it.
+    send(
+        "/v1/tools".into(),
+        key.clone(),
+        json!({ "name": "web.read", "kind": "webhook", "url": "http://127.0.0.1:9/", "outside": true }),
+    )
+    .await;
+    let settings: Value = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let set = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "instructions": "Talk.", "profile_id": settings["settings"]["profile_id"],
+                      "model": "qwen2.5:7b", "daily_budget_usd": 50.0, "tools": ["web.read"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let session = signed_in_person(&addr, &key, "Rosa").await;
+    let room = send(
+        "/v1/rooms".into(),
+        session.clone(),
+        json!({ "title": "Launch", "agents": [agent] }),
+    )
+    .await;
+    let id = room["id"].as_str().unwrap().to_string();
+    let say = |text: &'static str| {
+        send(
+            format!("/v1/rooms/{id}/posts"),
+            session.clone(),
+            json!({ "text": text }),
+        )
+    };
+    say("Please linger over this.").await;
+    let label = format!("room:{id}");
+    let first = newest(&label, &[]).await;
+    assert!(!marked(&first).await, "only a person spoke");
+    db.execute(
+        "INSERT INTO agent_runtime.tool_calls (project_id, run_id, tool, arguments, result)
+         SELECT project_id, id, 'web.read', '{}', '{\"text\": \"A page.\"}'
+         FROM agent_runtime.runs WHERE id::text = $1",
+        &[&first],
+    )
+    .await
+    .unwrap();
+    wait_run(&addr, &key, &first, |r| r["status"] == "ended").await;
+    // Its answer is said just after it ends.
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    say("And now?").await;
+    let second = newest(&label, &[&first]).await;
+    assert!(marked(&second).await, "given an answer drawn from outside");
+}
+
 #[tokio::test]
 async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
     let fake = common::Fake::start().await;

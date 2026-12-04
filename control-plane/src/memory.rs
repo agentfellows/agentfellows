@@ -478,11 +478,52 @@ pub async fn tainted<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Error> 
 }
 
 /// Whether a run has read from outside: a call of a tool marked `outside`
-/// that ran and answered.
+/// that ran and answered, or of one that gave back text kept from outside.
 pub async fn read_outside<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Error> {
     let given = gateway::tools_of(c, run).await?;
     let history = gateway::history(c, &run.id).await?;
-    Ok(gateway::read_outside(&history, &given))
+    let kept = history.iter().any(|call| {
+        given
+            .iter()
+            .any(|t| t.kind == "library" && t.name == call.tool)
+            && call
+                .result
+                .as_ref()
+                .is_some_and(gateway::holds_untrusted_text)
+    });
+    Ok(kept || gateway::read_outside(&history, &given))
+}
+
+/// Marks a run as given untrusted content: what it keeps is untrusted, and
+/// it sends only through a person (RFC 0050).
+pub async fn mark_untrusted<C: GenericClient>(c: &C, run_id: &str) -> Result<(), Error> {
+    c.execute(
+        "UPDATE agent_runtime.runs SET memory_untrusted = true WHERE id::text = $1",
+        &[&run_id],
+    )
+    .await?;
+    Ok(())
+}
+
+/// Whether a run's task or brief may hold what another run read from
+/// outside: its parent's, or an earlier run's of the same brief.
+pub async fn passed_on<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Error> {
+    if let Some(parent) = &run.parent_run_id {
+        let parent = crate::runs::get(c, &run.project_id, parent).await?;
+        if tainted(c, &parent).await? {
+            return Ok(true);
+        }
+    }
+    if let Some(brief) = crate::briefs::brief_of(run) {
+        let label = crate::briefs::label(brief);
+        let runs = crate::runs::list(c, &run.project_id, None, Some(&label), None, 500).await?;
+        for other in runs.iter().filter(|r| r.id != run.id) {
+            if tainted(c, other).await? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn trust_of(tainted: bool) -> Trust {
