@@ -65,6 +65,8 @@ pub const ROBOTS_AGENT: &str = "agentfellows";
 
 /// How long a site's robots.txt is kept before it is read again.
 const ROBOTS_TTL: Duration = Duration::from_secs(60 * 60);
+/// The most sites whose robots.txt is kept.
+const MAX_ROBOTS: usize = 200;
 
 /// Where searches go.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -338,10 +340,12 @@ impl Web {
             Some(file) => file,
             None => {
                 let file = self.read_robots(url).await;
-                self.robots
-                    .lock()
-                    .unwrap()
-                    .insert(origin, (Instant::now(), file.clone()));
+                let mut cache = self.robots.lock().unwrap();
+                // Kept small, whatever an agent reads.
+                if cache.len() >= MAX_ROBOTS {
+                    cache.clear();
+                }
+                cache.insert(origin, (Instant::now(), file.clone()));
                 file
             }
         };
