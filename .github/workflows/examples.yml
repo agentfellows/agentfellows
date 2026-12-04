@@ -40,6 +40,23 @@ jobs:
       - run: pnpm lint && pnpm typecheck && pnpm test
         working-directory: examples/news-desk
 
+  hello:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+        working-directory: sdk
+      - run: pnpm install --frozen-lockfile
+        working-directory: examples/hello
+      - run: pnpm lint && pnpm typecheck
+        working-directory: examples/hello
+
   durable-runs:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
