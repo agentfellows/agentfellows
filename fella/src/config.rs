@@ -72,6 +72,9 @@ struct FilePart {
     run: Vec<String>,
     #[serde(default)]
     dir: Option<String>,
+    /// Files of `NAME=value` lines whose variables this part alone gets.
+    #[serde(default)]
+    env_files: Vec<String>,
     #[serde(default)]
     env: HashMap<String, String>,
     #[serde(default)]
@@ -140,7 +143,8 @@ pub struct Part {
     pub args: Vec<String>,
     pub dir: PathBuf,
     /// Added to the supervisor's own environment: the file's env files,
-    /// then its `env`, then the part's own `env`, later ones winning.
+    /// then its `env`, then the part's own env files and `env`, later ones
+    /// winning.
     pub env: Vec<(String, String)>,
     pub after: Vec<String>,
     pub ready: Option<Ready>,
@@ -178,13 +182,17 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
     let tilde = |s: &str| expand(s, home);
 
     // Shared variables: the env files in order, then `env`.
-    let mut shared: Vec<(String, String)> = Vec::new();
-    for f in &file.env_files {
-        let at = base.join(tilde(f));
-        let text =
-            std::fs::read_to_string(&at).map_err(|e| format!("env file {}: {e}", at.display()))?;
-        shared.extend(env_lines(&text).map_err(|e| format!("env file {}: {e}", at.display()))?);
-    }
+    let read = |files: &[String]| -> Result<Vec<(String, String)>, String> {
+        let mut out = Vec::new();
+        for f in files {
+            let at = base.join(tilde(f));
+            let bad = |e: String| format!("env file {}: {e}", at.display());
+            let text = std::fs::read_to_string(&at).map_err(|e| bad(e.to_string()))?;
+            out.extend(env_lines(&text).map_err(bad)?);
+        }
+        Ok(out)
+    };
+    let mut shared = read(&file.env_files)?;
     shared.extend(sorted(&file.env, &tilde));
 
     let names: HashSet<&str> = file.parts.iter().map(|p| p.name.as_str()).collect();
@@ -223,6 +231,7 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
             None => None,
         };
         let mut env = shared.clone();
+        env.extend(read(&p.env_files).map_err(|e| format!("part {}: {e}", p.name))?);
         env.extend(sorted(&p.env, &tilde));
         parts.push(Part {
             name: p.name.clone(),

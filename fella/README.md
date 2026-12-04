@@ -50,7 +50,7 @@ run = ["ollama", "serve"]
 optional = true
 ```
 
-`run` is a list, never read by a shell. A leading `~` means your home folder. Relative paths are read from the file's own folder, which is also each part's working folder unless `dir` says otherwise. Each part gets fella's environment, then the `env_files` (`NAME=value` lines), then the file's `env`, then its own `env`.
+`run` is a list, never read by a shell. A leading `~` means your home folder. Relative paths are read from the file's own folder, which is also each part's working folder unless `dir` says otherwise. Each part gets fella's environment, then the `env_files` (`NAME=value` lines), then the file's `env`, then its own `env_files` and `env`. Put a key in the `env_files` of the parts that need it, so the others never hold it.
 
 Per part: `ready_timeout` (seconds, default 60: a part not ready by then is stopped and counts as a failure) and `stop_timeout` (seconds, default 10, before KILL).
 

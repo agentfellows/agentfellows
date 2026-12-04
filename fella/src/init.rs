@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 /// small one that answers at once, rather than thinking first.
 const MODEL: &str = "qwen2.5:7b";
 
+/// The database role of the server and the broker.
+const APP_ROLE: &str = "fella_app";
+
 const USAGE: &str = "usage: fella init DIR [--model MODEL] [--aw PATH]";
 
 /// The longest path macOS takes for a Unix socket, the shortest limit of
@@ -104,28 +107,54 @@ fn write(dir: &Path, model: &str, programs: &Programs, ports: &Ports) -> Result<
             dir.display()
         ));
     }
-    fs::create_dir_all(dir.join("aw")).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for folder in ["aw", "env"] {
+        fs::create_dir_all(dir.join(folder)).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
 
-    let (password, aw_key) = (secret()?, secret()?);
+    let (password, app_password, aw_key) = (secret()?, secret()?, secret()?);
     let at = dir.display();
     let Ports {
         server,
         postgres,
         aw,
     } = ports;
-    private(
-        &dir.join("env"),
-        &format!(
-            "# Keys of this system, read by its parts alone. Never commit this file.
-POSTGRES_PASSWORD={password}
-FELLA_DATABASE_URL=postgres://postgres:{password}@127.0.0.1:{postgres}/fella
-AW_API_KEY={aw_key}
-FELLA_AW_KEY={aw_key}
-FELLA_SERVICES=FELLA_AW_KEY=http://127.0.0.1:{aw}
-AW_UPSTREAM_API_KEY=ollama
-"
+    // Each part's own file, so none holds a key it does not need: the
+    // program that runs agents has no way into the database, and only
+    // `migrate` enters it as its owner.
+    let database = format!(
+        "FELLA_DATABASE_URL=postgres://{APP_ROLE}:{app_password}@127.0.0.1:{postgres}/fella"
+    );
+    for (part, lines) in [
+        (
+            "postgres",
+            format!("POSTGRES_PASSWORD={password}\nFELLA_APP_PASSWORD={app_password}"),
         ),
-    )?;
+        (
+            "migrate",
+            format!(
+                "FELLA_OWNER_DATABASE_URL=postgres://postgres:{password}@127.0.0.1:{postgres}/fella
+FELLA_APP_ROLE={APP_ROLE}"
+            ),
+        ),
+        ("broker", database.clone()),
+        (
+            "agent-workspace",
+            format!("AW_API_KEY={aw_key}\nAW_UPSTREAM_API_KEY=ollama"),
+        ),
+        (
+            "server",
+            format!(
+                "{database}
+FELLA_AW_KEY={aw_key}
+FELLA_SERVICES=FELLA_AW_KEY=http://127.0.0.1:{aw}"
+            ),
+        ),
+    ] {
+        private(
+            &dir.join("env").join(part),
+            &format!("# Keys for this part alone. Never commit this file.\n{lines}\n"),
+        )?;
+    }
     private(
         &dir.join("app.env"),
         &format!(
@@ -161,8 +190,8 @@ name: fella-{name}
 services:
   postgres:
     image: postgres:18-alpine
+    env_file: env/postgres
     environment:
-      POSTGRES_PASSWORD: ${{POSTGRES_PASSWORD}}
       POSTGRES_DB: fella
     ports:
       - \"127.0.0.1:{postgres}:5432\"
@@ -195,7 +224,6 @@ fn parts(name: &str, at: &str, programs: &Programs, ports: &Ports) -> String {
     format!(
         r#"# An AgentFellows system, made by `fella init`.
 name = "{name}"
-env_files = ["env"]
 
 [env]
 FELLA_LISTEN = "127.0.0.1:{server}"
@@ -212,16 +240,23 @@ run = ["docker", "compose", "up"]
 ready = "tcp://127.0.0.1:{postgres}"
 ready_timeout = 300
 
-# Docker opens the port before Postgres takes connections.
+# Docker opens the port before Postgres takes connections. The first time,
+# the server's and the broker's role is made, its password read inside the
+# container.
 [[part]]
 name = "database"
-run = ["docker", "compose", "exec", "-T", "postgres", "sh", "-c", "until pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done"]
+run = ["docker", "compose", "exec", "-T", "postgres", "sh", "-ec", '''
+until pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done
+psql -U postgres -d fella -tAc "SELECT 1 FROM pg_roles WHERE rolname = '{APP_ROLE}'" | grep -q 1 ||
+  psql -q -U postgres -d fella -c "CREATE ROLE {APP_ROLE} LOGIN PASSWORD '$FELLA_APP_PASSWORD'"
+''']
 after = ["postgres"]
 once = true
 
 [[part]]
 name = "migrate"
 run = ["{server_bin}", "migrate"]
+env_files = ["env/migrate"]
 after = ["database"]
 once = true
 
@@ -229,6 +264,7 @@ once = true
 [[part]]
 name = "project"
 run = ["{server_bin}", "init", "{name}", "--key-file", "{at}/key"]
+env_files = ["env/server"]
 after = ["migrate"]
 once = true
 
@@ -236,6 +272,7 @@ once = true
 [[part]]
 name = "broker"
 run = ["{broker_bin}", "serve"]
+env_files = ["env/broker"]
 after = ["migrate"]
 ready = "unix://{at}/broker/broker.sock"
 
@@ -243,11 +280,13 @@ ready = "unix://{at}/broker/broker.sock"
 [[part]]
 name = "agent-workspace"
 run = ["{aw_bin}", "serve", "--addr", "127.0.0.1:{aw}", "--upstream", "http://127.0.0.1:11434"]
+env_files = ["env/agent-workspace"]
 ready = "http://127.0.0.1:{aw}/v1/health"
 
 [[part]]
 name = "server"
 run = ["{server_bin}", "serve"]
+env_files = ["env/server"]
 after = ["project", "broker", "agent-workspace"]
 ready = "http://127.0.0.1:{server}/v1/health"
 "#
@@ -341,17 +380,32 @@ mod tests {
         let config = crate::config::load(&dir.join("fella.toml")).unwrap();
         assert_eq!(config.name, "desk");
         assert_eq!(config.parts.last().unwrap().name, "server");
-        for file in ["env", "app.env"] {
+        for file in ["env/migrate", "env/server", "app.env"] {
             let mode = fs::metadata(dir.join(file)).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600, "{file}");
         }
         let app = fs::read_to_string(dir.join("app.env")).unwrap();
         assert!(!app.contains("postgres"), "an application gets no database");
 
+        // Only the parts that need a key have it.
+        let holds = |name: &str| -> Vec<&str> {
+            let has = |p: &&crate::config::Part| p.env.iter().any(|(k, _)| k == name);
+            config
+                .parts
+                .iter()
+                .filter(has)
+                .map(|p| p.name.as_str())
+                .collect()
+        };
+        assert_eq!(holds("FELLA_OWNER_DATABASE_URL"), ["migrate"]);
+        assert_eq!(holds("AW_API_KEY"), ["agent-workspace"]);
+        assert!(!holds("FELLA_DATABASE_URL").contains(&"agent-workspace"));
+        assert!(holds("POSTGRES_PASSWORD").is_empty(), "only its container");
+
         // A second time changes nothing: its keys open the database.
-        let before = fs::read_to_string(dir.join("env")).unwrap();
+        let before = fs::read_to_string(dir.join("env/server")).unwrap();
         assert!(write(&dir, MODEL, &programs(), &PORTS).is_err());
-        assert_eq!(fs::read_to_string(dir.join("env")).unwrap(), before);
+        assert_eq!(fs::read_to_string(dir.join("env/server")).unwrap(), before);
         fs::remove_dir_all(dir).unwrap();
     }
 

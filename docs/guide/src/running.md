@@ -5,7 +5,7 @@
 | File | What it is |
 |---|---|
 | `fella.toml` | The parts, the order they start in, and how each shows it is ready |
-| `env` | The system's keys. Only you can read it |
+| `env` | The system's keys, a file for each part. Only you can read them |
 | `app.env` | What an application needs: the server's address, and where its key is |
 | `key` | The application's API key, written on the first start |
 | `compose.yaml` | The database. Its data is in a Docker volume |
@@ -38,6 +38,6 @@ This deletes its data for good:
 
 ```sh
 fella down -c DIR/fella.toml
-docker compose --env-file DIR/env -f DIR/compose.yaml down --volumes
+docker compose -f DIR/compose.yaml down --volumes
 rm -r DIR
 ```
