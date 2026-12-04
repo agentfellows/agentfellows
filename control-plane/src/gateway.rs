@@ -401,6 +401,18 @@ pub async fn call(
             tool.needs_approval = true;
         }
     }
+    // Opening a page sends its address, which may carry text: a run that
+    // was given outside content opens unasked only an address it was given.
+    if tool.kind == "connector" && !tool.needs_approval {
+        let conn = pool.get().await?;
+        if connectors::opens_address(&**conn, &run.project_id, name).await?
+            && crate::memory::tainted(&**conn, run).await?
+            && !address_given(&**conn, run, name, &history, &given, &arguments).await?
+        {
+            tainted = true;
+            tool.needs_approval = true;
+        }
+    }
     if let Err(why) = conforms(&tool.input_schema, &arguments) {
         let answer = refuse(format!("the arguments do not fit {name}'s schema: {why}"));
         return record(pool, run, name, &arguments, answer, None).await;
@@ -536,6 +548,79 @@ pub fn read_outside(history: &[Call], given: &[Tool]) -> bool {
             && c.result.is_some()
             && given.iter().any(|t| t.outside && t.name == c.tool)
     })
+}
+
+/// Whether the address a run wants to open was given to it: in its task, when
+/// no other agent may have written that, or whole in what a connector
+/// answered, as a search's results are. One the run put together is neither,
+/// until a person approves it: the agent then reads the page by asking again.
+async fn address_given<C: GenericClient>(
+    c: &C,
+    run: &Run,
+    tool: &str,
+    history: &[Call],
+    given: &[Tool],
+    arguments: &Value,
+) -> Result<bool, Error> {
+    let Some(asked) = arguments["url"].as_str().and_then(address) else {
+        return Ok(false);
+    };
+    let found = history.iter().any(|call| {
+        // A tool that answers with what it was asked gives nothing.
+        let is_asked = |s: &str| address(s).as_ref() == Some(&asked);
+        given
+            .iter()
+            .any(|t| t.kind == "connector" && t.name == call.tool)
+            && call.result.as_ref().is_some_and(|r| any_text(r, &is_asked))
+            && !any_text(&call.arguments, &|s| s.contains(asked.as_str()))
+    });
+    if found {
+        return Ok(true);
+    }
+    let approved = c
+        .query(
+            "SELECT arguments->>'url' FROM agent_runtime.proposals
+             WHERE project_id::text = $1 AND tool = $2 AND status = 'approved'
+               AND arguments->>'url' IS NOT NULL",
+            &[&run.project_id, &tool],
+        )
+        .await?;
+    if approved
+        .iter()
+        .any(|r| address(r.get(0)).as_ref() == Some(&asked))
+    {
+        return Ok(true);
+    }
+    let task_outside: bool = c
+        .query_one(
+            "SELECT task_outside FROM agent_runtime.runs WHERE id::text = $1",
+            &[&run.id],
+        )
+        .await?
+        .get(0);
+    let around = |c: char| "<>()[]{}\"'`,.;:!".contains(c);
+    Ok(!task_outside
+        && run
+            .task
+            .split_whitespace()
+            .any(|w| address(w.trim_matches(around)).as_ref() == Some(&asked)))
+}
+
+/// An address as it is sent: without its fragment, written one way.
+pub(crate) fn address(text: &str) -> Option<reqwest::Url> {
+    let mut url = reqwest::Url::parse(text.trim()).ok()?;
+    url.set_fragment(None);
+    url.has_host().then_some(url)
+}
+
+/// Whether any text in `value` passes `test`.
+fn any_text(value: &Value, test: &dyn Fn(&str) -> bool) -> bool {
+    match value {
+        Value::String(s) => test(s),
+        Value::Array(a) => a.iter().any(|v| any_text(v, test)),
+        Value::Object(o) => o.values().any(|v| any_text(v, test)),
+        _ => false,
+    }
 }
 
 /// A run's calls so far, oldest first, as agent-guard reads them.

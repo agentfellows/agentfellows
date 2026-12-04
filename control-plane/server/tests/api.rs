@@ -5907,7 +5907,9 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
         .unwrap();
     assert_eq!(revised.status(), StatusCode::OK);
 
-    let run = ask_run(addr, key, &agent, "hang around").await;
+    // The page to read is named in the task, as a person would.
+    let task = format!("hang around and read {}.", svc.page);
+    let run = ask_run(addr, key, &agent, &task).await;
     let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
     let session_id = started["session_id"].as_str().unwrap();
     let manifest = fake.manifest(session_id);
@@ -5937,6 +5939,50 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
             .unwrap()
             .contains("faster builds")
     );
+    // An address the run put together may carry what it read: it waits for
+    // a person, who sees it whole (RFC 0050). So does one a tool only
+    // repeats, and any once the task may be another agent's words.
+    let leak = format!("{}?notes=secret", svc.page);
+    call("web.search", json!({ "query": leak })).await;
+    let held = call("web.fetch", json!({ "url": leak })).await;
+    assert!(
+        held["result"]["structuredContent"]["proposal_id"].is_string(),
+        "{held}"
+    );
+    // Approved, it opens when the agent asks again.
+    let id = held["result"]["structuredContent"]["proposal_id"]
+        .as_str()
+        .unwrap();
+    let body = passkey_decision(addr, key, id, &rosa, "approve", &mut device).await;
+    let decided = http()
+        .post(format!("{addr}/v1/proposals/{id}/decide/finish"))
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(decided.status(), StatusCode::OK);
+    let page = call("web.fetch", json!({ "url": leak })).await;
+    assert_eq!(
+        page["result"]["structuredContent"]["title"], "Rust 2.0 is out",
+        "{page}"
+    );
+    let db = connect(&s.url).await;
+    let task_outside = async |on: bool| {
+        db.execute(
+            "UPDATE agent_runtime.runs SET task_outside = $2 WHERE id::text = $1",
+            &[&run, &on],
+        )
+        .await
+        .unwrap();
+    };
+    task_outside(true).await;
+    let held = call("web.fetch", json!({ "url": svc.page })).await;
+    assert!(
+        held["result"]["structuredContent"]["proposal_id"].is_string(),
+        "{held}"
+    );
+    task_outside(false).await;
     let posts = call("bluesky.search", json!({ "query": "rust" })).await;
     assert_eq!(
         posts["result"]["structuredContent"]["posts"][0]["author"], "rustacean.bsky.social",
@@ -5995,8 +6041,8 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
     assert!(!audit.contains(DEEPSEEK_KEY) && !audit.contains(BLUESKY_PASSWORD));
     let used = audit.matches("\"secret.used\"").count();
     assert_eq!(
-        used, 3,
-        "the search, Bluesky's search and its post; reading a page used no key"
+        used, 4,
+        "two searches, Bluesky's search and its post; reading a page used no key"
     );
 }
 

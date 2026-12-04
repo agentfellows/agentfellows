@@ -799,7 +799,7 @@ impl Starter {
                     )
                     .await?;
                     if outside {
-                        crate::memory::mark_untrusted(&*tx, &r.id).await?;
+                        crate::memory::mark_task_outside(&*tx, &r.id).await?;
                     }
                     tx.commit().await?;
                     r

@@ -505,6 +505,18 @@ pub async fn mark_untrusted<C: GenericClient>(c: &C, run_id: &str) -> Result<(),
     Ok(())
 }
 
+/// The same for a run whose task itself may hold it, as another agent wrote
+/// it: an address in the task is then not a person's to open.
+pub async fn mark_task_outside<C: GenericClient>(c: &C, run_id: &str) -> Result<(), Error> {
+    c.execute(
+        "UPDATE agent_runtime.runs SET memory_untrusted = true, task_outside = true
+         WHERE id::text = $1",
+        &[&run_id],
+    )
+    .await?;
+    Ok(())
+}
+
 /// Whether a run's task or brief may hold what another run read from
 /// outside: its parent's, or an earlier run's of the same brief.
 pub async fn passed_on<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Error> {

@@ -312,6 +312,16 @@ pub struct Resolved {
     pub action: Action,
 }
 
+/// Whether `tool` opens a web address the agent names.
+pub async fn opens_address<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    tool: &str,
+) -> Result<bool, Error> {
+    let found = resolve(c, project_id, tool).await?;
+    Ok(found.is_some_and(|r| r.action.name == "web.fetch"))
+}
+
 /// The tool an action is, on a connection: `founder_bluesky.post`.
 pub fn tool_name(connection: &str, action: &Action) -> String {
     let verb = action.name.split_once('.').map_or(action.name, |(_, v)| v);

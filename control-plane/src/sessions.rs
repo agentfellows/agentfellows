@@ -516,7 +516,7 @@ pub async fn start_with(
             true
         });
         if passed_on {
-            memory::mark_untrusted(&**conn, &run.id).await?;
+            memory::mark_task_outside(&**conn, &run.id).await?;
         }
     }
     // Memory never stops a run: a pack that cannot be built is left out.
