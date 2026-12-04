@@ -53,12 +53,12 @@ flowchart LR
 - **Programs of the same user are trusted.** Any program running as the broker's user can open its socket or read a file store of keys. Run other software as another user.
 - **The record can be rewritten by the database's owner.** Each event is chained to the one before, so a partial change shows; a whole new chain does not. Keep a copy elsewhere if you need proof.
 - **`git` connects by itself.** A plugin's repository address is checked first, but a redirect after that is not.
-- **No limit on requests.** The server does not slow down a caller who asks too often.
+- **Many callers at once.** One caller may ask 300 times a second, and no more. The server does not hold back many at once, or a slow connection: a proxy in front can.
 - **A passkey signs a challenge, not the words on the screen.** A compromised application could show one thing and have another approved.
 
 ## What is left to you
 
-- **TLS.** The server speaks plain HTTP on this machine only, unless told otherwise. Put a proxy with TLS in front before anyone else reaches it, and keep the addresses under `/v1/hooks/` out of the proxy's logs: they hold secrets.
+- **TLS.** The server speaks plain HTTP on this machine only, unless told otherwise. Put a proxy with TLS in front before anyone else reaches it, and keep the addresses under `/v1/hooks/` out of its logs, as the server does: they hold secrets.
 - **The machine:** its users, disk encryption, updates and backups. Backups hold the project's content.
 - **The models.** A provider sees what its model is sent.
 - **Your application.** It holds an API key and people's sessions, and shows people what they approve.

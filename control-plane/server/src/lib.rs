@@ -44,6 +44,7 @@ use serde_json::{Value, json};
 pub mod broker;
 mod mcp;
 mod passkeys;
+mod rate;
 pub use passkeys::{Passkeys, Purpose, Registering};
 mod worker;
 pub use worker::run_worker;
@@ -78,6 +79,8 @@ pub struct Api {
     pub pool: Pool,
     pub passkeys: Arc<Passkeys>,
     pub counters: Arc<Counters>,
+    /// How often each caller asks.
+    rate: Arc<rate::Rate>,
     /// Where the keys of agent-workspace's services are read, by the name
     /// each provider profile gives.
     pub keys: KeyLookup,
@@ -153,6 +156,7 @@ impl Api {
             pool,
             passkeys,
             counters: Arc::new(Counters::default()),
+            rate: Arc::default(),
             keys,
             tools_url: format!("{}/v1/tools", origin.trim_end_matches('/')),
             http: runtime::outbound::Outbound::new(origin)?,
@@ -529,16 +533,42 @@ fn request_id_of(req: &Request) -> String {
     }
 }
 
+/// Who a request counts against ([`rate::Rate`]): what it signs in with, or,
+/// without that, where it goes, so that one flooded route leaves the others.
+/// Kept as a hash, so no key stays in memory.
+fn caller_of(req: &Request) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    match req.headers().get(axum::http::header::AUTHORIZATION) {
+        Some(token) => token.as_bytes().hash(&mut hasher),
+        None => req.uri().path().hash(&mut hasher),
+    }
+    hasher.finish()
+}
+
 /// Gives every request an id, answers with it, and logs one JSON line per
 /// request. A middleware is a function axum runs around every handler;
 /// `next.run` is the handler.
 async fn request_id(State(api): State<Api>, mut req: Request, next: Next) -> Response {
     let id = request_id_of(&req);
     let method = req.method().to_string();
-    let path = req.uri().path().to_string();
+    let path = match req.uri().path() {
+        // The rest of a webhook's address is its secret.
+        p if p.starts_with("/v1/hooks/") => "/v1/hooks/...".to_string(),
+        p => p.to_string(),
+    };
     req.extensions_mut().insert(RequestId(id.clone()));
     let started = Instant::now();
-    let mut resp = next.run(req).await;
+    let mut resp = if api.rate.allows(caller_of(&req)) {
+        next.run(req).await
+    } else {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_requests",
+            "too many requests; wait a few seconds",
+        )
+        .into_response()
+    };
     // The MCP door answers in JSON-RPC's own way.
     if path != "/v1/tools/mcp" {
         resp = in_the_apis_form(resp).await;
@@ -4193,6 +4223,7 @@ async fn set_connector_settings(
                 "change where a connection's key is sent, or the place its actions are kept to",
             )
             .map(|(p, _)| p)?;
+        caller.fresh("change where a key is sent")?;
     }
     let tx = conn.transaction().await.map_err(Error::from)?;
     let set = runtime::connectors::set_settings(
@@ -4383,6 +4414,7 @@ async fn add_mcp_program(
     let person = caller
         .passkey_person("add a program as an MCP server")
         .map(|(p, _)| p)?;
+    caller.fresh("add a program as an MCP server")?;
     let project = person.project_id.clone();
     let mut command = req.command;
     if let Some(from) = &req.from_plugin {
@@ -5145,6 +5177,7 @@ async fn put_connector_secret(
     let person = caller
         .passkey_person("give the project a key")
         .map(|(p, _)| p)?;
+    caller.fresh("give the project a key")?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     own_keys(&k)?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;

@@ -9488,6 +9488,28 @@ async fn a_device_session_reads_but_cannot_change_who_may_act() {
     }
 }
 
+/// The broker never changes who may open a folder that was there already,
+/// and refuses one others may open.
+#[tokio::test]
+async fn the_broker_leaves_a_shared_folder_as_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("shared-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let why = agentfellows_server::broker::bind(&dir.join("broker.sock")).unwrap_err();
+    assert!(why.contains("open to other users"), "{why}");
+    let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+    // One made for it is closed.
+    agentfellows_server::broker::bind(&dir.join("own/broker.sock")).unwrap();
+    let mode = std::fs::metadata(dir.join("own"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A session signed in for a while ago gives no one a way in: the person
 /// signs in again first.
 #[tokio::test]
@@ -9528,6 +9550,16 @@ async fn an_older_session_gives_no_one_a_way_in() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
         assert_eq!(answer["error"]["code"], "sign_in_again", "{path}");
     }
+    let put = http()
+        .put(format!(
+            "{addr}/v1/connectors/web/secrets/brave_search_api_key"
+        ))
+        .bearer_auth(&session)
+        .json(&json!({ "value": "x" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put.status(), StatusCode::FORBIDDEN, "nor changes a key");
     // Everything else goes on.
     let read = http()
         .get(format!("{addr}/v1/passkeys"))
