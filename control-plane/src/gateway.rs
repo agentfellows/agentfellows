@@ -41,6 +41,7 @@ use crate::audit::{self, Actor, Entry};
 use crate::broker::{self, Perform};
 use crate::connectors;
 use crate::keys;
+use crate::outbound::Outbound;
 use crate::proposals;
 use crate::runs::{self, Run};
 
@@ -57,6 +58,8 @@ pub const SIGNATURE_HEADER: &str = "Fella-Signature";
 pub const SIGNATURE_TOLERANCE_SECONDS: i64 = 300;
 
 /// How long a webhook tool has to answer.
+/// The most an application may answer.
+const MAX_ANSWER: usize = 4 << 20;
 const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The most of a failed webhook's answer the agent is shown.
@@ -314,7 +317,7 @@ pub struct Answer {
 /// One call by a run: checked, done when allowed, and recorded.
 pub async fn call(
     pool: &Pool,
-    http: &reqwest::Client,
+    http: &Outbound,
     broker: &broker::Client,
     run: &Run,
     name: &str,
@@ -559,7 +562,7 @@ pub async fn history<C: GenericClient>(c: &C, run_id: &str) -> Result<Vec<Call>,
 /// answer, for the agent to read and act on.
 async fn done(
     pool: &Pool,
-    http: &reqwest::Client,
+    http: &Outbound,
     broker: &broker::Client,
     run: &Run,
     tool: &Tool,
@@ -631,7 +634,7 @@ async fn done(
 /// proposal to keep.
 pub(crate) async fn post_webhook(
     pool: &Pool,
-    http: &reqwest::Client,
+    http: &Outbound,
     project_id: &str,
     tool: &Tool,
     body: Value,
@@ -653,7 +656,7 @@ pub(crate) async fn post_webhook(
 /// words that name it as `name`.
 pub(crate) async fn post_signed(
     pool: &Pool,
-    http: &reqwest::Client,
+    http: &Outbound,
     project_id: &str,
     url: &str,
     name: &str,
@@ -674,9 +677,13 @@ pub(crate) async fn post_signed(
             "{name} cannot be called: the project has no webhook secret yet"
         )));
     };
+    let client = match http.to(url).await {
+        Ok(client) => client,
+        Err(why) => return Ok(Err(format!("{name} could not be reached: {why}"))),
+    };
     let body = body.to_string();
     let now = chrono::Utc::now().timestamp();
-    let sent = http
+    let sent = client
         .post(url)
         .timeout(timeout)
         .header("content-type", "application/json")
@@ -689,7 +696,10 @@ pub(crate) async fn post_signed(
         Err(e) => return Ok(Err(format!("{name} could not be reached: {e}"))),
     };
     let status = response.status();
-    let text = response.text().await.unwrap_or_default();
+    let text = match crate::outbound::text(response, MAX_ANSWER).await {
+        Ok(text) => text,
+        Err(why) => return Ok(Err(format!("{name} failed: {why}"))),
+    };
     if !status.is_success() {
         let shown: String = text.chars().take(FAILURE_CHARS).collect();
         return Ok(Err(format!("{name} failed: {status} {shown}")));

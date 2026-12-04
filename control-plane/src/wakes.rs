@@ -33,6 +33,7 @@ use crate::audit::{self, Actor, Entry};
 use crate::budgets::label_ok;
 use crate::gojson;
 use crate::limits;
+use crate::outbound::Outbound;
 use crate::runs;
 pub use crate::scheduler::Places;
 use crate::scheduler::{
@@ -580,7 +581,7 @@ impl Gatekeeper {
 pub struct Starter {
     pool: Pool,
     /// What the shift hook is called with.
-    http: reqwest::Client,
+    http: Outbound,
     /// Rooms (RFC 0021), where a room run's answer is said.
     post: Option<agent_post::store::Store>,
 }
@@ -893,16 +894,18 @@ pub async fn start(
     pool: Pool,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<Runtime, Error> {
-    start_with(database_url, pool, None, Places::default(), shutdown).await
+    let http = Outbound::new("").map_err(Error::Invalid)?;
+    start_with(database_url, pool, None, Places::default(), http, shutdown).await
 }
 
 /// [`start`], with the rooms where a room run's answer is said (RFC 0021),
-/// and how many runs may run at once.
+/// how many runs may run at once, and the way to the shift hook.
 pub async fn start_with(
     database_url: &str,
     pool: Pool,
     post: Option<agent_post::store::Store>,
     places: Places,
+    http: Outbound,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<Runtime, Error> {
     let worker = ServerWorker {
@@ -912,7 +915,7 @@ pub async fn start_with(
         },
         starter: Starter {
             pool: pool.clone(),
-            http: reqwest::Client::new(),
+            http,
             post,
         },
     };

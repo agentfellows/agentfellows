@@ -37,6 +37,7 @@ use tuff_packs::workspace::{Baselines, Workspace};
 use crate::Error;
 use crate::audit::{self, Actor, Entry};
 use crate::download;
+use crate::outbound::Outbound;
 use crate::skill_library::{self, NewFile, Save};
 use crate::skills::{SKILL_FILE, description_of, name_ok};
 
@@ -528,7 +529,7 @@ fn every_file(root: &Path) -> Result<Vec<(String, Vec<u8>)>, Error> {
 pub async fn scan_installed(
     pool: &Pool,
     home: &Home,
-    http: &reqwest::Client,
+    http: &Outbound,
     project_id: &str,
     name: &str,
 ) -> Result<crate::plugin_scan::Scan, Error> {
@@ -547,7 +548,7 @@ pub async fn scan_installed(
         }
     }
     let mut scan = crate::plugin_scan::scan(&files);
-    crate::plugin_libraries::look_up(http, home.osv.as_deref(), &mut scan).await;
+    crate::plugin_libraries::look_up(http.trusted(), home.osv.as_deref(), &mut scan).await;
     Ok(scan)
 }
 
@@ -1187,7 +1188,7 @@ enum Fetched {
 
 /// Fetches a source: downloads an archive. A repository is checked out
 /// later, by [`ready`], since `git` blocks.
-async fn fetch(http: &reqwest::Client, source: &Source) -> Result<Fetched, Error> {
+async fn fetch(http: &Outbound, source: &Source) -> Result<Fetched, Error> {
     Ok(match source {
         Source::Archive(a) => Fetched::Archive(
             a.clone(),
@@ -1198,12 +1199,19 @@ async fn fetch(http: &reqwest::Client, source: &Source) -> Result<Fetched, Error
             git_ref,
             path,
             paths,
-        } => Fetched::Git {
-            url: url.clone(),
-            git_ref: git_ref.clone(),
-            path: path.clone(),
-            paths: paths.clone(),
-        },
+        } => {
+            // `git` connects by itself, so this is checked just before. A
+            // path on this machine is only for tests ([`problems`]).
+            if url.starts_with("https://") {
+                http.to(url).await.map_err(Error::Invalid)?;
+            }
+            Fetched::Git {
+                url: url.clone(),
+                git_ref: git_ref.clone(),
+                path: path.clone(),
+                paths: paths.clone(),
+            }
+        }
     })
 }
 
@@ -1448,7 +1456,7 @@ fn source_of(plugin: &Plugin) -> Result<Source, Error> {
 pub async fn plan(
     pool: &Pool,
     home: &Home,
-    http: &reqwest::Client,
+    http: &Outbound,
     actor: &Actor,
     project_id: &str,
     req: PlanRequest,
@@ -1534,7 +1542,7 @@ pub async fn plan(
     };
     made.take_over = req.take_over;
     if let Some(scan) = made.scan.as_mut() {
-        crate::plugin_libraries::look_up(http, home.osv.as_deref(), scan).await;
+        crate::plugin_libraries::look_up(http.trusted(), home.osv.as_deref(), scan).await;
     }
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
@@ -1612,7 +1620,7 @@ enum Wrote {
 pub async fn apply(
     pool: &Pool,
     home: &Home,
-    http: &reqwest::Client,
+    http: &Outbound,
     actor: &Actor,
     project_id: &str,
     plan_id: &str,
@@ -1757,7 +1765,7 @@ pub async fn apply(
             let mut made = *made;
             made.take_over = shown.take_over;
             if let Some(scan) = made.scan.as_mut() {
-                crate::plugin_libraries::look_up(http, home.osv.as_deref(), scan).await;
+                crate::plugin_libraries::look_up(http.trusted(), home.osv.as_deref(), scan).await;
             }
             let tx = conn.transaction().await?;
             end_plan(&tx, plan_id, "replaced").await?;

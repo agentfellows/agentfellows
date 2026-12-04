@@ -10,11 +10,14 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use crate::Error;
+use crate::outbound::Outbound;
 
 /// The most an archive may be, compressed, as downloaded.
 pub const MAX_DOWNLOAD: usize = 25 << 20;
 /// The most an archive may hold, unpacked.
 pub const MAX_UNPACKED: u64 = 100 << 20;
+/// The most redirects followed to an archive.
+const MAX_REDIRECTS: usize = 5;
 /// The most files an archive may hold.
 pub const MAX_FILES: usize = 20_000;
 
@@ -36,14 +39,35 @@ pub fn address_problem(url: &str, allow_local: bool) -> Option<String> {
     Some(format!("{url} is not an https:// address"))
 }
 
-/// Downloads `url`, refusing more than `max` bytes.
-pub async fn fetch(http: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>, Error> {
-    let mut response = http
-        .get(url)
-        .timeout(std::time::Duration::from_secs(120))
-        .send()
-        .await
-        .map_err(|e| Error::Invalid(format!("downloading {url}: {e}")))?;
+/// Downloads `url`, refusing more than `max` bytes. A redirect is followed
+/// to another HTTPS address, checked as the first was.
+pub async fn fetch(http: &Outbound, url: &str, max: usize) -> Result<Vec<u8>, Error> {
+    let bad = |why: String| Error::Invalid(format!("downloading {url}: {why}"));
+    let mut here = reqwest::Url::parse(url).map_err(|e| bad(e.to_string()))?;
+    let mut redirects = 0;
+    let mut response = loop {
+        let response = http
+            .to(here.as_str())
+            .await
+            .map_err(bad)?
+            .get(here.clone())
+            .timeout(std::time::Duration::from_secs(120))
+            .send()
+            .await
+            .map_err(|e| bad(e.to_string()))?;
+        if !response.status().is_redirection() {
+            break response;
+        }
+        redirects += 1;
+        let next = response
+            .headers()
+            .get("location")
+            .and_then(|l| l.to_str().ok())
+            .and_then(|l| here.join(l).ok())
+            .filter(|n| n.scheme() == "https" && redirects <= MAX_REDIRECTS)
+            .ok_or_else(|| bad("it redirects too often, or not to an https address".into()))?;
+        here = next;
+    };
     if !response.status().is_success() {
         return Err(Error::Invalid(format!(
             "downloading {url}: the server answered {}",
