@@ -1,11 +1,11 @@
 # Quickstart
 
-From nothing to one agent answering one question, on a model on your own machine. Nothing is sent to a model provider.
+Run an agent on your own machine and ask it a question. The agent can use a local model or an API provider.
 
 ## What you need
 
-- [Docker](https://docs.docker.com/get-started/get-docker/), running: the database is in it.
-- [Ollama](https://ollama.com), running.
+- [Docker](https://docs.docker.com/get-started/get-docker/), running. The database runs in it.
+- A model: [Ollama](https://ollama.com) on your machine, or an API key from a provider.
 - [Rust](https://rustup.rs), [Go](https://go.dev/dl/) 1.26 or later, and [Node](https://nodejs.org) 24 or later with [pnpm](https://pnpm.io).
 
 ## 1. Build it
@@ -18,16 +18,42 @@ git clone https://github.com/kannandreams/agentfellows
 (cd agent-workspace && make build)
 cd agentfellows
 cargo build -p fella -p agentfellows-server
-ollama pull qwen2.5:7b
 ```
 
 ## 2. Make a system
 
+`fella init` writes a system's settings and keys to a folder, here `~/my-desk`. Follow the steps for the model you use.
+
+### Local model
+
+With Ollama running, download the default model and make the system:
+
 ```sh
+ollama pull qwen2.5:7b
 target/debug/fella init ~/my-desk --aw ../agent-workspace/bin/aw
 ```
 
-This writes a folder with everything the system needs, its own keys included. It starts nothing.
+To use another Ollama model, add `--model NAME`.
+
+### API provider
+
+The provider's API must be compatible with Anthropic's Messages API. For example:
+
+| Provider | Address | Model |
+| --- | --- | --- |
+| Anthropic | `https://api.anthropic.com` | `claude-sonnet-5-5` |
+| DeepSeek | `https://api.deepseek.com/anthropic` | `deepseek-flash` |
+
+1. Make the system with the model's name:
+
+   ```sh
+   target/debug/fella init ~/my-desk --aw ../agent-workspace/bin/aw \
+     --model claude-sonnet-5-5
+   ```
+
+2. In `~/my-desk/fella.toml`, replace `http://127.0.0.1:11434` with the provider's address.
+3. In `~/my-desk/env/agent-workspace`, set `AW_UPSTREAM_API_KEY` to your key.
+4. Delete `~/my-desk/aw/prices.toml`. It sets the model's price to 0, and budgets would count no cost.
 
 ## 3. Start it
 
@@ -51,14 +77,14 @@ cd examples/hello && pnpm install
 node --env-file="$HOME/my-desk/app.env" hello.ts "What is a message queue?"
 ```
 
-The agent, Ada, answers in a few sentences. [`hello.ts`](https://github.com/kannandreams/agentfellows/blob/main/examples/hello/hello.ts) is the whole application: it makes Ada the first time, asks for a run, and waits for it to end.
+The agent answers in a few sentences. [`hello.ts`](https://github.com/kannandreams/agentfellows/blob/main/examples/hello/hello.ts) is the whole application. It creates the agent the first time, asks for a run and waits for it to end.
 
 ## If something goes wrong
 
 - **A part is not `ready`:** `target/debug/fella logs PART -c ~/my-desk/fella.toml` shows why.
-- **The answer is empty:** some models spend their whole reply thinking. Use the default model, `qwen2.5:7b`.
-- **The run ends with an error:** check that Ollama is running and has the model (`ollama list`).
+- **The answer is empty:** some local models spend their whole reply thinking. Use the default model, `qwen2.5:7b`.
+- **The run ends with an error:** with Ollama, check that it is running and has the model (`ollama list`). With an API provider, check the address, the key and the model's name.
 
 ## Next
 
-Read the [concepts](concepts.md), then give an agent [tools, with a person's approval](tools-and-approvals.md).
+Read the [main ideas](concepts.md), then give an agent [tools](tools.md), with a person's [approval](approvals.md).

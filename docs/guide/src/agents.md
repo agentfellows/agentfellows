@@ -1,0 +1,115 @@
+# Sandboxed agents
+
+An agent has instructions, a model, tools and a daily budget. Your application gives it a task, and the server runs it in a new sandbox.
+
+The examples use the [SDK](sdk.md)'s client, `fella`.
+
+## Make an agent
+
+Add a member of the kind `agent`, then give it settings. The model is served by a provider profile, which names the service that runs the agent.
+
+```ts
+const writer = await orThrow(
+  fella.POST("/v1/members", { body: { kind: "agent", name: "Writer" } }),
+);
+const { profiles } = await orThrow(fella.GET("/v1/profiles"));
+
+await orThrow(
+  fella.PUT("/v1/agents/{id}/settings", {
+    params: { path: { id: writer.id } },
+    body: {
+      instructions: "Write short, plain release notes.",
+      profile_id: profiles[0].id,
+      model: "claude-sonnet-5-5",
+      harness: "talk",
+      daily_budget_usd: 2,
+      tools: [],
+    },
+  }),
+);
+```
+
+Each change to the settings makes a new revision. You can list the revisions and restore one.
+
+## Choose a harness
+
+The harness is the program that drives the model.
+
+| Harness | Sandbox | Use it for |
+|---|---|---|
+| `talk` | None | Conversations and tool calls |
+| `pi`, `opencode`, `claude-code`, `kodelet` | Docker | Work with files and a shell |
+
+The sandboxed harnesses need images. Build them once, in your `agent-workspace` folder: `make image`.
+
+An agent in a sandbox reaches only the hosts in its `hosts` setting, such as `github.com` or `*.example.com`.
+
+## Ask for a run
+
+```ts
+const run = await orThrow(
+  fella.POST("/v1/runs", {
+    body: {
+      agent_id: writer.id,
+      task: "Write the notes for version 2.4: faster search, dark mode.",
+      labels: ["release:2.4"],
+      budget_usd: 0.5,
+    },
+  }),
+);
+```
+
+The server checks the agent's limits first. The run is then `queued`, or `ended` with the outcome `refused` and the reason.
+
+| Field | What it does |
+|---|---|
+| `labels` | Groups runs for lists and [budgets](budgets.md) |
+| `budget_usd` | The most this run may spend |
+| `run_minutes` | The most time it may take |
+| `tools`, `skills` | Fewer tools or skills than the agent has |
+| `inputs` | Files for the run |
+| `lane`, `priority` | When it starts. See [runs at once](runs-at-once.md) |
+
+## Follow it
+
+```ts
+const { events } = await orThrow(
+  fella.GET("/v1/runs/{id}/events", { params: { path: { id: run.id } } }),
+);
+const now = await orThrow(fella.GET("/v1/runs/{id}", { params: { path: { id: run.id } } }));
+console.log(now.status, now.outcome, now.answer, now.cost_usd, events.length);
+```
+
+| Outcome | Meaning |
+|---|---|
+| `done` | The agent finished |
+| `error` | It failed |
+| `refused` | A limit stopped it from starting |
+| `stopped` | Someone stopped it |
+| `budget`, `time` | It reached its budget or time limit |
+| `breaker` | A [rule](approvals.md#rules) stopped it |
+| `lost` | Its session is gone |
+
+`POST /v1/runs/{id}/stop` stops a run.
+
+## Skills
+
+A skill is a folder of instructions for one kind of task, with a `SKILL.md`. Save it to the project's library, then name it in an agent's `skills`.
+
+```ts
+await orThrow(
+  fella.PUT("/v1/skills/{name}", {
+    params: { path: { name: "release-notes" } },
+    body: {
+      files: [
+        {
+          path: "SKILL.md",
+          text: "---\nname: release-notes\ndescription: How we write release notes\n---\n\nOne line for each change.",
+        },
+      ],
+    },
+  }),
+);
+```
+
+Reference: [Sandboxed agents API](api/agents.md).
