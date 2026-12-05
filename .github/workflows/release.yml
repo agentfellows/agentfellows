@@ -31,7 +31,7 @@ jobs:
         run: grep -q "^version = \"${GITHUB_REF_NAME#v}\"" fella/Cargo.toml
       - uses: actions/checkout@v4
         with:
-          repository: kannandreams/agent-workspace
+          repository: agentfellows/agent-workspace
           ref: ${{ env.AGENT_WORKSPACE }}
           path: agent-workspace
           # While that repository is private: a token that may read it.

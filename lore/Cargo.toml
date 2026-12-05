@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Memory for agents: short records kept between runs, labelled by the trusted side, shared by scope, recalled by search"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/kannandreams/agentfellows"
+repository = "https://github.com/agentfellows/agentfellows"
 publish = false # until v0.1.0
 
 [features]

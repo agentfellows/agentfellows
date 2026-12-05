@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Deterministic guardrails for AI agents' tool calls: rules as data, checked against what the agent's own run actually returned"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/kannandreams/agentfellows"
+repository = "https://github.com/agentfellows/agentfellows"
 publish = false # until v0.1.0
 
 [dependencies]

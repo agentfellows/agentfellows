@@ -27,8 +27,8 @@ AgentFellows is built for one organisation that runs its own server. People in a
 - A search sends its words to the search service, even after a run reads outside content.
 - A webhook tool counts as reading or sending only when you mark it with `outside` or `sends`.
 
-The [threat model](https://github.com/kannandreams/agentfellows/blob/main/docs/threat-model.md) has the full list.
+The [threat model](https://github.com/agentfellows/agentfellows/blob/main/docs/threat-model.md) has the full list.
 
 ## Report a problem
 
-Report a vulnerability privately, as [SECURITY.md](https://github.com/kannandreams/agentfellows/blob/main/SECURITY.md) describes.
+Report a vulnerability privately, as [SECURITY.md](https://github.com/agentfellows/agentfellows/blob/main/SECURITY.md) describes.

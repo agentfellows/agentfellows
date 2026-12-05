@@ -51,7 +51,7 @@ The SDK is TypeScript, with pnpm, in `sdk/`: its README says how to build and te
 
 ## Vendored
 
-`vendor/agent-workspace` is a copy of [agent-workspace](https://github.com/kannandreams/agent-workspace)'s Rust SDK, the client for its service, while agent-workspace is its own repository. Refresh it with `scripts/vendor-agent-workspace.sh`; never edit it here.
+`vendor/agent-workspace` is a copy of [agent-workspace](https://github.com/agentfellows/agent-workspace)'s Rust SDK, the client for its service, while agent-workspace is its own repository. Refresh it with `scripts/vendor-agent-workspace.sh`; never edit it here.
 
 ## Decisions for the whole repository
 

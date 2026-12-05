@@ -42,7 +42,7 @@ To add an MCP server, a signed-in person uses `POST /v1/mcp-servers`, signs in t
 
 ## Example
 
-The [news desk](https://github.com/kannandreams/agentfellows/tree/main/examples/news-desk) has an agent that searches the web and drafts posts. A person approves each post with a passkey before it is published. Its README explains how to run it.
+The [news desk](https://github.com/agentfellows/agentfellows/tree/main/examples/news-desk) has an agent that searches the web and drafts posts. A person approves each post with a passkey before it is published. Its README explains how to run it.
 
 Tools need a model that supports them well. The news desk uses `qwen3.5:9b`.
 

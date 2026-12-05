@@ -16,11 +16,11 @@ Run an agent on your own machine and ask it a question. The agent can use a loca
 
 ## 1. Build it
 
-AgentFellows runs agents through [agent-workspace](https://github.com/kannandreams/agent-workspace), a repository of its own. Put the two side by side:
+AgentFellows runs agents through [agent-workspace](https://github.com/agentfellows/agent-workspace), a repository of its own. Put the two side by side:
 
 ```sh
-git clone https://github.com/kannandreams/agent-workspace
-git clone https://github.com/kannandreams/agentfellows
+git clone https://github.com/agentfellows/agent-workspace
+git clone https://github.com/agentfellows/agentfellows
 (cd agent-workspace && make build)
 cd agentfellows
 cargo build -p fella -p agentfellows-server
@@ -83,7 +83,7 @@ cd examples/hello && pnpm install
 node --env-file="$HOME/my-desk/app.env" hello.ts "What is a message queue?"
 ```
 
-The agent answers in a few sentences. [`hello.ts`](https://github.com/kannandreams/agentfellows/blob/main/examples/hello/hello.ts) is the whole application. It creates the agent the first time, asks for a run and waits for it to end.
+The agent answers in a few sentences. [`hello.ts`](https://github.com/agentfellows/agentfellows/blob/main/examples/hello/hello.ts) is the whole application. It creates the agent the first time, asks for a run and waits for it to end.
 
 ## If something goes wrong
 

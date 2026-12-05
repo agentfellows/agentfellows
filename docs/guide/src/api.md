@@ -1,6 +1,6 @@
 # The API
 
-The server answers at `/v1`. The pages under this one list every operation, in the order of this menu. [`openapi.json`](https://github.com/kannandreams/agentfellows/blob/main/control-plane/server/openapi.json) describes them for other tools, and the server also answers it at `/v1/openapi.json`.
+The server answers at `/v1`. The pages under this one list every operation, in the order of this menu. [`openapi.json`](https://github.com/agentfellows/agentfellows/blob/main/control-plane/server/openapi.json) describes them for other tools, and the server also answers it at `/v1/openapi.json`.
 
 - **Authentication:** `Authorization: Bearer KEY`, with your application's key (`af_...`) or a person's session (`fs_...`). A key does only what its scopes allow.
 - **Errors:** `{"error": {"code": "...", "message": "..."}}`. Use `code` in programs and show `message` to people.
