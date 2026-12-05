@@ -60,8 +60,8 @@ mark { color: var(--on-hot); }
 .menu-title a { display: inline-flex; align-items: center; gap: 11px; font: 600 2rem var(--sans); letter-spacing: -0.035em; color: var(--fg); text-decoration: none; }
 .menu-title small { font: 1.3rem var(--mono-font); letter-spacing: 0; color: var(--dim); border-left: 1px solid var(--line); padding-left: 11px; }
 .menu-title svg { height: 30px; width: auto; }
-.menu-title .l1 { fill: var(--hot); }
-.menu-title .l2 { fill: var(--logo2); }
+.menu-title .bk { fill: #8B5CF6; }
+.menu-title .fr { fill: #C6F432; }
 #mdbook-search-toggle { order: 2; }
 #mdbook-theme-toggle { order: 3; }
 #mdbook-theme-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
