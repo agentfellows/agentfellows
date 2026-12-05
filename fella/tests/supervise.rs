@@ -261,6 +261,35 @@ after = ["silent"]
     assert!(stop(supervisor).success());
 }
 
+/// Only macOS starts a system again by itself, so elsewhere `restart` must
+/// refuse before it stops anything.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn restart_leaves_a_system_it_could_not_start_again() {
+    let scratch = Scratch::new("restart");
+    let home = scratch.0.join("home");
+    let config = scratch.0.join("fella.toml");
+    std::fs::write(
+        &config,
+        "name = \"demo\"\n[[part]]\nname = \"worker\"\nrun = [\"sleep\", \"60\"]\n",
+    )
+    .unwrap();
+    let supervisor = fella()
+        .args(["supervise", "-c"])
+        .arg(&config)
+        .env("FELLA_HOME", &home)
+        .spawn()
+        .unwrap();
+    wait_for("worker up", &home, |s| state_of(s, "worker") == "running");
+    let restart = run(fella()
+        .args(["restart", "-c"])
+        .arg(&config)
+        .env("FELLA_HOME", &home));
+    assert!(!restart.status.success());
+    assert_eq!(state_of(&status(&home).unwrap(), "worker"), "running");
+    assert!(stop(supervisor).success());
+}
+
 /// RFC 0003: `[start] before` runs before any part starts, with the
 /// file's variables and `FELLA_CONFIG`; the file it rewrites is read again,
 /// so the parts start as the command left it. A command that fails does

@@ -67,12 +67,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     write(&dir, model, &programs, &ports)?;
     let shown = dir.display();
+    // As it was typed, so the line can be copied when fella is not on PATH.
+    let fella = std::env::args().next().unwrap_or("fella".into());
     println!(
         "Made a new system in {shown}.
 
 Start it, with Docker and Ollama running (ollama pull {model}):
 
-  fella up --foreground -c {shown}/fella.toml
+  {fella} up --foreground -c {shown}/fella.toml
 
 The server then answers at http://127.0.0.1:{}. An application reads
 where it is, and its key, from {shown}/app.env.",
