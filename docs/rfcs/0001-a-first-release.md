@@ -5,7 +5,7 @@
 
 ## Summary
 
-AgentFellows is twelve products in one repository, and most of what each was designed to do is built. None has been released: every crate is at version 0.0.0, the repository is private, and the one application that runs on it is the only way it has been installed. This RFC says where each product stands, what is left of its own RFCs, what "ready to release" means beyond features, and the order to get there, so the work can be chosen and finished rather than added to.
+AgentFellows is twelve products in one repository, and most of what each was designed to do is built. None has been released: every crate is at version 0.0.0 and the repository is private. This RFC says where each product stands, what is left of its own RFCs, what "ready to release" means beyond features, and the order to get there, so the work can be chosen and finished rather than added to.
 
 It does not decide to go public. It makes AgentFellows ready to, and asks the maintainer whether a first release is public or kept private until later.
 
@@ -38,7 +38,7 @@ Three ways:
 2. **Released on its own,** outside the first release of the platform, as it was first designed.
 3. **Parked** until an application needs it.
 
-Recommended: 1, if the first application wants group threads; otherwise 2, so the work is not lost and it is not presented as part of a platform that does not run it.
+Recommended: 1, if applications want group threads; otherwise 2, so the work is not lost and it is not presented as part of a platform that does not run it.
 
 **Decided on 2026-11-07: 1.** agent-post becomes a library inside the server, its own server kept over it for anyone using it alone. How agents talk under control, who may ask whom, how an agent knows whom to ask and what one may pass on, is control-plane RFC 0021.
 
@@ -80,7 +80,7 @@ Each step is done when its exit criterion is met.
 
 ## Open questions
 
-1. **Public or private?** Decided: private for now, a tag the first application installs from; public when the maintainer says.
+1. **Public or private?** Decided: private for now, with tags to install from; public when the maintainer says.
 2. **agent-post:** decided, 1, into the server (control-plane RFC 0021).
 3. **The features in the first release:** decided, the list above.
 4. **Linux in the first release,** the server and broker with Docker sandboxes: decided, yes.
