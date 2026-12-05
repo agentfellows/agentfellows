@@ -7,7 +7,7 @@
 | `fella init DIR` | Makes a new system in `DIR`. `--model NAME` sets its model, and `--aw PATH` says where `aw` is |
 | `fella up` | Starts the system now and at every login (macOS). `--foreground` starts it in this terminal |
 | `fella down` | Stops the system until the next `fella up` |
-| `fella restart` | Stops it and starts it again |
+| `fella restart` | Stops it and starts it again (macOS) |
 | `fella status` | Shows each part's state. `--json` gives it as JSON |
 | `fella logs PART` | Follows a part's log. `-n LINES` sets how many lines to show first, and `--no-follow` stops after them |
 | `fella check` | Reads the parts file and shows the starting order |
