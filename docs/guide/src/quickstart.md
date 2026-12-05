@@ -7,6 +7,12 @@ Run an agent on your own machine and ask it a question. The agent can use a loca
 - [Docker](https://docs.docker.com/get-started/get-docker/), running. The database runs in it.
 - A model: [Ollama](https://ollama.com) on your machine, or an API key from a provider.
 - [Rust](https://rustup.rs), [Go](https://go.dev/dl/) 1.26 or later, and [Node](https://nodejs.org) 24 or later with [pnpm](https://pnpm.io).
+- Git, a C compiler, `make` and OpenSSL's headers:
+
+  | System | Command |
+  |---|---|
+  | macOS, with [Homebrew](https://brew.sh) | `xcode-select --install`, then `brew install openssl@3` |
+  | Debian and Ubuntu | `sudo apt install git build-essential pkg-config libssl-dev` |
 
 ## 1. Build it
 

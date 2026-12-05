@@ -42,4 +42,4 @@ agentfellows/target/debug/fella restart -c ~/my-desk/fella.toml
 
 The database is updated as the system starts. If you use agents in sandboxes, run `make image` in `agent-workspace` too.
 
-If you started the system with `--foreground`, stop it with Ctrl-C and start it again in place of the last command.
+On Linux, or if you started the system with `--foreground`, stop it with Ctrl-C and start it again in place of the last command.
