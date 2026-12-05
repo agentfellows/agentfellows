@@ -131,6 +131,9 @@ fn run(args: &[String]) -> Result<(), String> {
                 "up" => up(&config, o.foreground),
                 "down" => down(&config),
                 "restart" => {
+                    // Asked first, so a system that could not start again
+                    // is not stopped.
+                    can_start_at_login()?;
                     down(&config)?;
                     up(&config, false)
                 }
@@ -235,16 +238,18 @@ fn current(config: &Config) -> Result<Option<status::Status>, String> {
         .filter(|s| !s.ended && status::alive(s.supervisor_pid)))
 }
 
+fn can_start_at_login() -> Result<(), String> {
+    if cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    Err("starting at login is for macOS for now; run `fella up --foreground` under your own service manager".into())
+}
+
 fn up(config: &Config, foreground: bool) -> Result<(), String> {
     if foreground {
         return supervise_here(config.clone());
     }
-    if !cfg!(target_os = "macos") {
-        return Err(
-            "starting at login is for macOS for now; run `fella up --foreground` under your own service manager"
-                .into(),
-        );
-    }
+    can_start_at_login()?;
     if launchd::loaded(&config.name) || current(config)?.is_some() {
         println!("{} is already running.", config.name);
         return show_status(config, false);
