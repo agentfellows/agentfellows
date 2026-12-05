@@ -27,7 +27,7 @@ resolver = "3"
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/kannandreams/agentfellows"
+repository = "https://github.com/agentfellows/agentfellows"
 
 # Versions shared by the crates that inherit them with `.workspace = true`.
 [workspace.dependencies]

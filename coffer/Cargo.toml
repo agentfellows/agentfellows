@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Credentials for AI agents that never hold them: every use is a short grant, redeemed outside the agent and recorded"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/kannandreams/agentfellows"
+repository = "https://github.com/agentfellows/agentfellows"
 publish = false # until v0.1.0
 
 [dependencies]

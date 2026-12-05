@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Files for AI agents: one set of MCP file tools over any place files are kept, a folder first"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/kannandreams/agentfellows"
+repository = "https://github.com/agentfellows/agentfellows"
 publish = false # until v0.1.0
 
 [[bin]]

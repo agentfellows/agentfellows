@@ -33,7 +33,7 @@ sequenceDiagram
 
 ## Running it
 
-You need Docker, Node 24 or later with pnpm, Rust, [Ollama](https://ollama.com) running, and [agent-workspace](https://github.com/kannandreams/agent-workspace) checked out beside this repository and built (`make build image` there). From the repository's root:
+You need Docker, Node 24 or later with pnpm, Rust, [Ollama](https://ollama.com) running, and [agent-workspace](https://github.com/agentfellows/agent-workspace) checked out beside this repository and built (`make build image` there). From the repository's root:
 
 ```sh
 ollama pull qwen3.5:9b

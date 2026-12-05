@@ -105,6 +105,6 @@ Outside these hours, or past the cap, the work waits for the next opening.
 
 ## Example
 
-[`examples/durable-runs`](https://github.com/kannandreams/agentfellows/tree/main/examples/durable-runs) uses all of these, in TypeScript, Rust and curl.
+[`examples/durable-runs`](https://github.com/agentfellows/agentfellows/tree/main/examples/durable-runs) uses all of these, in TypeScript, Rust and curl.
 
 Reference: [Durable runs API](api/wakes.md).

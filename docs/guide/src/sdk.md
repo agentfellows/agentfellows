@@ -73,4 +73,4 @@ async function receive(request: Request): Promise<Response> {
 
 ## Other languages
 
-Any language can call the [API](api.md) over HTTP. [`examples/durable-runs`](https://github.com/kannandreams/agentfellows/tree/main/examples/durable-runs) has samples in Rust and curl.
+Any language can call the [API](api.md) over HTTP. [`examples/durable-runs`](https://github.com/agentfellows/agentfellows/tree/main/examples/durable-runs) has samples in Rust and curl.
