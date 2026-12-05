@@ -5,7 +5,7 @@
   const $ = (q) => document.querySelector(q);
   document.documentElement.classList.add("af");
 
-  const logo = '<svg viewBox="0 0 41 34" aria-hidden="true"><path class="l1" fill-rule="evenodd" d="M2 8H8.66V4.4H13.34V8H20V16.16H24V20.84H20V26H13.34V29.6H8.66V26H2ZM6.1 12.32h3.06v3.06h-3.06zM12.84 12.32h3.06v3.06h-3.06zM6.1 19.16h9.79v1.38h-9.79z"/><path class="l2" fill-rule="evenodd" d="M20.8 8H27.46V4.4H32.14V8H38.8V26H32.14V29.6H27.46V26H20.8V21.64H24.8V15.36H20.8ZM27.1 12.32h3.06v3.06h-3.06zM33.84 12.32h3.06v3.06h-3.06zM27.1 19.16h9.79v1.38h-9.79z"/></svg>';
+  const logo = '<svg viewBox="8 8 48 48" aria-hidden="true"><path class="bk" d="M48 16H56V56H16V48H48Z"/><path class="fr" fill-rule="evenodd" d="M8 8H48V48H8ZM24 22h7v14h-7zM37 22h7v14h-7z"/></svg>';
   $(".menu-title").innerHTML = `<a href="${path_to_root}index.html">${logo}AgentFellows<small>docs</small></a>`;
 
   // mdBook's own menu of themes stays hidden: its buttons do the work.
