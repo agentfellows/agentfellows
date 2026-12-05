@@ -1,0 +1,57 @@
+name: deploy
+
+# The ways to run a whole system on a server (RFC 0002): the images now, the
+# compose file and the chart as they come.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/**"
+      - scripts/package.sh
+      - scripts/images.sh
+      - .github/workflows/deploy.yml
+  pull_request:
+    paths:
+      - "deploy/**"
+      - scripts/package.sh
+      - scripts/images.sh
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The same agent-workspace the release packages, kept in step by hand.
+  AGENT_WORKSPACE: ec0c7da9d667a13626f29edaee60556669fe3256
+
+jobs:
+  images:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: agentfellows/agent-workspace
+          ref: ${{ env.AGENT_WORKSPACE }}
+          path: agent-workspace
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent-workspace/go.mod
+          cache: false
+      - run: scripts/package.sh x86_64-unknown-linux-gnu agent-workspace
+      - run: scripts/images.sh local
+      # Each program starts in its image: with no command it prints its
+      # usage, which is enough to show it loads.
+      - name: The programs run
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
+          # Prints what a command says, whatever it exits with.
+          says() { docker run --rm "$@" 2>&1 || true; }
+          says local/agentfellows:$v fella-server | grep -q 'usage: fella-server'
+          says local/agentfellows:$v fella-broker | grep -q 'usage: fella-broker'
+          says local/agentfellows:$v fella-fs | grep -q 'usage: fella-fs'
+          says local/aw:$v help | grep -q 'Usage:'
+          docker run --rm --entrypoint docker local/aw:$v --version
+          docker run --rm local/agentfellows:$v git --version
