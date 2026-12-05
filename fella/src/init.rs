@@ -314,15 +314,29 @@ fn find(program: &str) -> Result<PathBuf, String> {
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf));
     let path = std::env::var_os("PATH").unwrap_or_default();
+    let on_path = || std::env::split_paths(&path).map(|dir| dir.join(program));
     beside
-        .into_iter()
-        .chain(std::env::split_paths(&path))
         .map(|dir| dir.join(program))
+        .into_iter()
+        .chain(on_path())
         .find(|p| p.is_file())
+        .map(|found| lasting(found, on_path()))
         .ok_or_else(|| match program {
             "aw" => "aw, agent-workspace's program, is not on the PATH: build it, then name it with --aw PATH".into(),
             _ => format!("{program} is neither beside fella nor on the PATH: cargo build -p agentfellows-server"),
         })
+}
+
+/// The same program by its name on the `PATH`, if it has one. Homebrew keeps
+/// programs in a folder named after their version, gone after an upgrade, and
+/// links to them from a folder on the `PATH`.
+fn lasting(found: PathBuf, mut on_path: impl Iterator<Item = PathBuf>) -> PathBuf {
+    let Ok(real) = fs::canonicalize(&found) else {
+        return found;
+    };
+    on_path
+        .find(|p| fs::canonicalize(p).is_ok_and(|p| p == real))
+        .unwrap_or(found)
 }
 
 /// The first port from `from` that nothing listens on.
@@ -365,6 +379,23 @@ fn create(path: &Path, text: &str, mode: u32) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_program_is_named_by_its_link_on_the_path() {
+        let dir = std::env::temp_dir().join(format!("fella-lasting-{}", std::process::id()));
+        fs::create_dir_all(dir.join("0.1.0")).unwrap();
+        let (program, link) = (dir.join("0.1.0/aw"), dir.join("aw"));
+        fs::write(&program, "").unwrap();
+        std::os::unix::fs::symlink(&program, &link).unwrap();
+
+        let other = dir.join("elsewhere/aw");
+        assert_eq!(
+            lasting(program.clone(), [other.clone(), link.clone()].into_iter()),
+            link
+        );
+        assert_eq!(lasting(program.clone(), [other].into_iter()), program);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn programs() -> Programs {
         Programs {
