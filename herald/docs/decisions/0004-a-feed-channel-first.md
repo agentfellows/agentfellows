@@ -6,7 +6,7 @@
 
 ## Context
 
-ADR 0003 made ntfy the first channel. The first application to use agent-herald has its own desktop app, and will have its own phone app, and its people should not have to install, sign in to or run another service to be told something. Its app already asks its server for what it shows. A team that runs a server for push, and has nobody who uses it, would carry an adapter only a stand-in server ever calls.
+ADR 0003 made ntfy the first channel. An application with its own desktop or phone app should not make its people install, sign in to or run another service to be told something. Its app already asks its server for what it shows. A team that runs a server for push, and has nobody who uses it, would carry an adapter only a stand-in server ever calls.
 
 ## Decision
 
