@@ -16,6 +16,11 @@ path = "src/main.rs"
 name = "fella-broker"
 path = "src/bin/fella-broker.rs"
 
+[features]
+# For packages: OpenSSL inside the programs, so they run where it is not
+# installed. Building it needs perl and a C compiler.
+vendored-openssl = ["dep:openssl-sys", "openssl-sys/vendored"]
+
 [dependencies]
 runtime = { package = "agentfellows-control-plane", path = ".." }
 # Grants for connector keys, redeemed by the broker; its schema is
@@ -43,6 +48,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 getrandom = "0.3"
 # Passkeys, for people (RFC 0001). Cryptography is never written by hand.
 webauthn-rs = { version = "0.5.5", default-features = false }
+# The OpenSSL webauthn-rs links, built in: see the feature below.
+openssl-sys = { version = "0.9", optional = true }
 # The broker runs connectors written as data with its engine (RFC 0013).
 agent-armory = { path = "../../armory" }
 # Files a service makes are saved into a folder through its local backend,
