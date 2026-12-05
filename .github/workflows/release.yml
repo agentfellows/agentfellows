@@ -67,3 +67,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" dist/*
+
+  # The images, for both architectures, from the same packages (RFC 0002).
+  # Pushed to the organization's registry; a package of a private repository
+  # is private until someone makes it public.
+  images:
+    if: github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Lay the Linux programs out by architecture
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          for pair in amd64:x86_64 arm64:aarch64; do
+            arch=${pair%%:*}
+            mkdir -p "context/$arch"
+            tar -C "context/$arch" -xzf "dist/fella-v$v-${pair#*:}-unknown-linux-gnu.tar.gz" --strip-components 1
+          done
+      # QEMU runs the arm64 image's setup steps on this amd64 machine.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          for image in agentfellows aw; do
+            docker buildx build --push --platform linux/amd64,linux/arm64 \
+              -f "deploy/images/$image.Dockerfile" --build-context dist=context \
+              -t "ghcr.io/agentfellows/$image:$v" .
+          done
