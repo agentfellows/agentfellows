@@ -1,4 +1,4 @@
-# Scoped keys and passkeys
+# Access control
 
 Applications use API keys. People sign in with passkeys.
 
@@ -54,4 +54,4 @@ After that, people invite each other.
 
 Passkeys need a host name, such as `localhost`. `FELLA_ORIGIN` sets where your pages are served.
 
-Reference: [Scoped keys and passkeys API](api/access.md).
+Reference: [Access control API](api/access.md).

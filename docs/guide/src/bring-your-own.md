@@ -1,4 +1,4 @@
-# Bring your own parts
+# Bring your own layer (BYOL)
 
 AgentFellows works with the models, tools and pages you have.
 

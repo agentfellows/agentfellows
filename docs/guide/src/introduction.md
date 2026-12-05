@@ -29,13 +29,16 @@ AgentFellows runs AI agents for your application. Your application calls one API
 
 The server records the run, and your application can [show it as it happens](show-runs.md).
 
+Agent workspace is a project of its own, which runs without AgentFellows too: see [Agent Workspace](workspace/introduction.md).
+
 ## What you can do
 
 <div class="groups">
-<div><div><b>Run agents</b><small>Start work, now or later.</small></div><nav><a href="agents.html">Sandboxed agents</a><a href="durable-runs.html">Durable runs</a><a href="runs-at-once.html">Runs at once</a></nav></div>
-<div><div><b>Control agents</b><small>Set what they may do.</small></div><nav><a href="credentials.html">Credential broker</a><a href="approvals.html">Approvals</a><a href="budgets.html">Budgets</a><a href="audit-log.html">Audit log</a><a href="keys-and-passkeys.html">Scoped keys and passkeys</a></nav></div>
-<div><div><b>Equip agents</b><small>Give them what they need.</small></div><nav><a href="tools.html">Tools and MCP</a><a href="memory.html">Memory</a><a href="files.html">Files</a></nav></div>
-<div><div><b>Work with agents</b><small>Bring people and agents together.</small></div><nav><a href="rooms-and-briefs.html">Rooms and briefs</a><a href="notices.html">Notices</a><a href="people-and-teams.html">People and teams</a></nav></div>
+<div><div><b>Execute</b><small>Start work, now or later.</small></div><nav><a href="agents.html">Sandboxed agents</a><a href="durable-runs.html">Durable runs</a><a href="runs-at-once.html">Concurrent runs</a></nav></div>
+<div><div><b>Govern</b><small>Set what agents may do.</small></div><nav><a href="credentials.html">Credential broker</a><a href="approvals.html">Approvals</a><a href="budgets.html">Budgets</a><a href="audit-log.html">Audit trail</a><a href="keys-and-passkeys.html">Access control</a></nav></div>
+<div><div><b>Equip</b><small>Give them what they need.</small></div><nav><a href="tools.html">Tools &amp; MCP</a><a href="memory.html">Memory</a><a href="files.html">Files</a></nav></div>
+<div><div><b>Collaborate</b><small>Bring people and agents together.</small></div><nav><a href="rooms-and-briefs.html">Rooms &amp; briefs</a><a href="notices.html">Notifications</a><a href="people-and-teams.html">People &amp; teams</a></nav></div>
+<div><div><b>Infrastructure</b><small>Open source, and usable alone.</small></div><nav><a href="workspace/introduction.html">Agent Workspace</a><a href="agent-top.html">agent-top</a><a href="tuff.html">Tuff</a></nav></div>
 </div>
 
 ## Status

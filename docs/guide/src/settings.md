@@ -13,8 +13,8 @@ A system made by `fella init` has these set. Change the ones for every part unde
 | `FELLA_ORIGIN` | Where your pages are served. Passkeys belong to its host name | `http://localhost:7080` |
 | `FELLA_PRIVATE_ADDRESSES` | Applications on this machine or a private network that the server may call, separated by commas | None |
 | `FELLA_SERVICES` | The services that run agents, each with the variable that holds its key | None |
-| `FELLA_MAX_RUNS` | Runs at once on the server | 16 |
-| `FELLA_AGENT_PLACES` | Runs at once for one agent | No limit |
+| `FELLA_MAX_RUNS` | Concurrent runs on the server | 16 |
+| `FELLA_AGENT_PLACES` | Concurrent runs for one agent | No limit |
 | `FELLA_MIN_FREE_MEMORY` | The percentage of memory that must be free to start a run. 0 turns this off | 10 |
 | `FELLA_PLUGINS_DIR` | Where plugins are kept | `~/.fella/plugins` |
 

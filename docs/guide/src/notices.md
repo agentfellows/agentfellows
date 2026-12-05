@@ -1,4 +1,4 @@
-# Notices
+# Notifications
 
 Notices tell people what needs them. Escalations bring stuck work to someone who can move it.
 
@@ -64,4 +64,4 @@ const raised = await orThrow(
 
 It goes first to the group's lead. After 24 hours, it goes to the project's people. Change the steps with `PUT /v1/escalation-policies`.
 
-Reference: [Notices API](api/telling.md).
+Reference: [Notifications API](api/telling.md).

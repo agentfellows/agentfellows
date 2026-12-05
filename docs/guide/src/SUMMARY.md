@@ -1,49 +1,63 @@
 # Summary
 
-# Overview
-
-- [What AgentFellows is](introduction.md)
-- [Main ideas](concepts.md)
-
 # Get started
 
+- [Introduction](introduction.md)
+- [Main ideas](concepts.md)
 - [Quickstart](quickstart.md)
 
-# Run agents
+# Execute
 
 - [Sandboxed agents](agents.md)
 - [Durable runs](durable-runs.md)
-- [Runs at once](runs-at-once.md)
+- [Concurrent runs](runs-at-once.md)
 
-# Control agents
+# Govern
 
 - [Credential broker](credentials.md)
 - [Approvals](approvals.md)
 - [Budgets](budgets.md)
-- [Audit log](audit-log.md)
-- [Scoped keys and passkeys](keys-and-passkeys.md)
+- [Audit trail](audit-log.md)
+- [Access control](keys-and-passkeys.md)
 
-# Equip agents
+# Equip
 
-- [Tools and MCP](tools.md)
+- [Tools & MCP](tools.md)
 - [Memory](memory.md)
 - [Files](files.md)
 
-# Work with agents
+# Collaborate
 
-- [Rooms and briefs](rooms-and-briefs.md)
-- [Notices](notices.md)
-- [People and teams](people-and-teams.md)
+- [Rooms & briefs](rooms-and-briefs.md)
+- [Notifications](notices.md)
+- [People & teams](people-and-teams.md)
 
-# Build your app
+# Infrastructure
+
+- [Agent Workspace](workspace/introduction.md)
+  - [How it compares](workspace/compared.md)
+  - [Quickstart](workspace/quickstart.md)
+  - [Architecture](workspace/architecture.md)
+  - [How the agent communicates](workspace/communication.md)
+  - [A session, start to end](workspace/sessions.md)
+  - [The edge](workspace/edge.md)
+  - [The gateway](workspace/gateway.md)
+  - [The session file](workspace/session-file.md)
+  - [Agents and sandboxes](workspace/agents.md)
+  - [Your own image](workspace/own-image.md)
+  - [For applications](workspace/serve.md)
+  - [Security](workspace/security.md)
+  - [Commands](workspace/commands.md)
+  - [Design records](workspace/records.md)
+- [agent-top](agent-top.md)
+- [Tuff](tuff.md)
+
+# Developers
 
 - [The SDK](sdk.md)
-- [Show runs in your app](show-runs.md)
-- [Bring your own parts](bring-your-own.md)
-
-# Run a system
-
-- [Running a system](running.md)
+- [Agent UI](show-runs.md)
+- [BYOL](bring-your-own.md)
+- [Self-hosting](running.md)
 - [Updating and backups](updating.md)
 - [Security](security.md)
 
@@ -52,18 +66,18 @@
 - [The API](api.md)
   - [Sandboxed agents](api/agents.md)
   - [Durable runs](api/wakes.md)
-  - [Runs at once](api/at-once.md)
+  - [Concurrent runs](api/at-once.md)
   - [Credential broker](api/keys.md)
   - [Approvals](api/approvals.md)
   - [Budgets](api/budgets.md)
-  - [Audit log](api/audit.md)
-  - [Scoped keys and passkeys](api/access.md)
-  - [Tools and MCP](api/tools.md)
+  - [Audit trail](api/audit.md)
+  - [Access control](api/access.md)
+  - [Tools & MCP](api/tools.md)
   - [Memory](api/memory.md)
   - [Files](api/files.md)
-  - [Rooms and briefs](api/together.md)
-  - [Notices](api/telling.md)
-  - [People and teams](api/people.md)
+  - [Rooms & briefs](api/together.md)
+  - [Notifications](api/telling.md)
+  - [People & teams](api/people.md)
   - [Your project](api/project.md)
 - [Commands](commands.md)
 - [Settings](settings.md)

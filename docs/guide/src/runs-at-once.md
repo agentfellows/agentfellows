@@ -1,4 +1,4 @@
-# Runs at once
+# Concurrent runs
 
 An agent can do several pieces of work side by side. Lanes keep related runs in order, and limits hold back the rest.
 
@@ -52,4 +52,4 @@ await orThrow(fella.DELETE("/v1/holds/{id}", { params: { path: { id: hold.id } }
 
 A hold of the kind `paused` pauses one group's agents.
 
-Reference: [Runs at once API](api/at-once.md).
+Reference: [Concurrent runs API](api/at-once.md).
