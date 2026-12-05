@@ -1,4 +1,4 @@
-# Audit log
+# Audit trail
 
 The audit log records every change in a project: who made it, what it was and when. Each event is chained to the one before it.
 
@@ -46,4 +46,4 @@ await orThrow(
 
 `PUT /v1/event-endpoint` sets an address that receives the events, in order and signed. It needs a webhook secret, from `POST /v1/webhook-secret`. Check each delivery with the SDK's [`verifyWebhook`](sdk.md#check-a-webhook).
 
-Reference: [Audit log API](api/audit.md).
+Reference: [Audit trail API](api/audit.md).

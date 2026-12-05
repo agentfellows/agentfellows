@@ -1,0 +1,55 @@
+# The session file
+
+A session is described in a YAML file. `aw manifest validate FILE` checks one.
+
+```yaml
+version: 1
+name: debug-checkout-service
+duration: 75m
+
+workspace:
+  repository: https://github.com/acme/checkout-service
+  commit: 918af23
+  setup: ["npm ci"]
+
+agent:
+  harnesses: [claude-code]
+  model: claude-sonnet-5-5
+  permissions:
+    mode: full
+
+budget:
+  tokens: 250000
+  cost_usd: 5.00
+
+network:
+  egress: deny
+  allow: [registry.npmjs.org]
+```
+
+## Fields
+
+| Field | What it sets |
+|---|---|
+| `version`, `name` | Always `1`, and a name for the session |
+| `duration` | How long the agent may run, such as `15m` or `2h`. The clock starts after setup |
+| `workspace.repository`, `commit` | A repository to clone, at a commit. Without one, the workspace starts empty |
+| `workspace.name` | Keep the workspace under this name, for the next session that names it |
+| `workspace.image` | The sandbox image. Each harness has a default |
+| `workspace.setup` | Commands run in the workspace before the clock starts |
+| `agent.harnesses` | The agents allowed. The first is used unless `--harness` picks another |
+| `agent.model`, `small_model` | The models the gateway allows |
+| `agent.effort` | `low`, `medium`, `high`, `xhigh` or `max` |
+| `agent.permissions` | `mode: full` lets the agent act without asking, and needs a sandbox. `allow` and `deny` list the harness's own tools |
+| `budget.tokens`, `cost_usd` | Limits for the whole session |
+| `network.egress`, `allow` | See [The edge](edge.md) |
+| `tools.services` | Your application's MCP servers: a name, a URL and a token for each |
+| `inputs`, `skills` | Files fetched before the session, mounted read-only at `/inputs` and `/skills` |
+
+The agent's permissions are the harness's own rules, applied inside the sandbox. They shape what it does, and are not the boundary: the sandbox, the edge and the gateway are.
+
+The full description is [RFC 0001](https://github.com/kannandreams/agent-workspace/blob/main/docs/rfcs/0001-session-manifest.md).
+
+## Examples
+
+The repository's `examples/manifests/` holds `hello.yaml` (the smallest session), `headless.yaml` (a prompt in, a result out), `local.yaml` (a local model), `persistent.yaml` (a workspace kept between sessions) and `checkout.yaml` (a repository and setup).

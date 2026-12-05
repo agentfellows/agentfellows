@@ -1,4 +1,4 @@
-# Tools and MCP
+# Tools & MCP
 
 An agent's settings list the tools it can call. The server checks each call against the project's rules and records it. Then it makes the call, refuses it or holds it for a person.
 
@@ -46,4 +46,4 @@ The [news desk](https://github.com/agentfellows/agentfellows/tree/main/examples/
 
 Tools need a model that supports them well. The news desk uses `qwen3.5:9b`.
 
-Reference: [Tools and MCP API](api/tools.md).
+Reference: [Tools & MCP API](api/tools.md).

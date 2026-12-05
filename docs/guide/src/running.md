@@ -1,4 +1,4 @@
-# Running a system
+# Self-hosting
 
 `fella init DIR` makes a system in one folder:
 

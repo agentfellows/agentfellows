@@ -2,6 +2,8 @@
 
 An agent has instructions, a model, tools and a daily budget. Your application gives it a task, and the server runs it in a new sandbox.
 
+The sandbox is [Agent Workspace](workspace/introduction.md), which also runs on its own.
+
 The examples use the [SDK](sdk.md)'s client, `fella`.
 
 ## Make an agent
@@ -68,7 +70,7 @@ The server checks the agent's limits first. The run is then `queued`, or `ended`
 | `run_minutes` | The most time it may take |
 | `tools`, `skills` | Fewer tools or skills than the agent has |
 | `inputs` | Files for the run |
-| `lane`, `priority` | When it starts. See [runs at once](runs-at-once.md) |
+| `lane`, `priority` | When it starts. See [concurrent runs](runs-at-once.md) |
 
 ## Follow it
 

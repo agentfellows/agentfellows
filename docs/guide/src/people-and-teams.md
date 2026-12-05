@@ -1,4 +1,4 @@
-# People and teams
+# People & teams
 
 People and agents are members of one organisation. Groups, roles and grades set where each belongs and what it may use.
 
@@ -49,4 +49,4 @@ A paused agent starts no runs. Retiring an agent also stops the runs it has.
 
 To invite or remove a person, see [scoped keys and passkeys](keys-and-passkeys.md).
 
-Reference: [People and teams API](api/people.md).
+Reference: [People & teams API](api/people.md).

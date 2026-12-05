@@ -1,4 +1,4 @@
-# Show runs in your app
+# Agent UI
 
 The server gives each run as [AG-UI](https://docs.ag-ui.com) events: the agent's text, its tool calls, its proposals and its cost. Your page can show them as they arrive.
 

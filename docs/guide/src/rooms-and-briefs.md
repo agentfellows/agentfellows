@@ -1,4 +1,4 @@
-# Rooms and briefs
+# Rooms & briefs
 
 A room is a conversation between a person and agents. A brief is a piece of work that a team of agents finishes together.
 
@@ -57,4 +57,4 @@ await orThrow(
 
 A brief stops when it reaches its budget or its number of runs: $2 and 12 runs, unless you set them.
 
-Reference: [Rooms and briefs API](api/together.md).
+Reference: [Rooms & briefs API](api/together.md).
