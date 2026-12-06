@@ -11,7 +11,7 @@ Build `aw`, then run an agent in a sandbox on a task.
 ## Build
 
 ```sh
-git clone https://github.com/kannandreams/agent-workspace
+git clone https://github.com/agentfellows/agent-workspace
 cd agent-workspace
 make build    # bin/aw
 make image    # the sandbox images, for Docker

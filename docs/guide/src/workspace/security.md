@@ -26,4 +26,4 @@ A limit a sandbox cannot enforce is recorded as `policy.unenforced`.
 
 ## Reporting a vulnerability
 
-Report it privately, as the repository's [SECURITY.md](https://github.com/kannandreams/agent-workspace/blob/main/SECURITY.md) says.
+Report it privately, as the repository's [SECURITY.md](https://github.com/agentfellows/agent-workspace/blob/main/SECURITY.md) says.
