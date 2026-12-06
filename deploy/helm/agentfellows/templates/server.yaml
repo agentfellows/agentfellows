@@ -1,0 +1,246 @@
+{{- /*
+The server, the broker and agent-workspace in one Pod, as `fella up` runs
+them on one machine: agent-workspace listens on loopback only, until it has
+TLS, so the server reaches it at 127.0.0.1. Its sandboxes run in a Docker of
+the Pod's own, a privileged sidecar, on a bridge inside the Pod's network.
+
+The init containers run in order: each setup step, then the sidecars, each
+started and ready before the next (Kubernetes 1.29 or later), then the
+server.
+*/}}
+{{- $db := printf "%s:%v/%s" (include "af.dbHost" .) .Values.postgres.port .Values.postgres.database }}
+{{- $awHome := include "af.awHome" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "af.name" . }}
+  labels:
+    {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  # One volume, written by one Pod: never two at once.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        {{- include "af.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+      annotations:
+        checksum/values: {{ toJson .Values | sha256sum }}
+    spec:
+      initContainers:
+        # The volume's folders, each owned by the user that writes it: the
+        # images' fella (10001), and 1000 for agent-workspace and the
+        # sandboxes, which run as the same user so they can write the
+        # sessions' folders.
+        - name: volume
+          image: {{ include "af.awImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - { name: PRICES, value: {{ .Values.model.prices | quote }} }
+          command:
+            - sh
+            - -ec
+            - |
+              mkdir -p /volume/fella /volume/aw
+              chown 10001:1000 /volume/fella
+              chown 1000:1000 /volume/aw
+              if [ -n "$PRICES" ]; then
+                printf '%s\n' "$PRICES" > /volume/aw/prices.toml
+                chown 1000:1000 /volume/aw/prices.toml
+              fi
+          volumeMounts:
+            - { name: data, mountPath: /volume }
+        # The server's role, the first time.
+        - name: database
+          image: {{ .Values.postgres.image }}
+          env:
+            - { name: PGHOST, value: {{ include "af.dbHost" . | quote }} }
+            - { name: PGPORT, value: {{ .Values.postgres.port | quote }} }
+            - { name: PGUSER, value: {{ .Values.postgres.owner | quote }} }
+            - { name: PGDATABASE, value: {{ .Values.postgres.database | quote }} }
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "af.dbSecret" . }}, key: postgres-password }
+            - name: FELLA_APP_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "af.dbSecret" . }}, key: app-password }
+          command:
+            - sh
+            - -ec
+            - |
+              until pg_isready -q; do sleep 2; done
+              psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'fella_app'" | grep -q 1 ||
+                psql -q -c "CREATE ROLE fella_app LOGIN PASSWORD '$FELLA_APP_PASSWORD'"
+        - name: migrate
+          image: {{ include "af.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [fella-server, migrate]
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "af.dbSecret" . }}, key: postgres-password }
+            - name: FELLA_OWNER_DATABASE_URL
+              value: postgres://{{ .Values.postgres.owner }}:$(PGPASSWORD)@{{ $db }}
+            - { name: FELLA_APP_ROLE, value: fella_app }
+        # The project and its first key, written to /data/key, the first time.
+        - name: project
+          image: {{ include "af.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: { runAsUser: 10001, runAsGroup: 1000 }
+          env: {{- include "af.fellaEnv" . | nindent 12 }}
+            - { name: AF_PROJECT, value: {{ .Values.project | quote }} }
+          command:
+            - sh
+            - -ec
+            - |
+              mkdir -p /data/broker /data/plugins
+              # The broker keeps its socket where no other user may open it.
+              chmod 700 /data/broker
+              [ -f /data/key ] || fella-server init "$AF_PROJECT" --key-file /data/key
+          volumeMounts:
+            - { name: data, mountPath: /data, subPath: fella }
+        # The Docker the sandboxes run in. Its socket is in a folder only
+        # this Pod mounts, owned by group 1000, agent-workspace's.
+        - name: docker
+          image: {{ .Values.sandbox.dindImage }}
+          restartPolicy: Always
+          securityContext: { privileged: true }
+          # dockerd named first: the image's entrypoint then adds no TCP
+          # listener, so nothing outside the Pod reaches this Docker.
+          args: [dockerd, --host=unix:///run/docker/docker.sock, --group=1000]
+          env:
+            - { name: DOCKER_TLS_CERTDIR, value: "" }
+          startupProbe:
+            exec:
+              command: [docker, -H, unix:///run/docker/docker.sock, info]
+            periodSeconds: 2
+            failureThreshold: 60
+          volumeMounts:
+            - { name: docker-socket, mountPath: /run/docker }
+            - { name: docker-data, mountPath: /var/lib/docker }
+            - { name: data, mountPath: {{ $awHome }}, subPath: aw }
+        {{- if .Values.sandbox.pullImages }}
+        # The agents' images under the names agent-workspace looks for.
+        - name: sandbox-images
+          image: {{ include "af.awImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: { runAsUser: 1000, runAsGroup: 1000 }
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: DOCKER_HOST, value: unix:///run/docker/docker.sock }
+            - { name: FROM, value: {{ .Values.image.registry | quote }} }
+            - { name: VERSION, value: {{ .Values.image.tag | default .Chart.AppVersion | quote }} }
+          command:
+            - sh
+            - -ec
+            - |
+              for name in claude-code opencode pi kodelet; do
+                docker pull -q "$FROM/sandbox-$name:$VERSION"
+                docker tag "$FROM/sandbox-$name:$VERSION" "agent-workspace/$name:latest"
+              done
+              docker pull -q "$FROM/sandbox-edge:$VERSION"
+          volumeMounts:
+            - { name: docker-socket, mountPath: /run/docker }
+        {{- end }}
+        # The only program that reads keys to outside services.
+        - name: broker
+          image: {{ include "af.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          restartPolicy: Always
+          securityContext: { runAsUser: 10001, runAsGroup: 1000 }
+          args: [fella-broker, serve]
+          env: {{- include "af.fellaEnv" . | nindent 12 }}
+          startupProbe:
+            exec:
+              command: [test, -S, /data/broker/broker.sock]
+            periodSeconds: 2
+            failureThreshold: 30
+          volumeMounts:
+            - { name: data, mountPath: /data, subPath: fella }
+        # Runs each agent in a sandbox, in the Docker above.
+        - name: agent-workspace
+          image: {{ include "af.awImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          restartPolicy: Always
+          securityContext: { runAsUser: 1000, runAsGroup: 1000 }
+          args: [serve, --addr, "127.0.0.1:7171", --upstream, {{ .Values.model.url | quote }}]
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: DOCKER_HOST, value: unix:///run/docker/docker.sock }
+            - { name: AW_HOME, value: {{ $awHome }} }
+            - { name: AW_EDGE_IMAGE, value: "{{ .Values.image.registry }}/sandbox-edge:{{ .Values.image.tag | default .Chart.AppVersion }}" }
+            - name: AW_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "af.name" . }}, key: aw-key }
+            - name: AW_UPSTREAM_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "af.modelSecret" . }}, key: model-key }
+          # Asked from inside the container: it listens on the Pod's
+          # loopback, which the kubelet's own requests never reach.
+          startupProbe:
+            exec:
+              command: [wget, -q, -O, /dev/null, "http://127.0.0.1:7171/v1/health"]
+            periodSeconds: 2
+            failureThreshold: 30
+          volumeMounts:
+            - { name: docker-socket, mountPath: /run/docker }
+            - { name: data, mountPath: {{ $awHome }}, subPath: aw }
+      containers:
+        - name: server
+          image: {{ include "af.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: { runAsUser: 10001, runAsGroup: 1000 }
+          args: [fella-server, serve]
+          env: {{- include "af.fellaEnv" . | nindent 12 }}
+            - name: FELLA_AW_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "af.name" . }}, key: aw-key }
+            - { name: FELLA_SERVICES, value: "FELLA_AW_KEY=http://127.0.0.1:7171" }
+            # git fetches a plugin from the address that was checked, and
+            # no other, and gives up on a download slower than 1 kB a second.
+            - { name: GIT_CONFIG_COUNT, value: "3" }
+            - { name: GIT_CONFIG_KEY_0, value: http.followRedirects }
+            - { name: GIT_CONFIG_VALUE_0, value: "false" }
+            - { name: GIT_CONFIG_KEY_1, value: http.lowSpeedLimit }
+            - { name: GIT_CONFIG_VALUE_1, value: "1000" }
+            - { name: GIT_CONFIG_KEY_2, value: http.lowSpeedTime }
+            - { name: GIT_CONFIG_VALUE_2, value: "30" }
+          ports:
+            - { name: http, containerPort: 7080 }
+          readinessProbe:
+            httpGet: { path: /v1/health, port: http }
+            periodSeconds: 5
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - { name: data, mountPath: /data, subPath: fella }
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "af.name" . }}-data
+        - name: docker-socket
+          emptyDir: {}
+        # The sidecar's images and containers: pulled again after a restart.
+        - name: docker-data
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

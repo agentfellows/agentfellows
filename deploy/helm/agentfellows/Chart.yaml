@@ -1,0 +1,11 @@
+apiVersion: v2
+name: agentfellows
+description: A whole AgentFellows system on Kubernetes, self-hosted (RFC 0002).
+type: application
+# The chart's own version, and the release whose images it runs.
+version: 0.0.0
+appVersion: "0.0.0"
+home: https://github.com/agentfellows/agentfellows
+sources:
+  - https://github.com/agentfellows/agentfellows
+license: Apache-2.0

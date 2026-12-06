@@ -1,0 +1,73 @@
+# Settings for the agentfellows chart. The ones to set are origin and model;
+# the rest have working defaults.
+
+# The address people open, for their passkeys. Put a proxy or an Ingress
+# with TLS in front of the server's Service at this address.
+origin: https://agents.example.com
+
+# The first project's name. Its first key is written to /data/key in the
+# server's container, the first time.
+project: agents
+
+# The model provider agent-workspace calls, and its key. For Ollama, its
+# address and the key "ollama".
+model:
+  url: https://api.anthropic.com
+  key: ""
+  # Or a Secret of your own that holds the key under model-key.
+  existingSecret: ""
+  # Prices of models agent-workspace does not know, as its prices.toml
+  # holds them. For a local model, a price of 0:
+  #   prices: |
+  #     [[model]]
+  #     prefix = "qwen2.5"
+  #     input = 0
+  #     output = 0
+  #     cache_read = 0
+  #     cache_write_5m = 0
+  #     cache_write_1h = 0
+  prices: ""
+
+image:
+  registry: ghcr.io/agentfellows
+  # Empty: the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# The database. Bundled: a Postgres in this release, for a trial. For
+# anything you keep, give your own: the chart makes its role and tables
+# with the owner's login.
+postgres:
+  bundled: true
+  image: postgres:18-alpine
+  storage: 8Gi
+  # Your own database, when bundled is false.
+  host: ""
+  port: 5432
+  database: fella
+  owner: postgres
+  # The owner's password, and the server's role's, under postgres-password
+  # and app-password. Empty: made once and kept.
+  existingSecret: ""
+
+# Sandboxes run in a Docker of the Pod's own, a privileged sidecar: the
+# cluster must allow privileged Pods in this namespace.
+sandbox:
+  dindImage: docker:28-dind
+  # Pull the agents' images when the Pod starts. Without them only agents
+  # that talk run: those with the talk harness.
+  pullImages: true
+
+# The server's, the broker's and agent-workspace's data, on one volume.
+storage:
+  size: 10Gi
+  storageClass: ""
+
+service:
+  type: ClusterIP
+  port: 7080
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
