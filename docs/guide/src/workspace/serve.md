@@ -24,7 +24,7 @@ A session can be created with an idempotency key, so a retried request never sta
 
 ## SDKs
 
-The [Go SDK](https://github.com/kannandreams/agent-workspace/tree/main/sdk/go) and the [Rust SDK](https://github.com/kannandreams/agent-workspace/tree/main/sdk/rust) cover the API. Any HTTP client works too.
+The [Go SDK](https://github.com/agentfellows/agent-workspace/tree/main/sdk/go) and the [Rust SDK](https://github.com/agentfellows/agent-workspace/tree/main/sdk/rust) cover the API. Any HTTP client works too.
 
 ## What to trust
 

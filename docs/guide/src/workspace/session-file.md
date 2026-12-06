@@ -48,7 +48,7 @@ network:
 
 The agent's permissions are the harness's own rules, applied inside the sandbox. They shape what it does, and are not the boundary: the sandbox, the edge and the gateway are.
 
-The full description is [RFC 0001](https://github.com/kannandreams/agent-workspace/blob/main/docs/rfcs/0001-session-manifest.md).
+The full description is [RFC 0001](https://github.com/agentfellows/agent-workspace/blob/main/docs/rfcs/0001-session-manifest.md).
 
 ## Examples
 

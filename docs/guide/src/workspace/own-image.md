@@ -40,4 +40,4 @@ The image does not need to be trusted. The key, the budget, the clock and the ne
 
 ## Planned: images without agent-workspace's files
 
-[RFC 0024](https://github.com/kannandreams/agent-workspace/blob/main/docs/rfcs/0024-sandbox-images.md) moves `aw-tool` and the start scripts out of the images, into a kit `aw` mounts read-only at `/opt/aw` when a session starts. Any Linux image with an agent will then work, and an image will change only when its agent does. It also publishes ready-made images for each agent, so `make image` is no longer needed.
+[RFC 0024](https://github.com/agentfellows/agent-workspace/blob/main/docs/rfcs/0024-sandbox-images.md) moves `aw-tool` and the start scripts out of the images, into a kit `aw` mounts read-only at `/opt/aw` when a session starts. Any Linux image with an agent will then work, and an image will change only when its agent does. It also publishes ready-made images for each agent, so `make image` is no longer needed.

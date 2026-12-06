@@ -55,4 +55,4 @@ When the session ends you have the agent's output, an outcome, what it cost and 
 
 ## Status
 
-Agent Workspace is built from source until its first release, and the API and the session file may change before 1.0. It runs on macOS and Linux and has been tested there with real agents. Sessions run on one machine. Its code is at [github.com/kannandreams/agent-workspace](https://github.com/kannandreams/agent-workspace), under the Apache License 2.0. [AgentFellows](../introduction.md) runs its agents on it.
+Agent Workspace is built from source until its first release, and the API and the session file may change before 1.0. It runs on macOS and Linux and has been tested there with real agents. Sessions run on one machine. Its code is at [github.com/agentfellows/agent-workspace](https://github.com/agentfellows/agent-workspace), under the Apache License 2.0. [AgentFellows](../introduction.md) runs its agents on it.
