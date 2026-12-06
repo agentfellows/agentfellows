@@ -1,0 +1,201 @@
+# A whole AgentFellows system on one Linux host with Docker (RFC 0002).
+#
+#   deploy/init.sh            # writes deploy/.env, once
+#   docker compose -f deploy/compose.yaml up -d
+#
+# Every part uses the host's network, as `fella up` runs them on a laptop:
+# agent-workspace starts each sandbox through the host's Docker and listens
+# for its edge on the Docker bridge, so it must be on the host's network,
+# and the server and the broker reach it, and the database, at 127.0.0.1.
+# The server listens at AF_LISTEN: put a proxy with TLS in front of it.
+name: agentfellows
+
+x-image: &image ${AF_REGISTRY:-ghcr.io/agentfellows}/agentfellows:${AF_VERSION:?set AF_VERSION in .env}
+x-aw-image: &aw-image ${AF_REGISTRY:-ghcr.io/agentfellows}/aw:${AF_VERSION}
+
+# What every part of the server is told, as `fella init` writes it.
+x-fella: &fella
+  FELLA_LISTEN: ${AF_LISTEN:-127.0.0.1:7080}
+  # Where people's pages are served: their passkeys belong to it.
+  FELLA_ORIGIN: ${AF_ORIGIN:?set AF_ORIGIN in .env}
+  FELLA_BROKER_SOCKET: /data/broker/broker.sock
+  FELLA_SECRETS_FILE: /data/broker/secrets.json
+  FELLA_PLUGINS_DIR: /data/plugins
+  # The system's key and agents' sessions, which no MCP program may read.
+  FELLA_PROGRAMS_NEVER: /data/key:/data/broker:${AF_DATA}/aw
+  FELLA_DATABASE_URL: postgres://fella_app:${FELLA_APP_PASSWORD}@127.0.0.1:${AF_PG_PORT:-55432}/fella
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    network_mode: host
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1", "-c", "port=${AF_PG_PORT:-55432}"]
+    environment:
+      POSTGRES_DB: fella
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/init.sh}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-p", "${AF_PG_PORT:-55432}", "-U", "postgres"]
+      interval: 2s
+      retries: 60
+    restart: unless-stopped
+
+  # The server's and the broker's role, the first time.
+  database:
+    image: postgres:18-alpine
+    network_mode: host
+    environment:
+      PGHOST: 127.0.0.1
+      PGPORT: ${AF_PG_PORT:-55432}
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: fella
+      FELLA_APP_PASSWORD: ${FELLA_APP_PASSWORD:?run deploy/init.sh}
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'fella_app'" | grep -q 1 ||
+          psql -q -c "CREATE ROLE fella_app LOGIN PASSWORD '$$FELLA_APP_PASSWORD'"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  migrate:
+    image: *image
+    network_mode: host
+    command: ["fella-server", "migrate"]
+    environment:
+      FELLA_OWNER_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@127.0.0.1:${AF_PG_PORT:-55432}/fella
+      FELLA_APP_ROLE: fella_app
+    depends_on:
+      database: { condition: service_completed_successfully }
+
+  # The project and its first key, written to /data/key, the first time.
+  project:
+    image: *image
+    network_mode: host
+    environment: *fella
+    volumes:
+      - data:/data
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        mkdir -p /data/broker /data/plugins
+        [ -f /data/key ] || fella-server init "${AF_PROJECT:-agents}" --key-file /data/key
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # The only program that reads keys to outside services.
+  broker:
+    image: *image
+    network_mode: host
+    command: ["fella-broker", "serve"]
+    environment: *fella
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "test", "-S", "/data/broker/broker.sock"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      project: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  # The agents' images under the names agent-workspace looks for, pulled
+  # from this release: the edge is named to aw directly.
+  sandbox-images:
+    image: *aw-image
+    network_mode: host
+    group_add: ["${DOCKER_GID:?run deploy/init.sh}"]
+    environment:
+      HOME: /tmp
+      FROM: ${AF_REGISTRY:-ghcr.io/agentfellows}
+      VERSION: ${AF_VERSION}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        # An image already here, loaded by hand or built, is not pulled.
+        have() { docker image inspect "$$1" >/dev/null 2>&1 || docker pull -q "$$1"; }
+        for name in claude-code opencode pi kodelet; do
+          have "$$FROM/sandbox-$$name:$$VERSION"
+          docker tag "$$FROM/sandbox-$$name:$$VERSION" "agent-workspace/$$name:latest"
+        done
+        have "$$FROM/sandbox-edge:$$VERSION"
+
+  # Runs each agent in a sandbox of its own. The socket gives it the host's
+  # Docker, and nothing else here gets it. Its data has the same path inside
+  # and on the host, since each session's folder is mounted into a sandbox
+  # by its path on the host. It runs as AF_UID, which owns that folder, so
+  # the sandbox runs as the same user and can write the workspace.
+  agent-workspace:
+    image: *aw-image
+    network_mode: host
+    user: "${AF_UID:-1000}"
+    group_add: ["${DOCKER_GID}"]
+    command: ["serve", "--addr", "127.0.0.1:${AF_AW_PORT:-7171}", "--upstream", "${AF_MODEL_URL:?set AF_MODEL_URL in .env}"]
+    environment:
+      HOME: /tmp
+      AW_HOME: ${AF_DATA:?run deploy/init.sh}/aw
+      AW_API_KEY: ${AW_API_KEY:?run deploy/init.sh}
+      AW_UPSTREAM_API_KEY: ${AF_MODEL_KEY:?set AF_MODEL_KEY in .env}
+      AW_EDGE_IMAGE: ${AF_REGISTRY:-ghcr.io/agentfellows}/sandbox-edge:${AF_VERSION}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${AF_DATA}/aw:${AF_DATA}/aw
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${AF_AW_PORT:-7171}/v1/health"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      sandbox-images: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  server:
+    image: *image
+    network_mode: host
+    command: ["fella-server", "serve"]
+    environment:
+      <<: *fella
+      FELLA_AW_KEY: ${AW_API_KEY}
+      FELLA_SERVICES: FELLA_AW_KEY=http://127.0.0.1:${AF_AW_PORT:-7171}
+      # git fetches a plugin from the address that was checked, and no
+      # other, and gives up on a download slower than 1 kB a second.
+      GIT_CONFIG_COUNT: "3"
+      GIT_CONFIG_KEY_0: http.followRedirects
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: http.lowSpeedLimit
+      GIT_CONFIG_VALUE_1: "1000"
+      GIT_CONFIG_KEY_2: http.lowSpeedTime
+      GIT_CONFIG_VALUE_2: "30"
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/$${FELLA_LISTEN%:*}/$${FELLA_LISTEN##*:}"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      broker: { condition: service_healthy }
+      agent-workspace: { condition: service_healthy }
+    restart: unless-stopped
+
+  # A local model, for a machine large enough: --profile ollama, and
+  # AF_MODEL_URL=http://127.0.0.1:11434 with AF_MODEL_KEY=ollama.
+  ollama:
+    image: ollama/ollama:latest
+    network_mode: host
+    profiles: [ollama]
+    environment:
+      OLLAMA_HOST: 127.0.0.1:11434
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  data:
+  ollama:
