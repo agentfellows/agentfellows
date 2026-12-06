@@ -9,12 +9,14 @@ on:
       - "deploy/**"
       - scripts/package.sh
       - scripts/images.sh
+      - scripts/sandbox-images.sh
       - .github/workflows/deploy.yml
   pull_request:
     paths:
       - "deploy/**"
       - scripts/package.sh
       - scripts/images.sh
+      - scripts/sandbox-images.sh
       - .github/workflows/deploy.yml
   workflow_dispatch:
 
@@ -55,3 +57,12 @@ jobs:
           says local/aw:$v help | grep -q 'Usage:'
           docker run --rm --entrypoint docker local/aw:$v --version
           docker run --rm local/agentfellows:$v git --version
+      - run: scripts/sandbox-images.sh agent-workspace local
+      - name: The sandbox images hold their programs
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
+          docker run --rm --entrypoint /aw local/sandbox-edge:$v version
+          docker run --rm local/sandbox-claude-code:$v sh -c 'command -v claude && command -v aw-tool'
+          docker run --rm local/sandbox-opencode:$v sh -c 'command -v opencode && command -v aw-tool'
+          docker run --rm local/sandbox-pi:$v sh -c 'command -v pi && command -v aw-pi && command -v aw-tool'
+          docker run --rm local/sandbox-kodelet:$v sh -c 'command -v kodelet && command -v aw-kodelet && command -v aw-tool'
