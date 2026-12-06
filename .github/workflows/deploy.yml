@@ -33,6 +33,13 @@ jobs:
   images:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
+      # The images, the Rust build and a model fill more than a runner's
+      # free disk: drop toolchains this job never uses.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h /
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
@@ -60,6 +67,12 @@ jobs:
           docker run --rm --entrypoint docker local/aw:$v --version
           docker run --rm local/agentfellows:$v git --version
       - run: scripts/sandbox-images.sh agent-workspace local
+      # The programs are in the images now: their build is no longer needed.
+      - name: Drop the builds
+        run: |
+          rm -rf target
+          docker builder prune -af >/dev/null
+          df -h /
       - name: The sandbox images hold their programs
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
