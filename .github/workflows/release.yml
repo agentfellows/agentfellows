@@ -108,3 +108,14 @@ jobs:
               -f "deploy/images/$image.Dockerfile" --build-context dist=context \
               -t "ghcr.io/agentfellows/$image:$v" .
           done
+      # agent-workspace's sandbox images, from the commit this release's aw is.
+      - uses: actions/checkout@v4
+        with:
+          repository: agentfellows/agent-workspace
+          ref: ${{ env.AGENT_WORKSPACE }}
+          path: agent-workspace
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent-workspace/go.mod
+          cache: false
+      - run: scripts/sandbox-images.sh agent-workspace ghcr.io/agentfellows --push amd64 arm64
