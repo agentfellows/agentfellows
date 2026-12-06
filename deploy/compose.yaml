@@ -83,6 +83,8 @@ services:
       - -ec
       - |
         mkdir -p /data/broker /data/plugins
+        # The broker keeps its socket where no other user may open it.
+        chmod 700 /data/broker
         [ -f /data/key ] || fella-server init "${AF_PROJECT:-agents}" --key-file /data/key
     depends_on:
       migrate: { condition: service_completed_successfully }
