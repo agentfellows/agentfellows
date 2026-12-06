@@ -1,0 +1,11 @@
+AgentFellows is starting in {{ .Release.Namespace }}. The first start pulls
+the agents' images, which takes a few minutes.
+
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "af.name" . }}
+
+The project's first key, for the SDK and the fella command line:
+
+  kubectl -n {{ .Release.Namespace }} exec deployment/{{ include "af.name" . }} -c server -- cat /data/key
+
+The server answers on the Service {{ include "af.name" . }}, port {{ .Values.service.port }}.
+Serve it at {{ .Values.origin }}, with TLS, through your Ingress or proxy.

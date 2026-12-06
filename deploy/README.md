@@ -49,6 +49,36 @@ For a local model, start with `--profile ollama`, set `AF_MODEL_URL=http://127.0
 - **The Docker socket, given to agent-workspace alone.** It starts and stops sandboxes with it. Whoever controls that container controls the host's Docker.
 - **`AF_DATA` at the same path inside and outside.** Each session's folder is mounted into its sandbox by its path on the host. agent-workspace runs as `AF_UID`, which owns it, so the sandbox can write the workspace.
 
+## Helm
+
+`helm/agentfellows` runs a whole system on Kubernetes 1.29 or later. The server, the broker and agent-workspace share one Pod, beside a Docker of the Pod's own that runs the sandboxes.
+
+```sh
+helm install af deploy/helm/agentfellows \
+  --set origin=https://agents.example.com \
+  --set model.url=https://api.anthropic.com --set model.key=$MODEL_KEY
+kubectl exec deployment/af -c server -- cat /data/key   # the project's API key
+```
+
+The server answers on the Service `af`, port 7080. Serve it at `origin`, with TLS, through your Ingress or proxy.
+
+| Value | What it is |
+|---|---|
+| `origin` | The address people open |
+| `model.url`, `model.key` | The model provider agent-workspace calls, and its key; or `model.existingSecret` |
+| `model.prices` | Prices of models agent-workspace does not know, such as a local model's 0 |
+| `postgres.bundled` | A Postgres in the release, for a trial. For data you keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |
+| `sandbox.pullImages` | Pull the agents' images at start. Without them only agents with the `talk` harness run |
+| `storage.size`, `storage.storageClass` | The volume for the server's and agent-workspace's data |
+
+The chart makes the database's passwords and agent-workspace's key once, in a Secret it keeps on `helm uninstall`, with the data's volume.
+
+### What it needs, and why
+
+- **One Pod.** agent-workspace listens on loopback only, until it has TLS, so the server reaches it inside the Pod. The volume is written by that Pod alone: one replica, replaced rather than rolled.
+- **Privileged Pods** in the namespace, for the Docker sidecar, which runs the sandboxes. It listens on a socket only the Pod mounts, and nothing outside the Pod reaches it.
+- **Kubernetes 1.29 or later,** for sidecars that start in order: the setup, then Docker, the agents' images, the broker and agent-workspace, then the server.
+
 ## Still to come
 
-The Helm chart, then the Railway and Render templates.
+The Railway and Render templates.
