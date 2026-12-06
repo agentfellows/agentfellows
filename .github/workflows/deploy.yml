@@ -1,7 +1,7 @@
 name: deploy
 
-# The ways to run a whole system on a server (RFC 0002): the images now, the
-# compose file and the chart as they come.
+# The ways to run a whole system on a server (RFC 0002): the images, then the
+# compose file with them, answering the quickstart's task.
 on:
   push:
     branches: [main]
@@ -10,6 +10,7 @@ on:
       - scripts/package.sh
       - scripts/images.sh
       - scripts/sandbox-images.sh
+      - "examples/hello/**"
       - .github/workflows/deploy.yml
   pull_request:
     paths:
@@ -17,6 +18,7 @@ on:
       - scripts/package.sh
       - scripts/images.sh
       - scripts/sandbox-images.sh
+      - "examples/hello/**"
       - .github/workflows/deploy.yml
   workflow_dispatch:
 
@@ -66,3 +68,41 @@ jobs:
           docker run --rm local/sandbox-opencode:$v sh -c 'command -v opencode && command -v aw-tool'
           docker run --rm local/sandbox-pi:$v sh -c 'command -v pi && command -v aw-pi && command -v aw-tool'
           docker run --rm local/sandbox-kodelet:$v sh -c 'command -v kodelet && command -v aw-kodelet && command -v aw-tool'
+
+      # The whole system from compose.yaml, with the images just built, and
+      # the quickstart's task answered by a small model in Ollama.
+      - name: Start the system
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
+          deploy/init.sh "$RUNNER_TEMP/agentfellows"
+          sed -i \
+            -e "s|^AF_ORIGIN=.*|AF_ORIGIN=http://localhost:7080|" \
+            -e "s|^AF_MODEL_URL=.*|AF_MODEL_URL=http://127.0.0.1:11434|" \
+            -e "s|^AF_MODEL_KEY=.*|AF_MODEL_KEY=ollama|" deploy/.env
+          echo "AF_REGISTRY=local" >> deploy/.env
+          # A local model costs nothing.
+          printf '[[model]]\nprefix = "qwen2.5"\ninput = 0\noutput = 0\ncache_read = 0\ncache_write_5m = 0\ncache_write_1h = 0\n' \
+            | sudo -u '#1000' tee "$RUNNER_TEMP/agentfellows/aw/prices.toml" >/dev/null
+          docker compose -f deploy/compose.yaml --profile ollama up -d
+          timeout 300 sh -c 'until curl -fs http://127.0.0.1:7080/v1/health; do sleep 2; done'
+          docker compose -f deploy/compose.yaml exec -T ollama ollama pull qwen2.5:0.5b
+      - name: Show what each part said
+        if: failure()
+        run: docker compose -f deploy/compose.yaml --profile ollama logs --no-color
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+        working-directory: sdk
+      - run: pnpm install --frozen-lockfile
+        working-directory: examples/hello
+      - name: The quickstart's task
+        working-directory: examples/hello
+        run: |
+          docker compose -f ../../deploy/compose.yaml exec -T server cat /data/key > "$RUNNER_TEMP/key"
+          printf 'FELLA_URL=http://127.0.0.1:7080\nFELLA_KEY_FILE=%s\nFELLA_AW_URL=http://127.0.0.1:7171\nFELLA_MODEL=qwen2.5:0.5b\n' \
+            "$RUNNER_TEMP/key" > "$RUNNER_TEMP/app.env"
+          timeout 600 node --env-file="$RUNNER_TEMP/app.env" hello.ts "What is a message queue?"
