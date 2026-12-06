@@ -82,7 +82,8 @@ jobs:
           echo "AF_REGISTRY=local" >> deploy/.env
           # A local model costs nothing.
           printf '[[model]]\nprefix = "qwen2.5"\ninput = 0\noutput = 0\ncache_read = 0\ncache_write_5m = 0\ncache_write_1h = 0\n' \
-            | sudo -u '#1000' tee "$RUNNER_TEMP/agentfellows/aw/prices.toml" >/dev/null
+            | sudo tee "$RUNNER_TEMP/agentfellows/aw/prices.toml" >/dev/null
+          sudo chown 1000 "$RUNNER_TEMP/agentfellows/aw/prices.toml"
           docker compose -f deploy/compose.yaml --profile ollama up -d
           timeout 300 sh -c 'until curl -fs http://127.0.0.1:7080/v1/health; do sleep 2; done'
           docker compose -f deploy/compose.yaml exec -T ollama ollama pull qwen2.5:0.5b
