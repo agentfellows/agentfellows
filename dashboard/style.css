@@ -101,6 +101,12 @@ button {
   cursor: pointer;
 }
 
+button.danger {
+  background: none;
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
 button.quiet {
   background: none;
   border-color: var(--line);
@@ -154,6 +160,8 @@ details {
 }
 
 .tile {
+  color: inherit;
+  text-decoration: none;
   display: flex;
   flex-direction: column;
   padding: 1rem 1.25rem;
@@ -274,4 +282,151 @@ meter {
 
 .parts .name {
   min-width: 10rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+select {
+  font: inherit;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+
+.title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+h1.task {
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  margin-bottom: 1rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.75rem 1.5rem;
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--quiet);
+  font-size: 0.85rem;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.feed {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-left: 2px solid var(--line);
+}
+
+.feed li {
+  padding: 0.5rem 0 0.5rem 1rem;
+}
+
+.feed .moment {
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
+.feed .moment.failed {
+  color: var(--bad);
+}
+
+.said,
+.answer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-name {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-weight: 600;
+}
+
+pre {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.4rem 0 0;
+  max-height: 20rem;
+  overflow: auto;
+}
+
+pre:empty {
+  display: none;
+}
+
+pre.args {
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--line) 45%, transparent);
+}
+
+pre.result {
+  padding: 0.5rem 0.75rem;
+  border-left: 2px solid var(--accent);
+}
+
+.proposals {
+  display: grid;
+  gap: 1rem;
+}
+
+.proposal {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+}
+
+.proposal header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  padding: 0;
+  border: none;
+}
+
+.proposal .run-link {
+  margin-left: auto;
+}
+
+.proposal footer {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.warning {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.status.approved {
+  border-color: var(--good);
+}
+
+.status.declined,
+.status.expired,
+.status.stopped {
+  border-color: var(--quiet);
 }

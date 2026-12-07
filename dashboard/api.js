@@ -56,9 +56,10 @@ export function onSessionEnded(f) {
  * @param {string} method
  * @param {string} path
  * @param {unknown} [body]
+ * @param {AbortSignal} [signal] stops the call when the page is left
  * @returns {Promise<any>}
  */
-export async function api(method, path, body) {
+export async function api(method, path, body, signal) {
   /** @type {Record<string, string>} */
   const headers = { accept: "application/json" };
   const token = session.get();
@@ -72,6 +73,7 @@ export async function api(method, path, body) {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   if (res.status === 204) {
     return null;
@@ -86,4 +88,44 @@ export async function api(method, path, body) {
     throw new ApiError(res.status, error.code ?? "failed", error.message ?? res.statusText);
   }
   return answer;
+}
+
+/**
+ * Signs the person in again with their passkey, for a step the server
+ * asks a recent sign-in for (`sign_in_again`).
+ * @returns {Promise<void>}
+ */
+export async function signInAgain() {
+  const { usePasskey } = await import("./passkeys.js");
+  const person = session.person();
+  const started = await api(
+    "POST",
+    "/v1/passkeys/sign-in/start",
+    person ? { person_id: person.id } : {},
+  );
+  const credential = await usePasskey(started.options);
+  const done = await api("POST", "/v1/passkeys/sign-in/finish", {
+    ceremony: started.ceremony,
+    credential,
+  });
+  session.set(done.session, done.person);
+}
+
+/**
+ * Does `step`, and once more after signing in again when the server asks
+ * for a recent sign-in.
+ * @template T
+ * @param {() => Promise<T>} step
+ * @returns {Promise<T>}
+ */
+export async function fresh(step) {
+  try {
+    return await step();
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "sign_in_again") {
+      await signInAgain();
+      return step();
+    }
+    throw e;
+  }
 }
