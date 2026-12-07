@@ -58,6 +58,8 @@
 - [Agent UI](show-runs.md)
 - [BYOL](bring-your-own.md)
 - [Self-hosting](running.md)
+  - [On a server](server.md)
+  - [On Kubernetes](kubernetes.md)
 - [Updating and backups](updating.md)
 - [Security](security.md)
 

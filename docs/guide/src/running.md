@@ -1,5 +1,9 @@
 # Self-hosting
 
+A system runs on your computer with `fella`, [on a server](server.md) with Docker Compose, or [on Kubernetes](kubernetes.md) with Helm.
+
+## On your computer
+
 `fella init DIR` makes a system in one folder:
 
 | File | What it is |
@@ -16,7 +20,7 @@ The folder holds keys. Keep it out of version control.
 
 `fella init` chooses ports that are free, so several systems can run on one machine. To change a port, change it in every file in the folder that names it.
 
-## Commands
+### Commands
 
 ```sh
 fella up -c DIR/fella.toml                # start now and at every login (macOS)
@@ -28,11 +32,11 @@ fella down -c DIR/fella.toml
 
 `fella` restarts a part that fails. `fella down` keeps all data.
 
-## Another model
+### Another model
 
 `fella init DIR --model NAME` chooses the model that `app.env` names. For one you add later, add its price to `aw/prices.toml` (0 for a local model) and restart.
 
-## Removing a system
+### Removing a system
 
 These commands delete the system and its data:
 
