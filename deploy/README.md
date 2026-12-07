@@ -79,6 +79,6 @@ The chart makes the database's passwords and agent-workspace's key once, in a Se
 - **Privileged Pods** in the namespace, for the Docker sidecar, which runs the sandboxes. It listens on a socket only the Pod mounts, and nothing outside the Pod reaches it.
 - **Kubernetes 1.29 or later,** for sidecars that start in order: the setup, then Docker, the agents' images, the broker and agent-workspace, then the server.
 
-## Still to come
+## On a new server
 
-The Railway and Render templates.
+`install.sh` prepares a Linux server and installs a release's compose file and secrets in `/opt/agentfellows`. `cloud-init.yaml`, given as a new server's user data, runs it on the first start, after turning off password logins and turning on daily security updates. The guide's [On a server](../docs/guide/src/server.md) gives the steps.
