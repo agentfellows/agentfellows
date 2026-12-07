@@ -1591,6 +1591,61 @@ pub struct Budget {
     pub created_at: DateTime<Utc>,
 }
 
+/// A project's totals over its last days, by UTC day (`YYYY-MM-DD`) and
+/// agent.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Insights {
+    /// The first day counted.
+    pub from: String,
+    /// Today, the last day counted.
+    pub to: String,
+    pub days: u32,
+    pub spend: Vec<DaySpend>,
+    pub runs: Vec<DayRuns>,
+    pub run_times: Vec<RunTime>,
+    pub decisions: Vec<DayDecisions>,
+}
+
+/// What one agent spent in one day, notional costs left out.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct DaySpend {
+    pub day: String,
+    /// Empty for spend no agent is named on.
+    pub agent_id: String,
+    pub usd: f64,
+}
+
+/// How many of one agent's runs, asked for in one day, ended one way.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct DayRuns {
+    pub day: String,
+    pub agent_id: String,
+    /// The outcome, such as `done`, or `queued` or `running` while not
+    /// ended.
+    pub outcome: String,
+    pub count: u64,
+}
+
+/// How long one agent's runs took, among those that ended in the days.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct RunTime {
+    pub agent_id: String,
+    pub runs: u64,
+    pub median_seconds: f64,
+    pub p90_seconds: f64,
+}
+
+/// The proposals decided one way in one day.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct DayDecisions {
+    pub day: String,
+    /// `approved`, `declined` or `expired`.
+    pub status: String,
+    pub count: u64,
+    pub median_wait_seconds: f64,
+    pub waited_over_an_hour: u64,
+}
+
 /// One message on a person's feed: a notice, or a digest of several.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct FeedMessage {

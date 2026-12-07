@@ -1338,6 +1338,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/insights": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The project's totals by day and agent
+     * @description Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times and decisions over the last `days` days, today included, added up by the server for a page's charts.
+     */
+    get: operations["getInsights"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/notices": {
     parameters: {
       query?: never;
@@ -5479,6 +5499,65 @@ export interface components {
       /** @description What was found, in a sentence a person reads. */
       what: string;
     };
+    /** @description A project's totals over its last days, by UTC day and agent. */
+    Insights: {
+      /**
+       * Format: date
+       * @description The first UTC day counted.
+       */
+      from: string;
+      /**
+       * Format: date
+       * @description Today, the last UTC day counted.
+       */
+      to: string;
+      days: number;
+      /** @description What each agent spent each day, from the ledger, notional costs left out as budgets leave them out. */
+      spend: {
+        /**
+         * Format: date
+         * @description A UTC day.
+         */
+        day: string;
+        /** @description The agent's member id; empty for spend no agent is named on. */
+        agent_id: string;
+        usd: number;
+      }[];
+      /** @description How many of each agent's runs, by the day they were asked for, ended each way. */
+      runs: {
+        /**
+         * Format: date
+         * @description A UTC day.
+         */
+        day: string;
+        agent_id: string;
+        /** @description The run's outcome, such as `done` or `error`, or its status, `queued` or `running`, while it has not ended. */
+        outcome: string;
+        count: number;
+      }[];
+      /** @description How long each agent's runs took from start to end, among those that ended in the days counted. */
+      run_times: {
+        agent_id: string;
+        runs: number;
+        median_seconds: number;
+        /** @description The time nine runs in ten took no longer than. */
+        p90_seconds: number;
+      }[];
+      /** @description Proposals decided each day, by how; an expired one counts on the day it expired. */
+      decisions: {
+        /**
+         * Format: date
+         * @description A UTC day.
+         */
+        day: string;
+        /** @enum {string} */
+        status: "approved" | "declined" | "expired";
+        count: number;
+        /** @description How long they waited for a person, the median. */
+        median_wait_seconds: number;
+        waited_over_an_hour: number;
+      }[];
+    };
   };
   responses: {
     /** @description The request is refused; the message says why. */
@@ -8031,6 +8110,32 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  getInsights: {
+    parameters: {
+      query?: {
+        /** @description How many days, from 1 to 90. */
+        days?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The totals. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Insights"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
   listNotices: {

@@ -37,7 +37,9 @@ use runtime::people::{self, Person};
 use runtime::profiles::{self, KeyLookup, Profile};
 use runtime::runs::{self, NewHold};
 use runtime::tiers::{self, Tier};
-use runtime::{Error, budgets, connection_events, events, gateway, memory, proposals, schema};
+use runtime::{
+    Error, budgets, connection_events, events, gateway, insights, memory, proposals, schema,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -335,6 +337,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/holds", get(list_holds).post(set_hold))
         .route("/v1/holds/{id}", delete(clear_hold))
         .route("/v1/budgets", get(list_budgets).put(set_budget))
+        .route("/v1/insights", get(get_insights))
         .route("/v1/budgets/{id}", delete(remove_budget))
         .route("/v1/wakes", get(list_wakes).post(wake_agent))
         .route("/v1/limits", get(list_limits))
@@ -2895,6 +2898,26 @@ async fn list_budgets(State(api): State<Api>, caller: Caller) -> Answer {
     let conn = api.pool.get().await.map_err(Error::from)?;
     let list = budgets::list(&**conn, caller.project_id(), chrono::Utc::now()).await?;
     Ok(Json(json!({ "budgets": list })).into_response())
+}
+
+// Insights (RFC 0060): the project's totals by day and agent, for the
+// console's Overview and any application's own charts.
+
+#[derive(Deserialize)]
+struct InsightsQuery {
+    days: Option<i64>,
+}
+
+async fn get_insights(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<InsightsQuery>,
+) -> Answer {
+    caller.needs("runs:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let days = q.days.unwrap_or(30);
+    let insights = insights::read(&**conn, caller.project_id(), days, chrono::Utc::now()).await?;
+    Ok(Json(insights).into_response())
 }
 
 /// Sets a budget, replacing the one for the same scope and period.
