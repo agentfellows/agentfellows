@@ -17944,3 +17944,195 @@ async fn a_run_may_have_its_own_model() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
     assert!(refused.to_string().contains("no profile"), "{refused}");
 }
+
+/// RFC 0060: the dashboard is served at `/` and at every path outside
+/// `/v1`, with its policy; `/v1` and every other method keep the API's
+/// answers.
+#[tokio::test]
+async fn the_server_serves_the_dashboard() {
+    let (addr, _) = start().await;
+    for path in ["/", "/runs", "/sign-in", "/app.js", "/style.css"] {
+        let resp = http().get(format!("{addr}{path}")).send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        let policy = resp.headers()["content-security-policy"].to_str().unwrap();
+        assert!(policy.contains("script-src 'self'"), "{path}: {policy}");
+        assert!(policy.contains("frame-ancestors 'none'"), "{path}");
+    }
+    let page = http().get(format!("{addr}/")).send().await.unwrap();
+    assert!(page.text().await.unwrap().contains("/app.js"));
+
+    // A missing file, a path in /v1 and a write are the API's not found.
+    for resp in [
+        http()
+            .get(format!("{addr}/nothing.js"))
+            .send()
+            .await
+            .unwrap(),
+        http()
+            .get(format!("{addr}/v1/nothing"))
+            .send()
+            .await
+            .unwrap(),
+        http().post(format!("{addr}/runs")).send().await.unwrap(),
+    ] {
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        let body: Value = resp.json().await.unwrap();
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+}
+
+/// RFC 0060: a person signs in with no name given. A new passkey is asked
+/// to be one the browser can find by itself; the sign-in names no passkey,
+/// and the passkey's user handle says whose it is. One without a user
+/// handle, or another person's, is refused.
+#[tokio::test]
+async fn a_person_signs_in_with_a_passkey_the_browser_finds() {
+    use base64::Engine;
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let (addr, key) = start().await;
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+
+    // Registering: the options ask for a passkey the browser can find.
+    let invited: Value = http()
+        .post(format!("{addr}/v1/people"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "Ada" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let person = invited["person"]["id"].as_str().unwrap().to_string();
+    let started: Value = http()
+        .post(format!("{addr}/v1/passkeys/register/start"))
+        .json(&json!({ "invite": invited["invite"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let selection = &started["options"]["publicKey"]["authenticatorSelection"];
+    assert_eq!(selection["residentKey"], "preferred", "{selection}");
+    // The test's passkey cannot be found by itself, as a security key may
+    // not: asked for one as preferred, not required, it is still made.
+    let options = serde_json::from_value(started["options"].clone()).unwrap();
+    let credential = device
+        .do_registration(url::Url::parse(ORIGIN).unwrap(), options)
+        .unwrap();
+    let credential_id = serde_json::to_value(&credential).unwrap()["rawId"].clone();
+    let registered = http()
+        .post(format!("{addr}/v1/passkeys/register/finish"))
+        .json(&json!({ "ceremony": started["ceremony"], "credential": credential }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(registered.status(), StatusCode::CREATED);
+
+    // Signing in with the person's id as the passkey's user handle, as a
+    // passkey the browser found answers.
+    let handle = |id: &str| {
+        let uuid = webauthn_rs::prelude::Uuid::parse_str(id).unwrap();
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(uuid.as_bytes())
+    };
+    let signed_in = discover(&addr, &credential_id, &mut device, Some(handle(&person))).await;
+    assert_eq!(signed_in.status(), StatusCode::OK);
+    let signed_in: Value = signed_in.json().await.unwrap();
+    assert_eq!(signed_in["person"]["id"], person.as_str());
+    let session = signed_in["session"].as_str().unwrap();
+    let project = http()
+        .get(format!("{addr}/v1/project"))
+        .bearer_auth(session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(project.status(), StatusCode::OK);
+
+    let no_handle = discover(&addr, &credential_id, &mut device, None).await;
+    assert_eq!(no_handle.status(), StatusCode::BAD_REQUEST);
+    let nobody = discover(
+        &addr,
+        &credential_id,
+        &mut device,
+        Some(handle("00000000-0000-4000-8000-000000000000")),
+    )
+    .await;
+    assert_eq!(nobody.status(), StatusCode::BAD_REQUEST);
+}
+
+/// A sign-in with no person named, answered by the passkey on `device`
+/// with `handle` as its user handle.
+async fn discover(
+    addr: &str,
+    credential_id: &Value,
+    device: &mut webauthn_authenticator_rs::WebauthnAuthenticator<
+        webauthn_authenticator_rs::softpasskey::SoftPasskey,
+    >,
+    handle: Option<String>,
+) -> reqwest::Response {
+    let started: Value = http()
+        .post(format!("{addr}/v1/passkeys/sign-in/start"))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut options = started["options"].clone();
+    let named = &options["publicKey"]["allowCredentials"];
+    assert!(
+        named.is_null() || named.as_array().unwrap().is_empty(),
+        "{options}"
+    );
+    // A browser looks the passkey up by itself; the test's passkey is
+    // told which one.
+    options["publicKey"]["allowCredentials"] =
+        json!([{ "type": "public-key", "id": credential_id }]);
+    let options = serde_json::from_value(options).unwrap();
+    let assertion = device
+        .do_authentication(url::Url::parse(ORIGIN).unwrap(), options)
+        .unwrap();
+    let mut assertion = serde_json::to_value(&assertion).unwrap();
+    assertion["response"]["userHandle"] = json!(handle);
+    http()
+        .post(format!("{addr}/v1/passkeys/sign-in/finish"))
+        .json(&json!({ "ceremony": started["ceremony"], "credential": assertion }))
+        .send()
+        .await
+        .unwrap()
+}
+
+/// RFC 0060: `fella-server invite NAME` invites a person by whoever runs
+/// the server, and prints the link that joins them.
+#[tokio::test]
+async fn the_server_invites_the_first_person() {
+    let (addr, _, url) = start_on_db().await;
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_fella-server"))
+        .args(["invite", "Grace"])
+        .env("FELLA_DATABASE_URL", &url)
+        .env("FELLA_ORIGIN", "https://agents.example.com")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("Grace is invited"), "{text}");
+    let link = text
+        .lines()
+        .find(|l| l.starts_with("https://agents.example.com/join#"))
+        .unwrap_or_else(|| panic!("no link: {text}"));
+    let invite = link.split('#').nth(1).unwrap();
+    let started = http()
+        .post(format!("{addr}/v1/passkeys/register/start"))
+        .json(&json!({ "invite": invite }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(started.status(), StatusCode::OK);
+}
