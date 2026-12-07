@@ -41,7 +41,7 @@ export function runTable(runs, who) {
         h(
           "tr",
           {},
-          h("td", { class: "task" }, h("a", { href: `/runs/${r.id}` }, r.task || "(no task)")),
+          h("td", { class: "task" }, h("a", { href: `/runs/${r.id}`, title: r.task }, brief(r.task))),
           h("td", {}, who.get(r.agent_id) ?? ""),
           h("td", {}, pill(r)),
           h("td", { class: "num" }, dollars(r.cost_usd)),
@@ -268,4 +268,17 @@ function pretty(text) {
   } catch {
     return text;
   }
+}
+
+/**
+ * A task's first line, cut to a length a table row can hold; the whole
+ * task is on the run's page.
+ * @param {string} task
+ */
+export function brief(task) {
+  if (!task) {
+    return "(no task)";
+  }
+  const line = task.split("\n")[0];
+  return line.length > 100 || line !== task.trim() ? `${line.slice(0, 100).trimEnd()}…` : line;
 }
