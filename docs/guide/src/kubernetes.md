@@ -1,0 +1,42 @@
+# On Kubernetes
+
+The Helm chart in `deploy/helm/agentfellows` runs a whole system on Kubernetes 1.29 or later. The server, the credential broker and Agent Workspace share one Pod, beside a Docker of the Pod's own that runs the sandboxes.
+
+## What it needs
+
+- Kubernetes 1.29 or later.
+- Privileged Pods in the namespace, for the Docker that runs the sandboxes.
+- A storage class for two volumes: the system's data, and the bundled Postgres's.
+
+## Install
+
+From a checkout of the repository:
+
+```sh
+helm install af deploy/helm/agentfellows \
+  --set origin=https://agents.example.com \
+  --set model.url=https://api.anthropic.com --set model.key=$MODEL_KEY
+kubectl rollout status deployment/af
+kubectl exec deployment/af -c server -- cat /data/key   # the project's API key
+```
+
+The first start pulls the agents' images, about 4 GB, and takes a few minutes.
+
+The server answers on the Service `af`, port 7080. Serve it at `origin`, with TLS, through your Ingress or proxy. People's passkeys belong to that address.
+
+## Values
+
+| Value | What it is |
+|---|---|
+| `origin` | The address people use |
+| `model.url`, `model.key` | The model provider Agent Workspace calls, and its key. Or `model.existingSecret`, a Secret holding the key under `model-key` |
+| `model.prices` | Prices of models Agent Workspace does not know, such as a local model's 0 |
+| `postgres.bundled` | A Postgres in the release, for a trial. For data you keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |
+| `sandbox.pullImages` | Pull the agents' images at start. Without them only talk agents run |
+| `storage.size`, `storage.storageClass` | The volume for the system's data |
+
+The chart makes the database's passwords and Agent Workspace's key once, in a Secret. `helm uninstall` keeps that Secret and the data's volume.
+
+## One replica
+
+The Pod runs once and is replaced on an upgrade, never rolled: its volume is written by one Pod at a time.
