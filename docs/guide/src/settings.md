@@ -11,6 +11,9 @@ A system made by `fella init` has these set. Change the ones for every part unde
 | `FELLA_APP_ROLE` | The database role the server uses | None |
 | `FELLA_LISTEN` | The address to answer on | `127.0.0.1:7080` |
 | `FELLA_ORIGIN` | Where your pages are served. Passkeys belong to its host name | `http://localhost:7080` |
+| `FELLA_PASSKEY_DOMAIN` | The domain passkeys belong to, when people use pages at more than one address: a parent of each, such as `example.com` | The host name of `FELLA_ORIGIN` |
+| `FELLA_PASSKEY_ORIGINS` | More addresses where people use their passkeys, such as the dashboard's beside your application's, separated by commas | None |
+| `FELLA_DASHBOARD` | `off` stops serving the [dashboard](dashboard.md) | On |
 | `FELLA_PRIVATE_ADDRESSES` | Applications on this machine or a private network that the server may call, separated by commas | None |
 | `FELLA_SERVICES` | The services that run agents, each with the variable that holds its key | None |
 | `FELLA_MAX_RUNS` | Concurrent runs on the server | 16 |
