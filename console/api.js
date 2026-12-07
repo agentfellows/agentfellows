@@ -1,4 +1,4 @@
-// The dashboard's client of /v1. It sends the person's session and turns
+// The console's client of /v1. It sends the person's session and turns
 // the server's refusals into errors with its code and words.
 //
 // The session is kept in this tab's sessionStorage: it ends when the tab

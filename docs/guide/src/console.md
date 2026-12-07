@@ -1,4 +1,4 @@
-# Dashboard
+# Console
 
 The server has pages for your project's people at its own address, such as `http://localhost:7080`. People sign in with a passkey: the device's screen lock, or a security key.
 
@@ -37,7 +37,7 @@ A signed-in person invites others on the People page. The page shows the link to
 
 ## Passkeys at two addresses
 
-A passkey belongs to a domain. To use the same passkeys on the dashboard and on your application's own pages at another address, list the other address and name a domain both share:
+A passkey belongs to a domain. To use the same passkeys on the console and on your application's own pages at another address, list the other address and name a domain both share:
 
 ```sh
 FELLA_ORIGIN=https://agents.example.com
@@ -49,4 +49,4 @@ Set them before people make passkeys: a passkey made under one domain does not w
 
 ## Turning it off
 
-`FELLA_DASHBOARD=off` stops serving the pages. The API is unchanged.
+`FELLA_CONSOLE=off` stops serving the pages. The API is unchanged.

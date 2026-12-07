@@ -122,7 +122,7 @@ impl Passkeys {
     }
 
     /// Passkeys for pages at `origin` and at each of `others`, such as the
-    /// dashboard at the server's own address beside an application's pages
+    /// console at the server's own address beside an application's pages
     /// (RFC 0060). They belong to `domain` when given, which must be the
     /// host name of every origin or a parent of each, such as `example.com`
     /// for `app.example.com` and `agents.example.com`; to `origin`'s host

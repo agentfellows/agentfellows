@@ -1,14 +1,14 @@
-# RFC 0060: A dashboard in the server
+# RFC 0060: A console in the server
 
 **Status:** Accepted, 2026-12-07.
 
 ## In one paragraph
 
-The server answers `/v1` and nothing else: at its address, a browser gets `not found`. A person who installs AgentFellows on a server has no page to see what their agents are doing, decide what waits for them, or invite a colleague, until they write an application of their own. This RFC adds a dashboard that `fella-server` serves at its address: a person joins and signs in with a passkey, watches runs as they happen, decides proposals, pauses and resumes agents, starts a run, reads the audit log and invites people. It is built on `/v1` alone, as any application is, and it can be turned off.
+The server answers `/v1` and nothing else: at its address, a browser gets `not found`. A person who installs AgentFellows on a server has no page to see what their agents are doing, decide what waits for them, or invite a colleague, until they write an application of their own. This RFC adds a console that `fella-server` serves at its address: a person joins and signs in with a passkey, watches runs as they happen, decides proposals, pauses and resumes agents, starts a run, reads the audit log and invites people. It is built on `/v1` alone, as any application is, and it can be turned off.
 
 ## Words used here
 
-- **The dashboard:** pages served by `fella-server` at `/`, for the project's people.
+- **The console:** pages served by `fella-server` at `/`, for the project's people.
 - **A person's session:** what a passkey sign-in gives, `fs_` and 64 hex digits, sent as a bearer token. It lasts 12 hours and is renewed while used (RFC 0010). A step that changes who may act needs a sign-in from the last 10 minutes.
 - **The origin:** `FELLA_ORIGIN`, the address people open. Passkeys belong to its domain.
 
@@ -30,11 +30,11 @@ Serving from the server's own process is what a person installing one compose fi
 
 ### 1. Served at the server's address
 
-`fella-server serve` answers `/` and every path outside `/v1` with the dashboard's pages. The pages are files built into the program at compile time, so the server needs nothing beside it and every release's dashboard matches its API. `/v1` is unchanged.
+`fella-server serve` answers `/` and every path outside `/v1` with the console's pages. The pages are files built into the program at compile time, so the server needs nothing beside it and every release's console matches its API. `/v1` is unchanged.
 
-Since the dashboard is served at `FELLA_ORIGIN`, passkeys made on it belong to that origin, with no setting to add.
+Since the console is served at `FELLA_ORIGIN`, passkeys made on it belong to that origin, with no setting to add.
 
-`FELLA_DASHBOARD=off` turns it off: `/` answers `not found`, as today.
+`FELLA_CONSOLE=off` turns it off: `/` answers `not found`, as today.
 
 ### 2. Joining and signing in
 
@@ -66,15 +66,15 @@ Editing agents' settings, tools, connections, budgets, rooms, briefs, files and 
 
 ### 4. How it is built
 
-- **Its own folder,** `dashboard/`, with its own README and tests, using the server only through `/v1`, as the repository's rule for products asks.
+- **Its own folder,** `console/`, with its own README and tests, using the server only through `/v1`, as the repository's rule for products asks.
 - **No framework and no build step.** Plain JavaScript modules, type-checked in CI with `tsc --checkJs` against the SDK's types. `cargo build` needs no Node.
 - **The run page** follows `GET /v1/runs/{id}/ag-ui` with `known` and `wait`, as the guide's Agent UI page shows.
 
 ### 5. Security
 
 - **Content Security Policy** on every page: scripts, styles and connections from the server's own origin only, no inline script, `frame-ancestors 'none'`. No script, font or image from another origin.
-- **No API key in the browser.** The dashboard acts only as a person, with a passkey session, so the audit log names who did each thing.
-- **What a session may do is the server's,** checked by `/v1` as for any client. The dashboard hides what a person may not do, and the server refuses it.
+- **No API key in the browser.** The console acts only as a person, with a passkey session, so the audit log names who did each thing.
+- **What a session may do is the server's,** checked by `/v1` as for any client. The console hides what a person may not do, and the server refuses it.
 - **Deciding a proposal** keeps its own passkey ceremony (RFC 0011): a session alone does not approve.
 
 ## What does not change
@@ -86,7 +86,7 @@ Editing agents' settings, tools, connections, budgets, rooms, briefs, files and 
 ## Steps
 
 1. **Served, joined, signed in.** The server serves `/`, `fella-server invite`, joining with a passkey, signing in and out, the Overview. Exit: on a fresh compose install, a person runs `invite`, opens the link, makes a passkey and sees the Overview.
-2. **Runs and approvals.** The Runs and run pages, live, with stopping; the Approvals page with the passkey ceremony. Exit: the quickstart's run is watched as it happens; a news-desk proposal is approved from the dashboard.
+2. **Runs and approvals.** The Runs and run pages, live, with stopping; the Approvals page with the passkey ceremony. Exit: the quickstart's run is watched as it happens; a news-desk proposal is approved from the console.
 3. **Agents, audit log and people.** Pausing, resuming and starting runs; searching and verifying the chain; inviting and removing people; ending sessions.
 4. **Later, one at a time:** editing an agent's settings, tools and MCP servers, connections, budgets and limits, rooms, briefs, files, memory.
 
@@ -94,23 +94,23 @@ Each step's pages are tested in a browser in CI, against a server started as the
 
 ## Exit criteria
 
-- A person who installed with compose or Helm reaches a working dashboard with one command, `invite`, and a passkey.
-- Every page works with `FELLA_DASHBOARD` unset, and `/` answers `not found` with it `off`.
+- A person who installed with compose or Helm reaches a working console with one command, `invite`, and a passkey.
+- Every page works with `FELLA_CONSOLE` unset, and `/` answers `not found` with it `off`.
 - No page loads anything from another origin, and the Content Security Policy is checked in a test.
 
 ## Questions
 
-1. **Its name.** "Dashboard" says what it is. The site's menu says "Agent UI", which the guide uses for run events. Recommended: "Dashboard" in the product, and "Agent UI" renamed "Run events" in the guide.
+1. **Its name.** "Console" says what it is: a place to act, not only to look. The site's menu says "Agent UI", which the guide uses for run events. Recommended: "Console" in the product, and "Agent UI" renamed "Run events" in the guide.
 2. **Where the session is kept.** Recommended: the tab's `sessionStorage`, as the news-desk example does, with the Content Security Policy guarding it. The other way is an `HttpOnly` cookie, out of a script's reach, which then needs protection against cross-site requests that bearer tokens do not.
 3. **The first person.** Recommended: `fella-server invite`, run where the server runs. The other way is a page that takes the API key once to make the first invite, which puts the key in a browser.
-4. **A dashboard and an application's own page.** Passkeys belong to one origin's domain. An application with pages at another address, such as `app.example.com` beside `agents.example.com`, needs both under one domain, with the passkeys' relying party set to it (`example.com`). Recommended: a setting for the relying party's domain, in step 1, and the guide saying when it is needed.
+4. **A console and an application's own page.** Passkeys belong to one origin's domain. An application with pages at another address, such as `app.example.com` beside `agents.example.com`, needs both under one domain, with the passkeys' relying party set to it (`example.com`). Recommended: a setting for the relying party's domain, in step 1, and the guide saying when it is needed.
 5. **Plain JavaScript or TypeScript.** Recommended: plain modules type-checked in CI, so the server builds without Node. The other way is TypeScript compiled by a step in the release, with its output built into the program.
 
 ## Decisions
 
 Accepted on 2026-12-07, each question as recommended:
 
-1. "Dashboard" in the product; the guide's "Agent UI" page is renamed "Run events".
+1. "Console" in the product; the guide's "Agent UI" page is renamed "Run events". First accepted as "Dashboard", renamed before any release, since its pages approve, stop, pause and invite as well as show.
 2. The session is kept in the tab's `sessionStorage`.
 3. The first person is invited with `fella-server invite`.
 4. `FELLA_PASSKEY_DOMAIN` sets the passkeys' domain and `FELLA_PASSKEY_ORIGINS` the other addresses where they are used, in step 1.

@@ -1,6 +1,6 @@
-// The dashboard's start: it reads the address, sends a person who is not
+// The console's start: it reads the address, sends a person who is not
 // signed in to the sign-in page, and draws the page the address names.
-// Links within the dashboard change the address without loading a new
+// Links within the console change the address without loading a new
 // page (the History API), so the session in sessionStorage stays.
 
 import { agent, agents } from "./agents.js";
@@ -40,7 +40,7 @@ const PAGES = [
 let leaving = new AbortController();
 
 /**
- * Opens a page of the dashboard.
+ * Opens a page of the console.
  * @param {string} path with its query, if any
  */
 function go(path) {
@@ -88,7 +88,7 @@ function draw() {
       return;
     }
   }
-  main.replaceChildren(h("h1", {}, "Not found"), h("p", {}, "The dashboard has no page here."));
+  main.replaceChildren(h("h1", {}, "Not found"), h("p", {}, "The console has no page here."));
 }
 
 /**
@@ -121,7 +121,7 @@ function header(signedIn) {
     api("GET", "/v1/project")
       .then((p) => {
         project.textContent = p.name;
-        document.title = `${p.name} · Dashboard`;
+        document.title = `${p.name} · Console`;
       })
       .catch(() => {});
   }
@@ -134,7 +134,7 @@ async function signOut() {
   go("/sign-in");
 }
 
-// A link to another page of the dashboard opens it here.
+// A link to another page of the console opens it here.
 document.addEventListener("click", (e) => {
   const a = e.target instanceof Element ? e.target.closest("a") : null;
   const plain = e instanceof MouseEvent && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0;

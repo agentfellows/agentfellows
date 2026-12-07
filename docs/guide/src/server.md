@@ -76,7 +76,7 @@ docker compose exec -T server cat /data/key         # the project's API key
 
 The first start pulls the agents' images, about 4 GB.
 
-Then invite yourself to the [dashboard](dashboard.md):
+Then invite yourself to the [console](console.md):
 
 ```sh
 docker compose exec server fella-server invite "Your name"

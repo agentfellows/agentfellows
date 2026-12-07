@@ -14,7 +14,7 @@
 //!   owner alone, instead of printing it, and a second run with the file
 //!   in place does nothing: a step a process manager can run every start.
 //! - `invite NAME` invites a person to the project and prints the link
-//!   they join the dashboard with, at `FELLA_ORIGIN`, good once within 24
+//!   they join the console with, at `FELLA_ORIGIN`, good once within 24
 //!   hours (RFC 0060): the first person, or anyone, by whoever runs the
 //!   server.
 //! - `key renew --key-file PATH` replaces the key in that file with a new
@@ -212,7 +212,7 @@ async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
 }
 
 /// `invite NAME`: a person invited to the project by whoever runs the
-/// server, and the link they join the dashboard with (RFC 0060). The
+/// server, and the link they join the console with (RFC 0060). The
 /// invite is shown here once, as `POST /v1/people` answers it once.
 async fn invite(name: &str) -> Result<(), String> {
     let api = Api::new(
@@ -322,7 +322,7 @@ async fn serve() -> Result<(), String> {
     )
     .await?;
     let mut api = api;
-    // Passkeys at more than one address, such as the dashboard at the
+    // Passkeys at more than one address, such as the console at the
     // server's own beside an application's pages (RFC 0060).
     let others: Vec<String> = var("FELLA_PASSKEY_ORIGINS")
         .unwrap_or_default()
@@ -337,8 +337,8 @@ async fn serve() -> Result<(), String> {
                 .map_err(|e| format!("passkeys: {e}"))?,
         );
     }
-    // The dashboard at `/`, unless turned off (RFC 0060).
-    api.dashboard = var("FELLA_DASHBOARD").as_deref() != Some("off");
+    // The console at `/`, unless turned off (RFC 0060).
+    api.console = var("FELLA_CONSOLE").as_deref() != Some("off");
     // An application on this machine or its network is reached only when
     // it is at the origin or listed.
     let private = var("FELLA_PRIVATE_ADDRESSES").unwrap_or_default();
