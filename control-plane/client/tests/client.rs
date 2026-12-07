@@ -565,6 +565,9 @@ async fn every_method_reads_its_answer() {
     hours.weekly_cap_usd = None;
     fella.set_wake_settings(&hours).await.unwrap();
     assert_eq!(fella.budgets().await.unwrap().len(), 1);
+    let week = fella.insights(7).await.unwrap();
+    assert_eq!(week.days, 7);
+    assert!(!week.runs.is_empty(), "{week:?}");
     fella.remove_budget(&budget.id).await.unwrap();
     let paused = fella
         .set_member_status(&ada.id, MemberStatus::Paused, "a test")

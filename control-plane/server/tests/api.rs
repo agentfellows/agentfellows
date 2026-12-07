@@ -275,7 +275,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 227);
+    assert_eq!(operations, 228);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -18135,4 +18135,203 @@ async fn the_server_invites_the_first_person() {
         .await
         .unwrap();
     assert_eq!(started.status(), StatusCode::OK);
+}
+
+/// RFC 0060, section 6: the project's totals by day and agent, from the
+/// ledger, the runs and the proposals, over the days asked for.
+#[tokio::test]
+async fn insights_add_up_spend_runs_and_decisions_by_day() {
+    use chrono::{Duration, SecondsFormat, Utc};
+    let (addr, key, url) = start_on_db().await;
+    let agent = |name: &'static str| {
+        let (addr, key) = (addr.clone(), key.clone());
+        async move {
+            let made: Value = http()
+                .post(format!("{addr}/v1/members"))
+                .bearer_auth(&key)
+                .json(&json!({ "kind": "agent", "name": name }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            made["id"].as_str().unwrap().to_string()
+        }
+    };
+    let (ada, bo) = (agent("Ada").await, agent("Bo").await);
+
+    let now = Utc::now();
+    let at = |t: chrono::DateTime<Utc>| t.to_rfc3339_opts(SecondsFormat::Secs, true);
+    let day = |t: chrono::DateTime<Utc>| t.format("%Y-%m-%d").to_string();
+    // A run imported as it happened: asked for at `asked`, taking
+    // `seconds`, costing `usd`.
+    let import = |id: &str, agent: &str, outcome: &str, asked, seconds: i64, usd: f64| {
+        let asked: chrono::DateTime<Utc> = asked;
+        let ended = asked + Duration::seconds(seconds);
+        http()
+            .post(format!("{addr}/v1/imports/runs"))
+            .bearer_auth(&key)
+            .json(&json!({
+                "id": id, "agent_id": agent, "task": "Read the week's papers",
+                "outcome": outcome, "answer": "",
+                "created_by": { "kind": "human", "id": "owner" },
+                "created_at": at(asked), "started_at": at(asked), "ended_at": at(ended),
+                "session_id": format!("s-{id}"),
+                "ledger": [{ "seq": 1, "model": "deepseek-chat", "input_tokens": 10,
+                             "output_tokens": 10, "cost_usd": usd, "occurred_at": at(ended) }]
+            }))
+            .send()
+    };
+    let yesterday = now - Duration::days(1);
+    let today = now - Duration::minutes(30);
+    let r1 = "0196f6a2-0000-7000-8000-0000000000c1";
+    for (id, who, outcome, when, seconds, usd) in [
+        (r1, &ada, "done", yesterday, 60, 0.5),
+        (
+            "0196f6a2-0000-7000-8000-0000000000c2",
+            &ada,
+            "error",
+            today,
+            120,
+            0.25,
+        ),
+        (
+            "0196f6a2-0000-7000-8000-0000000000c3",
+            &bo,
+            "done",
+            today,
+            300,
+            1.0,
+        ),
+        // Older than the days asked for: left out.
+        (
+            "0196f6a2-0000-7000-8000-0000000000c4",
+            &bo,
+            "done",
+            now - Duration::days(20),
+            30,
+            9.0,
+        ),
+    ] {
+        assert_eq!(
+            import(id, who, outcome, when, seconds, usd)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CREATED
+        );
+    }
+
+    // Decisions: one approved after two hours, one declined after a
+    // minute, and one still waiting, which is not a decision.
+    let db = connect(&url).await;
+    for (status, waited, decided) in [
+        ("approved", 7200, Some(now - Duration::minutes(5))),
+        ("declined", 60, Some(now - Duration::minutes(4))),
+        ("pending", 0, None),
+    ] {
+        let decided: Option<chrono::DateTime<Utc>> = decided;
+        let created = decided.unwrap_or(now) - Duration::seconds(waited);
+        db.execute(
+            "INSERT INTO agent_runtime.proposals (project_id, run_id, member_id, tool, arguments,
+                 untrusted, status, expires_at, created_at, decided_at, proposed_by_kind, proposed_by_id)
+             SELECT project_id, id, member_id, 'web.post', '{}', false, $2, now() + interval '1 day',
+                    $3, $4, 'agent', member_id::text
+             FROM agent_runtime.runs WHERE id = $1::text::uuid",
+            &[&r1, &status, &created, &decided],
+        )
+        .await
+        .unwrap();
+    }
+
+    let read = |days: &str| {
+        http()
+            .get(format!("{addr}/v1/insights{days}"))
+            .bearer_auth(&key)
+            .send()
+    };
+    let got: Value = read("?days=7").await.unwrap().json().await.unwrap();
+    assert_eq!(got["days"], 7);
+    assert_eq!(got["to"], day(now));
+    assert_eq!(got["from"], day(now - Duration::days(6)));
+
+    let spend = |who: &str, when| {
+        got["spend"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["agent_id"] == who && s["day"] == day(when))
+            .map(|s| s["usd"].as_f64().unwrap())
+            .sum::<f64>()
+    };
+    assert!(
+        (spend(&ada, yesterday + Duration::seconds(60)) - 0.5).abs() < 1e-9,
+        "{got}"
+    );
+    assert!(
+        (spend(&bo, today + Duration::seconds(300)) - 1.0).abs() < 1e-9,
+        "{got}"
+    );
+    let total: f64 = got["spend"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["usd"].as_f64().unwrap())
+        .sum();
+    assert!(
+        (total - 1.75).abs() < 1e-9,
+        "the old run is left out: {got}"
+    );
+
+    let runs: Vec<(String, String, i64)> = got["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["agent_id"].as_str().unwrap().to_string(),
+                r["outcome"].as_str().unwrap().to_string(),
+                r["count"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(runs.len(), 3, "{got}");
+    assert!(runs.contains(&(ada.clone(), "error".into(), 1)), "{got}");
+
+    let times = got["run_times"].as_array().unwrap();
+    let ada_times = times
+        .iter()
+        .find(|t| t["agent_id"] == ada.as_str())
+        .unwrap();
+    assert_eq!(ada_times["runs"], 2);
+    assert_eq!(
+        ada_times["median_seconds"], 90.0,
+        "the mean of the middle two"
+    );
+
+    let decisions = got["decisions"].as_array().unwrap();
+    assert_eq!(decisions.len(), 2, "pending is not a decision: {got}");
+    let approved = decisions
+        .iter()
+        .find(|d| d["status"] == "approved")
+        .unwrap();
+    assert_eq!(approved["count"], 1);
+    assert_eq!(approved["waited_over_an_hour"], 1);
+    assert_eq!(approved["median_wait_seconds"], 7200.0);
+
+    let month: Value = read("").await.unwrap().json().await.unwrap();
+    assert_eq!(month["days"], 30, "30 days unless asked");
+    assert_eq!(
+        month["spend"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["usd"].as_f64().unwrap())
+            .sum::<f64>(),
+        10.75
+    );
+    for wrong in ["?days=0", "?days=91"] {
+        assert_eq!(read(wrong).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    }
 }

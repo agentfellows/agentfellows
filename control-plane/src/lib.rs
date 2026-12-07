@@ -46,6 +46,7 @@ pub mod gojson;
 pub mod guardrails;
 pub mod idempotency;
 pub mod imports;
+pub mod insights;
 pub mod keys;
 pub mod knowledge;
 pub mod ledger;

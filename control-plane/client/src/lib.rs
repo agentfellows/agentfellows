@@ -137,6 +137,7 @@ pub const OPERATIONS: &[&str] = &[
     "listBudgets",
     "setBudget",
     "removeBudget",
+    "getInsights",
     "getPolicy",
     "getSettings",
     "checkSettings",
@@ -1649,6 +1650,13 @@ impl Client {
 
     pub async fn budgets(&self) -> Result<Vec<Budget>, Error> {
         field(self.get("/v1/budgets").await?, "budgets")
+    }
+
+    /// The project's totals by day and agent over its last `days` days,
+    /// from 1 to 90, today included: spend, runs by outcome, run times and
+    /// decisions.
+    pub async fn insights(&self, days: u32) -> Result<Insights, Error> {
+        self.get(&format!("/v1/insights?days={days}")).await
     }
 
     /// Sets a budget, replacing the one for the same scope and period:

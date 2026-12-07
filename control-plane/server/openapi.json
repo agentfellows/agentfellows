@@ -4550,6 +4550,51 @@
         }
       }
     },
+    "/v1/insights": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "operationId": "getInsights",
+        "summary": "The project's totals by day and agent",
+        "description": "Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times and decisions over the last `days` days, today included, added up by the server for a page's charts.",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "How many days, from 1 to 90.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The totals.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Insights"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/notices": {
       "get": {
         "tags": [
@@ -18364,6 +18409,157 @@
             "description": "What was found, in a sentence a person reads."
           }
         }
+      },
+      "Insights": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "days",
+          "spend",
+          "runs",
+          "run_times",
+          "decisions"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The first UTC day counted."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "Today, the last UTC day counted."
+          },
+          "days": {
+            "type": "integer"
+          },
+          "spend": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "day",
+                "agent_id",
+                "usd"
+              ],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "A UTC day."
+                },
+                "agent_id": {
+                  "type": "string",
+                  "description": "The agent's member id; empty for spend no agent is named on."
+                },
+                "usd": {
+                  "type": "number"
+                }
+              }
+            },
+            "description": "What each agent spent each day, from the ledger, notional costs left out as budgets leave them out."
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "day",
+                "agent_id",
+                "outcome",
+                "count"
+              ],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "A UTC day."
+                },
+                "agent_id": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "type": "string",
+                  "description": "The run's outcome, such as `done` or `error`, or its status, `queued` or `running`, while it has not ended."
+                },
+                "count": {
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "How many of each agent's runs, by the day they were asked for, ended each way."
+          },
+          "run_times": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "agent_id",
+                "runs",
+                "median_seconds",
+                "p90_seconds"
+              ],
+              "properties": {
+                "agent_id": {
+                  "type": "string"
+                },
+                "runs": {
+                  "type": "integer"
+                },
+                "median_seconds": {
+                  "type": "number"
+                },
+                "p90_seconds": {
+                  "type": "number",
+                  "description": "The time nine runs in ten took no longer than."
+                }
+              }
+            },
+            "description": "How long each agent's runs took from start to end, among those that ended in the days counted."
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "day",
+                "status",
+                "count",
+                "median_wait_seconds",
+                "waited_over_an_hour"
+              ],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "A UTC day."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "approved",
+                    "declined",
+                    "expired"
+                  ]
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "median_wait_seconds": {
+                  "type": "number",
+                  "description": "How long they waited for a person, the median."
+                },
+                "waited_over_an_hour": {
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Proposals decided each day, by how; an expired one counts on the day it expired."
+          }
+        },
+        "description": "A project's totals over its last days, by UTC day and agent."
       }
     },
     "parameters": {
