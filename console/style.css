@@ -516,3 +516,152 @@ tr.removed {
 .status.retired {
   border-color: var(--quiet);
 }
+
+/* Insights: the Overview's sentences and charts (RFC 0060, section 6). */
+
+.insights .heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.ranges {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.ranges .range {
+  background: none;
+  color: var(--quiet);
+  border: 1px solid var(--line);
+}
+
+.ranges .range[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+.findings {
+  padding-left: 1.25rem;
+  margin: 0 0 1.5rem;
+}
+
+.findings li + li {
+  margin-top: 0.35rem;
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+}
+
+.insight {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.insight figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.chart {
+  display: grid;
+}
+
+.chart svg {
+  width: 100%;
+  height: 8rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.chart .top,
+.chart .axis,
+.insight .note {
+  font-size: 0.8rem;
+}
+
+.chart .top {
+  min-height: 1.2em;
+}
+
+.chart .axis {
+  display: flex;
+  justify-content: space-between;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.legend svg {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+}
+
+.times {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.times li {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.3rem 0;
+}
+
+.times a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.times .track {
+  width: 100%;
+  height: 0.8rem;
+}
+
+.times .num {
+  font-size: 0.85rem;
+}
+
+/* What the charts' parts are colored by. */
+.insight rect.good { fill: var(--good); }
+.insight rect.bad { fill: var(--bad); }
+.insight rect.warn { fill: var(--warn); }
+.insight rect.busy { fill: var(--accent); }
+.insight rect.quiet { fill: var(--quiet); }
+.insight rect.ink { fill: var(--ink); }
+.insight rect.agent0 { fill: #8b5cf6; }
+.insight rect.agent1 { fill: #14b8a6; }
+.insight rect.agent2 { fill: #f59e0b; }
+.insight rect.agent3 { fill: #ec4899; }
+.insight rect.agent4 { fill: #3b82f6; }
+.insight rect.agent5 { fill: #84cc16; }
+.insight rect.agent-rest { fill: var(--quiet); }
+

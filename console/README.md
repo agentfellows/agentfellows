@@ -20,7 +20,7 @@ A signed-in person invites others from the People page.
 |---|---|
 | `/join` | Joining with an invite |
 | `/sign-in` | Signing in with a passkey or a recovery code |
-| `/` | The overview: runs going, proposals waiting, open escalations, recent runs, budgets and the server's parts |
+| `/` | The overview: runs going, proposals waiting, open escalations; how it is going over 7 or 30 days, charts of spend, runs, decisions and run time from `/v1/insights` with sentences for what stands out; recent runs, budgets and the server's parts |
 | `/runs` | The runs, newest first, by state |
 | `/runs/ID` | One run: its facts, what it does as it happens (its text, tool calls and proposals, from `/v1/runs/{id}/ag-ui`), its answer, and a button to stop it |
 | `/approvals` | What waits for a person's decision, each approved or declined with the session or the passkey its tool asks for, and what was decided lately |
@@ -29,7 +29,7 @@ A signed-in person invites others from the People page.
 | `/audit` | The audit log, newest first, searched by words, area, who and when, a page at a time; and the chain verified from its first event |
 | `/people` | The project's people, invited (the link shown once) and removed; the person's own sessions, each ended |
 
-Editing an agent's settings, connections, budgets, rooms, briefs, files and memory come later, one at a time (the RFC's step 4).
+Editing an agent's settings, connections, budgets, rooms, briefs, files and memory come later, one at a time (the RFC's step 5).
 
 ## Settings
 
