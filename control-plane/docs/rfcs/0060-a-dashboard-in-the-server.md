@@ -1,6 +1,6 @@
 # RFC 0060: A dashboard in the server
 
-**Status:** Proposed, 2026-12-07.
+**Status:** Accepted, 2026-12-07.
 
 ## In one paragraph
 
@@ -45,7 +45,7 @@ Since the dashboard is served at `FELLA_ORIGIN`, passkeys made on it belong to t
   ```
 
 - **Others.** A signed-in person invites from the People page; the invite link is shown once to pass on.
-- **Signing in** is the passkey ceremony, `POST /v1/passkeys/sign-in/start` and `finish`. The session is kept in the tab's `sessionStorage` and sent as a bearer token. It ends when the tab closes, when the person signs out (`POST /v1/sign-out`) or after 12 hours unused.
+- **Signing in** is the passkey ceremony, `POST /v1/passkeys/sign-in/start` and `finish`, with no person named: the browser offers the passkeys it holds for the address, and the passkey's user handle, the person's id, says whose it is. Its signature is then checked against that person's passkeys alone. New passkeys are asked to be ones the browser can find by itself (`residentKey: preferred`); a security key that cannot is still accepted, and its person signs in through an application that names them, as before. The session is kept in the tab's `sessionStorage` and sent as a bearer token. It ends when the tab closes, when the person signs out (`POST /v1/sign-out`) or after 12 hours unused.
 - **Steps that need a recent sign-in,** such as inviting, ask for the passkey again when the server answers `sign_in_again`.
 
 ### 3. What it shows
@@ -105,3 +105,13 @@ Each step's pages are tested in a browser in CI, against a server started as the
 3. **The first person.** Recommended: `fella-server invite`, run where the server runs. The other way is a page that takes the API key once to make the first invite, which puts the key in a browser.
 4. **A dashboard and an application's own page.** Passkeys belong to one origin's domain. An application with pages at another address, such as `app.example.com` beside `agents.example.com`, needs both under one domain, with the passkeys' relying party set to it (`example.com`). Recommended: a setting for the relying party's domain, in step 1, and the guide saying when it is needed.
 5. **Plain JavaScript or TypeScript.** Recommended: plain modules type-checked in CI, so the server builds without Node. The other way is TypeScript compiled by a step in the release, with its output built into the program.
+
+## Decisions
+
+Accepted on 2026-12-07, each question as recommended:
+
+1. "Dashboard" in the product; the guide's "Agent UI" page is renamed "Run events".
+2. The session is kept in the tab's `sessionStorage`.
+3. The first person is invited with `fella-server invite`.
+4. `FELLA_PASSKEY_DOMAIN` sets the passkeys' domain and `FELLA_PASSKEY_ORIGINS` the other addresses where they are used, in step 1.
+5. Plain JavaScript modules, their types checked in CI.
