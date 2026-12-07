@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub mod broker;
-mod dashboard;
+mod console;
 mod mcp;
 pub mod passkeys;
 mod rate;
@@ -112,9 +112,9 @@ pub struct Api {
     /// `FELLA_PLUGINS_DIR`, or `~/.fella/plugins`; a temporary folder
     /// otherwise.
     pub plugins: runtime::plugins::Home,
-    /// Whether `/` serves the dashboard (RFC 0060): on unless `serve` reads
-    /// `FELLA_DASHBOARD=off`.
-    pub dashboard: bool,
+    /// Whether `/` serves the console (RFC 0060): on unless `serve` reads
+    /// `FELLA_CONSOLE=off`.
+    pub console: bool,
 }
 
 /// What the server has answered since it started, for `/v1/metrics`.
@@ -169,7 +169,7 @@ impl Api {
             wakes: None,
             post: None,
             plugins: runtime::plugins::Home::temporary(),
-            dashboard: true,
+            console: true,
         })
     }
 }
@@ -508,8 +508,8 @@ pub fn router(api: Api) -> Router {
         .with_state(api)
 }
 
-/// Every path no route has: the dashboard's pages, for a `GET` outside
-/// `/v1` while the dashboard is on (RFC 0060), and `not found` otherwise,
+/// Every path no route has: the console's pages, for a `GET` outside
+/// `/v1` while the console is on (RFC 0060), and `not found` otherwise,
 /// in the API's form.
 async fn not_a_route(
     State(api): State<Api>,
@@ -519,8 +519,8 @@ async fn not_a_route(
     let path = uri.path();
     let in_the_api = path == "/v1" || path.starts_with("/v1/");
     let reading = method == axum::http::Method::GET || method == axum::http::Method::HEAD;
-    if api.dashboard && reading && !in_the_api {
-        return dashboard::answer(path);
+    if api.console && reading && !in_the_api {
+        return console::answer(path);
     }
     StatusCode::NOT_FOUND.into_response()
 }

@@ -1,6 +1,6 @@
-# The dashboard
+# The console
 
-The pages `fella-server` serves at `/`, for a project's people: what needs them now, and how the project is. Designed in [RFC 0060](../control-plane/docs/rfcs/0060-a-dashboard-in-the-server.md).
+The pages `fella-server` serves at `/`, for a project's people: what needs them now, and how the project is. Designed in [RFC 0060](../control-plane/docs/rfcs/0060-a-console-in-the-server.md).
 
 They use the server's API, `/v1`, as any client does, with a person's session from their passkey. The server builds these files into its program, so it needs nothing beside it, and each release's pages match its API.
 
@@ -33,7 +33,7 @@ Editing an agent's settings, connections, budgets, rooms, briefs, files and memo
 
 ## Settings
 
-- `FELLA_DASHBOARD=off` stops serving the pages.
+- `FELLA_CONSOLE=off` stops serving the pages.
 - `FELLA_PASSKEY_ORIGINS` and `FELLA_PASSKEY_DOMAIN` let people use the same passkeys here and on an application's pages at another address.
 
 ## Files
@@ -55,7 +55,7 @@ Plain JavaScript modules, with no framework and no build step:
 The types in their comments are checked:
 
 ```sh
-npx -p typescript@7.0.2 tsc -p dashboard
+npx -p typescript@7.0.2 tsc -p console
 ```
 
 The server serves each file with a policy that allows its own scripts, styles and `/v1`, and nothing else: no inline script, nothing from another site, never inside another site's frame.

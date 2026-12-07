@@ -5,8 +5,8 @@ on:
     branches: [main]
     paths:
       - "control-plane/**"
-      # fella-server builds the dashboard's pages into its program.
-      - "dashboard/**"
+      # fella-server builds the console's pages into its program.
+      - "console/**"
       # It builds on agent-guard, agent-coffer, agent-armory and
       # agent-workspace's SDK.
       - "guard/**"
@@ -19,8 +19,8 @@ on:
   pull_request:
     paths:
       - "control-plane/**"
-      # fella-server builds the dashboard's pages into its program.
-      - "dashboard/**"
+      # fella-server builds the console's pages into its program.
+      - "console/**"
       # It builds on agent-guard, agent-coffer, agent-armory and
       # agent-workspace's SDK.
       - "guard/**"
@@ -62,9 +62,9 @@ jobs:
         run: cargo clippy -p agentfellows-control-plane -p agentfellows-server -p agentfellows-client --all-targets -- -D warnings
       - name: cargo test
         run: cargo test -p agentfellows-control-plane -p agentfellows-server -p agentfellows-client
-      # The dashboard's JavaScript, its types in comments checked.
-      - name: dashboard types
-        run: npx -y -p typescript@7.0.2 tsc -p dashboard
+      # The console's JavaScript, its types in comments checked.
+      - name: console types
+        run: npx -y -p typescript@7.0.2 tsc -p console
       # fella-server's description: valid OpenAPI 3.1, every rule an error.
       - name: openapi lint
         working-directory: control-plane/server

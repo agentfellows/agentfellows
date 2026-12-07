@@ -1,13 +1,13 @@
-//! The dashboard (RFC 0060): pages for the project's people, served at `/`
+//! The console (RFC 0060): pages for the project's people, served at `/`
 //! and every other path outside `/v1`. Its files are the repository's
-//! `dashboard/` folder, built into the program by `include_str!`, so the
+//! `console/` folder, built into the program by `include_str!`, so the
 //! server needs nothing beside it and each release's pages match its API.
 //! The pages talk to the server only through `/v1`, as any client does.
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
-/// One of the dashboard's files: where it is served, what it is, and its
+/// One of the console's files: where it is served, what it is, and its
 /// contents.
 struct File {
     path: &'static str,
@@ -21,67 +21,67 @@ const FILES: &[File] = &[
     File {
         path: "/index.html",
         kind: "text/html; charset=utf-8",
-        body: include_str!("../../../dashboard/index.html"),
+        body: include_str!("../../../console/index.html"),
     },
     File {
         path: "/style.css",
         kind: "text/css; charset=utf-8",
-        body: include_str!("../../../dashboard/style.css"),
+        body: include_str!("../../../console/style.css"),
     },
     File {
         path: "/app.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/app.js"),
+        body: include_str!("../../../console/app.js"),
     },
     File {
         path: "/api.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/api.js"),
+        body: include_str!("../../../console/api.js"),
     },
     File {
         path: "/pages.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/pages.js"),
+        body: include_str!("../../../console/pages.js"),
     },
     File {
         path: "/dom.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/dom.js"),
+        body: include_str!("../../../console/dom.js"),
     },
     File {
         path: "/runs.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/runs.js"),
+        body: include_str!("../../../console/runs.js"),
     },
     File {
         path: "/approvals.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/approvals.js"),
+        body: include_str!("../../../console/approvals.js"),
     },
     File {
         path: "/agents.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/agents.js"),
+        body: include_str!("../../../console/agents.js"),
     },
     File {
         path: "/audit.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/audit.js"),
+        body: include_str!("../../../console/audit.js"),
     },
     File {
         path: "/people.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/people.js"),
+        body: include_str!("../../../console/people.js"),
     },
     File {
         path: "/passkeys.js",
         kind: "text/javascript; charset=utf-8",
-        body: include_str!("../../../dashboard/passkeys.js"),
+        body: include_str!("../../../console/passkeys.js"),
     },
     File {
         path: "/mark.svg",
         kind: "image/svg+xml",
-        body: include_str!("../../../dashboard/mark.svg"),
+        body: include_str!("../../../console/mark.svg"),
     },
 ];
 
@@ -92,7 +92,7 @@ pub const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self
      frame-ancestors 'none'";
 
 /// The answer to a `GET` of `path` outside `/v1`: the file at that path,
-/// or the dashboard's page for any path with no file extension, which its
+/// or the console's page for any path with no file extension, which its
 /// script draws from the address. Anything else is not found.
 pub fn answer(path: &str) -> Response {
     let file = FILES.iter().find(|f| f.path == path).or_else(|| {
@@ -132,7 +132,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_page_without_a_file_is_the_dashboard() {
+    fn a_page_without_a_file_is_the_console() {
         for path in ["/", "/runs", "/join", "/runs/abc"] {
             let resp = answer(path);
             assert_eq!(resp.status(), StatusCode::OK, "{path}");

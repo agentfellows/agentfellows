@@ -5,7 +5,7 @@
 - [Introduction](introduction.md)
 - [Main ideas](concepts.md)
 - [Quickstart](quickstart.md)
-- [Dashboard](dashboard.md)
+- [Console](console.md)
 
 # Execute
 

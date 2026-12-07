@@ -85,7 +85,7 @@ export async function agent(main, { signal, go, params }) {
       await fresh(() =>
         api("PUT", `/v1/members/${id}/status`, {
           status: paused ? "active" : "paused",
-          reason: paused ? "resumed from the dashboard" : "paused from the dashboard",
+          reason: paused ? "resumed from the console" : "paused from the console",
         }),
       );
       go(`/agents/${id}`);

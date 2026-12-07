@@ -17945,11 +17945,11 @@ async fn a_run_may_have_its_own_model() {
     assert!(refused.to_string().contains("no profile"), "{refused}");
 }
 
-/// RFC 0060: the dashboard is served at `/` and at every path outside
+/// RFC 0060: the console is served at `/` and at every path outside
 /// `/v1`, with its policy; `/v1` and every other method keep the API's
 /// answers.
 #[tokio::test]
-async fn the_server_serves_the_dashboard() {
+async fn the_server_serves_the_console() {
     let (addr, _) = start().await;
     for path in ["/", "/runs", "/sign-in", "/app.js", "/style.css"] {
         let resp = http().get(format!("{addr}{path}")).send().await.unwrap();
