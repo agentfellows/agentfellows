@@ -1,0 +1,107 @@
+# RFC 0060: A dashboard in the server
+
+**Status:** Proposed, 2026-12-07.
+
+## In one paragraph
+
+The server answers `/v1` and nothing else: at its address, a browser gets `not found`. A person who installs AgentFellows on a server has no page to see what their agents are doing, decide what waits for them, or invite a colleague, until they write an application of their own. This RFC adds a dashboard that `fella-server` serves at its address: a person joins and signs in with a passkey, watches runs as they happen, decides proposals, pauses and resumes agents, starts a run, reads the audit log and invites people. It is built on `/v1` alone, as any application is, and it can be turned off.
+
+## Words used here
+
+- **The dashboard:** pages served by `fella-server` at `/`, for the project's people.
+- **A person's session:** what a passkey sign-in gives, `fs_` and 64 hex digits, sent as a bearer token. It lasts 12 hours and is renewed while used (RFC 0010). A step that changes who may act needs a sign-in from the last 10 minutes.
+- **The origin:** `FELLA_ORIGIN`, the address people open. Passkeys belong to its domain.
+
+## Why
+
+Self-hosting now takes one compose file or one Helm chart. What a person gets at the end is an API key and a server that answers JSON. To see a run they read `/v1/runs/{id}/ag-ui` with `curl`; to approve a proposal they need an application that runs the passkey ceremony. The news-desk example has such a page, but it is an example, tied to its own agent and tools.
+
+Every system needs the same few pages: what is running, what waits for a person, what was spent, who did what. Each application writing them again is the work AgentFellows exists to take away. The site's "Agent UI" names run events for an application's own page; people reading it expect a page they can open.
+
+## How others do it
+
+- **Prefect** serves its UI from the same process as its API, at the same port. Installing the server gives the UI.
+- **n8n** serves its editor from its main process, behind its own sign-in.
+- **Temporal** runs its UI as a separate server that reads the cluster's API, deployed beside it.
+
+Serving from the server's own process is what a person installing one compose file expects. A separate deployment is one more part to run, secure and upgrade.
+
+## The design
+
+### 1. Served at the server's address
+
+`fella-server serve` answers `/` and every path outside `/v1` with the dashboard's pages. The pages are files built into the program at compile time, so the server needs nothing beside it and every release's dashboard matches its API. `/v1` is unchanged.
+
+Since the dashboard is served at `FELLA_ORIGIN`, passkeys made on it belong to that origin, with no setting to add.
+
+`FELLA_DASHBOARD=off` turns it off: `/` answers `not found`, as today.
+
+### 2. Joining and signing in
+
+- **The first person.** On a new system nobody has a passkey. `fella-server invite NAME` prints a link, `ORIGIN/join#INVITE`, good once within 24 hours, as `POST /v1/people` makes it. The person opens it, makes a passkey on their device and is signed in. The API key is never typed into a page.
+
+  ```sh
+  docker compose exec server fella-server invite "Ada Lovelace"
+  ```
+
+- **Others.** A signed-in person invites from the People page; the invite link is shown once to pass on.
+- **Signing in** is the passkey ceremony, `POST /v1/passkeys/sign-in/start` and `finish`. The session is kept in the tab's `sessionStorage` and sent as a bearer token. It ends when the tab closes, when the person signs out (`POST /v1/sign-out`) or after 12 hours unused.
+- **Steps that need a recent sign-in,** such as inviting, ask for the passkey again when the server answers `sign_in_again`.
+
+### 3. What it shows
+
+The first version reads the project and does what a person on duty does. Each page calls only `/v1`.
+
+| Page | What it shows | What a person does |
+|---|---|---|
+| Overview | Runs going now, proposals waiting, open escalations, today's spend against budgets, the health of the server's parts | Opens any of them |
+| Runs | The project's runs, newest first, by agent, status and label | Opens one |
+| A run | Its events as they happen (`/v1/runs/{id}/ag-ui`): text, tool calls and their results, proposals, cost. Its prompt and output | Stops it |
+| Approvals | Proposals waiting, with what the call would do | Approves or declines with a passkey (`decide/start`, `decide/finish`) |
+| Agents | Each agent's status, harness, model and spend today. An agent's settings and revisions, read-only | Pauses, resumes, starts a run with a task |
+| Audit log | The chain, newest first, searched by area and text | Verifies the chain (`/v1/audit/verify`) |
+| People | The project's people; the person's own passkeys and sessions | Invites, removes a person who left, ends a session |
+
+Editing agents' settings, tools, connections, budgets, rooms, briefs, files and memory come later, each as a step of its own (Steps).
+
+### 4. How it is built
+
+- **Its own folder,** `dashboard/`, with its own README and tests, using the server only through `/v1`, as the repository's rule for products asks.
+- **No framework and no build step.** Plain JavaScript modules, type-checked in CI with `tsc --checkJs` against the SDK's types. `cargo build` needs no Node.
+- **The run page** follows `GET /v1/runs/{id}/ag-ui` with `known` and `wait`, as the guide's Agent UI page shows.
+
+### 5. Security
+
+- **Content Security Policy** on every page: scripts, styles and connections from the server's own origin only, no inline script, `frame-ancestors 'none'`. No script, font or image from another origin.
+- **No API key in the browser.** The dashboard acts only as a person, with a passkey session, so the audit log names who did each thing.
+- **What a session may do is the server's,** checked by `/v1` as for any client. The dashboard hides what a person may not do, and the server refuses it.
+- **Deciding a proposal** keeps its own passkey ceremony (RFC 0011): a session alone does not approve.
+
+## What does not change
+
+- `/v1`, its scopes and its sessions.
+- An application keeps writing its own pages with the SDK and run events.
+- The news-desk example stays as an example of an application's own page.
+
+## Steps
+
+1. **Served, joined, signed in.** The server serves `/`, `fella-server invite`, joining with a passkey, signing in and out, the Overview. Exit: on a fresh compose install, a person runs `invite`, opens the link, makes a passkey and sees the Overview.
+2. **Runs and approvals.** The Runs and run pages, live, with stopping; the Approvals page with the passkey ceremony. Exit: the quickstart's run is watched as it happens; a news-desk proposal is approved from the dashboard.
+3. **Agents, audit log and people.** Pausing, resuming and starting runs; searching and verifying the chain; inviting and removing people; ending sessions.
+4. **Later, one at a time:** editing an agent's settings, tools and MCP servers, connections, budgets and limits, rooms, briefs, files, memory.
+
+Each step's pages are tested in a browser in CI, against a server started as the compose test starts one.
+
+## Exit criteria
+
+- A person who installed with compose or Helm reaches a working dashboard with one command, `invite`, and a passkey.
+- Every page works with `FELLA_DASHBOARD` unset, and `/` answers `not found` with it `off`.
+- No page loads anything from another origin, and the Content Security Policy is checked in a test.
+
+## Questions
+
+1. **Its name.** "Dashboard" says what it is. The site's menu says "Agent UI", which the guide uses for run events. Recommended: "Dashboard" in the product, and "Agent UI" renamed "Run events" in the guide.
+2. **Where the session is kept.** Recommended: the tab's `sessionStorage`, as the news-desk example does, with the Content Security Policy guarding it. The other way is an `HttpOnly` cookie, out of a script's reach, which then needs protection against cross-site requests that bearer tokens do not.
+3. **The first person.** Recommended: `fella-server invite`, run where the server runs. The other way is a page that takes the API key once to make the first invite, which puts the key in a browser.
+4. **A dashboard and an application's own page.** Passkeys belong to one origin's domain. An application with pages at another address, such as `app.example.com` beside `agents.example.com`, needs both under one domain, with the passkeys' relying party set to it (`example.com`). Recommended: a setting for the relying party's domain, in step 1, and the guide saying when it is needed.
+5. **Plain JavaScript or TypeScript.** Recommended: plain modules type-checked in CI, so the server builds without Node. The other way is TypeScript compiled by a step in the release, with its output built into the program.
