@@ -59,6 +59,21 @@ const FILES: &[File] = &[
         body: include_str!("../../../dashboard/approvals.js"),
     },
     File {
+        path: "/agents.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../dashboard/agents.js"),
+    },
+    File {
+        path: "/audit.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../dashboard/audit.js"),
+    },
+    File {
+        path: "/people.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../dashboard/people.js"),
+    },
+    File {
         path: "/passkeys.js",
         kind: "text/javascript; charset=utf-8",
         body: include_str!("../../../dashboard/passkeys.js"),

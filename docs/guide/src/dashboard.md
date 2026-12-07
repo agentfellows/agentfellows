@@ -8,6 +8,9 @@ The server has pages for your project's people at its own address, such as `http
 | Runs | The runs, newest first, by state |
 | A run | What the agent does as it happens: its text, its tool calls with their results, and its proposals. Its cost, its answer, and a button to stop it |
 | Approvals | What waits for a person's decision, with the tool's arguments in full and a warning when the run had read outside content. Each is approved or declined with a passkey, or with the session when the tool allows it |
+| Agents | Each agent's settings, instructions, runs and revisions. Pause or resume it, or give it a task to start a run |
+| Audit log | Every event of the project, newest first, searched by words, area, who and when. **Verify the chain** checks every event's hash from the first, so nothing was changed or taken out |
+| People | Who is in the project. Invite someone, remove someone who has left, and end your own sessions on other devices |
 
 ## The first person
 
@@ -30,7 +33,7 @@ Then sign in at `/sign-in`. The browser offers the passkeys it holds for the add
 
 ## More people
 
-A signed-in person invites others through the API, `POST /v1/people`, and sends each their link, `ORIGIN/join#INVITE`.
+A signed-in person invites others on the People page. The page shows the link to send, `ORIGIN/join#INVITE`, once. Steps that change who may act, such as inviting and removing, ask for your passkey again when you signed in more than 10 minutes ago.
 
 ## Passkeys at two addresses
 
