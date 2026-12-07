@@ -21,8 +21,11 @@ A signed-in person invites others with `POST /v1/people`.
 | `/join` | Joining with an invite |
 | `/sign-in` | Signing in with a passkey or a recovery code |
 | `/` | The overview: runs going, proposals waiting, open escalations, recent runs, budgets and the server's parts |
+| `/runs` | The runs, newest first, by state |
+| `/runs/ID` | One run: its facts, what it does as it happens (its text, tool calls and proposals, from `/v1/runs/{id}/ag-ui`), its answer, and a button to stop it |
+| `/approvals` | What waits for a person's decision, each approved or declined with the session or the passkey its tool asks for, and what was decided lately |
 
-Runs, approvals, agents, the audit log and people follow, in the RFC's steps.
+Agents, the audit log and people follow, in the RFC's steps.
 
 ## Settings
 
@@ -35,7 +38,10 @@ Plain JavaScript modules, with no framework and no build step:
 
 - `index.html`, `style.css`, `mark.svg`
 - `app.js`: reads the address and draws its page
-- `pages.js`: the pages
+- `dom.js`: building elements, and the words for money, times and errors
+- `pages.js`: joining, signing in and the overview
+- `runs.js`: the runs, and one run followed live
+- `approvals.js`: deciding proposals
 - `api.js`: the client of `/v1`, holding the session
 - `passkeys.js`: the browser's half of a passkey ceremony, the SDK's `passkeys.ts` as JavaScript
 

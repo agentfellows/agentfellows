@@ -1,8 +1,13 @@
 # Dashboard
 
-The server has pages for your project's people at its own address, such as `http://localhost:7080`. They show what needs a person now and how the project is: runs going, proposals waiting, open escalations, recent runs, budgets, and the server's parts.
+The server has pages for your project's people at its own address, such as `http://localhost:7080`. People sign in with a passkey: the device's screen lock, or a security key.
 
-People sign in with a passkey: the device's screen lock, or a security key.
+| Page | What it shows |
+|---|---|
+| Overview | What needs a person now: runs going, proposals waiting and open escalations. Then recent runs, budgets and the server's parts |
+| Runs | The runs, newest first, by state |
+| A run | What the agent does as it happens: its text, its tool calls with their results, and its proposals. Its cost, its answer, and a button to stop it |
+| Approvals | What waits for a person's decision, with the tool's arguments in full and a warning when the run had read outside content. Each is approved or declined with a passkey, or with the session when the tool allows it |
 
 ## The first person
 
