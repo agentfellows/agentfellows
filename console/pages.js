@@ -4,6 +4,7 @@
 import { api, session } from "./api.js";
 import { dollars, failure, h, names, quiet } from "./dom.js";
 import { createPasskey, usePasskey } from "./passkeys.js";
+import { insightsSection } from "./insights.js";
 import { runTable } from "./runs.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -231,6 +232,7 @@ export async function overview(main, { signal }) {
   main.replaceChildren(
     h("h1", {}, "Overview"),
     tiles,
+    insightsSection(api, signal, who, list(budgets, "budgets")),
     h("section", {}, h("h2", {}, "Recent runs"), runs, h("p", {}, h("a", { href: "/runs" }, "Every run"))),
     h("section", {}, h("h2", {}, "Budgets"), money),
     h("section", {}, h("h2", {}, "The server"), health),
