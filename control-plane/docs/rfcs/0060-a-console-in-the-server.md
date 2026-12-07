@@ -77,6 +77,23 @@ Editing agents' settings, tools, connections, budgets, rooms, briefs, files and 
 - **What a session may do is the server's,** checked by `/v1` as for any client. The console hides what a person may not do, and the server refuses it.
 - **Deciding a proposal** keeps its own passkey ceremony (RFC 0011): a session alone does not approve.
 
+### 6. Insights on the Overview
+
+Added on 2026-12-07. The Overview also says how the project has been going, over the last 7 or 30 days:
+
+| Chart | What it answers |
+|---|---|
+| Spend per day, by agent | Where the money goes |
+| Runs per day, by outcome | Whether the agents finish their work |
+| Decisions per day, approved, declined and expired, with how long they waited | Whether people hold the agents up |
+| Run time by agent, the median and the slowest tenth | Which agent is slow |
+
+Above the charts, a few sentences found by fixed rules, each linking to the runs, approvals or budgets behind it: an agent whose failures rose against the week before, a budget nearly spent, approvals that waited more than an hour. The rules and their words are the console's; no model writes them.
+
+The server adds them up. `GET /v1/insights?days=N` (1 to 90, 30 unless given), with `runs:read`, answers the totals by UTC day and agent from the runs, the ledger and the proposals, so a page never pages through every run. Notional costs are left out, as budgets leave them out. Applications read the same totals for their own pages.
+
+The charts are SVG drawn by the console's own script: no chart library, under the same Content Security Policy.
+
 ## What does not change
 
 - `/v1`, its scopes and its sessions.
@@ -88,7 +105,8 @@ Editing agents' settings, tools, connections, budgets, rooms, briefs, files and 
 1. **Served, joined, signed in.** The server serves `/`, `fella-server invite`, joining with a passkey, signing in and out, the Overview. Exit: on a fresh compose install, a person runs `invite`, opens the link, makes a passkey and sees the Overview.
 2. **Runs and approvals.** The Runs and run pages, live, with stopping; the Approvals page with the passkey ceremony. Exit: the quickstart's run is watched as it happens; a news-desk proposal is approved from the console.
 3. **Agents, audit log and people.** Pausing, resuming and starting runs; searching and verifying the chain; inviting and removing people; ending sessions.
-4. **Later, one at a time:** editing an agent's settings, tools and MCP servers, connections, budgets and limits, rooms, briefs, files, memory.
+4. **Insights.** `GET /v1/insights` and the Overview's charts and sentences (section 6). Exit: on a project with a month of runs, the Overview shows its spend, outcomes, decisions and run times, and each sentence opens what it is about.
+5. **Later, one at a time:** editing an agent's settings, tools and MCP servers, connections, budgets and limits, rooms, briefs, files, memory.
 
 Each step's pages are tested in a browser in CI, against a server started as the compose test starts one.
 
@@ -115,3 +133,5 @@ Accepted on 2026-12-07, each question as recommended:
 3. The first person is invited with `fella-server invite`.
 4. `FELLA_PASSKEY_DOMAIN` sets the passkeys' domain and `FELLA_PASSKEY_ORIGINS` the other addresses where they are used, in step 1.
 5. Plain JavaScript modules, their types checked in CI.
+
+Amended on 2026-12-07: insights on the Overview (section 6), as step 4, before the pages that edit.
