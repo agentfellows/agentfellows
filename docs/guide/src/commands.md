@@ -21,8 +21,9 @@ Each command takes `-c FILE`, the system's `fella.toml`. Without it, `fella` use
 |---|---|
 | `fella-server migrate` | Creates or updates the database |
 | `fella-server init NAME` | Makes a project and its first key. `--key-file PATH` keeps the key in a file |
+| `fella-server invite NAME` | Invites a person and prints the link they join the [dashboard](dashboard.md) with |
 | `fella-server key renew --key-file PATH` | Replaces the key in a file |
-| `fella-server serve` | Answers the API |
+| `fella-server serve` | Answers the API and serves the dashboard |
 
 `fella up` runs these for you.
 

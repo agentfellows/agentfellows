@@ -5,6 +5,7 @@
 - [Introduction](introduction.md)
 - [Main ideas](concepts.md)
 - [Quickstart](quickstart.md)
+- [Dashboard](dashboard.md)
 
 # Execute
 
@@ -55,7 +56,7 @@
 # Developers
 
 - [The SDK](sdk.md)
-- [Agent UI](show-runs.md)
+- [Run events](show-runs.md)
 - [BYOL](bring-your-own.md)
 - [Self-hosting](running.md)
   - [On a server](server.md)

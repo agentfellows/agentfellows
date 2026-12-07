@@ -76,6 +76,14 @@ docker compose exec -T server cat /data/key         # the project's API key
 
 The first start pulls the agents' images, about 4 GB.
 
+Then invite yourself to the [dashboard](dashboard.md):
+
+```sh
+docker compose exec server fella-server invite "Your name"
+```
+
+It prints a link to open once, within 24 hours, to make your passkey.
+
 ## Reach it
 
 The server listens on `127.0.0.1:7080`, on the server alone. From your computer, through SSH:
