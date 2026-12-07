@@ -665,3 +665,15 @@ tr.removed {
 .insight rect.agent5 { fill: #84cc16; }
 .insight rect.agent-rest { fill: var(--quiet); }
 
+/* On a phone a table scrolls sideways rather than squeezing its task to
+   a word a line. */
+@media (max-width: 600px) {
+  main table {
+    display: block;
+    overflow-x: auto;
+  }
+
+  td.task {
+    min-width: 12rem;
+  }
+}
