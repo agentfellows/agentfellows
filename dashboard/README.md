@@ -12,7 +12,7 @@ fella-server invite "Ada"
 
 It prints a link, `ORIGIN/join#INVITE`, to open once within 24 hours. The page makes a passkey on the device, and shows ten recovery codes once. After that, Ada signs in at `ORIGIN/sign-in` with the passkey, or with one of the codes.
 
-A signed-in person invites others with `POST /v1/people`.
+A signed-in person invites others from the People page.
 
 ## Pages
 
@@ -24,8 +24,12 @@ A signed-in person invites others with `POST /v1/people`.
 | `/runs` | The runs, newest first, by state |
 | `/runs/ID` | One run: its facts, what it does as it happens (its text, tool calls and proposals, from `/v1/runs/{id}/ag-ui`), its answer, and a button to stop it |
 | `/approvals` | What waits for a person's decision, each approved or declined with the session or the passkey its tool asks for, and what was decided lately |
+| `/agents` | The project's agents and their status |
+| `/agents/ID` | One agent: its settings, its instructions, its runs and revisions; paused, resumed, or given a task to start a run |
+| `/audit` | The audit log, newest first, searched by words, area, who and when, a page at a time; and the chain verified from its first event |
+| `/people` | The project's people, invited (the link shown once) and removed; the person's own sessions, each ended |
 
-Agents, the audit log and people follow, in the RFC's steps.
+Editing an agent's settings, connections, budgets, rooms, briefs, files and memory come later, one at a time (the RFC's step 4).
 
 ## Settings
 
@@ -42,6 +46,9 @@ Plain JavaScript modules, with no framework and no build step:
 - `pages.js`: joining, signing in and the overview
 - `runs.js`: the runs, and one run followed live
 - `approvals.js`: deciding proposals
+- `agents.js`: the agents, paused, resumed and given tasks
+- `audit.js`: the audit log, searched and verified
+- `people.js`: people and sessions
 - `api.js`: the client of `/v1`, holding the session
 - `passkeys.js`: the browser's half of a passkey ceremony, the SDK's `passkeys.ts` as JavaScript
 

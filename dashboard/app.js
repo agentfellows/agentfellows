@@ -3,10 +3,13 @@
 // Links within the dashboard change the address without loading a new
 // page (the History API), so the session in sessionStorage stays.
 
+import { agent, agents } from "./agents.js";
 import { api, onSessionEnded, session } from "./api.js";
 import { approvals } from "./approvals.js";
+import { audit } from "./audit.js";
 import { failure, h } from "./dom.js";
 import { join, overview, signIn } from "./pages.js";
+import { people } from "./people.js";
 import { run, runs } from "./runs.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -27,6 +30,10 @@ const PAGES = [
   { path: /^\/runs$/, label: "Runs", href: "/runs", draw: runs },
   { path: /^\/runs\/([0-9a-f-]+)$/, draw: run },
   { path: /^\/approvals$/, label: "Approvals", href: "/approvals", draw: approvals },
+  { path: /^\/agents$/, label: "Agents", href: "/agents", draw: agents },
+  { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
+  { path: /^\/audit$/, label: "Audit log", href: "/audit", draw: audit },
+  { path: /^\/people$/, label: "People", href: "/people", draw: people },
 ];
 
 /** Aborts the page on screen when another is drawn. */
