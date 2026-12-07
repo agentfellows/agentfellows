@@ -1,0 +1,41 @@
+#cloud-config
+# AgentFellows on a new Linux server (RFC 0002). Paste this file as the
+# server's user data, or cloud-init, when you create it: Hetzner, AWS,
+# DigitalOcean, Google Cloud, Vultr and OVH all take it. Ubuntu 24.04 or
+# later, or Debian 12 or later.
+#
+# On its first start the server:
+#   - logs in with SSH keys only, the one you gave when creating it;
+#   - installs security updates every day, by itself;
+#   - runs deploy/install.sh: Docker, swap on a small server, and the
+#     release's files and secrets in /opt/agentfellows.
+#
+# It starts nothing: log in, set the model in /opt/agentfellows/deploy/.env,
+# and start it, as the end of /var/log/agentfellows-install.log says. The
+# firewall is yours to make at the provider: allow only TCP 22 in.
+
+package_update: true
+package_upgrade: true
+packages:
+  - curl
+  - unattended-upgrades
+
+write_files:
+  # Keys only: no passwords, for root or anyone.
+  - path: /etc/ssh/sshd_config.d/10-agentfellows.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin prohibit-password
+  # Security updates, every day.
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+runcmd:
+  - systemctl reload ssh || systemctl reload sshd
+  # To pin a release, put AF_VERSION=0.1.0 (for example) before sh.
+  - curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/deploy/install.sh | sh > /var/log/agentfellows-install.log 2>&1
