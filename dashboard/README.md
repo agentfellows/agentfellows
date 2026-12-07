@@ -1,0 +1,48 @@
+# The dashboard
+
+The pages `fella-server` serves at `/`, for a project's people: what needs them now, and how the project is. Designed in [RFC 0060](../control-plane/docs/rfcs/0060-a-dashboard-in-the-server.md).
+
+They use the server's API, `/v1`, as any client does, with a person's session from their passkey. The server builds these files into its program, so it needs nothing beside it, and each release's pages match its API.
+
+## The first person
+
+```sh
+fella-server invite "Ada"
+```
+
+It prints a link, `ORIGIN/join#INVITE`, to open once within 24 hours. The page makes a passkey on the device, and shows ten recovery codes once. After that, Ada signs in at `ORIGIN/sign-in` with the passkey, or with one of the codes.
+
+A signed-in person invites others with `POST /v1/people`.
+
+## Pages
+
+| Path | What it shows |
+|---|---|
+| `/join` | Joining with an invite |
+| `/sign-in` | Signing in with a passkey or a recovery code |
+| `/` | The overview: runs going, proposals waiting, open escalations, recent runs, budgets and the server's parts |
+
+Runs, approvals, agents, the audit log and people follow, in the RFC's steps.
+
+## Settings
+
+- `FELLA_DASHBOARD=off` stops serving the pages.
+- `FELLA_PASSKEY_ORIGINS` and `FELLA_PASSKEY_DOMAIN` let people use the same passkeys here and on an application's pages at another address.
+
+## Files
+
+Plain JavaScript modules, with no framework and no build step:
+
+- `index.html`, `style.css`, `mark.svg`
+- `app.js`: reads the address and draws its page
+- `pages.js`: the pages
+- `api.js`: the client of `/v1`, holding the session
+- `passkeys.js`: the browser's half of a passkey ceremony, the SDK's `passkeys.ts` as JavaScript
+
+The types in their comments are checked:
+
+```sh
+npx -p typescript@7.0.2 tsc -p dashboard
+```
+
+The server serves each file with a policy that allows its own scripts, styles and `/v1`, and nothing else: no inline script, nothing from another site, never inside another site's frame.

@@ -11,7 +11,8 @@ export FELLA_DATABASE_URL=postgres://user:password@127.0.0.1:5432/fella
 fella-server migrate          # install the schema, as the database's owner
 fella-server init "My desk"   # make the project and its first key, shown once
 # or: fella-server init "My desk" --key-file ~/.config/desk/key   # kept in a file, mode 600; again, it does nothing
-fella-server serve            # answer /v1 on 127.0.0.1:7080
+fella-server invite "Ada"     # invite the first person: prints the link that joins the dashboard
+fella-server serve            # answer /v1 on 127.0.0.1:7080, and the dashboard at /
 fella-broker serve            # beside it: the only program that reads connectors' keys
 ```
 
@@ -19,6 +20,8 @@ fella-broker serve            # beside it: the only program that reads connector
 - `FELLA_LISTEN`: the address to answer on, `127.0.0.1:7080` by default.
 - `FELLA_SERVICES`: the agent-workspace services the server may use, each with the variable that holds its key: `AW_LOCAL_KEY=http://127.0.0.1:7171`, separated by commas. A profile that names another pair cannot start a run, so an application cannot have the server's other variables sent anywhere.
 - `FELLA_ORIGIN`: where people's pages are served, `http://localhost:7080` by default. A passkey belongs to this origin's host name, and browsers refuse passkeys on a bare IP address.
+- `FELLA_PASSKEY_DOMAIN` and `FELLA_PASSKEY_ORIGINS`: passkeys used at more than one address (RFC 0060), such as the dashboard at the server's own beside an application's pages. `FELLA_PASSKEY_ORIGINS` lists the other origins, separated by commas; `FELLA_PASSKEY_DOMAIN` is the domain the passkeys belong to, a parent of every origin's host name, such as `example.com`. A passkey made under one domain does not work under another, so set it before people make theirs.
+- `FELLA_DASHBOARD`: `off` stops serving the dashboard (RFC 0060), the pages in the repository's `dashboard/` folder built into the program, at `/` and every path outside `/v1`.
 - `FELLA_PRIVATE_ADDRESSES`: applications on this machine or a private network that the server may call, for webhook tools, shift hooks and events: `http://localhost:7090`, separated by commas. The one at `FELLA_ORIGIN` is always among them. Any other private address is refused, so a project cannot have the server call its neighbours.
 - `FELLA_TOOLS_URL`: the tool service's address as agent-workspace reaches it, which calls `/mcp` under it: `/v1/tools` at the address the server listens on by default.
 - `FELLA_BROKER_SOCKET`: where `fella-broker` listens and the server reaches it, `~/.fella/broker/broker.sock` by default, in a directory only their user may open.

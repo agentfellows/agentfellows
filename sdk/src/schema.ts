@@ -261,7 +261,7 @@ export interface paths {
     put?: never;
     /**
      * Start signing in with a passkey
-     * @description Needs no key or session: the passkey is the proof.
+     * @description Needs no key or session: the passkey is the proof. With `person_id`, the person's own passkeys are asked for. Without it, the browser offers the passkeys it holds for this site, and the answer says whose it is (RFC 0060); the options then carry `mediation`, which a page may leave out to show the browser's own list.
      */
     post: operations["startSignIn"];
     delete?: never;
@@ -5953,8 +5953,11 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          /** Format: uuid */
-          person_id: string;
+          /**
+           * Format: uuid
+           * @description Whose passkeys to ask for. Leave it out to let the browser offer the passkeys it holds.
+           */
+          person_id?: string;
         };
       };
     };

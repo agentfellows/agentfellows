@@ -13,6 +13,10 @@
 //!   `--key-file PATH` it writes the key to that file, readable by its
 //!   owner alone, instead of printing it, and a second run with the file
 //!   in place does nothing: a step a process manager can run every start.
+//! - `invite NAME` invites a person to the project and prints the link
+//!   they join the dashboard with, at `FELLA_ORIGIN`, good once within 24
+//!   hours (RFC 0060): the first person, or anyone, by whoever runs the
+//!   server.
 //! - `key renew --key-file PATH` replaces the key in that file with a new
 //!   one carrying every scope and revokes the old: for a first key made
 //!   before the server gained a scope.
@@ -45,6 +49,10 @@ async fn main() -> ExitCode {
             _ => Err("usage: fella-server init NAME [--key-file PATH]".into()),
         },
         Some("serve") => serve().await,
+        Some("invite") => match args.get(1..) {
+            Some([name]) => invite(name).await,
+            _ => Err("usage: fella-server invite NAME".into()),
+        },
         Some("key") => match (
             args.get(1).map(String::as_str),
             args.get(2).map(String::as_str),
@@ -54,7 +62,8 @@ async fn main() -> ExitCode {
             _ => Err("usage: fella-server key renew --key-file PATH".into()),
         },
         _ => Err(
-            "usage: fella-server migrate | init NAME | key renew --key-file PATH | serve".into(),
+            "usage: fella-server migrate | init NAME | invite NAME | key renew --key-file PATH | serve"
+                .into(),
         ),
     };
     match done {
@@ -202,6 +211,50 @@ async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
+/// `invite NAME`: a person invited to the project by whoever runs the
+/// server, and the link they join the dashboard with (RFC 0060). The
+/// invite is shown here once, as `POST /v1/people` answers it once.
+async fn invite(name: &str) -> Result<(), String> {
+    let api = Api::new(
+        pool(&database_url()?)?,
+        &origin(),
+        runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
+    )
+    .await?;
+    let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
+    let tx = conn
+        .transaction()
+        .await
+        .map_err(|e| format!("database: {e}"))?;
+    let project = match keys::projects(&*tx)
+        .await
+        .map_err(|e| e.to_string())?
+        .as_slice()
+    {
+        [one] => one.clone(),
+        [] => return Err("no project yet: run fella-server init NAME first".into()),
+        _ => {
+            return Err("this database holds more than one project; invite through the API".into());
+        }
+    };
+    let actor = Actor {
+        kind: "system".into(),
+        id: "fella-server invite".into(),
+    };
+    let invited = runtime::people::invite(&tx, &actor, &project.id, name)
+        .await
+        .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| format!("database: {e}"))?;
+    println!(
+        "{} is invited to {}. Open this link to join, once, by {}:",
+        invited.person.name,
+        project.name,
+        invited.expires_at.format("%Y-%m-%d %H:%M UTC")
+    );
+    println!("{}/join#{}", origin().trim_end_matches('/'), invited.code);
+    Ok(())
+}
+
 /// `key renew --key-file PATH`: the key in the file replaced by a new one
 /// carrying every scope, the old revoked, in one transaction; the file is
 /// written before the change is kept, so a file that could not be written
@@ -269,6 +322,23 @@ async fn serve() -> Result<(), String> {
     )
     .await?;
     let mut api = api;
+    // Passkeys at more than one address, such as the dashboard at the
+    // server's own beside an application's pages (RFC 0060).
+    let others: Vec<String> = var("FELLA_PASSKEY_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|o| o.trim().to_string())
+        .filter(|o| !o.is_empty())
+        .collect();
+    let domain = var("FELLA_PASSKEY_DOMAIN");
+    if domain.is_some() || !others.is_empty() {
+        api.passkeys = std::sync::Arc::new(
+            agentfellows_server::passkeys::Passkeys::with(&origin(), domain.as_deref(), &others)
+                .map_err(|e| format!("passkeys: {e}"))?,
+        );
+    }
+    // The dashboard at `/`, unless turned off (RFC 0060).
+    api.dashboard = var("FELLA_DASHBOARD").as_deref() != Some("off");
     // An application on this machine or its network is reached only when
     // it is at the origin or listed.
     let private = var("FELLA_PRIVATE_ADDRESSES").unwrap_or_default();

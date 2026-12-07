@@ -42,8 +42,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub mod broker;
+mod dashboard;
 mod mcp;
-mod passkeys;
+pub mod passkeys;
 mod rate;
 pub use passkeys::{Passkeys, Purpose, Registering};
 mod worker;
@@ -111,6 +112,9 @@ pub struct Api {
     /// `FELLA_PLUGINS_DIR`, or `~/.fella/plugins`; a temporary folder
     /// otherwise.
     pub plugins: runtime::plugins::Home,
+    /// Whether `/` serves the dashboard (RFC 0060): on unless `serve` reads
+    /// `FELLA_DASHBOARD=off`.
+    pub dashboard: bool,
 }
 
 /// What the server has answered since it started, for `/v1/metrics`.
@@ -165,6 +169,7 @@ impl Api {
             wakes: None,
             post: None,
             plugins: runtime::plugins::Home::temporary(),
+            dashboard: true,
         })
     }
 }
@@ -498,8 +503,26 @@ pub fn router(api: Api) -> Router {
             "/v1/tools/mcp",
             post(mcp::handle).layer(axum::extract::DefaultBodyLimit::max(mcp::MAX_REQUEST_BYTES)),
         )
+        .fallback(not_a_route)
         .layer(middleware::from_fn_with_state(api.clone(), request_id))
         .with_state(api)
+}
+
+/// Every path no route has: the dashboard's pages, for a `GET` outside
+/// `/v1` while the dashboard is on (RFC 0060), and `not found` otherwise,
+/// in the API's form.
+async fn not_a_route(
+    State(api): State<Api>,
+    method: axum::http::Method,
+    uri: axum::http::Uri,
+) -> Response {
+    let path = uri.path();
+    let in_the_api = path == "/v1" || path.starts_with("/v1/");
+    let reading = method == axum::http::Method::GET || method == axum::http::Method::HEAD;
+    if api.dashboard && reading && !in_the_api {
+        return dashboard::answer(path);
+    }
+    StatusCode::NOT_FOUND.into_response()
 }
 
 /// The id a request is known by: the client's `X-Request-Id` when it is up
@@ -1498,18 +1521,34 @@ async fn recover(State(api): State<Api>, Json(req): Json<Recover>) -> Answer {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StartSignIn {
-    person_id: String,
+    /// Empty: the browser offers the passkeys it holds for this site, and
+    /// the answer says whose it is (RFC 0060).
+    #[serde(default)]
+    person_id: Option<String>,
 }
 
-async fn start_sign_in(State(api): State<Api>, Json(req): Json<StartSignIn>) -> Answer {
-    let conn = api.pool.get().await.map_err(Error::from)?;
-    let person = people::get(&**conn, &req.person_id).await?;
+/// A person's passkeys, each by its id, as webauthn-rs reads them.
+async fn passkeys_of<C: tokio_postgres::GenericClient>(
+    c: &C,
+    person_id: &str,
+) -> Result<Vec<(String, webauthn_rs::prelude::Passkey)>, Error> {
     let mut passkeys = Vec::new();
-    for stored in people::passkeys(&**conn, &person.id).await? {
+    for stored in people::passkeys(c, person_id).await? {
         let passkey = serde_json::from_value(stored.credential)
             .map_err(|e| Error::Invalid(format!("a stored passkey: {e}")))?;
         passkeys.push((stored.id, passkey));
     }
+    Ok(passkeys)
+}
+
+async fn start_sign_in(State(api): State<Api>, Json(req): Json<StartSignIn>) -> Answer {
+    let Some(person_id) = req.person_id else {
+        let (ceremony, options) = api.passkeys.start_discovery()?;
+        return Ok(Json(json!({ "ceremony": ceremony, "options": options })).into_response());
+    };
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let person = people::get(&**conn, &person_id).await?;
+    let passkeys = passkeys_of(&**conn, &person.id).await?;
     let (ceremony, options) = api
         .passkeys
         .start_sign_in(person, passkeys, Purpose::SignIn)?;
@@ -1524,9 +1563,23 @@ struct FinishSignIn {
 }
 
 async fn finish_sign_in(State(api): State<Api>, Json(req): Json<FinishSignIn>) -> Answer {
-    let signed_in =
+    let signed_in = if api.passkeys.is_discovery(&req.ceremony) {
+        // The passkey says whose it is; its signature is then checked
+        // against that person's passkeys alone. A person who does not
+        // exist is refused as an unknown passkey, not as a missing person.
+        let person_id = api.passkeys.discovered(&req.credential)?;
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        let person = people::get(&**conn, &person_id)
+            .await
+            .map_err(|_| Error::Invalid("an unknown passkey".into()))?;
+        let passkeys = passkeys_of(&**conn, &person.id).await?;
+        drop(conn);
         api.passkeys
-            .finish_sign_in(&req.ceremony, &req.credential, &Purpose::SignIn)?;
+            .finish_discovery(&req.ceremony, &req.credential, person, passkeys)?
+    } else {
+        api.passkeys
+            .finish_sign_in(&req.ceremony, &req.credential, &Purpose::SignIn)?
+    };
     let stored = serde_json::to_value(&signed_in.passkey)
         .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;

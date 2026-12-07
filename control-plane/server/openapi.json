@@ -893,7 +893,7 @@
         ],
         "operationId": "startSignIn",
         "summary": "Start signing in with a passkey",
-        "description": "Needs no key or session: the passkey is the proof.",
+        "description": "Needs no key or session: the passkey is the proof. With `person_id`, the person's own passkeys are asked for. Without it, the browser offers the passkeys it holds for this site, and the answer says whose it is (RFC 0060); the options then carry `mediation`, which a page may leave out to show the browser's own list.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -901,14 +901,12 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "person_id"
-                ],
                 "additionalProperties": false,
                 "properties": {
                   "person_id": {
                     "type": "string",
-                    "format": "uuid"
+                    "format": "uuid",
+                    "description": "Whose passkeys to ask for. Leave it out to let the browser offer the passkeys it holds."
                   }
                 }
               }
