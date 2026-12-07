@@ -5,7 +5,14 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # By hand: the packages, and with images set, the images too, tagged with
+  # fella's version and kept private, for trying a server before a release.
   workflow_dispatch:
+    inputs:
+      images:
+        description: Push the images, tagged with fella's version
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,7 +79,7 @@ jobs:
   # Pushed to the organization's registry; a package of a private repository
   # is private until someone makes it public.
   images:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.images
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -87,6 +94,8 @@ jobs:
       - name: Lay the Linux programs out by architecture
         run: |
           v=${GITHUB_REF_NAME#v}
+          # Started by hand: fella's version, as the packages are named.
+          [ "$GITHUB_REF_TYPE" = tag ] || v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
           for pair in amd64:x86_64 arm64:aarch64; do
             arch=${pair%%:*}
             mkdir -p "context/$arch"
@@ -103,6 +112,8 @@ jobs:
       - name: Build and push
         run: |
           v=${GITHUB_REF_NAME#v}
+          # Started by hand: fella's version, as the packages are named.
+          [ "$GITHUB_REF_TYPE" = tag ] || v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
           for image in agentfellows aw; do
             docker buildx build --push --platform linux/amd64,linux/arm64 \
               -f "deploy/images/$image.Dockerfile" --build-context dist=context \
