@@ -10,7 +10,7 @@ The examples use two clients of the [SDK](sdk.md): `fella`, with your applicatio
 |---|---|
 | `fact` | Releases go out on Thursdays |
 | `lesson` | The editor removed the jokes last time |
-| `preference` | Use British spelling |
+| `preference` | The editor reads the weekly digest on Mondays |
 | `episode` | What happened in a run. The server writes these |
 
 Your application can add a record:
@@ -19,7 +19,7 @@ Your application can add a record:
 const record = await orThrow(
   fella.POST("/v1/agents/{id}/memory", {
     params: { path: { id: agentId } },
-    body: { kind: "preference", text: "Use British spelling.", trust: "trusted" },
+    body: { kind: "preference", text: "The editor reads the weekly digest on Mondays.", trust: "trusted" },
   }),
 );
 ```
@@ -31,7 +31,7 @@ To let an agent keep and search its own notes, give it the tools `memory_remembe
 ```ts
 const memory = await orThrow(
   fella.GET("/v1/agents/{id}/memory", {
-    params: { path: { id: agentId }, query: { q: "spelling" } },
+    params: { path: { id: agentId }, query: { q: "digest" } },
   }),
 );
 ```
@@ -49,7 +49,7 @@ await orThrow(
 await orThrow(
   person.PUT("/v1/agents/{id}/core-notes", {
     params: { path: { id: agentId } },
-    body: { text: "You write for the release team." },
+    body: { text: "This agent writes for the release team." },
   }),
 );
 ```

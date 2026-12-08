@@ -26,7 +26,7 @@ USER node
 docker build -t python-agent:latest .
 ```
 
-## What an image needs today
+## What an image needs
 
 | Needed | Why |
 |---|---|
@@ -37,7 +37,3 @@ docker build -t python-agent:latest .
 | A user who can write `/workspace` | On macOS. On Linux, `aw` runs the sandbox as your user |
 
 The image does not need to be trusted. The key, the budget, the clock and the network are held outside it, so a hostile image can do no more than the agent in it.
-
-## Planned: images without agent-workspace's files
-
-[RFC 0024](https://github.com/agentfellows/agent-workspace/blob/main/docs/rfcs/0024-sandbox-images.md) moves `aw-tool` and the start scripts out of the images, into a kit `aw` mounts read-only at `/opt/aw` when a session starts. Any Linux image with an agent will then work, and an image will change only when its agent does. It also publishes ready-made images for each agent, so `make image` is no longer needed.
