@@ -59,4 +59,4 @@ The gateway needs both the token and the secret. A token copied out of the sandb
 
 ## Built in Go
 
-`aw` is written in Go, one package per part, and each part knows only what it must: the gateway knows nothing of sandboxes, and the sandbox nothing of models. New components are written in Rust, and Go parts are replaced one at a time ([ADR 0013](https://github.com/agentfellows/agent-workspace/blob/main/docs/decisions/0013-rust-for-new-components.md)).
+`aw` is written in Go, one package per part, and each part knows only what it must: the gateway knows nothing of sandboxes, and the sandbox nothing of models.
