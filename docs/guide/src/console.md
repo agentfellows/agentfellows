@@ -9,6 +9,7 @@ The server has pages for your project's people at its own address, such as `http
 | A run | What the agent does as it happens: its text, its tool calls with their results, and its proposals. Its cost, its answer, and a button to stop it |
 | Approvals | What waits for a person's decision, with the tool's arguments in full and a warning when the run had read outside content. Each is approved or declined with a passkey, or with the session when the tool allows it |
 | Agents | Each agent's settings, instructions, runs and revisions. Pause or resume it, or give it a task to start a run |
+| Tools | The tool catalog, and how each tool's calls are approved. Add a webhook tool, or change one; let any signed-in person decide a tool's calls, which asks for your passkey. Add an MCP server at an address and sign in to it, or a program on this machine, then switch its tools on or off |
 | Audit log | Every event of the project, newest first, searched by words, area, who and when. **Verify the chain** checks every event's hash from the first, so nothing was changed or taken out |
 | People | Who is in the project. Invite someone, remove someone who has left, and end your own sessions on other devices |
 
