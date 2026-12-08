@@ -1780,3 +1780,134 @@ td .failure {
 .parts .state.other {
   color: var(--muted);
 }
+
+/* Forms of settings: fields with help under them, lists of choices, and
+   a bar that keeps Save in reach. */
+
+.fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.fields[hidden],
+.checklist[hidden],
+.help[hidden] {
+  display: none;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.field select,
+.field input {
+  width: 100%;
+}
+
+.help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.checklist {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.checklist label,
+.inline-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.4rem 0.5rem;
+  margin: 0 -0.5rem;
+  border-radius: 6px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.checklist label:hover,
+.inline-check:hover {
+  background: var(--hover);
+}
+
+.checklist label > span {
+  display: grid;
+}
+
+.choice {
+  font-family: var(--mono);
+  font-size: 0.86rem;
+  font-weight: 550;
+}
+
+input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  accent-color: var(--accent-fill);
+  flex: none;
+}
+
+form.settings textarea[name="instructions"] {
+  min-height: 16rem;
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+form.settings textarea[name="hosts"] {
+  font-family: var(--mono);
+  font-size: 0.86rem;
+}
+
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.25rem;
+  padding: 0.75rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 -6px 20px rgb(20 22 30 / 0.06);
+  font-size: 0.85rem;
+}
+
+/* A link that does what a button does. */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 550;
+  font-size: 0.9rem;
+  line-height: 1.2;
+  padding: 0.5rem 0.9rem;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+a.button:hover {
+  background: var(--hover);
+}
+
+.revisions li {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.revisions li + li {
+  border-top: 1px solid var(--line);
+}

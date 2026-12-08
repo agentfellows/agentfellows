@@ -25,11 +25,12 @@ A signed-in person invites others from the People page.
 | `/runs/ID` | One run: its facts, what it does as it happens (its text, tool calls and proposals, from `/v1/runs/{id}/ag-ui`), its answer, and a button to stop it |
 | `/approvals` | What waits for a person's decision, each approved or declined with the session or the passkey its tool asks for, and what was decided lately |
 | `/agents` | The project's agents and their status |
-| `/agents/ID` | One agent: its settings, its instructions, its runs and revisions; paused, resumed, or given a task to start a run |
+| `/agents/ID` | One agent: its settings, its instructions, its runs and revisions; paused, resumed, given a task to start a run, or an earlier revision restored |
+| `/agents/ID/settings` | Its settings edited: instructions, what it runs on (a tier, or a profile and a model), harness and effort, tools, skills, hosts and limits; saved as its next revision, every problem named at once |
 | `/audit` | The audit log, newest first, searched by words, area, who and when, a page at a time; and the chain verified from its first event |
 | `/people` | The project's people, invited (the link shown once) and removed; the person's own sessions, each ended |
 
-Editing an agent's settings, connections, budgets, rooms, briefs, files and memory come later, one at a time (the RFC's step 5).
+The tool catalog and MCP servers, connections, budgets and limits, rooms, briefs, files and memory come later, one at a time (the RFC's step 5).
 
 ## The look
 
@@ -56,7 +57,8 @@ Plain JavaScript modules, with no framework and no build step:
 - `insights.js`: the overview's charts and sentences
 - `runs.js`: the runs, and one run followed live
 - `approvals.js`: deciding proposals
-- `agents.js`: the agents, paused, resumed and given tasks
+- `agents.js`: the agents, paused, resumed and given tasks, revisions restored
+- `agent-settings.js`: an agent's settings, edited
 - `audit.js`: the audit log, searched and verified
 - `people.js`: people and sessions
 - `api.js`: the client of `/v1`, holding the session

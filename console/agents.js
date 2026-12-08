@@ -71,12 +71,17 @@ function fact(term, value) {
  */
 export async function agent(main, { signal, go, params }) {
   const [id] = params;
-  const [who, a, recent, history] = await Promise.all([
+  const [who, a, recent, history, people] = await Promise.all([
     names(api),
     api("GET", `/v1/agents/${id}`, undefined, signal),
     api("GET", `/v1/runs?agent_id=${id}&limit=20`, undefined, signal),
     api("GET", `/v1/agents/${id}/revisions`, undefined, signal).catch(() => ({ revisions: [] })),
+    api("GET", "/v1/people", undefined, signal).catch(() => ({ people: [] })),
   ]);
+  // Revisions are made by people as well as by keys: their names too.
+  for (const p of people.people) {
+    who.set(p.id, p.name);
+  }
   const m = a.member;
   const s = a.settings;
   const out = h("div");
@@ -137,6 +142,27 @@ export async function agent(main, { signal, go, params }) {
     ].filter((f) => f !== null),
   );
 
+  // An earlier revision can be put back: it becomes the next revision,
+  // checked again as the project is now.
+  /** @param {number} revision */
+  const restore = (revision) => {
+    const b = h("button", { type: "button", class: "secondary small" }, "Restore");
+    b.addEventListener("click", async () => {
+      if (!confirm(`Restore revision ${revision}? It becomes revision ${a.revision + 1}; nothing is lost.`)) {
+        return;
+      }
+      b.setAttribute("disabled", "");
+      try {
+        await fresh(() => api("POST", `/v1/agents/${id}/restore`, { revision }));
+        go(`/agents/${id}`);
+      } catch (e) {
+        b.removeAttribute("disabled");
+        out.replaceChildren(failure(e));
+      }
+    });
+    return b;
+  };
+
   const revisions =
     history.revisions.length === 0
       ? h("p", { class: "empty" }, "None.")
@@ -147,9 +173,8 @@ export async function agent(main, { signal, go, params }) {
             h(
               "li",
               {},
-              h("b", {}, `Revision ${r.revision}`),
-              h("span", { class: "quiet" }, `by ${who.get(r.created_by.id) ?? r.created_by.kind}`),
-              h("span", { class: "quiet", title: when(r.created_at) }, ago(r.created_at)),
+              h("div", {}, h("b", {}, `Revision ${r.revision}`), " ", h("span", { class: "quiet" }, `by ${who.get(r.created_by.id) ?? r.created_by.kind}, `, ago(r.created_at))),
+              r.revision === a.revision ? h("span", { class: "you" }, "Now") : m.status === "retired" ? null : restore(r.revision),
             ),
           ),
         );
@@ -174,7 +199,11 @@ export async function agent(main, { signal, go, params }) {
       h(
         "div",
         { class: "stack" },
-        panel("Settings", {}, settings),
+        panel(
+          "Settings",
+          { action: m.status === "retired" ? undefined : h("a", { class: "panel-link", href: `/agents/${id}/settings` }, "Edit") },
+          settings,
+        ),
         panel("Instructions", {}, s.instructions ? h("div", { class: "answer clamp" }, s.instructions) : h("p", { class: "empty" }, "None.")),
         panel("Revisions", {}, revisions),
       ),
