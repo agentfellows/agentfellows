@@ -1995,3 +1995,40 @@ form.settings textarea.code,
 .inline-check > span {
   display: grid;
 }
+
+/* The connections: each key a row of its name and state over a box to
+   give it, the box never showing what was given. */
+
+.keys {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.keys li + li {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.key-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+
+.key-head .decide {
+  margin-left: auto;
+}
+
+.key-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.key-row input {
+  flex: 1;
+  font-family: var(--mono);
+}
