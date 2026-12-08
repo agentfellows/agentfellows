@@ -12,6 +12,7 @@ import { avatar, failure, h, icon } from "./dom.js";
 import { join, overview, signIn } from "./pages.js";
 import { people } from "./people.js";
 import { run, runs } from "./runs.js";
+import { tool, tools } from "./tools.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 /** @typedef {(main: HTMLElement, context: Context) => Promise<void>} Draw */
@@ -38,6 +39,9 @@ const PAGES = [
   { path: /^\/agents$/, label: "Agents", href: "/agents", icon: "agents", draw: agents },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
   { path: /^\/agents\/([0-9a-f-]+)\/settings$/, draw: agentSettings },
+  { path: /^\/tools$/, label: "Tools", href: "/tools", icon: "tools", draw: tools },
+  { path: /^\/tools\/new$/, draw: tool },
+  { path: /^\/tools\/([^/]+)$/, draw: tool },
   { path: /^\/audit$/, label: "Audit log", href: "/audit", icon: "audit", draw: audit },
   { path: /^\/people$/, label: "People", href: "/people", icon: "people", draw: people },
 ];
