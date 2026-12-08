@@ -71,7 +71,7 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Early development. **Not ready for use: the API will change before v0.1.0.** The core (M1) is built in Rust and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when a worker is killed at any step, when it stalls past its lease, and when Postgres restarts in the middle of a shift. Waits and schedules (M2) are built: a shift can end waiting for a signal or a time, schedules run on cron in a time zone or on an interval, and agents can set their own timers and schedules within limits ([how they work](docs/waits-and-schedules.md)). Control (M3) is built: pause and resume an agent, cancel a running shift (its executor is stopped within a second), and read back what every shift answered and how it ended ([how](docs/control.md)). A first version in Go, on DBOS, was the reference the Rust version was proven against, and is kept in history at the tag `go-reference`. Lanes and keyed limits are built: an agent's pieces of work run side by side, one shift per lane, held to limits per agent or per any key (a model, a group), the most urgent first ([RFC 0003](docs/rfcs/0003-lanes-and-limits.md)). Next is the first real use, a hands-on comparison with the related projects, and the `v0.1.0` release (M4). The design is in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
+Early development. **Not ready for use: the API will change before v0.1.0.** The core (M1) is built in Rust and tested: wakes, merged bursts, one shift per agent, the gate, the executor and the record, on Postgres, including recovery when a worker is killed at any step, when it stalls past its lease, and when Postgres restarts in the middle of a shift. Waits and schedules (M2) are built: a shift can end waiting for a signal or a time, schedules run on cron in a time zone or on an interval, and agents can set their own timers and schedules within limits ([how they work](docs/waits-and-schedules.md)). Control (M3) is built: pause and resume an agent, cancel a running shift (its executor is stopped within a second), and read back what every shift answered and how it ended ([how](docs/control.md)). A first version in Go, on DBOS, was the reference the Rust version was proven against, and is kept in history at the tag `go-reference`. Lanes and keyed limits are built: an agent's pieces of work run side by side, one shift per lane, held to limits per agent or per any key (a model, a group), the most urgent first ([RFC 0003](docs/rfcs/0003-lanes-and-limits.md)). The design is in [docs/](docs/), and the milestones in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
@@ -84,7 +84,7 @@ Early development. **Not ready for use: the API will change before v0.1.0.** The
 
 ## Related projects
 
-Other projects work on nearby problems. This list describes them from their own pages and makes no claim about which is better.
+Projects that work on nearby problems, as their own pages describe them:
 
 - [DBOS Transact](https://www.dbos.dev): durable workflows as a library on Postgres. agent-shift's first version was built on it.
 - [Temporal](https://temporal.io): a durable workflow engine run as a separate service.

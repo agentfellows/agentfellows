@@ -4,7 +4,7 @@ Serves Apple's on-device language model as an OpenAI-compatible and an Anthropic
 
 It needs macOS 26 or later, Apple silicon, and Apple Intelligence turned on in System Settings.
 
-This is the one Swift program in a repository that is otherwise Rust first. Apple's FoundationModels framework has no other API, so there is no Rust alternative. It uses the Swift standard library, Foundation, Network and FoundationModels only, no packages.
+It is written in Swift, because Apple's FoundationModels framework has no other API. It uses the Swift standard library, Foundation, Network and FoundationModels only, no packages.
 
 ## Build
 
@@ -42,6 +42,6 @@ curl -s http://127.0.0.1:11435/v1/chat/completions \
 - **Tool calls are returned, not run.** FoundationModels runs tools in the same process, but a gateway wants the calls handed back. Each request tool becomes a FoundationModels `Tool` whose arguments schema is built at run time from the JSON schema (`DynamicGenerationSchema`: objects, strings, numbers, integers, booleans, arrays, enums, anyOf, required and optional properties). Its `call` records the arguments and throws, which stops generation; the answer then has `finish_reason: "tool_calls"`. The `@Generable` macros are not used: they need a compiler plugin that Command Line Tools lack. Only the first call the model makes is returned, and `$ref` in a schema falls back to a string.
 - **Conversations are replayed in the prompt.** System messages become the session's instructions. Earlier turns, assistant tool calls and tool results are written into the prompt as a labelled transcript, because a session takes one prompt.
 - **Streaming** sends text as the model writes it. When tools are in the request the answer is computed in full first and then sent as chunks, since a tool call can come at any point.
-- **The context is small**: 4096 tokens for prompt and answer together on the machine this was written on (`check` reports it). When it is exceeded the reply is HTTP 400 with `{"error":{"type":"context_length_exceeded",...}}`. Guardrail refusals are 400 `content_filter`, an unavailable model is 503 `model_unavailable`.
+- **The context is small**: 4096 tokens for prompt and answer together on the machines tested (`check` reports it). When it is exceeded the reply is HTTP 400 with `{"error":{"type":"context_length_exceeded",...}}`. Guardrail refusals are 400 `content_filter`, an unavailable model is 503 `model_unavailable`.
 - **`usage` is an estimate** (about four characters a token, marked `"estimated": true`), as the framework reports no counts to this program.
 - Each request gets a fresh session; nothing is remembered between requests.

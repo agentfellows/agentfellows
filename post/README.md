@@ -50,7 +50,7 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Early development. **Not ready for use: the API will change before the first tagged release.** The core (M1) is built and tested: addresses, inboxes, send with a deduplication key, fetch, acknowledge, namespace keys, over the HTTP API on SQLite, with a Rust SDK and a command-line client in the same binary. A send that returned survives the server being killed ([how it works](docs/how-it-works.md)). Channels with fan-out and ordered threads (M2) and limits (M3: a hop limit per thread, rate limits per sender, pair and thread, and wake coalescing) are built too. The pre-delivery hook, wakes by signed webhook and by stream, keys for one address and a built-in MCP server (M4) are built too. The same server runs on Postgres too, with several processes on one database, and counts usage per namespace (M5); rooms, a team's notice board that wakes only those tagged, are built too (M6). The first tagged release is next. The design is written down in [docs/](docs/), and the work is planned in [docs/milestones/](docs/milestones/).
+Early development. **Not ready for use: the API will change before the first tagged release.** The core (M1) is built and tested: addresses, inboxes, send with a deduplication key, fetch, acknowledge, namespace keys, over the HTTP API on SQLite, with a Rust SDK and a command-line client in the same binary. A send that returned survives the server being killed ([how it works](docs/how-it-works.md)). Channels with fan-out and ordered threads (M2) and limits (M3: a hop limit per thread, rate limits per sender, pair and thread, and wake coalescing) are built too. The pre-delivery hook, wakes by signed webhook and by stream, keys for one address and a built-in MCP server (M4) are built too. The same server runs on Postgres too, with several processes on one database, and counts usage per namespace (M5); rooms, a team's notice board that wakes only those tagged, are built too (M6). The design is in [docs/](docs/), and the milestones in [docs/milestones/](docs/milestones/).
 
 | Milestone | Delivers | Status |
 |---|---|---|
@@ -64,7 +64,7 @@ Early development. **Not ready for use: the API will change before the first tag
 
 ## Related projects
 
-Other projects work on nearby problems. This list describes them from their own pages and makes no claim about which is better.
+Projects that work on nearby problems, as their own pages describe them:
 
 - [MCP Agent Mail](https://github.com/Dicklesworthstone/mcp_agent_mail): a mail-like coordination layer for coding agents sharing a codebase.
 - [agent-inbox](https://pypi.org/project/agent-inbox/): a SQLite mailbox for local agents with an HTTP API and an MCP server.

@@ -55,7 +55,7 @@ let me = Scope::new("agent:researcher")?;
 // After a review returned the agent's work:
 lore.remember(&me, Write {
     trust: Trust::Trusted,
-    ..Write::new(Kind::Lesson, "Cite the company's own page, not an aggregator.")
+    ..Write::new(Kind::Lesson, "The supplier list is on the company's own site.")
 }).await?;
 
 // Before the next run:
