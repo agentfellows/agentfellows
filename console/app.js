@@ -8,6 +8,7 @@ import { agentSettings } from "./agent-settings.js";
 import { api, onSessionEnded, session } from "./api.js";
 import { approvals } from "./approvals.js";
 import { budgets } from "./budgets.js";
+import { room, rooms } from "./rooms.js";
 import { connection, connections } from "./connections.js";
 import { audit } from "./audit.js";
 import { avatar, failure, h, icon } from "./dom.js";
@@ -41,6 +42,8 @@ const PAGES = [
   { path: /^\/agents$/, label: "Agents", href: "/agents", icon: "agents", draw: agents },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
   { path: /^\/agents\/([0-9a-f-]+)\/settings$/, draw: agentSettings },
+  { path: /^\/rooms$/, label: "Rooms", href: "/rooms", icon: "rooms", draw: rooms },
+  { path: /^\/rooms\/([0-9a-f-]+)$/, draw: room },
   { path: /^\/tools$/, label: "Tools", href: "/tools", icon: "tools", draw: tools },
   { path: /^\/tools\/new$/, draw: tool },
   { path: /^\/tools\/([^/]+)$/, draw: tool },

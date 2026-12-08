@@ -27,6 +27,8 @@ A signed-in person invites others from the People page.
 | `/agents` | The project's agents and their status |
 | `/agents/ID` | One agent: its settings, its instructions, its runs and revisions; paused, resumed, given a task to start a run, or an earlier revision restored |
 | `/agents/ID/settings` | Its settings edited: instructions, what it runs on (a tier, or a profile and a model), harness and effort, tools, skills, hosts and limits; saved as its next revision, every problem named at once |
+| `/rooms` | The signed-in person's rooms, conversations with up to 8 of the project's agents, with how many messages are new; a room opened with its title, agents and lead |
+| `/rooms/ID` | One room: its messages, and what the person says, which wakes its agents; answers and the server's notes show as they come. Its agents added, taken out, and its lead chosen |
 | `/tools` | The tool catalog: each tool, its kind, how its calls are approved and whether it sends or reaches outside. The MCP servers: each signed in to, its tools listed again or switched on and off (a tool that writes or deletes is switched on needing approval), or removed; a server added at an address, then signed in to, or as a program on this machine with the folders it may read and change |
 | `/tools/new` | A webhook tool added: its name, what it does, its address, its arguments' schema, and whether a person approves each call |
 | `/tools/NAME` | One tool changed: a webhook tool's description, address and schema, and for any tool its approval, how long a proposal waits and what it does outside; how its calls are decided, lowered to any signed-in person with the person's passkey; or removed from the catalog |
@@ -36,7 +38,7 @@ A signed-in person invites others from the People page.
 | `/audit` | The audit log, newest first, searched by words, area, who and when, a page at a time; and the chain verified from its first event |
 | `/people` | The project's people, invited (the link shown once) and removed; the person's own sessions, each ended |
 
-Rooms, briefs, files and memory come later, one at a time (the RFC's step 5).
+The console does not yet have pages for briefs, files and memory.
 
 ## The look
 
@@ -66,6 +68,7 @@ Plain JavaScript modules, with no framework and no build step:
 - `agents.js`: the agents, paused, resumed and given tasks, revisions restored
 - `agent-settings.js`: an agent's settings, edited
 - `tools.js`: the tool catalog and MCP servers
+- `rooms.js`: rooms and their conversations
 - `budgets.js`: budgets, and limits on runs at once
 - `connections.js`: connections, their keys, settings, limits and what applications may call
 - `audit.js`: the audit log, searched and verified
