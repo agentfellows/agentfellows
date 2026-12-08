@@ -3,7 +3,7 @@
 // totals up on the server. Charts are SVG drawn here, with no library; the
 // sentences above them come from fixed rules, written here, not by a model.
 
-import { dollars, failure, h, quiet } from "./dom.js";
+import { dollars, failure, h, icon, quiet } from "./dom.js";
 
 /** @typedef {{ day: string, agent_id: string, usd: number }} Spend */
 /** @typedef {{ day: string, agent_id: string, outcome: string, count: number }} Runs */
@@ -109,6 +109,11 @@ function stackedBars(label, days, parts, format) {
     role: "img",
     "aria-label": label,
   });
+  // Guides at a half and the top, drawn first so the bars cover them;
+  // their stroke keeps its width however the chart is stretched.
+  for (const y of [0.5, 50]) {
+    svg.append(s("line", { x1: 0, x2: width, y1: y, y2: y, class: "guide", "vector-effect": "non-scaling-stroke" }));
+  }
   stacks.forEach((stack, i) => {
     let y = 100;
     for (const p of stack) {
@@ -117,7 +122,7 @@ function stackedBars(label, days, parts, format) {
       svg.append(
         s(
           "rect",
-          { x: i * 10 + 1.5, y, width: 7, height, class: p.kind },
+          { x: i * 10 + (days.length > 14 ? 1.5 : 2.5), y, width: days.length > 14 ? 7 : 5, height, class: p.kind },
           s("title", {}, `${shortDay(days[i])}: ${p.name}, ${format(p.value)}`),
         ),
       );
@@ -126,8 +131,7 @@ function stackedBars(label, days, parts, format) {
   return h(
     "div",
     { class: "chart" },
-    h("span", { class: "top quiet" }, top === 0 ? "" : format(top)),
-    svg,
+    h("div", { class: "plot" }, h("span", { class: "top" }, top === 0 ? "" : format(top)), svg),
     h(
       "div",
       { class: "axis quiet" },
@@ -152,13 +156,25 @@ function legend(entries) {
 }
 
 /**
- * A figure: its title, the total it is about, and the chart.
+ * A figure: its title, the total it is about and what the total means,
+ * and the chart.
  * @param {string} title
  * @param {string} total
+ * @param {string} context
  * @param {...import("./dom.js").Child} body
  */
-function figure(title, total, ...body) {
-  return h("figure", { class: "insight" }, h("figcaption", {}, h("b", {}, title), h("span", { class: "quiet" }, total)), ...body);
+function figure(title, total, context, ...body) {
+  return h(
+    "figure",
+    { class: "insight" },
+    h(
+      "figcaption",
+      {},
+      h("span", { class: "fig-title" }, title),
+      h("span", { class: "fig-total" }, total, " ", h("span", { class: "fig-context" }, context)),
+    ),
+    ...body,
+  );
 }
 
 /**
@@ -265,14 +281,14 @@ export function insightsSection(api, signal, who, budgets) {
     }
   };
   for (const days of [7, 30]) {
-    const b = /** @type {HTMLButtonElement} */ (h("button", { type: "button", class: "range", value: String(days), onclick: () => show(days) }, `${days} days`));
+    const b = /** @type {HTMLButtonElement} */ (h("button", { type: "button", class: "range", value: String(days), onclick: () => show(days) }, days === 7 ? "7 days" : "30 days"));
     buttons.push(b);
   }
   show(7);
   return h(
     "section",
     { class: "insights" },
-    h("div", { class: "heading" }, h("h2", {}, "How it is going"), h("div", { class: "ranges", role: "group", "aria-label": "Days shown" }, ...buttons)),
+    h("div", { class: "section-head" }, h("h2", {}, "How it is going"), h("div", { class: "ranges", role: "group", "aria-label": "Days shown" }, ...buttons)),
     body,
   );
 }
@@ -294,11 +310,13 @@ function draw(all, weeks, who, budgets) {
   const found = findings(weeks, who, budgets);
   const sentences =
     found.length === 0
-      ? quiet("Nothing stands out this week.")
+      ? h("p", { class: "findings none" }, icon("check"), "Nothing stands out this week.")
       : h(
           "ul",
           { class: "findings" },
-          ...found.map((f) => h("li", {}, f.href ? h("a", { href: f.href }, f.text) : f.text)),
+          ...found.map((f) =>
+            h("li", {}, icon("alert"), h("span", {}, f.text), f.href ? h("a", { href: f.href, class: "panel-link" }, "Look") : null),
+          ),
         );
 
   // Spend: the agents that spent most get colors, the rest one together.
@@ -315,7 +333,8 @@ function draw(all, weeks, who, budgets) {
   const spendTotal = spend.reduce((sum, x) => sum + x.usd, 0);
   const spendChart = figure(
     "Spend",
-    `${dollars(spendTotal)} in ${shown} days`,
+    dollars(spendTotal),
+    `in ${shown} days`,
     stackedBars(
       "Spend per day, by agent",
       days,
@@ -335,7 +354,8 @@ function draw(all, weeks, who, budgets) {
   const outcomes = [...new Set(runs.map((r) => r.outcome))];
   const runsChart = figure(
     "Runs",
-    ran === 0 ? `None in ${shown} days` : `${ran} in ${shown} days, ${Math.round((done / ran) * 100)}% done`,
+    String(ran),
+    ran === 0 ? `in ${shown} days` : `in ${shown} days, ${Math.round((done / ran) * 100)}% done`,
     stackedBars(
       "Runs per day, by outcome",
       days,
@@ -361,7 +381,8 @@ function draw(all, weeks, who, budgets) {
   const DECISION_KIND = /** @type {Record<string, string>} */ ({ approved: "good", declined: "bad", expired: "quiet" });
   const decisionsChart = figure(
     "Decisions",
-    decided === 0 ? `None in ${shown} days` : `${decided} in ${shown} days, typically after ${duration(typical)}${late ? `, ${late} after more than an hour` : ""}`,
+    String(decided),
+    decided === 0 ? `in ${shown} days` : `typically after ${duration(typical)}${late ? `, ${late} after more than an hour` : ""}`,
     stackedBars(
       "Proposals decided per day: approved, declined and expired",
       days,
@@ -385,7 +406,8 @@ function draw(all, weeks, who, budgets) {
   const slowest = Math.max(0, ...times.map((t) => t.p90_seconds));
   const timesChart = figure(
     "Run time",
-    `over ${all.days} days`,
+    times.length === 0 ? "None" : duration(Math.max(...times.map((t) => t.median_seconds))),
+    times.length === 0 ? `in ${all.days} days` : `longest typical run, over ${all.days} days`,
     times.length === 0
       ? quiet("No runs ended.")
       : h(
@@ -406,16 +428,16 @@ function draw(all, weeks, who, budgets) {
               {},
               h("a", { href: `/agents/${t.agent_id}` }, name(t.agent_id)),
               track,
-              h("span", { class: "num" }, `${duration(t.median_seconds)} · ${duration(t.p90_seconds)}`),
+              h("span", { class: "num" }, duration(t.median_seconds), h("span", { class: "quiet" }, ` / ${duration(t.p90_seconds)}`)),
             );
           }),
         ),
-    h("p", { class: "quiet note" }, "Typical run, then the time nine in ten finish within."),
+    h("p", { class: "fine" }, "The bar is a typical run; the mark, the time nine in ten finish within."),
   );
 
   return [
     sentences,
     h("div", { class: "figures" }, spendChart, runsChart, decisionsChart, timesChart),
-    h("p", { class: "quiet note" }, "Days are UTC."),
+    h("p", { class: "fine" }, "Days are UTC."),
   ];
 }

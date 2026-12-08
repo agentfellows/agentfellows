@@ -2,7 +2,7 @@
 // signed-in person's own sessions, each ended from here.
 
 import { api, fresh, session } from "./api.js";
-import { failure, h, quiet, when } from "./dom.js";
+import { ago, avatar, badge, failure, h, pageHead, panel, when } from "./dom.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -21,8 +21,10 @@ export async function people(main, { signal, go }) {
 
   // Inviting: the link is shown once, to pass on; the server never shows
   // the invite again.
-  const name = /** @type {HTMLInputElement} */ (h("input", { name: "name", required: "", maxlength: "100" }));
-  const invite = h("form", { class: "recover" }, h("label", {}, "Name ", name), h("button", { type: "submit" }, "Invite"));
+  const name = /** @type {HTMLInputElement} */ (
+    h("input", { name: "name", required: "", maxlength: "100", placeholder: "Their name", "aria-label": "Their name" })
+  );
+  const invite = h("form", { class: "inline" }, name, h("button", { type: "submit" }, "Make an invite link"));
   const invited = h("div");
   invite.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -30,14 +32,14 @@ export async function people(main, { signal, go }) {
     try {
       const answer = await fresh(() => api("POST", "/v1/people", { name: name.value.trim() }));
       const link = `${location.origin}/join#${answer.invite}`;
-      const copy = h("button", { type: "button", class: "quiet" }, "Copy");
+      const copy = h("button", { type: "button", class: "secondary" }, "Copy");
       copy.addEventListener("click", () => {
         navigator.clipboard.writeText(link).then(() => (copy.textContent = "Copied"));
       });
       invited.replaceChildren(
         h(
           "div",
-          { class: "invited" },
+          { class: "invite-link" },
           h("p", {}, `Send ${answer.person.name} this link. It works once, until ${when(answer.expires_at)}, and is not shown again.`),
           h("p", {}, h("code", { class: "link" }, link), copy),
         ),
@@ -50,7 +52,7 @@ export async function people(main, { signal, go }) {
 
   /** @param {any} p */
   const remove = (p) => {
-    const b = h("button", { type: "button", class: "danger" }, "Remove");
+    const b = h("button", { type: "button", class: "danger small" }, "Remove");
     b.addEventListener("click", async () => {
       if (!confirm(`Remove ${p.name}? Their sessions, passkeys and recovery codes stop working at once. What they did stays in the audit log.`)) {
         return;
@@ -70,9 +72,9 @@ export async function people(main, { signal, go }) {
   /** @param {any} s */
   const end = (s) => {
     if (s.current) {
-      return h("span", { class: "quiet" }, "this one");
+      return h("span", { class: "quiet" }, "This one");
     }
-    const b = h("button", { type: "button", class: "quiet" }, "End");
+    const b = h("button", { type: "button", class: "secondary small" }, "End");
     b.addEventListener("click", async () => {
       b.setAttribute("disabled", "");
       try {
@@ -87,59 +89,71 @@ export async function people(main, { signal, go }) {
   };
 
   main.replaceChildren(
-    h("h1", {}, "People"),
+    pageHead({ title: "People", sub: "Who can sign in to this project, and your own sessions." }),
     out,
     h(
-      "table",
-      {},
-      h(
-        "thead",
-        {},
-        h("tr", {}, h("th", {}, "Name"), h("th", {}, "Passkeys"), h("th", {}, "Joined"), h("th", {}, "")),
-      ),
-      h(
-        "tbody",
-        {},
-        ...everyone.map((/** @type {any} */ p) =>
-          h(
-            "tr",
-            p.removed_at ? { class: "removed" } : {},
-            h("td", {}, p.name, p.id === me?.id ? h("span", { class: "quiet" }, " (you)") : null),
-            h("td", { class: "num" }, p.removed_at ? "removed" : p.passkeys === 0 ? "invited" : String(p.passkeys)),
-            h("td", {}, when(p.created_at)),
-            h("td", {}, p.removed_at || p.id === me?.id ? null : remove(p)),
-          ),
-        ),
-      ),
-    ),
-    h("h2", {}, "Invite someone"),
-    invite,
-    invited,
-    h("h2", {}, "Your sessions"),
-    sessions.length === 0
-      ? quiet("None.")
-      : h(
+      "div",
+      { class: "detail" },
+      panel(
+        "Members",
+        { flush: true },
+        h(
           "table",
           {},
           h(
             "thead",
             {},
-            h("tr", {}, h("th", {}, "Kind"), h("th", {}, "Started"), h("th", {}, "Last used"), h("th", {}, "")),
+            h("tr", {}, h("th", {}, "Name"), h("th", {}, "Passkeys"), h("th", { class: "num" }, "Joined"), h("th", {}, "")),
           ),
           h(
             "tbody",
             {},
-            ...sessions.map((/** @type {any} */ s) =>
+            ...everyone.map((/** @type {any} */ p) =>
               h(
                 "tr",
-                {},
-                h("td", {}, s.kind === "device" ? `device: ${s.name}` : "passkey"),
-                h("td", {}, when(s.created_at)),
-                h("td", {}, when(s.last_used_at)),
-                h("td", {}, end(s)),
+                p.removed_at ? { class: "removed" } : {},
+                h("td", {}, avatar(p.name), p.id === me?.id ? h("span", { class: "you" }, "You") : null),
+                h(
+                  "td",
+                  {},
+                  p.removed_at ? badge("removed") : p.passkeys === 0 ? badge("invited") : String(p.passkeys),
+                ),
+                h("td", { class: "num" }, ago(p.created_at)),
+                h("td", { class: "end" }, p.removed_at || p.id === me?.id ? null : remove(p)),
               ),
             ),
           ),
         ),
+      ),
+      h(
+        "div",
+        { class: "stack" },
+        panel("Invite someone", {}, h("p", { class: "quiet" }, "They join with a link that works once, and make a passkey."), invite, invited),
+        panel(
+          "Your sessions",
+          { flush: true },
+          sessions.length === 0
+            ? h("p", { class: "empty" }, "None.")
+            : h(
+                "table",
+                {},
+                h("thead", {}, h("tr", {}, h("th", {}, "Kind"), h("th", { class: "num" }, "Last used"), h("th", {}, ""))),
+                h(
+                  "tbody",
+                  {},
+                  ...sessions.map((/** @type {any} */ s) =>
+                    h(
+                      "tr",
+                      {},
+                      h("td", { title: `Started ${when(s.created_at)}` }, s.kind === "device" ? `Device: ${s.name}` : "Passkey"),
+                      h("td", { class: "num" }, ago(s.last_used_at)),
+                      h("td", { class: "end" }, end(s)),
+                    ),
+                  ),
+                ),
+              ),
+        ),
+      ),
+    ),
   );
 }

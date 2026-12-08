@@ -7,7 +7,7 @@ import { agent, agents } from "./agents.js";
 import { api, onSessionEnded, session } from "./api.js";
 import { approvals } from "./approvals.js";
 import { audit } from "./audit.js";
-import { failure, h } from "./dom.js";
+import { avatar, failure, h, icon } from "./dom.js";
 import { join, overview, signIn } from "./pages.js";
 import { people } from "./people.js";
 import { run, runs } from "./runs.js";
@@ -16,24 +16,27 @@ import { run, runs } from "./runs.js";
 /** @typedef {(main: HTMLElement, context: Context) => Promise<void>} Draw */
 
 const main = /** @type {HTMLElement} */ (document.querySelector("main"));
-const nav = /** @type {HTMLElement} */ (document.querySelector("header nav"));
-const who = /** @type {HTMLElement} */ (document.querySelector("header .who"));
-const project = /** @type {HTMLElement} */ (document.querySelector("header .project"));
+const nav = /** @type {HTMLElement} */ (document.querySelector(".side nav"));
+const who = /** @type {HTMLElement} */ (document.querySelector(".side .who"));
+const project = /** @type {HTMLElement} */ (document.querySelector(".side .project"));
+/** The count of proposals waiting, by Approvals in the sidebar. */
+const waiting = h("span", { class: "count-badge" });
 
 /**
  * The pages a signed-in person can open: a path, whose `(...)` parts are
- * handed to the page, and the label of its menu item, if it has one.
- * @type {{ path: RegExp, label?: string, href?: string, draw: Draw }[]}
+ * handed to the page, and the label and icon of its menu item, if it has
+ * one.
+ * @type {{ path: RegExp, label?: string, href?: string, icon?: string, draw: Draw }[]}
  */
 const PAGES = [
-  { path: /^\/$/, label: "Overview", href: "/", draw: overview },
-  { path: /^\/runs$/, label: "Runs", href: "/runs", draw: runs },
+  { path: /^\/$/, label: "Overview", href: "/", icon: "overview", draw: overview },
+  { path: /^\/runs$/, label: "Runs", href: "/runs", icon: "runs", draw: runs },
   { path: /^\/runs\/([0-9a-f-]+)$/, draw: run },
-  { path: /^\/approvals$/, label: "Approvals", href: "/approvals", draw: approvals },
-  { path: /^\/agents$/, label: "Agents", href: "/agents", draw: agents },
+  { path: /^\/approvals$/, label: "Approvals", href: "/approvals", icon: "approvals", draw: approvals },
+  { path: /^\/agents$/, label: "Agents", href: "/agents", icon: "agents", draw: agents },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
-  { path: /^\/audit$/, label: "Audit log", href: "/audit", draw: audit },
-  { path: /^\/people$/, label: "People", href: "/people", draw: people },
+  { path: /^\/audit$/, label: "Audit log", href: "/audit", icon: "audit", draw: audit },
+  { path: /^\/people$/, label: "People", href: "/people", icon: "people", draw: people },
 ];
 
 /** Aborts the page on screen when another is drawn. */
@@ -88,14 +91,16 @@ function draw() {
       return;
     }
   }
-  main.replaceChildren(h("h1", {}, "Not found"), h("p", {}, "The console has no page here."));
+  main.replaceChildren(h("h1", {}, "Not found"), h("p", { class: "quiet" }, "The console has no page here."));
 }
 
 /**
- * The header: the pages and the person, while signed in.
+ * The sidebar: the pages and the person, while signed in; the count of
+ * proposals waiting stands by Approvals, the one thing it marks.
  * @param {boolean} signedIn
  */
 function header(signedIn) {
+  document.body.classList.toggle("outside", !signedIn);
   if (!signedIn) {
     nav.replaceChildren();
     who.replaceChildren();
@@ -105,19 +110,27 @@ function header(signedIn) {
   const here = (/** @type {string} */ href) =>
     href === "/" ? location.pathname === "/" : location.pathname.startsWith(href);
   nav.replaceChildren(
-    ...PAGES.filter((p) => p.label && p.href).map((p) =>
-      h(
+    ...PAGES.filter((p) => p.label && p.href).map((p) => {
+      const href = /** @type {string} */ (p.href);
+      return h(
         "a",
-        { href: /** @type {string} */ (p.href), ...(here(/** @type {string} */ (p.href)) ? { "aria-current": "page" } : {}) },
-        /** @type {string} */ (p.label),
-      ),
-    ),
+        { href, ...(here(href) ? { "aria-current": "page" } : {}) },
+        icon(p.icon ?? ""),
+        h("span", { class: "label" }, /** @type {string} */ (p.label)),
+        href === "/approvals" ? waiting : null,
+      );
+    }),
   );
-  who.replaceChildren(
-    h("span", {}, session.person()?.name ?? ""),
-    h("button", { type: "button", class: "quiet", onclick: signOut }, "Sign out"),
-  );
-  if (!project.textContent) {
+  api("GET", "/v1/proposals?status=pending&limit=100")
+    .then((answer) => {
+      const n = answer.proposals.length;
+      waiting.textContent = n > 0 ? String(n) : "";
+      waiting.setAttribute("title", n === 1 ? "1 proposal waits for a decision" : `${n} proposals wait for a decision`);
+    })
+    .catch(() => {});
+  const out = h("button", { type: "button", class: "icon-button", title: "Sign out", "aria-label": "Sign out", onclick: signOut }, icon("out"));
+  who.replaceChildren(avatar(session.person()?.name ?? ""), out);
+  if (project.textContent === "Console") {
     api("GET", "/v1/project")
       .then((p) => {
         project.textContent = p.name;
@@ -130,7 +143,7 @@ function header(signedIn) {
 async function signOut() {
   await api("POST", "/v1/sign-out").catch(() => {});
   session.clear();
-  project.textContent = "";
+  project.textContent = "Console";
   go("/sign-in");
 }
 
