@@ -3,7 +3,7 @@
 // event on, so a person sees that nothing was changed or taken out.
 
 import { api } from "./api.js";
-import { failure, h, quiet, when } from "./dom.js";
+import { ago, failure, h, icon, pageHead, quiet, when } from "./dom.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -49,7 +49,7 @@ export async function audit(main, { signal, go }) {
   // The search, as a form whose answer is the address, so a search can be
   // kept or shared as a link.
   const q = /** @type {HTMLInputElement} */ (
-    h("input", { name: "q", type: "search", placeholder: "Words", value: query.get("q") ?? "" })
+    h("input", { name: "q", type: "search", placeholder: "Search events", "aria-label": "Words", value: query.get("q") ?? "" })
   );
   /** @param {string} name @param {string[][]} options */
   const select = (name, options) =>
@@ -79,7 +79,7 @@ export async function audit(main, { signal, go }) {
     ["7", "The last 7 days"],
     ["30", "The last 30 days"],
   ]);
-  const search = h("form", { class: "search" }, q, area, actor, days, h("button", { type: "submit" }, "Search"));
+  const search = h("form", { class: "search" }, q, area, actor, days, h("button", { type: "submit", class: "secondary" }, "Search"));
   search.addEventListener("submit", (e) => {
     e.preventDefault();
     const next = new URLSearchParams();
@@ -89,7 +89,7 @@ export async function audit(main, { signal, go }) {
     go(next.size ? `/audit?${next}` : "/audit");
   });
 
-  const check = h("button", { type: "button", class: "quiet" }, "Verify the chain");
+  const check = h("button", { type: "button", class: "secondary" }, "Verify the chain");
   const checked = h("div");
   check.addEventListener("click", async () => {
     check.setAttribute("disabled", "");
@@ -99,11 +99,10 @@ export async function audit(main, { signal, go }) {
       checked.replaceChildren(
         v.ok
           ? h(
-              "p",
-              { class: "verified" },
-              `Intact: all ${v.events} events chain from the first, ending at `,
-              h("code", {}, v.head.slice(0, 16)),
-              ".",
+              "div",
+              { class: "callout good" },
+              icon("check"),
+              h("p", {}, `Intact: all ${v.events} events chain from the first, ending at `, h("code", {}, v.head.slice(0, 16)), "."),
             )
           : h("p", { class: "failure", role: "alert" }, `Broken at event ${v.broken_at}: ${v.reason}`),
       );
@@ -121,13 +120,17 @@ export async function audit(main, { signal, go }) {
     h(
       "thead",
       {},
-      h("tr", {}, h("th", {}, "#"), h("th", {}, "When"), h("th", {}, "Who"), h("th", {}, "What"), h("th", {}, "On")),
+      h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "When"), h("th", {}, "Who"), h("th", {}, "What"), h("th", {}, "On")),
     ),
     rows,
   );
-  const more = h("button", { type: "button", class: "quiet" }, "Older events");
-  const after = h("div", {}, more);
-  main.replaceChildren(h("div", { class: "title" }, h("h1", {}, "Audit log"), check), checked, search, table, after);
+  const more = h("button", { type: "button", class: "secondary" }, "Older events");
+  const after = h("div", { class: "panel-foot" }, more);
+  main.replaceChildren(
+    pageHead({ title: "Audit log", sub: "Everything done in this project, chained so nothing can be changed or taken out.", actions: [check] }),
+    checked,
+    h("section", { class: "panel flush" }, h("div", { class: "panel-head" }, search), table, after),
+  );
 
   /** Reads a page of events, older than `before` when given. @param {number | null} before */
   const page = async (before) => {
@@ -141,7 +144,7 @@ export async function audit(main, { signal, go }) {
           "tr",
           {},
           h("td", { class: "num quiet" }, String(e.seq)),
-          h("td", {}, when(e.occurred_at)),
+          h("td", { class: "nowrap" }, ago(e.occurred_at)),
           h("td", {}, actorName(e.actor, who)),
           h(
             "td",
@@ -153,7 +156,7 @@ export async function audit(main, { signal, go }) {
       );
     }
     if (rows.childElementCount === 0) {
-      table.replaceWith(quiet("No events match."));
+      table.replaceWith(h("p", { class: "empty" }, "No events match."));
     }
     return answer.before;
   };

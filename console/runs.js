@@ -4,7 +4,7 @@
 // more than a moment behind.
 
 import { api, fresh } from "./api.js";
-import { dollars, failure, h, names, pill, quiet, when } from "./dom.js";
+import { ago, avatar, dollars, failure, h, icon, names, pageHead, panel, pill, quiet, when } from "./dom.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -16,11 +16,11 @@ import { dollars, failure, h, names, pill, quiet, when } from "./dom.js";
  */
 export function runTable(runs, who) {
   if (runs.length === 0) {
-    return quiet("No runs.");
+    return h("p", { class: "empty" }, "No runs here yet.");
   }
   return h(
     "table",
-    {},
+    { class: "runs" },
     h(
       "thead",
       {},
@@ -30,8 +30,8 @@ export function runTable(runs, who) {
         h("th", {}, "Task"),
         h("th", {}, "Agent"),
         h("th", {}, "State"),
-        h("th", {}, "Cost"),
-        h("th", {}, "Started"),
+        h("th", { class: "num" }, "Cost"),
+        h("th", { class: "num" }, "Started"),
       ),
     ),
     h(
@@ -42,10 +42,10 @@ export function runTable(runs, who) {
           "tr",
           {},
           h("td", { class: "task" }, h("a", { href: `/runs/${r.id}`, title: r.task }, brief(r.task))),
-          h("td", {}, who.get(r.agent_id) ?? ""),
+          h("td", {}, who.has(r.agent_id) ? avatar(/** @type {string} */ (who.get(r.agent_id))) : ""),
           h("td", {}, pill(r)),
           h("td", { class: "num" }, dollars(r.cost_usd)),
-          h("td", {}, when(r.started_at ?? r.created_at)),
+          h("td", { class: "num" }, ago(r.started_at ?? r.created_at)),
         ),
       ),
     ),
@@ -64,20 +64,20 @@ const STATES = [
  * @param {HTMLElement} main
  * @param {Context} context
  */
-export async function runs(main, { signal, go }) {
+export async function runs(main, { signal }) {
   const status = new URLSearchParams(location.search).get("status") ?? "";
-  const filter = /** @type {HTMLSelectElement} */ (
-    h(
-      "select",
-      { "aria-label": "State" },
-      ...STATES.map(([value, label]) =>
-        h("option", value === status ? { value, selected: "" } : { value }, label),
-      ),
-    )
+  const tabs = h(
+    "nav",
+    { class: "tabs", "aria-label": "State" },
+    ...STATES.map(([value, label]) =>
+      h("a", { href: value ? `/runs?status=${value}` : "/runs", ...(value === status ? { "aria-current": "page" } : {}) }, label),
+    ),
   );
-  filter.addEventListener("change", () => go(filter.value ? `/runs?status=${filter.value}` : "/runs"));
   const list = h("div", {}, quiet("Loading…"));
-  main.replaceChildren(h("div", { class: "title" }, h("h1", {}, "Runs"), filter), list);
+  main.replaceChildren(
+    pageHead({ title: "Runs", sub: "Every task an agent was given, newest first." }),
+    h("section", { class: "panel flush" }, h("div", { class: "panel-head" }, tabs), list),
+  );
 
   const query = status ? `?status=${status}&limit=100` : "?limit=100";
   const [who, answer] = await Promise.all([names(api), api("GET", `/v1/runs${query}`, undefined, signal)]);
@@ -102,30 +102,55 @@ export async function run(main, { signal, params }) {
   const [id] = params;
   const who = await names(api);
   const facts = h("dl", { class: "facts" });
-  const actions = h("div", { class: "actions" });
+  const actions = h("div", { class: "page-actions" });
   const out = h("div");
   const feed = h("ol", { class: "feed" });
-  const answer = h("section");
+  const answer = h("div");
+  const why = h("div");
+  const title = h("h1", { class: "task" }, "…");
+  const whole = h("details", { class: "whole-task" });
   main.replaceChildren(
-    h("p", {}, h("a", { href: "/runs" }, "← Runs")),
-    h("h1", { class: "task" }, "…"),
-    actions,
+    h(
+      "header",
+      { class: "page-head" },
+      h("a", { class: "back", href: "/runs" }, "← Runs"),
+      h("div", { class: "page-title" }, h("div", {}, title, whole), actions),
+    ),
     out,
-    facts,
-    h("section", {}, h("h2", {}, "What it does"), feed),
-    answer,
+    why,
+    h(
+      "div",
+      { class: "detail" },
+      h("div", { class: "stack" }, answer, panel("What it does", {}, feed)),
+      panel("Details", {}, facts),
+    ),
   );
 
   /** @param {any} r */
   const show = (r) => {
-    const title = /** @type {HTMLElement} */ (main.querySelector("h1"));
-    title.textContent = r.task || "(no task)";
+    // A long task (the server's own memory passes write pages) shows its
+    // first line as the title, and the rest when asked.
+    title.textContent = brief(r.task);
+    if (r.task && brief(r.task) !== r.task) {
+      whole.replaceChildren(h("summary", {}, "The whole task"), h("div", { class: "answer" }, r.task));
+    }
+    // Why a run ended as it did is the first thing to read when it failed.
+    const failed = ["error", "breaker", "lost", "time", "budget"].includes(r.outcome);
+    why.replaceChildren(
+      r.reason
+        ? h(
+            "div",
+            { class: failed ? "callout bad" : "callout" },
+            icon("alert"),
+            h("div", {}, h("b", {}, failed ? "Why it failed" : "Why it ended"), h("p", {}, r.reason)),
+          )
+        : "",
+    );
     facts.replaceChildren(
       ...[
         fact("State", pill(r)),
-        fact("Why", r.reason),
-        fact("Agent", who.get(r.agent_id) ?? r.agent_id),
-        fact("Model", r.model),
+        fact("Agent", h("a", { href: `/agents/${r.agent_id}` }, avatar(who.get(r.agent_id) ?? "Agent"))),
+        fact("Model", r.model ? h("code", {}, r.model) : null),
         fact("Harness", r.harness),
         fact("Cost", `${dollars(r.cost_usd)} of ${dollars(r.budget_usd)}`),
         fact("Labels", r.labels.join(", ")),
@@ -154,7 +179,7 @@ export async function run(main, { signal, params }) {
       actions.append(stop);
     }
     if (r.status === "ended" && r.answer) {
-      answer.replaceChildren(h("h2", {}, "Its answer"), h("div", { class: "answer" }, r.answer));
+      answer.replaceChildren(panel("Its answer", {}, h("div", { class: "answer" }, r.answer)));
     }
   };
   show(await api("GET", `/v1/runs/${id}`, undefined, signal));
@@ -177,7 +202,7 @@ export async function run(main, { signal, params }) {
     }
   }
   if (known === 0) {
-    feed.replaceWith(quiet("Nothing was recorded."));
+    feed.replaceWith(h("p", { class: "empty" }, "Nothing was recorded."));
   }
 }
 

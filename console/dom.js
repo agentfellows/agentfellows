@@ -90,8 +90,15 @@ export function when(iso) {
  * @param {{ status: string, outcome?: string | null }} run
  */
 export function pill(run) {
-  const state = run.outcome ?? run.status;
-  return h("span", { class: `status ${state}` }, state);
+  return badge(run.outcome ?? run.status);
+}
+
+/**
+ * A state as a word with a colored dot: runs', agents' and proposals'.
+ * @param {string} state
+ */
+export function badge(state) {
+  return h("span", { class: `status ${state}` }, h("i", { class: "dot", "aria-hidden": "true" }), state);
 }
 
 /**
@@ -107,4 +114,113 @@ export async function names(api) {
   } catch {
     return new Map();
   }
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+
+/**
+ * The console's icons: 24-unit outlines, each one or more path strings.
+ * Built as SVG elements, never parsed from markup.
+ */
+const ICONS = /** @type {Record<string, string[]>} */ ({
+  overview: ["M4 13h6V4H4zM14 20h6v-9h-6zM14 4v3h6V4zM4 20h6v-3H4z"],
+  runs: ["M3 12h4l3-8 4 16 3-8h4"],
+  approvals: ["M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z", "M8.5 12l2.5 2.5 4.5-5"],
+  agents: ["M5 8h14v11H5z", "M12 4v4M9 13h.01M15 13h.01M2 12v3M22 12v3"],
+  audit: ["M6 3h9l4 4v14H6z", "M14 3v5h5M9 12h7M9 16h7"],
+  people: ["M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M2.5 20c.8-3.5 3.3-5.5 6.5-5.5s5.7 2 6.5 5.5", "M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .8 3.1 2.6 3.5 5.2"],
+  out: ["M15 4h4v16h-4", "M10 8l-4 4 4 4M6 12h10"],
+  back: ["M15 6l-6 6 6 6"],
+  alert: ["M12 3l10 18H2z", "M12 10v4M12 17.5h.01"],
+  check: ["M5 12.5l4.5 4.5L19 7.5"],
+});
+
+/**
+ * An icon, hidden from screen readers: its words stand next to it.
+ * @param {string} name
+ * @returns {SVGSVGElement}
+ */
+export function icon(name) {
+  const svg = /** @type {SVGSVGElement} */ (document.createElementNS(SVG, "svg"));
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", class: `icon ${name}`, "aria-hidden": "true" })) {
+    svg.setAttribute(k, v);
+  }
+  for (const d of ICONS[name] ?? []) {
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+/**
+ * The head of a page: a way back, its title, a line under it, and what can
+ * be done on it.
+ * @param {{ title: Child, back?: [string, string], sub?: Child, actions?: Child[] }} parts
+ */
+export function pageHead({ title, back, sub, actions = [] }) {
+  return h(
+    "header",
+    { class: "page-head" },
+    back ? h("a", { class: "back", href: back[0] }, icon("back"), back[1]) : null,
+    h(
+      "div",
+      { class: "page-title" },
+      h("div", {}, h("h1", {}, title), sub ? h("p", { class: "sub" }, sub) : null),
+      actions.length ? h("div", { class: "page-actions" }, ...actions) : null,
+    ),
+  );
+}
+
+/**
+ * A panel: a titled box for one part of a page. `flush` lets a table run
+ * to its edges.
+ * @param {string} title
+ * @param {{ action?: Child, flush?: boolean, note?: Child }} options
+ * @param {...Child} body
+ */
+export function panel(title, { action, flush, note } = {}, ...body) {
+  return h(
+    "section",
+    { class: flush ? "panel flush" : "panel" },
+    h("div", { class: "panel-head" }, h("h2", {}, title), note ? h("span", { class: "panel-note" }, note) : null, action ?? null),
+    h("div", { class: "panel-body" }, ...body),
+  );
+}
+
+/**
+ * A time as how long ago, the full time on hover.
+ * @param {string | null | undefined} iso
+ */
+export function ago(iso) {
+  if (!iso) {
+    return h("span", { class: "quiet" }, "");
+  }
+  const seconds = (Date.now() - Date.parse(iso)) / 1000;
+  const future = seconds < 0;
+  const s = Math.abs(seconds);
+  /** @param {string} n */
+  const rel = (n) => (future ? `in ${n}` : `${n} ago`);
+  const text =
+    s < 45
+      ? "just now"
+      : s < 3600
+        ? rel(`${Math.round(s / 60)}m`)
+        : s < 86_400
+          ? rel(`${Math.round(s / 3600)}h`)
+          : s < 86_400 * 7
+            ? rel(`${Math.round(s / 86_400)}d`)
+            : new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return h("time", { datetime: iso, title: when(iso), class: "ago" }, text);
+}
+
+/**
+ * A name with its initial in a colored circle, the color the same for a
+ * name every time.
+ * @param {string} name
+ */
+export function avatar(name) {
+  let n = 0;
+  for (const c of name) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return h("span", { class: "who-is" }, h("span", { class: `avatar a${n % 6}`, "aria-hidden": "true" }, (name[0] ?? "?").toUpperCase()), name);
 }

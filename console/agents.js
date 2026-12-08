@@ -2,7 +2,7 @@
 // revisions, paused, resumed or given a task from here.
 
 import { api, fresh } from "./api.js";
-import { dollars, failure, h, names, quiet, when } from "./dom.js";
+import { ago, avatar, badge, dollars, failure, h, names, pageHead, panel, quiet, when } from "./dom.js";
 import { runTable } from "./runs.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -12,7 +12,7 @@ import { runTable } from "./runs.js";
  * @param {string} status
  */
 function status(status) {
-  return h("span", { class: `status ${status}` }, status);
+  return badge(status);
 }
 
 /**
@@ -21,31 +21,36 @@ function status(status) {
  * @param {Context} context
  */
 export async function agents(main, { signal }) {
-  main.replaceChildren(h("h1", {}, "Agents"), quiet("Loading…"));
+  const head = pageHead({ title: "Agents", sub: "The agents of this project. Open one to give it a task, or to pause it." });
+  main.replaceChildren(head, quiet("Loading…"));
   const { members } = await api("GET", "/v1/members", undefined, signal);
   const list = members.filter((/** @type {any} */ m) => m.kind === "agent");
   main.replaceChildren(
-    h("h1", {}, "Agents"),
-    list.length === 0
-      ? quiet("No agents yet. An application makes them with POST /v1/members.")
-      : h(
-          "table",
-          {},
-          h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Status"), h("th", {}, "Since"))),
-          h(
-            "tbody",
+    head,
+    h(
+      "section",
+      { class: "panel flush" },
+      list.length === 0
+        ? h("p", { class: "empty" }, "No agents yet. An application makes them with POST /v1/members.")
+        : h(
+            "table",
             {},
-            ...list.map((/** @type {any} */ m) =>
-              h(
-                "tr",
-                {},
-                h("td", {}, h("a", { href: `/agents/${m.id}` }, m.name)),
-                h("td", {}, status(m.status)),
-                h("td", {}, when(m.created_at)),
+            h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Status"), h("th", { class: "num" }, "Since"))),
+            h(
+              "tbody",
+              {},
+              ...list.map((/** @type {any} */ m) =>
+                h(
+                  "tr",
+                  {},
+                  h("td", { class: "task" }, h("a", { href: `/agents/${m.id}` }, avatar(m.name))),
+                  h("td", {}, status(m.status)),
+                  h("td", { class: "num" }, ago(m.created_at)),
+                ),
               ),
             ),
           ),
-        ),
+    ),
   );
 }
 
@@ -78,7 +83,7 @@ export async function agent(main, { signal, go, params }) {
 
   // Pausing stops new runs; runs already going carry on.
   const paused = m.status === "paused";
-  const toggle = h("button", { type: "button", class: paused ? "" : "quiet" }, paused ? "Resume" : "Pause");
+  const toggle = h("button", { type: "button", class: paused ? "" : "secondary" }, paused ? "Resume" : "Pause");
   toggle.addEventListener("click", async () => {
     toggle.setAttribute("disabled", "");
     try {
@@ -96,13 +101,13 @@ export async function agent(main, { signal, go, params }) {
   });
 
   const task = /** @type {HTMLTextAreaElement} */ (
-    h("textarea", { name: "task", rows: "3", required: "", placeholder: "What should it do?" })
+    h("textarea", { name: "task", rows: "3", required: "", placeholder: "What should it do?", "aria-label": "The task" })
   );
   const start = h(
     "form",
     { class: "start" },
-    h("label", {}, "Give it a task", task),
-    h("button", { type: "submit" }, "Start a run"),
+    task,
+    h("div", { class: "form-foot" }, h("span", { class: "quiet" }, "It runs with the settings shown here."), h("button", { type: "submit" }, "Start a run")),
   );
   start.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -115,50 +120,64 @@ export async function agent(main, { signal, go, params }) {
     }
   });
 
-  main.replaceChildren(
-    h("p", {}, h("a", { href: "/agents" }, "← Agents")),
-    h("div", { class: "title" }, h("h1", {}, m.name), m.status === "retired" ? "" : toggle),
-    out,
-    h(
-      "dl",
-      { class: "facts" },
-      ...[
-        fact("Status", status(m.status)),
-        fact("Model", s.model ?? (s.tier !== null && s.tier !== undefined ? `tier ${s.tier}` : "")),
-        fact("Harness", s.harness ?? "pi"),
-        fact("Effort", s.effort),
-        fact("A day", dollars(s.daily_budget_usd)),
-        fact("Run time", `${s.run_minutes || 15} minutes`),
-        fact("Tools", (s.tools ?? []).join(", ") || "none"),
-        fact("Hosts", (s.hosts ?? []).join(", ")),
-        fact("Skills", (s.skills ?? []).join(", ")),
-        fact("Revision", String(a.revision)),
-      ].filter((f) => f !== null),
-    ),
-    h("details", {}, h("summary", {}, "Its instructions"), h("div", { class: "answer" }, s.instructions)),
-    m.status === "active" ? start : "",
-    h("h2", {}, "Its runs"),
-    runTable(recent.runs, who),
-    h("h2", {}, "Its revisions"),
+  const settings = h(
+    "dl",
+    { class: "facts" },
+    ...[
+      fact("Status", status(m.status)),
+      fact("Model", s.model ? h("code", {}, s.model) : s.tier !== null && s.tier !== undefined ? `tier ${s.tier}` : ""),
+      fact("Harness", s.harness ?? "pi"),
+      fact("Effort", s.effort),
+      fact("A day", dollars(s.daily_budget_usd)),
+      fact("Run time", `${s.run_minutes || 15} minutes`),
+      fact("Tools", (s.tools ?? []).join(", ") || "none"),
+      fact("Hosts", (s.hosts ?? []).join(", ")),
+      fact("Skills", (s.skills ?? []).join(", ")),
+      fact("Revision", String(a.revision)),
+    ].filter((f) => f !== null),
+  );
+
+  const revisions =
     history.revisions.length === 0
-      ? quiet("None.")
+      ? h("p", { class: "empty" }, "None.")
       : h(
-          "table",
-          {},
-          h("thead", {}, h("tr", {}, h("th", {}, "Revision"), h("th", {}, "By"), h("th", {}, "When"))),
-          h(
-            "tbody",
-            {},
-            ...history.revisions.map((/** @type {any} */ r) =>
-              h(
-                "tr",
-                {},
-                h("td", { class: "num" }, String(r.revision)),
-                h("td", {}, who.get(r.created_by.id) ?? r.created_by.kind),
-                h("td", {}, when(r.created_at)),
-              ),
+          "ul",
+          { class: "revisions" },
+          ...history.revisions.map((/** @type {any} */ r) =>
+            h(
+              "li",
+              {},
+              h("b", {}, `Revision ${r.revision}`),
+              h("span", { class: "quiet" }, `by ${who.get(r.created_by.id) ?? r.created_by.kind}`),
+              h("span", { class: "quiet", title: when(r.created_at) }, ago(r.created_at)),
             ),
           ),
-        ),
+        );
+
+  main.replaceChildren(
+    pageHead({
+      title: m.name,
+      back: ["/agents", "Agents"],
+      sub: h("span", { class: "head-facts" }, status(m.status), s.model ? h("code", {}, s.model) : null),
+      actions: m.status === "retired" ? [] : [toggle],
+    }),
+    out,
+    h(
+      "div",
+      { class: "detail" },
+      h(
+        "div",
+        { class: "stack" },
+        m.status === "active" ? panel("Give it a task", {}, start) : null,
+        panel("Its runs", { flush: true, action: h("a", { class: "panel-link", href: "/runs" }, "All runs") }, runTable(recent.runs, who)),
+      ),
+      h(
+        "div",
+        { class: "stack" },
+        panel("Settings", {}, settings),
+        panel("Instructions", {}, s.instructions ? h("div", { class: "answer clamp" }, s.instructions) : h("p", { class: "empty" }, "None.")),
+        panel("Revisions", {}, revisions),
+      ),
+    ),
   );
 }

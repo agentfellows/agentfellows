@@ -2,12 +2,20 @@
 // Each draws into the page's <main> from what /v1 answers.
 
 import { api, session } from "./api.js";
-import { dollars, failure, h, names, quiet } from "./dom.js";
+import { dollars, failure, h, names, pageHead, panel, quiet } from "./dom.js";
 import { createPasskey, usePasskey } from "./passkeys.js";
 import { insightsSection } from "./insights.js";
 import { runTable } from "./runs.js";
 
 /** @typedef {import("./dom.js").Context} Context */
+
+/**
+ * The card the pages before signing in are drawn in, with the mark.
+ * @param {...import("./dom.js").Child} children
+ */
+function card(...children) {
+  return h("div", { class: "auth" }, h("img", { class: "auth-mark", src: "/mark.svg", alt: "", width: "40", height: "40" }), ...children);
+}
 
 
 /**
@@ -21,13 +29,12 @@ export async function join(main, { go }) {
   const invite = location.hash.slice(1);
   if (!invite) {
     main.replaceChildren(
-      h("h1", {}, "Join"),
-      h("p", {}, "Open the link you were given to join. It holds your invite after its #."),
+      card(h("h1", {}, "Join"), h("p", { class: "lead" }, "Open the link you were given to join. It holds your invite after its #.")),
     );
     return;
   }
   const out = h("div");
-  const button = h("button", { type: "button" }, "Make a passkey");
+  const button = h("button", { type: "button", class: "wide" }, "Make a passkey");
   button.addEventListener("click", async () => {
     button.setAttribute("disabled", "");
     out.replaceChildren();
@@ -41,21 +48,23 @@ export async function join(main, { go }) {
       session.set(done.session, done.person);
       // The invite is used: take it out of the address and the history.
       history.replaceState(null, "", "/join");
-      main.replaceChildren(...recoveryCodes(done.person.name, done.recovery_codes ?? [], go));
+      main.replaceChildren(card(...recoveryCodes(done.person.name, done.recovery_codes ?? [], go)));
     } catch (e) {
       button.removeAttribute("disabled");
       out.replaceChildren(failure(e));
     }
   });
   main.replaceChildren(
-    h("h1", {}, "Join"),
-    h(
-      "p",
-      {},
-      "You sign in with a passkey: your device's screen lock, or a security key. Nothing to remember, and nothing anyone can phish.",
+    card(
+      h("h1", {}, "Join the project"),
+      h(
+        "p",
+        { class: "lead" },
+        "You sign in with a passkey: your device's screen lock, or a security key. Nothing to remember, and nothing anyone can phish.",
+      ),
+      button,
+      out,
     ),
-    button,
-    out,
   );
 }
 
@@ -71,11 +80,11 @@ function recoveryCodes(name, codes, go) {
     h("h1", {}, `Welcome, ${name}`),
     h(
       "p",
-      {},
+      { class: "lead" },
       "Your passkey is made. Keep these recovery codes somewhere safe: each signs you in once if you lose your passkey. They are shown only now.",
     ),
     h("ol", { class: "codes" }, ...codes.map((c) => h("li", {}, h("code", {}, c)))),
-    h("button", { type: "button", onclick: () => go("/") }, "I have kept them"),
+    h("button", { type: "button", class: "wide", onclick: () => go("/") }, "I have kept them"),
   ];
 }
 
@@ -87,7 +96,7 @@ function recoveryCodes(name, codes, go) {
 export async function signIn(main, { go }) {
   const known = session.person();
   const out = h("div");
-  const button = h("button", { type: "button" }, "Sign in with a passkey");
+  const button = h("button", { type: "button", class: "wide" }, "Sign in with a passkey");
   button.addEventListener("click", async () => {
     button.setAttribute("disabled", "");
     out.replaceChildren();
@@ -113,8 +122,8 @@ export async function signIn(main, { go }) {
   const form = h(
     "form",
     { class: "recover" },
-    h("label", {}, "A recovery code ", code),
-    h("button", { type: "submit" }, "Sign in"),
+    h("label", {}, "A recovery code", code),
+    h("button", { type: "submit", class: "secondary" }, "Sign in"),
   );
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -130,28 +139,30 @@ export async function signIn(main, { go }) {
   });
 
   main.replaceChildren(
-    h("h1", {}, known ? `Sign in, ${known.name}` : "Sign in"),
-    button,
-    out,
-    h("details", {}, h("summary", {}, "Lost your passkey?"), form),
+    card(
+      h("h1", {}, known ? `Welcome back, ${known.name}` : "Sign in to the console"),
+      h("p", { class: "lead" }, "Use the passkey you made when you joined."),
+      button,
+      out,
+      h("details", { class: "lost" }, h("summary", {}, "Lost your passkey?"), form),
+    ),
   );
 }
 
 /**
- * A count with its label, and a link to the page that lists them.
+ * A count with its label, a link to the page that lists them; `attention`
+ * when a person is needed and the count is not zero.
  * @param {string} label
- * @param {number} count
- * @param {string} [href]
- * @param {string} [note]
+ * @param {number | string} count
+ * @param {{ href?: string, note?: string, tone?: "attention" | "busy" | "bad" | "good" }} [options]
  */
-function tile(label, count, href, note) {
-  const kind = count > 0 ? "tile busy" : "tile";
+function stat(label, count, { href, note, tone } = {}) {
   return h(
     href ? "a" : "div",
-    href ? { class: kind, href } : { class: kind },
-    h("span", { class: "count" }, String(count)),
-    h("span", { class: "label" }, label),
-    note ? h("span", { class: "note" }, note) : null,
+    { class: tone ? `stat ${tone}` : "stat", ...(href ? { href } : {}) },
+    h("span", { class: "stat-label" }, label),
+    h("span", { class: "stat-value" }, String(count)),
+    note ? h("span", { class: "stat-note" }, note) : null,
   );
 }
 
@@ -162,7 +173,8 @@ function tile(label, count, href, note) {
  * @param {Context} context
  */
 export async function overview(main, { signal }) {
-  main.replaceChildren(h("h1", {}, "Overview"), quiet("Loading…"));
+  const head = pageHead({ title: "Overview", sub: "What needs you now, and how the last days went." });
+  main.replaceChildren(head, quiet("Loading…"));
   // Each read stands alone: a part the person may not read, or one that is
   // down, leaves its own section empty and says why, not the whole page.
   /** @param {string} path */
@@ -173,7 +185,7 @@ export async function overview(main, { signal }) {
     read("/v1/runs?status=running&limit=100"),
     read("/v1/proposals?status=pending&limit=100"),
     read("/v1/escalations?status=open&limit=100"),
-    read("/v1/runs?limit=10"),
+    read("/v1/runs?limit=8"),
     read("/v1/budgets"),
     read("/v1/health/parts"),
   ]);
@@ -181,12 +193,25 @@ export async function overview(main, { signal }) {
   /** @param {any} answer @param {string} key @returns {any[]} */
   const list = (answer, key) => (answer.failed ? [] : answer[key]);
 
-  const tiles = h(
+  const going = list(running, "runs").length;
+  const waiting = list(pending, "proposals").length;
+  const escalations = list(open, "escalations").length;
+  const down = list(parts, "parts").filter((/** @type {any} */ p) => p.status === "down").length;
+  const other = list(parts, "parts").filter((/** @type {any} */ p) => p.status !== "ok" && p.status !== "down").length;
+  const stats = h(
     "div",
-    { class: "tiles" },
-    tile("runs going", list(running, "runs").length, "/runs?status=running"),
-    tile("proposals waiting", list(pending, "proposals").length, "/approvals", "to approve or decline"),
-    tile("escalations open", list(open, "escalations").length),
+    { class: "stats" },
+    stat("Waiting for a decision", waiting, {
+      href: "/approvals",
+      note: waiting ? "Approve or decline" : "Nothing waits",
+      tone: waiting ? "attention" : undefined,
+    }),
+    stat("Escalations open", escalations, { note: escalations ? "An agent asked for help" : "None open", tone: escalations ? "attention" : undefined }),
+    stat("Runs going", going, { href: "/runs?status=running", note: going ? "Working now" : "All quiet", tone: going ? "busy" : undefined }),
+    stat("Server", parts.failed ? "?" : down ? `${down} down` : "Healthy", {
+      note: parts.failed ? "Could not ask" : other ? `${other} not checked yet` : `${list(parts, "parts").length} parts checked`,
+      tone: parts.failed || down ? "bad" : "good",
+    }),
   );
 
   const runs = recent.failed ? failure(recent.failed) : runTable(list(recent, "runs"), who);
@@ -194,7 +219,7 @@ export async function overview(main, { signal }) {
   const money = budgets.failed
     ? failure(budgets.failed)
     : list(budgets, "budgets").length === 0
-      ? quiet("No budgets set.")
+      ? h("p", { class: "empty" }, "No budgets set. A budget stops runs once its limit is spent.")
       : h(
           "ul",
           { class: "budgets" },
@@ -203,12 +228,17 @@ export async function overview(main, { signal }) {
             meter.max = b.limit_usd;
             meter.value = Math.min(b.spent_usd, b.limit_usd);
             meter.high = b.limit_usd * 0.8;
+            meter.optimum = 0;
             return h(
               "li",
               {},
-              h("span", {}, `${b.scope}${b.scope === "project" ? "" : ` ${b.scope_id}`}, a ${b.period}`),
+              h(
+                "div",
+                { class: "budget-line" },
+                h("span", {}, `${b.scope === "project" ? "Project" : (who.get(b.scope_id) ?? `${b.scope} ${b.scope_id}`)}, a ${b.period}`),
+                h("span", { class: "num" }, `${dollars(b.spent_usd)} `, h("span", { class: "quiet" }, `of ${dollars(b.limit_usd)}`)),
+              ),
               meter,
-              h("span", { class: "num" }, `${dollars(b.spent_usd)} of ${dollars(b.limit_usd)}`),
             );
           }),
         );
@@ -222,19 +252,32 @@ export async function overview(main, { signal }) {
           h(
             "li",
             {},
-            h("span", { class: `dot ${p.status.replace(/ /g, "-")}` }),
-            h("span", { class: "name" }, p.name),
-            h("span", { class: "quiet" }, p.status === "ok" ? "" : p.detail || p.status),
+            h("span", { class: `dot ${p.status.replace(/ /g, "-")}`, "aria-hidden": "true" }),
+            h(
+              "div",
+              {},
+              h("span", { class: "name" }, p.name),
+              p.status === "ok" ? null : h("span", { class: "detail" }, p.detail || p.status),
+            ),
+            h(
+              "span",
+              { class: `state ${p.status === "ok" ? "ok" : p.status === "down" ? "down" : "other"}` },
+              p.status === "ok" ? "Up" : p.status === "down" ? "Down" : p.status[0].toUpperCase() + p.status.slice(1),
+            ),
           ),
         ),
       );
 
+  const server = panel("Server", {}, health);
   main.replaceChildren(
-    h("h1", {}, "Overview"),
-    tiles,
+    head,
+    stats,
     insightsSection(api, signal, who, list(budgets, "budgets")),
-    h("section", {}, h("h2", {}, "Recent runs"), runs, h("p", {}, h("a", { href: "/runs" }, "Every run"))),
-    h("section", {}, h("h2", {}, "Budgets"), money),
-    h("section", {}, h("h2", {}, "The server"), health),
+    h(
+      "div",
+      { class: "columns" },
+      panel("Recent runs", { flush: true, action: h("a", { class: "panel-link", href: "/runs" }, "All runs") }, runs),
+      h("div", { class: "stack" }, panel("Budgets", {}, money), server),
+    ),
   );
 }

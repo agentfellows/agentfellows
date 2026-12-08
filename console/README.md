@@ -31,6 +31,10 @@ A signed-in person invites others from the People page.
 
 Editing an agent's settings, connections, budgets, rooms, briefs, files and memory come later, one at a time (the RFC's step 5).
 
+## The look
+
+A sidebar of the pages, and each page a title over panels, light or dark as the device is set. On a narrow screen the sidebar becomes a bar of icons across the top, and tables scroll sideways. Lime, the mark's color, marks only what waits for a person: the count of proposals beside Approvals, the Overview's figures for decisions and escalations, and each proposal waiting.
+
 ## Settings
 
 - `FELLA_CONSOLE=off` stops serving the pages.
@@ -42,8 +46,9 @@ Plain JavaScript modules, with no framework and no build step:
 
 - `index.html`, `style.css`, `mark.svg`
 - `app.js`: reads the address and draws its page
-- `dom.js`: building elements, and the words for money, times and errors
+- `dom.js`: building elements, the parts every page shares (a page's head, a panel, a state, a name with its initial, the icons), and the words for money, times and errors
 - `pages.js`: joining, signing in and the overview
+- `insights.js`: the overview's charts and sentences
 - `runs.js`: the runs, and one run followed live
 - `approvals.js`: deciding proposals
 - `agents.js`: the agents, paused, resumed and given tasks

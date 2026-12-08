@@ -4,7 +4,7 @@
 // with a session takes the signed-in session. The server says which.
 
 import { api, ApiError, fresh } from "./api.js";
-import { failure, h, names, quiet, when } from "./dom.js";
+import { ago, avatar, badge, failure, h, icon, names, pageHead, panel, quiet, when } from "./dom.js";
 import { usePasskey } from "./passkeys.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -39,9 +39,9 @@ async function decide(id, decision) {
  */
 function proposer(p, who) {
   if (p.agent_id) {
-    return who.get(p.agent_id) ?? "an agent";
+    return who.get(p.agent_id) ?? "An agent";
   }
-  return "an application";
+  return "An application";
 }
 
 /**
@@ -78,24 +78,23 @@ function waiting(p, who, done) {
     h(
       "header",
       {},
-      h("span", { class: "tool-name" }, p.tool),
-      h("span", { class: "quiet" }, ` from ${proposer(p, who)}`),
-      p.run_id ? h("a", { href: `/runs/${p.run_id}`, class: "run-link" }, "its run") : null,
+      h("div", {}, h("span", { class: "tool-name" }, p.tool), h("span", { class: "from" }, "proposed by ", avatar(proposer(p, who)), " ", ago(p.created_at))),
+      p.run_id ? h("a", { href: `/runs/${p.run_id}`, class: "panel-link" }, "Its run") : null,
     ),
     p.untrusted
       ? h(
-          "p",
-          { class: "warning" },
-          "The run had read something from outside before it proposed this. Check every value.",
+          "div",
+          { class: "callout warn" },
+          icon("alert"),
+          h("p", {}, "The run had read something from outside before it proposed this. Check every value."),
         )
       : null,
     h("pre", { class: "args" }, JSON.stringify(p.arguments, null, 2)),
     h(
       "footer",
       {},
-      button("approve", "Approve", ""),
-      button("decline", "Decline", "quiet"),
-      h("span", { class: "quiet" }, `Expires ${when(p.expires_at)}`),
+      h("span", { class: "quiet", title: when(p.expires_at) }, "Expires ", ago(p.expires_at)),
+      h("div", { class: "decide" }, button("decline", "Decline", "secondary"), button("approve", "Approve", "")),
     ),
     out,
   );
@@ -108,7 +107,8 @@ function waiting(p, who, done) {
  * @param {Context} context
  */
 export async function approvals(main, { signal, go }) {
-  main.replaceChildren(h("h1", {}, "Approvals"), quiet("Loading…"));
+  const head = pageHead({ title: "Approvals", sub: "What agents proposed to do that waits for a person." });
+  main.replaceChildren(head, quiet("Loading…"));
   const [who, pending, recent] = await Promise.all([
     names(api),
     api("GET", "/v1/proposals?status=pending&limit=100", undefined, signal),
@@ -117,40 +117,43 @@ export async function approvals(main, { signal, go }) {
   const again = () => go("/approvals");
   const decided = recent.proposals.filter((/** @type {any} */ p) => p.status !== "pending");
   main.replaceChildren(
-    h("h1", {}, "Approvals"),
+    head,
     pending.proposals.length === 0
-      ? quiet("Nothing waits for a decision.")
+      ? h("div", { class: "panel all-clear" }, icon("check"), h("div", {}, h("b", {}, "Nothing waits for a decision."), h("p", { class: "quiet" }, "A proposal shows here as soon as an agent makes one.")))
       : h("div", { class: "proposals" }, ...pending.proposals.map((/** @type {any} */ p) => waiting(p, who, again))),
-    h("h2", {}, "Decided lately"),
-    decided.length === 0
-      ? quiet("None yet.")
-      : h(
-          "table",
-          {},
-          h(
-            "thead",
+    panel(
+      "Decided lately",
+      { flush: true },
+      decided.length === 0
+        ? h("p", { class: "empty" }, "None yet.")
+        : h(
+            "table",
             {},
-            h("tr", {}, h("th", {}, "Tool"), h("th", {}, "From"), h("th", {}, "Decision"), h("th", {}, "When")),
-          ),
-          h(
-            "tbody",
-            {},
-            ...decided.map((/** @type {any} */ p) =>
-              h(
-                "tr",
-                {},
-                h("td", {}, p.tool),
-                h("td", {}, proposer(p, who)),
+            h(
+              "thead",
+              {},
+              h("tr", {}, h("th", {}, "Tool"), h("th", {}, "From"), h("th", {}, "Decision"), h("th", { class: "num" }, "When")),
+            ),
+            h(
+              "tbody",
+              {},
+              ...decided.map((/** @type {any} */ p) =>
                 h(
-                  "td",
+                  "tr",
                   {},
-                  h("span", { class: `status ${p.status}` }, p.status),
-                  p.failure ? h("span", { class: "failure" }, ` ${p.failure}`) : null,
+                  h("td", {}, h("code", {}, p.tool)),
+                  h("td", {}, avatar(proposer(p, who))),
+                  h(
+                    "td",
+                    {},
+                    badge(p.status),
+                    p.failure ? h("span", { class: "failure" }, ` ${p.failure}`) : null,
+                  ),
+                  h("td", { class: "num" }, ago(p.decided_at ?? p.expires_at)),
                 ),
-                h("td", {}, when(p.decided_at ?? p.expires_at)),
               ),
             ),
           ),
-        ),
+    ),
   );
 }
