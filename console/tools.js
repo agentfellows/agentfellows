@@ -35,7 +35,7 @@ function approval(t) {
  * @param {string} text
  * @param {string} [kind] `bad` or `warn` for a tag that warns
  */
-function tag(text, kind) {
+export function tag(text, kind) {
   return h("span", { class: kind ? `tag ${kind}` : "tag" }, text);
 }
 
@@ -67,7 +67,7 @@ function lines(box) {
  * @param {HTMLElement} control
  * @param {string} [help]
  */
-function field(id, label, control, help) {
+export function field(id, label, control, help) {
   return h("div", { class: "field" }, h("label", { for: id }, label), control, help ? h("p", { class: "help" }, help) : null);
 }
 
@@ -76,7 +76,7 @@ function field(id, label, control, help) {
  * @param {string} title
  * @param {unknown} e
  */
-function notDone(title, e) {
+export function notDone(title, e) {
   return h("div", { class: "callout bad", role: "alert" }, icon("alert"), h("div", {}, h("b", {}, title), h("p", {}, words(e))));
 }
 
@@ -230,7 +230,7 @@ function serverPanel(s, redraw) {
  * @param {any} t
  * @param {HTMLElement} said where a failure is shown
  */
-function switchFor(t, said) {
+export function switchFor(t, said) {
   const box = /** @type {HTMLInputElement} */ (
     h("input", { type: "checkbox", name: "on", value: t.name, ...(t.on ? { checked: "" } : {}) })
   );
