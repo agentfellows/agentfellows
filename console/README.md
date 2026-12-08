@@ -32,10 +32,11 @@ A signed-in person invites others from the People page.
 | `/tools/NAME` | One tool changed: a webhook tool's description, address and schema, and for any tool its approval, how long a proposal waits and what it does outside; how its calls are decided, lowered to any signed-in person with the person's passkey; or removed from the catalog |
 | `/connections` | The connections: each built-in connector set up under a name, its kind, and whether it is ready, needs a key, a setting or a sign-in, or its sign-in stopped working; a connector set up again under a name of its own, such as a second account |
 | `/connections/NAME` | One connection: its keys given (never shown again), checked against the service or removed, or its sign-in on the service's own page and what it needs made after; its actions switched on into the catalog or off; its settings; its limits on calls, a run's and a day's; the actions the project's applications may call; removed when it was added |
+| `/budgets` | Budgets: what the project, a member, a group or runs with a label may spend in a UTC day, week or month, each spent against its limit since its period began, set or removed. Limits on runs at once under the project, an agent or a provider profile, with how many run now, each changed or removed |
 | `/audit` | The audit log, newest first, searched by words, area, who and when, a page at a time; and the chain verified from its first event |
 | `/people` | The project's people, invited (the link shown once) and removed; the person's own sessions, each ended |
 
-Budgets and limits, rooms, briefs, files and memory come later, one at a time (the RFC's step 5).
+Rooms, briefs, files and memory come later, one at a time (the RFC's step 5).
 
 ## The look
 
@@ -65,6 +66,7 @@ Plain JavaScript modules, with no framework and no build step:
 - `agents.js`: the agents, paused, resumed and given tasks, revisions restored
 - `agent-settings.js`: an agent's settings, edited
 - `tools.js`: the tool catalog and MCP servers
+- `budgets.js`: budgets, and limits on runs at once
 - `connections.js`: connections, their keys, settings, limits and what applications may call
 - `audit.js`: the audit log, searched and verified
 - `people.js`: people and sessions

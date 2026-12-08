@@ -277,7 +277,7 @@ export async function overview(main, { signal }) {
       "div",
       { class: "columns" },
       panel("Recent runs", { flush: true, action: h("a", { class: "panel-link", href: "/runs" }, "All runs") }, runs),
-      h("div", { class: "stack" }, panel("Budgets", {}, money), server),
+      h("div", { class: "stack" }, panel("Budgets", { action: h("a", { class: "panel-link", href: "/budgets" }, "Set budgets") }, money), server),
     ),
   );
 }
