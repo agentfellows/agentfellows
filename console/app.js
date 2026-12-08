@@ -19,6 +19,7 @@ const main = /** @type {HTMLElement} */ (document.querySelector("main"));
 const nav = /** @type {HTMLElement} */ (document.querySelector(".side nav"));
 const who = /** @type {HTMLElement} */ (document.querySelector(".side .who"));
 const project = /** @type {HTMLElement} */ (document.querySelector(".side .project"));
+const theme = /** @type {HTMLElement} */ (document.querySelector(".side .theme"));
 /** The count of proposals waiting, by Approvals in the sidebar. */
 const waiting = h("span", { class: "count-badge" });
 
@@ -146,6 +147,37 @@ async function signOut() {
   project.textContent = "Console";
   go("/sign-in");
 }
+
+/**
+ * Light, dark, or as the device is set. The choice is kept in this
+ * browser: it is not secret, and should outlast the session.
+ */
+const THEMES = [
+  ["system", "As the device is set"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
+
+/** @param {string} chosen */
+function useTheme(chosen) {
+  if (chosen === "light" || chosen === "dark") {
+    document.documentElement.dataset.theme = chosen;
+    localStorage.setItem("theme", chosen);
+  } else {
+    delete document.documentElement.dataset.theme;
+    localStorage.removeItem("theme");
+  }
+  for (const b of theme.querySelectorAll("button")) {
+    b.setAttribute("aria-pressed", String(b.getAttribute("value") === (chosen || "system")));
+  }
+}
+
+theme.replaceChildren(
+  ...THEMES.map(([value, label]) =>
+    h("button", { type: "button", class: "icon-button", value, title: label, "aria-label": label, onclick: () => useTheme(value) }, icon(value)),
+  ),
+);
+useTheme(localStorage.getItem("theme") ?? "system");
 
 // A link to another page of the console opens it here.
 document.addEventListener("click", (e) => {
