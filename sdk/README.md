@@ -2,7 +2,7 @@
 
 A typed client for [`fella-server`](../control-plane/server/)'s `/v1` API, for applications in TypeScript ([RFC 0003](../control-plane/docs/rfcs/0003-the-typescript-sdk-and-the-demo-app.md)). Its types are generated from the server's OpenAPI description, so they cannot drift from it; a few helpers an application needs beside them are written by hand.
 
-**Status:** built and tested against a running server; not published while releases are parked. Node 24 or later, or any browser.
+**Status:** built and tested against a running server; not published yet. Node 24 or later, or any browser.
 
 ```ts
 import { createClient, orThrow } from "@agentfellows/sdk";

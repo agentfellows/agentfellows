@@ -4,7 +4,7 @@ Run an agent system's parts on one machine. An agent system is rarely one progra
 
 fella is the command-line tool of AgentFellows, open-source agent infrastructure ([agentfellows.dev](https://agentfellows.dev)).
 
-## What works today
+## What it does
 
 - **A new system,** `fella init DIR`: an AgentFellows server and everything it needs, in a folder of its own ([RFC 0004](docs/rfcs/0004-a-new-system.md)).
 - **A parts file,** `fella.toml`: each part's program, its folder and environment, the parts it starts after, and how to tell it is ready (a TCP port, a Unix socket, or an HTTP check answering 2xx). A part can run once, such as a migration, and a part can be optional.

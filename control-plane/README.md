@@ -2,11 +2,11 @@
 
 The runtime of an agent system, as a Rust library an application builds on: the records and rules every system that runs AI agents for people needs, so each application does not write them again.
 
-**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles, compute tiers, the server's own schema with its projects, API keys and people, the organisation, agents' settings, runs with labels and budgets, the tool gateway, proposals, connectors, notices through agent-herald, wakes through agent-shift, escalation policies, agents' memory through agent-lore and the event webhook are built and tested; the server, [`fella-server`](server/) with its broker `fella-broker` and its Rust client [`agentfellows-client`](client/), follows [RFC 0001](docs/rfcs/0001-server-and-api.md), [RFC 0002](docs/rfcs/0002-connectors-and-the-broker.md), [RFC 0004](docs/rfcs/0004-escalation-policies.md) and [RFC 0005](docs/rfcs/0005-the-event-webhook.md). Templates and trackers come next, one part at a time. The API will change before v0.1.0, and it is not published.
+**Status:** the audit log, the ledger, the tool call history, the outside services' clients, the secret stores, provider profiles, compute tiers, the server's own schema with its projects, API keys and people, the organisation, agents' settings, runs with labels and budgets, the tool gateway, proposals, connectors, notices through agent-herald, wakes through agent-shift, escalation policies, agents' memory through agent-lore and the event webhook are built and tested; the server, [`fella-server`](server/) with its broker `fella-broker` and its Rust client [`agentfellows-client`](client/), follows [RFC 0001](docs/rfcs/0001-server-and-api.md), [RFC 0002](docs/rfcs/0002-connectors-and-the-broker.md), [RFC 0004](docs/rfcs/0004-escalation-policies.md) and [RFC 0005](docs/rfcs/0005-the-event-webhook.md). The API will change before v0.1.0, and it is not published.
 
 ## The audit log
 
-`audit` keeps a tamper-evident record of who did what: one append-only hash chain for each company the application serves. A "company" is whoever owns a chain, such as a company, a team or a project; the word is part of every hash, so it stays.
+`audit` keeps a tamper-evident record of who did what: one append-only hash chain for each company the application serves. Each chain belongs to an owner, its `company_id`: a company, a team or a project.
 
 - **Every event's hash** is SHA-256 over the previous event's hash and the event's canonical encoding: a JSON object with its fields in a fixed order. Changing, removing or reordering a past event breaks every hash after it, and `audit::verify` says which event and why.
 - **In your transaction:** `audit::append(&tx, company_id, entry)` records an event in the same transaction as the change it describes, so both commit or neither does. Appends for one company are serialised by a transaction-level advisory lock, `hashtext('audit:' || company_id)`.
@@ -139,7 +139,7 @@ CREATE TABLE compute_tiers (
 
 ## The organisation
 
-`org` is a framework, not a fixed shape: nothing in it names a level, a role or a department.
+`org` names no level, role or department: the application defines its own.
 
 - **Grades** are records the application defines: a slug and a name of its own, a level (an order, higher more senior), and the limits that go with it: the highest compute tier, the models allowed (names, or prefixes ending in `*`), a default model, the most a member may hold a day, the tools allowed, and the kinds of proposal it may decide. `Grade::allows_model` and `allows_tool` are what other checks read.
 - **Roles** are records too: what a member does, and the tools and settings an agent in it starts with.

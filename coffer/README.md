@@ -2,7 +2,7 @@
 
 Credentials for AI agents that never hold them.
 
-**A broker, not a vault:** a secret stays in a store; an agent's run gets a short grant to use it through one tool; the tool, outside the agent, redeems the grant at the moment it acts; every use is counted and every grant can be revoked.
+**How it works:** a secret stays in a store; an agent's run gets a short grant to use it through one tool; the tool, outside the agent, redeems the grant at the moment it acts; every use is counted and every grant can be revoked.
 
 ```text
  agent (sandbox)          your tool code (outside)                 agent-coffer
@@ -21,7 +21,7 @@ It is a Rust library. It runs inside your program, on your Postgres database, wi
 
 The usual way to give an agent a credential is to put it in the agent's environment. Then anything that can steer the agent can steer the credential out: a prompt injection in a page it reads, a tool's output, a confused plan. And once a key has left, nobody knows where it went or for how long it works.
 
-The agent does not need the key. It needs the action the key allows.
+What an agent needs is the action a key allows.
 
 ## What it does
 

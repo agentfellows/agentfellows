@@ -1,6 +1,6 @@
 # Running AgentFellows on a server
 
-The ways to run a whole system somewhere other than a laptop, as [RFC 0002](../docs/rfcs/0002-running-on-a-server.md) plans them. On a laptop, `fella init` and `fella up` remain the way.
+The ways to run a whole system somewhere other than a laptop ([RFC 0002](../docs/rfcs/0002-running-on-a-server.md)). On a laptop, `fella init` and `fella up` remain the way.
 
 ## Images
 
