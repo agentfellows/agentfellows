@@ -4271,6 +4271,8 @@ export interface components {
         /** @description It keeps actions to a place, such as Google Drive's folder, so only a person's session may change it. */
         guards?: boolean;
       }[];
+      /** @description It signs in with OAuth 2 on the service's own page (`/sign-in`), so its one key is the tokens that gives; otherwise a person gives its keys. */
+      signs_in: boolean;
     };
     NewBudget: {
       /** @enum {string} */
@@ -4857,6 +4859,8 @@ export interface components {
         public: boolean;
       }[];
       sign_in_lapsed: components["schemas"]["SignInLapsed"];
+      /** @description It signs in with OAuth 2 on the service's own page (`/sign-in`), so its one key is the tokens that gives; otherwise a person gives its keys. */
+      signs_in: boolean;
     };
     SessionInfo: {
       /** Format: uuid */

@@ -1260,6 +1260,10 @@ pub struct Connector {
     pub one_key: bool,
     /// What it needs that is not a secret, with the project's values.
     pub settings: Vec<ConnectorSetting>,
+    /// It signs in with OAuth 2 on the service's own page, so its one key
+    /// is the tokens that gives; otherwise a person gives its keys.
+    #[serde(default)]
+    pub signs_in: bool,
 }
 
 /// A connector's setting, and its value in the project.
@@ -1356,6 +1360,10 @@ pub struct Connection {
     /// Its actions as tools, each with what it can do.
     #[serde(default)]
     pub actions: Vec<ConnectionAction>,
+    /// It signs in with OAuth 2 on the service's own page, so its one key
+    /// is the tokens that gives; otherwise a person gives its keys.
+    #[serde(default)]
+    pub signs_in: bool,
     /// Its sign-in stopped working, until a person signs in again
     /// (RFC 0016).
     #[serde(default)]

@@ -14415,7 +14415,8 @@
           "secrets",
           "one_key",
           "settings",
-          "category"
+          "category",
+          "signs_in"
         ],
         "properties": {
           "name": {
@@ -14580,6 +14581,10 @@
                 }
               }
             }
+          },
+          "signs_in": {
+            "type": "boolean",
+            "description": "It signs in with OAuth 2 on the service's own page (`/sign-in`), so its one key is the tokens that gives; otherwise a person gives its keys."
           }
         }
       },
@@ -16361,7 +16366,8 @@
           "application_actions",
           "actions",
           "category",
-          "sign_in_lapsed"
+          "sign_in_lapsed",
+          "signs_in"
         ],
         "properties": {
           "name": {
@@ -16516,6 +16522,10 @@
           },
           "sign_in_lapsed": {
             "$ref": "#/components/schemas/SignInLapsed"
+          },
+          "signs_in": {
+            "type": "boolean",
+            "description": "It signs in with OAuth 2 on the service's own page (`/sign-in`), so its one key is the tokens that gives; otherwise a person gives its keys."
           }
         }
       },
