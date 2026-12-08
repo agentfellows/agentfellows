@@ -30,10 +30,12 @@ A signed-in person invites others from the People page.
 | `/tools` | The tool catalog: each tool, its kind, how its calls are approved and whether it sends or reaches outside. The MCP servers: each signed in to, its tools listed again or switched on and off (a tool that writes or deletes is switched on needing approval), or removed; a server added at an address, then signed in to, or as a program on this machine with the folders it may read and change |
 | `/tools/new` | A webhook tool added: its name, what it does, its address, its arguments' schema, and whether a person approves each call |
 | `/tools/NAME` | One tool changed: a webhook tool's description, address and schema, and for any tool its approval, how long a proposal waits and what it does outside; how its calls are decided, lowered to any signed-in person with the person's passkey; or removed from the catalog |
+| `/connections` | The connections: each built-in connector set up under a name, its kind, and whether it is ready, needs a key, a setting or a sign-in, or its sign-in stopped working; a connector set up again under a name of its own, such as a second account |
+| `/connections/NAME` | One connection: its keys given (never shown again), checked against the service or removed, or its sign-in on the service's own page and what it needs made after; its actions switched on into the catalog or off; its settings; its limits on calls, a run's and a day's; the actions the project's applications may call; removed when it was added |
 | `/audit` | The audit log, newest first, searched by words, area, who and when, a page at a time; and the chain verified from its first event |
 | `/people` | The project's people, invited (the link shown once) and removed; the person's own sessions, each ended |
 
-Connections, budgets and limits, rooms, briefs, files and memory come later, one at a time (the RFC's step 5).
+Budgets and limits, rooms, briefs, files and memory come later, one at a time (the RFC's step 5).
 
 ## The look
 
@@ -63,6 +65,7 @@ Plain JavaScript modules, with no framework and no build step:
 - `agents.js`: the agents, paused, resumed and given tasks, revisions restored
 - `agent-settings.js`: an agent's settings, edited
 - `tools.js`: the tool catalog and MCP servers
+- `connections.js`: connections, their keys, settings, limits and what applications may call
 - `audit.js`: the audit log, searched and verified
 - `people.js`: people and sessions
 - `api.js`: the client of `/v1`, holding the session
