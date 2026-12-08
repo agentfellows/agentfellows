@@ -2032,3 +2032,47 @@ form.settings textarea.code,
   flex: 1;
   font-family: var(--mono);
 }
+
+/* Budgets and limits: under each budget's meter, when its period began
+   and a way to remove it; each limit a line of its name, its places and
+   its buttons. */
+
+.budget-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+}
+
+.budget-foot .failure {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.limits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.limits li + li {
+  border-top: 1px solid var(--line);
+}
+
+.limit-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0;
+}
+
+.limit-name {
+  flex: 1;
+  display: grid;
+}
+
+.limit-line input {
+  width: 5.5rem;
+}
