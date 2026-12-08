@@ -3616,6 +3616,7 @@ async fn list_connectors(State(api): State<Api>, caller: Caller) -> Answer {
         connectors.push(json!({
             "name": c.name, "title": c.title, "category": c.category, "hosts": c.hosts, "actions": c.actions,
             "limits": c.limits, "secrets": secrets, "one_key": c.one_key, "settings": settings,
+            "signs_in": signs_in(c.name),
         }));
     }
     Ok(Json(json!({ "connectors": connectors, "store": store_state(&status) })).into_response())
@@ -3652,7 +3653,7 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             .collect();
         out.push(json!({
             "name": k.name, "connector": c.name, "title": c.title, "category": c.category, "tools": tools,
-            "actions": actions, "keys_from": k.keys_from,
+            "actions": actions, "keys_from": k.keys_from, "signs_in": signs_in(c.name),
             "secrets": secret_states(caller.project_id(), k.keys(), &c, &names),
             "settings": setting_states(&conn, caller.project_id(), &k.name, &c).await?,
             "application_actions": application_actions,

@@ -10032,6 +10032,15 @@ async fn a_person_signs_in_to_google_drive() {
         drive["secrets"][0],
         json!({ "name": "google_tokens", "set": true })
     );
+    // It signs in on Google's page; a connector given a key does not.
+    assert_eq!(drive["signs_in"], true);
+    let web = listed["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "web")
+        .unwrap();
+    assert_eq!(web["signs_in"], false);
 
     // Signing in made the folder its actions are kept to. Only a person
     // may move it; the application may change what is anyone's.
