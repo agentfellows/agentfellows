@@ -33,7 +33,12 @@ Editing an agent's settings, connections, budgets, rooms, briefs, files and memo
 
 ## The look
 
-A sidebar of the pages, and each page a title over panels, light or dark as the device is set. On a narrow screen the sidebar becomes a bar of icons across the top, and tables scroll sideways. Lime, the mark's color, marks only what waits for a person: the count of proposals beside Approvals, the Overview's figures for decisions and escalations, and each proposal waiting.
+A sidebar of the pages, and each page a title over panels. Light or dark as the person picks at the foot of the sidebar, or as their device is set; the choice is kept in the browser. On a narrow screen the sidebar becomes a bar of icons across the top, and tables scroll sideways.
+
+Two kinds of color, kept apart:
+
+- **The brand's,** for interaction: violet `#8B5CF6` for where you are and what is chosen; lime `#C4F82A` for an action (the main button) and for what waits for a person (the count beside Approvals, the dot by the Overview's waiting figures).
+- **The data's,** quieter and less saturated, for charts and names: muted violet `#8270B5`, slate blue `#647D96`, muted lavender `#A39BBF`, sage green `#598D77` (done, approved), muted amber `#B39A62` (budget) and dusty rose `#B76B7A` (error, declined).
 
 ## Settings
 

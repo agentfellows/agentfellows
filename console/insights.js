@@ -367,7 +367,7 @@ function draw(all, weeks, who, budgets) {
         })),
       (n) => String(n),
     ),
-    legend(outcomes.map((o) => [OUTCOME_KIND[o] ?? "quiet", o])),
+    legend(outcomes.map((o) => [OUTCOME_KIND[o] ?? "quiet", o[0].toUpperCase() + o.slice(1)])),
   );
 
   // Decisions, and how long they waited.
@@ -395,9 +395,9 @@ function draw(all, weeks, who, budgets) {
       (n) => String(n),
     ),
     legend([
-      ["good", "approved"],
-      ["bad", "declined"],
-      ["quiet", "expired"],
+      ["good", "Approved"],
+      ["bad", "Declined"],
+      ["quiet", "Expired"],
     ]),
   );
 

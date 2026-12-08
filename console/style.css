@@ -1,6 +1,10 @@
 /* The console's look. A sidebar and pages of panels on a cool grey, light
-   or dark as the person's device is set. Lime, the mark's color, marks one
-   thing only: what waits for a person. */
+   or dark as the person chooses, or as their device is set.
+
+   Two kinds of color, kept apart. The brand's: violet for where you are
+   and what is chosen, lime for an action and for what waits for a person.
+   The data's: quieter, less saturated colors for charts and names, so a
+   chart never shouts louder than what needs doing. */
 
 :root {
   color-scheme: light dark;
@@ -17,8 +21,20 @@
   --accent: #6e45e2;
   --accent-fill: #8b5cf6;
   --accent-soft: #f1ecff;
-  --lime: #c6f432;
-  --lime-ink: #263300;
+  --lime: #c4f82a;
+  --lime-hover: #b5ea17;
+  --lime-ink: #1d2600;
+  --data-1: #8270b5;
+  --data-2: #647d96;
+  --data-3: #a39bbf;
+  --data-4: #598d77;
+  --data-5: #b39a62;
+  --data-6: #b76b7a;
+  --data-good: #598d77;
+  --data-bad: #b76b7a;
+  --data-warn: #b39a62;
+  --data-busy: #647d96;
+  --data-none: #cdd0d8;
   --good: #16884a;
   --good-soft: #e7f6ee;
   --bad: #cf3048;
@@ -39,8 +55,37 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Dark: chosen, or the device's setting when nothing is chosen. The same
+   values twice, since a media query cannot name a block it shares. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0e1014;
+  --side: #121419;
+  --surface: #161920;
+  --sunken: #1c2028;
+  --hover: #1b1f27;
+  --line: #262b35;
+  --line-strong: #343a46;
+  --ink: #e9ebf0;
+  --ink-2: #b6bbc6;
+  --muted: #8c92a1;
+  --accent: #a98cff;
+  --accent-fill: #8b5cf6;
+  --accent-soft: #241d3d;
+  --good: #43c482;
+  --good-soft: #13281e;
+  --bad: #f26b7f;
+  --bad-soft: #31161c;
+  --warn: #e5ab4f;
+  --warn-soft: #2e2312;
+  --busy: #74a6ff;
+  --busy-soft: #142340;
+  --shadow: none;
+  --data-none: #434957;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --canvas: #0e1014;
     --side: #121419;
     --surface: #161920;
@@ -63,7 +108,12 @@
     --busy: #74a6ff;
     --busy-soft: #142340;
     --shadow: none;
+    --data-none: #434957;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 * {
@@ -182,9 +232,8 @@ pre {
 }
 
 .side nav a[aria-current="page"] {
-  background: var(--surface);
+  background: var(--accent-soft);
   color: var(--ink);
-  box-shadow: 0 0 0 1px var(--line), var(--shadow);
 }
 
 .side nav a[aria-current="page"] .icon {
@@ -208,6 +257,7 @@ pre {
 
 .count-badge {
   min-width: 1.4rem;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lime-ink) 12%, transparent);
   padding: 0 0.4rem;
   border-radius: 999px;
   background: var(--lime);
@@ -251,6 +301,34 @@ pre {
   color: var(--ink);
 }
 
+.icon-button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Light, dark, or as the device is set. */
+
+.theme {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  margin: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: max-content;
+}
+
+.theme .icon-button {
+  width: 1.8rem;
+  height: 1.6rem;
+  border-radius: 6px;
+}
+
+.theme .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
 /* People and agents by name, with an initial. */
 
 .who-is {
@@ -279,12 +357,12 @@ a .who-is:hover {
   color: #fff;
 }
 
-.avatar.a0 { background: #7c5cf0; }
-.avatar.a1 { background: #0f9488; }
-.avatar.a2 { background: #c2410c; }
-.avatar.a3 { background: #be185d; }
-.avatar.a4 { background: #2563eb; }
-.avatar.a5 { background: #4d7c0f; }
+.avatar.a0 { background: var(--data-1); }
+.avatar.a1 { background: var(--data-2); }
+.avatar.a2 { background: var(--data-3); }
+.avatar.a3 { background: var(--data-4); }
+.avatar.a4 { background: var(--data-5); }
+.avatar.a5 { background: var(--data-6); }
 
 .you {
   margin-left: 0.5rem;
@@ -489,15 +567,16 @@ button {
   line-height: 1.2;
   padding: 0.5rem 0.9rem;
   border-radius: 7px;
-  border: 1px solid var(--accent-fill);
-  background: var(--accent-fill);
-  color: #fff;
+  border: 1px solid var(--lime);
+  background: var(--lime);
+  color: var(--lime-ink);
   cursor: pointer;
   box-shadow: var(--shadow);
 }
 
 button:hover {
-  filter: brightness(1.06);
+  background: var(--lime-hover);
+  border-color: var(--lime-hover);
 }
 
 button.secondary,
@@ -510,7 +589,7 @@ button.secondary,
 button.secondary:hover,
 .ranges .range:hover {
   background: var(--hover);
-  filter: none;
+  border-color: var(--line-strong);
 }
 
 button.danger {
@@ -521,7 +600,7 @@ button.danger {
 
 button.danger:hover {
   background: var(--bad-soft);
-  filter: none;
+  border-color: color-mix(in srgb, var(--bad) 45%, var(--line));
 }
 
 button.small {
@@ -537,7 +616,6 @@ button.wide {
 button[disabled] {
   opacity: 0.5;
   cursor: default;
-  filter: none;
 }
 
 input,
@@ -623,8 +701,8 @@ form.inline input {
 }
 
 .tabs a[aria-current="page"] {
-  background: var(--sunken);
-  color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .search {
@@ -871,13 +949,17 @@ a.stat:hover {
   font-size: 0.8rem;
 }
 
-/* Waiting for a person: the one place lime is spent. */
-.stat.attention::before {
+/* Waiting for a person: a lime dot by its label. */
+.stat.attention .stat-label::before {
   content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 4px;
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
   background: var(--lime);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lime) 30%, transparent);
+  vertical-align: 0.05rem;
 }
 
 .stat.attention .stat-note {
@@ -1153,7 +1235,6 @@ pre.result {
 .proposal {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-left: 4px solid var(--lime);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 1rem 1.25rem;
@@ -1372,8 +1453,8 @@ body.outside main {
 }
 
 .ranges .range[aria-pressed="true"] {
-  background: var(--sunken);
-  color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .findings {
@@ -1513,9 +1594,9 @@ body.outside main {
 }
 
 .legend svg {
-  width: 0.65rem;
-  height: 0.65rem;
-  border-radius: 3px;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
 }
 
 .times {
@@ -1564,21 +1645,29 @@ body.outside main {
   margin: -0.25rem 0 0;
 }
 
-/* What the charts' parts are colored by. */
-.insight rect.good { fill: var(--good); }
-.insight rect.bad { fill: var(--bad); }
-.insight rect.warn { fill: var(--warn); }
-.insight rect.busy { fill: var(--busy); }
-.insight rect.quiet { fill: var(--line-strong); }
-.insight rect.ink { fill: var(--ink); }
-.insight rect.agent0 { fill: #8b5cf6; }
-.insight rect.agent1 { fill: #14b8a6; }
-.insight rect.agent2 { fill: #f59e0b; }
-.insight rect.agent3 { fill: #ec4899; }
-.insight rect.agent4 { fill: #3b82f6; }
-.insight rect.agent5 { fill: #84cc16; }
-.insight rect.agent-rest { fill: var(--muted); }
+/* What the charts' parts are colored by: the data's colors, with a hair
+   of the panel between the parts of a stack. */
+.insight rect {
+  stroke: var(--surface);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.insight rect.good { fill: var(--data-good); }
+.insight rect.bad { fill: var(--data-bad); }
+.insight rect.warn { fill: var(--data-warn); }
+.insight rect.busy { fill: var(--data-busy); }
+.insight rect.quiet { fill: var(--data-none); }
+.insight rect.ink { fill: var(--muted); stroke: none; }
+.insight rect.agent0 { fill: var(--data-1); }
+.insight rect.agent1 { fill: var(--data-2); }
+.insight rect.agent2 { fill: var(--data-3); }
+.insight rect.agent3 { fill: var(--data-4); }
+.insight rect.agent4 { fill: var(--data-5); }
+.insight rect.agent5 { fill: var(--data-6); }
+.insight rect.agent-rest { fill: var(--data-none); }
 .insight rect:hover { opacity: 0.8; }
+.legend rect,
+.times rect { stroke: none; }
 
 /* Narrower screens: one column, then the sidebar becomes a bar on top. */
 
@@ -1608,7 +1697,8 @@ body.outside main {
 
   .side .home > span,
   .side nav .label,
-  .side .who .who-is {
+  .side .who .who-is,
+  .side .theme {
     display: none;
   }
 
