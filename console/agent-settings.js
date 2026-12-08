@@ -1,0 +1,311 @@
+// Editing an agent's settings (RFC 0060, step 5): its instructions, what
+// it runs on, its tools, hosts and skills, and its limits. Saving makes
+// the next revision with `PUT /v1/agents/{id}/settings`, which checks the
+// whole against the catalog, the profiles and tiers and the agent's grade,
+// and names every problem at once.
+
+import { api, fresh } from "./api.js";
+import { failure, h, icon, pageHead, panel, quiet } from "./dom.js";
+
+/** @typedef {import("./dom.js").Context} Context */
+
+const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "talk"];
+const EFFORTS = [
+  ["", "As the harness sets it"],
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+  ["xhigh", "Extra high"],
+  ["max", "Max"],
+];
+
+/**
+ * A select of options, the one matching `chosen` selected.
+ * @param {string} name
+ * @param {string[][]} options value and label
+ * @param {string} chosen
+ * @returns {HTMLSelectElement}
+ */
+function select(name, options, chosen) {
+  return /** @type {HTMLSelectElement} */ (
+    h(
+      "select",
+      { name, id: name },
+      ...options.map(([value, label]) => h("option", value === chosen ? { value, selected: "" } : { value }, label)),
+    )
+  );
+}
+
+/**
+ * A labelled field with a line of help under it.
+ * @param {string} id the control's id
+ * @param {string} label
+ * @param {HTMLElement} control
+ * @param {string} [help]
+ */
+function field(id, label, control, help) {
+  return h(
+    "div",
+    { class: "field" },
+    h("label", { for: id }, label),
+    control,
+    help ? h("p", { class: "help" }, help) : null,
+  );
+}
+
+/**
+ * A number input.
+ * @param {string} name
+ * @param {number} value
+ * @param {Record<string, string>} [attrs]
+ * @returns {HTMLInputElement}
+ */
+function number(name, value, attrs = {}) {
+  return /** @type {HTMLInputElement} */ (
+    h("input", { name, id: name, type: "number", value: String(value), required: "", ...attrs })
+  );
+}
+
+/**
+ * A list of checkboxes, one for each choice, those in `chosen` checked.
+ * @param {string} name
+ * @param {{ value: string, label: string, note?: string }[]} choices
+ * @param {Set<string>} chosen
+ */
+function checklist(name, choices, chosen) {
+  return h(
+    "ul",
+    { class: "checklist" },
+    ...choices.map((c) =>
+      h(
+        "li",
+        {},
+        h(
+          "label",
+          {},
+          h("input", { type: "checkbox", name, value: c.value, ...(chosen.has(c.value) ? { checked: "" } : {}) }),
+          h("span", {}, h("span", { class: "choice" }, c.label), c.note ? h("span", { class: "help" }, c.note) : null),
+        ),
+      ),
+    ),
+  );
+}
+
+/**
+ * An agent's settings, edited and saved as its next revision.
+ * @param {HTMLElement} main
+ * @param {Context} context
+ */
+export async function agentSettings(main, { signal, go, params }) {
+  const [id] = params;
+  main.replaceChildren(quiet("Loading…"));
+  /** @param {string} path @param {string} key */
+  const optional = (path, key) => api("GET", path, undefined, signal).catch(() => ({ [key]: [] }));
+  const [a, { tiers }, { profiles }, { tools }, { skills }] = await Promise.all([
+    api("GET", `/v1/agents/${id}`, undefined, signal),
+    optional("/v1/tiers", "tiers"),
+    optional("/v1/profiles", "profiles"),
+    optional("/v1/tools", "tools"),
+    optional("/v1/skills", "skills"),
+  ]);
+  const m = a.member;
+  const s = a.settings;
+
+  // What it runs on: a tier, or a provider profile and a model.
+  const onTier = s.tier !== null && s.tier !== undefined;
+  const runsOn = select(
+    "runs_on",
+    [
+      ["profile", "A provider profile and a model"],
+      ["tier", "A compute tier"],
+    ],
+    onTier ? "tier" : "profile",
+  );
+  const tier = select(
+    "tier",
+    tiers.length === 0
+      ? [["", "No tier has a model"]]
+      : tiers.map((/** @type {any} */ t) => [String(t.tier), `Tier ${t.tier}: ${t.model}`]),
+    onTier ? String(s.tier) : "",
+  );
+  const profile = select(
+    "profile_id",
+    [["", "Choose a profile"], ...profiles.map((/** @type {any} */ p) => [p.id, p.name])],
+    s.profile_id ?? "",
+  );
+  const model = /** @type {HTMLInputElement} */ (
+    h("input", { name: "model", id: "model", value: s.model ?? "", placeholder: "claude-sonnet-5-5", spellcheck: "false" })
+  );
+  const tierFields = h("div", { class: "fields" }, field("tier", "Tier", tier));
+  const profileFields = h(
+    "div",
+    { class: "fields" },
+    field("profile_id", "Provider profile", profile),
+    field("model", "Model", model, "As the profile's service names it."),
+  );
+  const showRunsOn = () => {
+    tierFields.hidden = runsOn.value !== "tier";
+    profileFields.hidden = runsOn.value === "tier";
+  };
+  runsOn.addEventListener("change", showRunsOn);
+  showRunsOn();
+
+  const harness = select(
+    "harness",
+    HARNESSES.map((x) => [x, x]),
+    s.harness ?? "pi",
+  );
+  const effort = select("effort", EFFORTS, s.effort ?? "");
+
+  const instructions = /** @type {HTMLTextAreaElement} */ (
+    h("textarea", { name: "instructions", id: "instructions", rows: "14", required: "", spellcheck: "true" })
+  );
+  instructions.value = s.instructions ?? "";
+
+  const budget = number("daily_budget_usd", s.daily_budget_usd ?? 0, { min: "0", step: "0.01" });
+  const minutes = number("run_minutes", s.run_minutes || 15, { min: "1", step: "1" });
+  const perDay = number("runs_per_day", s.runs_per_day ?? 0, { min: "0", step: "1" });
+
+  // Tools: the role's, until a person picks them.
+  const rolesTools = /** @type {HTMLInputElement} */ (
+    h("input", { type: "checkbox", name: "roles_tools", ...(s.tools === null || s.tools === undefined ? { checked: "" } : {}) })
+  );
+  const toolList =
+    tools.length === 0
+      ? h("p", { class: "help" }, "The catalog has no tools yet. An application adds them with POST /v1/tools.")
+      : checklist(
+          "tools",
+          tools.map((/** @type {any} */ t) => ({
+            value: t.name,
+            label: t.name,
+            note: [t.description, t.needs_approval ? "Each call waits for a person." : ""].filter(Boolean).join(" "),
+          })),
+          new Set(s.tools ?? []),
+        );
+  const showTools = () => {
+    toolList.hidden = rolesTools.checked;
+  };
+  rolesTools.addEventListener("change", showTools);
+  showTools();
+
+  const skillList =
+    skills.length === 0
+      ? h("p", { class: "help" }, "The library has no skills. A skill is a folder under Skills/ in the project's files, with a SKILL.md.")
+      : checklist(
+          "skills",
+          skills.map((/** @type {any} */ k) => ({ value: k.name, label: k.name, note: k.description ?? "" })),
+          new Set(s.skills ?? []),
+        );
+
+  const hosts = /** @type {HTMLTextAreaElement} */ (
+    h("textarea", { name: "hosts", id: "hosts", rows: "4", spellcheck: "false", placeholder: "github.com\n*.example.com" })
+  );
+  hosts.value = (s.hosts ?? []).join("\n");
+
+  const problems = h("div");
+  const save = h("button", { type: "submit" }, `Save as revision ${a.revision + 1}`);
+  const form = /** @type {HTMLFormElement} */ (
+    h(
+      "form",
+      { class: "settings" },
+      h(
+        "div",
+        { class: "detail" },
+        h(
+          "div",
+          { class: "stack" },
+          panel("Instructions", { note: "What it is for, and how it works" }, instructions),
+          panel(
+            "Tools",
+            {},
+            h("label", { class: "inline-check" }, rolesTools, "Start with its role's tools"),
+            toolList,
+          ),
+          panel("Skills", {}, skillList),
+          panel(
+            "Hosts",
+            {},
+            field("hosts", "Hosts it may reach", hosts, "One a line, such as github.com or *.example.com. None: it reaches no host."),
+          ),
+        ),
+        h(
+          "div",
+          { class: "stack" },
+          panel(
+            "Model",
+            {},
+            h(
+              "div",
+              { class: "fields" },
+              field("runs_on", "Runs on", runsOn),
+              tierFields,
+              profileFields,
+              field("harness", "Harness", harness, "The program that runs the model and its tools."),
+              field("effort", "Effort", effort, "How hard the model thinks, for a model that takes it."),
+            ),
+          ),
+          panel(
+            "Limits",
+            {},
+            h(
+              "div",
+              { class: "fields" },
+              field("daily_budget_usd", "Budget a day, in dollars", budget),
+              field("run_minutes", "Longest run, in minutes", minutes),
+              field("runs_per_day", "Runs a day", perDay, "0 follows the project's limit."),
+            ),
+          ),
+        ),
+      ),
+      h(
+        "div",
+        { class: "save-bar" },
+        h("span", { class: "quiet" }, `Revision ${a.revision} now. Saving keeps it, so it can be restored.`),
+        h("div", { class: "decide" }, h("a", { class: "button secondary", href: `/agents/${id}` }, "Cancel"), save),
+      ),
+    )
+  );
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    problems.replaceChildren();
+    /** @param {string} name @returns {string[]} */
+    const ticked = (name) =>
+      [...form.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => /** @type {HTMLInputElement} */ (x).value);
+    const tierChosen = runsOn.value === "tier";
+    const body = {
+      instructions: instructions.value,
+      tier: tierChosen && tier.value !== "" ? Number(tier.value) : null,
+      profile_id: tierChosen ? null : profile.value || null,
+      model: tierChosen ? null : model.value.trim() || null,
+      harness: harness.value,
+      effort: effort.value || null,
+      daily_budget_usd: Number(budget.value),
+      run_minutes: Number(minutes.value),
+      runs_per_day: Number(perDay.value),
+      tools: rolesTools.checked ? null : ticked("tools"),
+      hosts: hosts.value
+        .split("\n")
+        .map((x) => x.trim())
+        .filter(Boolean),
+      skills: ticked("skills"),
+    };
+    save.setAttribute("disabled", "");
+    try {
+      await fresh(() => api("PUT", `/v1/agents/${id}/settings`, body));
+      go(`/agents/${id}`);
+    } catch (e) {
+      save.removeAttribute("disabled");
+      problems.replaceChildren(
+        h("div", { class: "callout bad", role: "alert" }, icon("alert"), h("div", {}, h("b", {}, "Not saved"), h("p", {}, failure(e).textContent))),
+      );
+      problems.scrollIntoView({ block: "center" });
+    }
+  });
+
+  main.replaceChildren(
+    pageHead({ title: `Edit ${m.name}`, back: [`/agents/${id}`, m.name], sub: "Saved as its next revision. Runs already going keep the settings they started with." }),
+    problems,
+    form,
+  );
+}

@@ -4,6 +4,7 @@
 // page (the History API), so the session in sessionStorage stays.
 
 import { agent, agents } from "./agents.js";
+import { agentSettings } from "./agent-settings.js";
 import { api, onSessionEnded, session } from "./api.js";
 import { approvals } from "./approvals.js";
 import { audit } from "./audit.js";
@@ -36,6 +37,7 @@ const PAGES = [
   { path: /^\/approvals$/, label: "Approvals", href: "/approvals", icon: "approvals", draw: approvals },
   { path: /^\/agents$/, label: "Agents", href: "/agents", icon: "agents", draw: agents },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
+  { path: /^\/agents\/([0-9a-f-]+)\/settings$/, draw: agentSettings },
   { path: /^\/audit$/, label: "Audit log", href: "/audit", icon: "audit", draw: audit },
   { path: /^\/people$/, label: "People", href: "/people", icon: "people", draw: people },
 ];
