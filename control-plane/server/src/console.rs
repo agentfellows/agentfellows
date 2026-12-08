@@ -89,6 +89,11 @@ const FILES: &[File] = &[
         body: include_str!("../../../console/passkeys.js"),
     },
     File {
+        path: "/tools.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/tools.js"),
+    },
+    File {
         path: "/mark.svg",
         kind: "image/svg+xml",
         body: include_str!("../../../console/mark.svg"),
@@ -102,12 +107,14 @@ pub const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self
      frame-ancestors 'none'";
 
 /// The answer to a `GET` of `path` outside `/v1`: the file at that path,
-/// or the console's page for any path with no file extension, which its
-/// script draws from the address. Anything else is not found.
+/// or the console's page, which its script draws from the address. Every
+/// file sits at the root, so a root path with a dot, such as `/nothing.js`,
+/// is a file that is not found; a deeper one, such as
+/// `/tools/tickets.refund`, is a page, as tool names hold dots.
 pub fn answer(path: &str) -> Response {
     let file = FILES.iter().find(|f| f.path == path).or_else(|| {
-        let last = path.rsplit('/').next().unwrap_or("");
-        if last.contains('.') {
+        let at_root = path.matches('/').count() == 1;
+        if at_root && path.contains('.') {
             None
         } else {
             FILES.iter().find(|f| f.path == "/index.html")
@@ -143,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_page_without_a_file_is_the_console() {
-        for path in ["/", "/runs", "/join", "/runs/abc"] {
+        for path in ["/", "/runs", "/join", "/runs/abc", "/tools/tickets.refund"] {
             let resp = answer(path);
             assert_eq!(resp.status(), StatusCode::OK, "{path}");
             assert_eq!(
