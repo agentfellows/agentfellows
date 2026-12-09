@@ -5,6 +5,7 @@
 // and names every problem at once.
 
 import { api, fresh } from "./api.js";
+import { readAgent } from "./agents.js";
 import { failure, h, icon, pageHead, panel, quiet } from "./dom.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -102,7 +103,7 @@ export async function agentSettings(main, { signal, go, params }) {
   /** @param {string} path @param {string} key */
   const optional = (path, key) => api("GET", path, undefined, signal).catch(() => ({ [key]: [] }));
   const [a, { tiers }, { profiles }, { tools }, { skills }] = await Promise.all([
-    api("GET", `/v1/agents/${id}`, undefined, signal),
+    readAgent(id, signal),
     optional("/v1/tiers", "tiers"),
     optional("/v1/profiles", "profiles"),
     optional("/v1/tools", "tools"),
@@ -260,7 +261,7 @@ export async function agentSettings(main, { signal, go, params }) {
       h(
         "div",
         { class: "save-bar" },
-        h("span", { class: "quiet" }, `Revision ${a.revision} now. Saving keeps it, so it can be restored.`),
+        h("span", { class: "quiet" }, a.unset ? "Its first settings." : `Revision ${a.revision} now. Saving keeps it, so it can be restored.`),
         h("div", { class: "decide" }, h("a", { class: "button secondary", href: `/agents/${id}` }, "Cancel"), save),
       ),
     )
@@ -304,7 +305,7 @@ export async function agentSettings(main, { signal, go, params }) {
   });
 
   main.replaceChildren(
-    pageHead({ title: `Edit ${m.name}`, back: [`/agents/${id}`, m.name], sub: "Saved as its next revision. Runs already going keep the settings they started with." }),
+    pageHead({ title: a.unset ? `Set up ${m.name}` : `Edit ${m.name}`, back: [`/agents/${id}`, m.name], sub: "Saved as its next revision. Runs already going keep the settings they started with." }),
     problems,
     form,
   );
