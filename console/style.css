@@ -2218,3 +2218,84 @@ fieldset.field legend {
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
+
+/* Briefs: its record reads as the room's messages do; the server's
+   entries quieter, a proposal and a decision set apart. */
+
+.entry-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.entry.system {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.entry.proposal,
+.entry.approved {
+  border-color: color-mix(in srgb, var(--good) 40%, var(--line));
+}
+
+.entry.returned,
+.entry.cannot,
+.entry.asked {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+}
+
+.proposal {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--hover);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.brief-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.pieces {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.pieces li {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.55rem 0;
+}
+
+.pieces li + li {
+  border-top: 1px solid var(--line);
+}
+
+.piece-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.inline-check[hidden] {
+  display: none;
+}
+
+.briefs td:nth-child(2) {
+  white-space: nowrap;
+}
