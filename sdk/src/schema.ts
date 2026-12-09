@@ -865,7 +865,7 @@ export interface paths {
     put?: never;
     /**
      * Set a hold
-     * @description Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.stopped` for each run it stops.
+     * @description Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.stopped` for each run it stops, and tells every person of the project with an urgent notice.
      */
     post: operations["setHold"];
     delete?: never;
@@ -886,7 +886,7 @@ export interface paths {
     post?: never;
     /**
      * Clear a hold
-     * @description Needs the scope `holds:write`, or a person's session. Recorded as `hold.cleared`.
+     * @description Needs the scope `holds:write`, or a person's session. Clearing the kill switch with a person's session needs a sign-in from the last 10 minutes (`sign_in_again` otherwise), and tells every person of the project that agents are resumed. Recorded as `hold.cleared`.
      */
     delete: operations["clearHold"];
     options?: never;

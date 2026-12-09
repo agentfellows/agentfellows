@@ -281,8 +281,52 @@ pub async fn set_hold(
             )
             .await?;
         }
+        tell_everyone(
+            tx,
+            project_id,
+            &hold.id,
+            "Every agent is stopped",
+            &stopped_body(&hold.reason),
+        )
+        .await?;
     }
     Ok(hold)
+}
+
+/// What the notice of the kill switch says: why, when a reason was given,
+/// and what it means.
+fn stopped_body(reason: &str) -> String {
+    let what =
+        "Runs that were going are stopped, and new runs are refused until someone resumes them.";
+    if reason.is_empty() {
+        what.to_string()
+    } else {
+        format!("{reason}\n\n{what}")
+    }
+}
+
+/// The notice key of a kill switch: resuming clears its notices.
+fn hold_notice_key(id: &str) -> String {
+    format!("hold:{id}")
+}
+
+/// Tells every person of the project, urgently, that every agent was
+/// stopped or resumed (RFC 0061): the server tells them, so a stop set with
+/// a key is told as one set in the console is.
+async fn tell_everyone(
+    tx: &Transaction<'_>,
+    project_id: &str,
+    hold_id: &str,
+    title: &str,
+    body: &str,
+) -> Result<(), Error> {
+    let people = crate::notices::people_of(tx, project_id).await?;
+    let notice = agent_herald::Notice::new("hold.stop_all", agent_herald::Severity::Urgent, title)
+        .body(body)
+        .key(&hold_notice_key(hold_id))
+        .link("/");
+    crate::notices::tell(tx, &people, &notice).await?;
+    Ok(())
 }
 
 /// Clears a hold, recorded as `hold.cleared`.
@@ -293,15 +337,29 @@ pub async fn clear_hold(
     id: &str,
 ) -> Result<(), Error> {
     lock(tx, project_id).await?;
-    let n = tx
-        .execute(
+    let cleared = tx
+        .query_opt(
             "UPDATE agent_runtime.holds SET cleared_at = now()
-             WHERE project_id = $1::text::uuid AND id::text = $2 AND cleared_at IS NULL",
+             WHERE project_id = $1::text::uuid AND id::text = $2 AND cleared_at IS NULL
+             RETURNING kind",
             &[&project_id, &id],
         )
         .await?;
-    if n == 0 {
+    let Some(row) = cleared else {
         return Err(Error::NotFound("hold in force".into()));
+    };
+    let kind: String = row.get(0);
+    if kind == "stop_all" {
+        // The stop's notices are over; everyone is told agents run again.
+        crate::notices::acknowledge(tx, &hold_notice_key(id)).await?;
+        tell_everyone(
+            tx,
+            project_id,
+            &format!("{id}:resumed"),
+            "Every agent is resumed",
+            "Agents start runs again. Runs stopped by the kill switch are not started again.",
+        )
+        .await?;
     }
     record(
         tx,

@@ -9510,6 +9510,82 @@ async fn the_broker_leaves_a_shared_folder_as_it_is() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Every person is told, urgently, when every agent is stopped and when
+/// they are resumed; stopping needs no recent sign-in, resuming does
+/// (RFC 0061, step 1).
+#[tokio::test]
+async fn everyone_is_told_when_every_agent_stops_and_resumes() {
+    let (addr, key, url) = start_on_db().await;
+    let ada = signed_in_person(&addr, &key, "Ada").await;
+    let ben = signed_in_person(&addr, &ada, "Ben").await;
+    let db = connect(&url).await;
+    // Signed in a while ago: enough to stop, not to resume.
+    db.execute(
+        "UPDATE agent_runtime.sessions SET created_at = now() - interval '11 minutes'",
+        &[],
+    )
+    .await
+    .unwrap();
+    let notices = |session: &str| {
+        let r = http()
+            .get(format!("{addr}/v1/notices"))
+            .bearer_auth(session)
+            .send();
+        async move { r.await.unwrap().json::<Value>().await.unwrap() }
+    };
+
+    let stop = http()
+        .post(format!("{addr}/v1/holds"))
+        .bearer_auth(&ada)
+        .json(&json!({ "kind": "stop_all", "reason": "a tool sends the wrong mail" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stop.status(), StatusCode::CREATED);
+    let hold: Value = stop.json().await.unwrap();
+    let id = hold["id"].as_str().unwrap();
+    for session in [&ada, &ben] {
+        let told = notices(session).await;
+        let first = &told["notices"][0];
+        assert_eq!(first["title"], "Every agent is stopped", "{told}");
+        assert_eq!(first["severity"], "urgent");
+        assert!(
+            first["body"]
+                .as_str()
+                .unwrap()
+                .starts_with("a tool sends the wrong mail")
+        );
+        assert_eq!(told["urgent"], 1);
+    }
+
+    let resume = |session: String| {
+        let r = http()
+            .delete(format!("{addr}/v1/holds/{id}"))
+            .bearer_auth(session)
+            .send();
+        async move {
+            let r = r.await.unwrap();
+            let status = r.status();
+            (status, r.text().await.unwrap())
+        }
+    };
+    let (status, answer) = resume(ben.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(answer.contains("sign_in_again"), "{answer}");
+
+    // Signed in again: Ben resumes them, and the stop's notice is over.
+    db.execute("UPDATE agent_runtime.sessions SET created_at = now()", &[])
+        .await
+        .unwrap();
+    assert_eq!(resume(ben.clone()).await.0, StatusCode::NO_CONTENT);
+    let told = notices(&ada).await;
+    assert_eq!(
+        told["notices"][0]["title"], "Every agent is resumed",
+        "{told}"
+    );
+    assert!(!told["notices"][1]["acknowledged_at"].is_null(), "{told}");
+}
+
 /// A session signed in for a while ago gives no one a way in: the person
 /// signs in again first.
 #[tokio::test]
