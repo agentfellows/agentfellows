@@ -4,6 +4,8 @@ The server has pages for your project's people at its own address, such as `http
 
 ![The Overview: what waits for a person, sentences for what stands out, charts of spend, runs, decisions and run time, then recent runs, budgets and the server's parts](images/console-overview.webp)
 
+The menu groups the pages under three headings: **Operate**, for running the system day to day (Overview, Approvals, Runs, Notices); **Maintain**, for what it is made of (Agents, Memory, Files, Tools, Connections, Budgets); and **Govern**, for who may act (People, API keys, Audit log). A heading shows when your access opens one of its pages.
+
 | Page | What it shows |
 |---|---|
 | Overview | What needs a person now: runs going, proposals waiting and open escalations. Then how it is going over the last 7 or 30 days: spend by agent, runs by outcome, decisions and how long they waited, and run time by agent, with a sentence for what stands out, such as an agent failing more than the week before, a budget nearly spent or approvals left waiting. Then recent runs, budgets and the server's parts |
