@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 54;
+pub const SCHEMA_VERSION: i32 = 55;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -32,7 +32,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
-    V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54,
+    V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -874,6 +874,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
     WHERE inputs_token_hash IS NOT NULL;
 "#;
 
+/// Version 55: API keys' last use, expiry and rotation (RFC 0061). A
+/// rotated key keeps working beside the key that replaced it, under the
+/// same name, so names are unique among keys neither revoked nor
+/// replaced. Only adds, so `OLDEST_READER` stays 35.
+const V55: &str = r#"
+ALTER TABLE agent_runtime.api_keys ADD COLUMN IF NOT EXISTS last_used_at timestamptz;
+ALTER TABLE agent_runtime.api_keys ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+ALTER TABLE agent_runtime.api_keys ADD COLUMN IF NOT EXISTS replaced_by uuid;
+DROP INDEX IF EXISTS agent_runtime.api_keys_name_per_project;
+CREATE UNIQUE INDEX api_keys_name_per_project ON agent_runtime.api_keys (project_id, lower(name))
+    WHERE revoked_at IS NULL AND replaced_by IS NULL;
+"#;
+
 /// Version 54: people's roles (RFC 0061). Everyone already in a project
 /// becomes an admin, so nothing a person did before is refused after.
 /// Only adds, so `OLDEST_READER` stays 35.
@@ -1405,8 +1418,8 @@ pub fn migration_sql() -> String {
 }
 
 /// What `role`, the role the server runs as, may do: read everything,
-/// add projects, keys, people, passkeys, invites and sessions, revoke a
-/// key, remove a person or change their role, use an invite, end a
+/// add projects, keys, people, passkeys, invites and sessions, revoke,
+/// rotate and note the use of a key, remove a person or change their role, use an invite, end a
 /// session, update a passkey's counter, add and
 /// change the organisation's records and a member's status, set and
 /// remove compute tiers and budgets, and only add to the audit chain. It
@@ -1421,7 +1434,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT SELECT ON ALL TABLES IN SCHEMA agent_runtime TO {role};
          GRANT INSERT ON agent_runtime.projects, agent_runtime.api_keys, agent_runtime.audit_events,
              agent_runtime.people, agent_runtime.passkeys, agent_runtime.invites, agent_runtime.sessions TO {role};
-         GRANT UPDATE (revoked_at) ON agent_runtime.api_keys TO {role};
+         GRANT UPDATE (revoked_at, last_used_at, replaced_by) ON agent_runtime.api_keys TO {role};
          GRANT UPDATE (removed_at, role) ON agent_runtime.people TO {role};
          GRANT UPDATE (used_at) ON agent_runtime.invites TO {role};
          GRANT UPDATE (ended_at, last_used_at) ON agent_runtime.sessions TO {role};

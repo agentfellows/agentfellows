@@ -15,6 +15,7 @@ import { audit } from "./audit.js";
 import { avatar, failure, h, icon } from "./dom.js";
 import { halt } from "./halt.js";
 import { join, overview, signIn } from "./pages.js";
+import { keys } from "./keys.js";
 import { people } from "./people.js";
 import { run, runs } from "./runs.js";
 import { tool, tools } from "./tools.js";
@@ -65,6 +66,7 @@ const PAGES = [
   { path: /^\/budgets$/, label: "Budgets", href: "/budgets", icon: "budgets", setup: true, draw: budgets },
   { path: /^\/audit$/, label: "Audit log", href: "/audit", icon: "audit", draw: audit },
   { path: /^\/people$/, label: "People", href: "/people", icon: "people", draw: people },
+  { path: /^\/keys$/, label: "API keys", href: "/keys", icon: "key", needs: "keys:write", draw: keys },
 ];
 
 /** Aborts the page on screen when another is drawn. */

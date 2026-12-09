@@ -946,14 +946,19 @@ tr.removed .who-is {
 .status.time,
 .status.refused,
 .status.declined,
-.status.removed {
+.status.removed,
+.status.revoked,
+.status.expired {
   background: var(--bad-soft);
   color: var(--bad);
 }
 
 .status.budget,
 .status.paused,
-.status.invited {
+.status.invited,
+.status.replaced,
+.status.expiring,
+.status.unused {
   background: var(--warn-soft);
   color: var(--warn);
 }
@@ -2514,4 +2519,58 @@ form.settings textarea.code,
 
 .more {
   margin: 0.75rem 0 0;
+}
+
+/* API keys (keys.js): scopes chosen by area, and a key's actions. */
+
+.field > .label {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.scope-grid {
+  display: grid;
+  gap: 0.1rem;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.scope-area {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  align-items: start;
+  gap: 0 0.5rem;
+}
+
+.scope-name {
+  padding-top: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.scope-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+}
+
+.form-foot button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.scope-area .inline-check {
+  margin: 0;
+  padding: 0.25rem 0.35rem;
+  font-size: 0.85rem;
+}
+
+.row-actions {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: flex-end;
 }

@@ -231,6 +231,18 @@ pub struct Key {
     pub scopes: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub revoked_at: Option<DateTime<Utc>>,
+    /// Who made it; empty from a server older than RFC 0061.
+    #[serde(default)]
+    pub made_by: Option<Actor>,
+    /// When a request with it was last answered, to the minute.
+    #[serde(default)]
+    pub last_used_at: Option<DateTime<Utc>>,
+    /// When it stops working; never when `None`.
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// The key that replaced it when it was rotated.
+    #[serde(default)]
+    pub replaced_by: Option<String>,
 }
 
 /// A key just made, with its secret, `af_...`, shown only now.

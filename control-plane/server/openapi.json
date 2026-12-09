@@ -391,7 +391,7 @@
         ],
         "operationId": "createKey",
         "summary": "Make a key",
-        "description": "Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.",
+        "description": "Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. A key past its `expires_at` is refused with `key_expired`. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -415,6 +415,11 @@
                     "items": {
                       "$ref": "#/components/schemas/Scope"
                     }
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it stops working, in the future. Left out, it never does."
                   }
                 }
               }
@@ -489,6 +494,64 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/keys/{id}/rotate": {
+      "post": {
+        "tags": [
+          "access"
+        ],
+        "operationId": "rotateKey",
+        "summary": "Rotate a key",
+        "description": "Needs the scope `keys:write`, and every scope the key carries; a device's session is refused. Makes a new key with the same name and scopes, living as long as the old one was given, from now; its secret is in this answer only. The old key is marked `replaced_by` the new one and works until it is revoked, so an application changes its key without stopping. A revoked or already rotated key is refused. Recorded as `key.created` and `key.rotated`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The key, and its secret.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "key",
+                    "secret"
+                  ],
+                  "properties": {
+                    "key": {
+                      "$ref": "#/components/schemas/Key"
+                    },
+                    "secret": {
+                      "type": "string",
+                      "description": "`af_` and 64 hex digits."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -13182,7 +13245,11 @@
           "prefix",
           "scopes",
           "created_at",
-          "revoked_at"
+          "revoked_at",
+          "made_by",
+          "last_used_at",
+          "expires_at",
+          "replaced_by"
         ],
         "properties": {
           "id": {
@@ -13216,6 +13283,46 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "made_by": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "description": "Who made it: a person, a key, or the server's own commands (`system`).",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            }
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When a request with it was last answered, to the minute; null before its first."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it stops working: a request with it after is refused with `key_expired`. Null for a key that never expires."
+          },
+          "replaced_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The key that replaced it when it was rotated; it works until it is revoked."
           }
         }
       },
