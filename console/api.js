@@ -55,7 +55,7 @@ export function onSessionEnded(f) {
  * Calls /v1 as the signed-in person.
  * @param {string} method
  * @param {string} path
- * @param {unknown} [body]
+ * @param {unknown} [body] sent as JSON, or as it is when a Blob, such as a file to upload
  * @param {AbortSignal} [signal] stops the call when the page is left
  * @returns {Promise<any>}
  */
@@ -66,13 +66,14 @@ export async function api(method, path, body, signal) {
   if (token) {
     headers.authorization = `Bearer ${token}`;
   }
+  const raw = body instanceof Blob;
   if (body !== undefined) {
-    headers["content-type"] = "application/json";
+    headers["content-type"] = raw ? "application/octet-stream" : "application/json";
   }
   const res = await fetch(path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
     signal,
   });
   if (res.status === 204) {
