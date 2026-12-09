@@ -275,7 +275,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 230);
+    assert_eq!(operations, 231);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -9520,6 +9520,112 @@ async fn the_broker_leaves_a_shared_folder_as_it_is() {
         .mode();
     assert_eq!(mode & 0o777, 0o700);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// An admin makes a read-only key that expires tomorrow, sees who made it
+/// and when it was last used, rotates it and revokes the old one; the old
+/// key is refused, and the new one once it expires (RFC 0061, step 3).
+#[tokio::test]
+async fn an_admin_rotates_and_revokes_a_key_that_expires() {
+    use reqwest::Method;
+    let (addr, key, url) = start_on_db().await;
+    let ada = signed_in_person(&addr, &key, "Ada").await;
+    let db = connect(&url).await;
+    let call = |method: Method, path: String, token: String, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(token);
+        if let Some(body) = body {
+            r = r.json(&body);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let tomorrow = chrono::Utc::now() + chrono::Duration::days(1);
+    let body = json!({ "name": "Reports", "scopes": ["runs:read"], "expires_at": tomorrow });
+    let (status, made) = call(Method::POST, "/v1/keys".into(), ada.clone(), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (id, secret) = (
+        made["key"]["id"].as_str().unwrap().to_string(),
+        made["secret"].as_str().unwrap().to_string(),
+    );
+    assert_eq!(made["key"]["made_by"]["kind"], "person");
+    assert!(made["key"]["last_used_at"].is_null());
+    assert!(made["key"]["expires_at"].is_string());
+    let past =
+        json!({ "name": "Old", "scopes": ["runs:read"], "expires_at": "2020-01-01T00:00:00Z" });
+    let (status, _) = call(Method::POST, "/v1/keys".into(), ada.clone(), Some(past)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "an expiry in the past");
+
+    assert_eq!(
+        call(Method::GET, "/v1/runs".into(), secret.clone(), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (_, list) = call(Method::GET, "/v1/keys".into(), ada.clone(), None).await;
+    let listed = list["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["id"] == id.as_str())
+        .unwrap()
+        .clone();
+    assert!(listed["last_used_at"].is_string(), "{listed}");
+
+    let (status, rotated) = call(
+        Method::POST,
+        format!("/v1/keys/{id}/rotate"),
+        ada.clone(),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{rotated}");
+    assert_eq!(rotated["key"]["name"], "Reports");
+    assert_eq!(rotated["key"]["scopes"], json!(["runs:read"]));
+    let new_secret = rotated["secret"].as_str().unwrap().to_string();
+    let new_id = rotated["key"]["id"].as_str().unwrap().to_string();
+    // Both work until the old one is revoked.
+    assert_eq!(
+        call(Method::GET, "/v1/runs".into(), secret.clone(), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (status, _) = call(
+        Method::POST,
+        format!("/v1/keys/{id}/rotate"),
+        ada.clone(),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "rotated already");
+    let (status, revoked) = call(Method::DELETE, format!("/v1/keys/{id}"), ada.clone(), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(revoked["replaced_by"], new_id.as_str());
+    assert_eq!(
+        call(Method::GET, "/v1/runs".into(), secret, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(Method::GET, "/v1/runs".into(), new_secret.clone(), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    db.execute(
+        "UPDATE agent_runtime.api_keys SET expires_at = now() - interval '1 second' WHERE id::text = $1",
+        &[&new_id],
+    )
+    .await
+    .unwrap();
+    let (status, answer) = call(Method::GET, "/v1/runs".into(), new_secret, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(answer["error"]["code"], "key_expired", "{answer}");
 }
 
 /// A person's role is held by the server (RFC 0061, step 2): the first

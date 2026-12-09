@@ -51,6 +51,7 @@ pub const OPERATIONS: &[&str] = &[
     "listKeys",
     "createKey",
     "revokeKey",
+    "rotateKey",
     "listAudit",
     "verifyAudit",
     "listAuditAreas",
@@ -863,6 +864,24 @@ impl Client {
     pub async fn create_key(&self, name: &str, scopes: &[&str]) -> Result<NewKey, Error> {
         let body = json!({ "name": name, "scopes": scopes });
         self.with_body(Method::POST, "/v1/keys", &body).await
+    }
+
+    /// Makes a key that stops working at `expires_at` (RFC 0061).
+    pub async fn create_key_until(
+        &self,
+        name: &str,
+        scopes: &[&str],
+        expires_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<NewKey, Error> {
+        let body = json!({ "name": name, "scopes": scopes, "expires_at": expires_at });
+        self.with_body(Method::POST, "/v1/keys", &body).await
+    }
+
+    /// Rotates a key: a new one with the same name and scopes, its secret
+    /// in the answer only; the old one works until it is revoked.
+    pub async fn rotate_key(&self, id: &str) -> Result<NewKey, Error> {
+        self.with_body(Method::POST, &format!("/v1/keys/{id}/rotate"), &json!({}))
+            .await
     }
 
     pub async fn revoke_key(&self, id: &str) -> Result<Key, Error> {

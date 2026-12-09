@@ -231,6 +231,7 @@ pub fn router(api: Api) -> Router {
         )
         .route("/v1/keys", get(list_keys).post(create_key))
         .route("/v1/keys/{id}", delete(revoke_key))
+        .route("/v1/keys/{id}/rotate", post(rotate_key))
         .route("/v1/audit", get(list_audit))
         .route("/v1/audit/verify", get(verify_audit))
         .route("/v1/audit/areas", get(audit_areas))
@@ -930,7 +931,20 @@ impl FromRequestParts<Api> for Caller {
             };
         }
         match keys::verify(&**conn, token).await? {
-            Some(key) => Ok(Caller::Key(key)),
+            Some(key) if key.expired(chrono::Utc::now()) => Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "key_expired",
+                format!(
+                    "this key, {}, expired: an admin makes or rotates one on the API keys page",
+                    key.name
+                ),
+            )),
+            Some(key) => {
+                // When it was last used, for the API keys page (RFC 0061).
+                // Its write failing refuses nothing: the key is good.
+                let _ = keys::used(&**conn, &key).await;
+                Ok(Caller::Key(key))
+            }
             None => Err(unauthenticated("this key is not valid, or was revoked")),
         }
     }
@@ -1162,6 +1176,9 @@ async fn list_keys(State(api): State<Api>, caller: Caller) -> Answer {
 struct NewKeyRequest {
     name: String,
     scopes: Vec<String>,
+    /// When it stops working; left out, it never does.
+    #[serde(default)]
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 async fn create_key(
@@ -1178,14 +1195,39 @@ async fn create_key(
     }
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
-    let made = keys::create_key(
+    let made = keys::create_key_until(
         &tx,
         &caller.actor(),
         caller.project_id(),
         &req.name,
         &req.scopes,
+        req.expires_at,
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    let body = json!({ "key": made.key, "secret": made.secret });
+    Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+/// Rotates a key: a new one with the same name, scopes and length of life,
+/// its secret shown once; the old one works until it is revoked
+/// (RFC 0061). Recorded as `key.created` and `key.rotated`.
+async fn rotate_key(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("keys:write")?;
+    caller.not_device("rotate API keys")?;
+    caller.fresh("rotate API keys")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let old = keys::keys(&*tx, caller.project_id())
+        .await?
+        .into_iter()
+        .find(|k| k.id == id)
+        .ok_or_else(|| Error::NotFound("key".into()))?;
+    // A key may only give scopes it carries itself, as when making one.
+    for s in &old.scopes {
+        caller.needs(s)?;
+    }
+    let made = keys::rotate(&tx, &caller.actor(), caller.project_id(), &id).await?;
     tx.commit().await.map_err(Error::from)?;
     let body = json!({ "key": made.key, "secret": made.secret });
     Ok((StatusCode::CREATED, Json(body)).into_response())
