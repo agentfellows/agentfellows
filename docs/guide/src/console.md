@@ -17,7 +17,7 @@ The server has pages for your project's people at its own address, such as `http
 | Memory | What agents remember. Write the notes every run is given and set how much memory a run gets. Read each agent's records, search them, mark one trusted or untrusted, share it with the agent's group or the whole project, or forget it; edit an agent's core notes and teach it something |
 | Budgets | Spending limits for the project, an agent or person, a group or a label, a day, a week or a month, each with what it has spent so far. A spent budget stops new runs until its period ends. Limits on how many runs go at once, for the project, an agent or a provider profile |
 | Audit log | Every event of the project, newest first, searched by words, area, who and when. **Verify the chain** checks every event's hash from the first, so nothing was changed or taken out |
-| People | Who is in the project. Invite someone, remove someone who has left, and end your own sessions on other devices |
+| People | Who is in the project and their access. Invite someone, change what they may do, remove someone who has left, and end your own sessions on other devices |
 
 ![Approvals: two proposals waiting, each with its tool's arguments in full and buttons to approve or decline, then the decisions made lately](images/console-approvals.webp)
 
@@ -25,7 +25,7 @@ The server has pages for your project's people at its own address, such as `http
 
 ## Stopping every agent
 
-**Stop every agent**, at the foot of the menu on every page, stops every run going and refuses new ones until someone resumes them. It asks why, and needs no passkey, so it is quick when something goes wrong. Every person is told at once, and a banner on every page says who stopped them, when and why. **Resume them** on the banner asks for your passkey when you signed in more than 10 minutes ago; runs the stop ended are not started again. A paused group shows on the banner too.
+**Stop every agent**, at the foot of the menu on every page for operators and admins, stops every run going and refuses new ones until someone resumes them. It asks why, and needs no passkey, so it is quick when something goes wrong. Every person is told at once, and a banner on every page says who stopped them, when and why. **Resume them** on the banner asks for your passkey when you signed in more than 10 minutes ago; runs the stop ended are not started again. A paused group shows on the banner too.
 
 ## The first person
 
@@ -42,13 +42,27 @@ Your name is invited to My desk. Open this link to join, once, by 2026-12-08 14:
 http://localhost:7080/join#fi_...
 ```
 
-The page makes your passkey and shows ten recovery codes, once. Keep them: each signs you in once if you lose your passkey.
+You join as an admin. The page makes your passkey and shows ten recovery codes, once. Keep them: each signs you in once if you lose your passkey.
 
 Then sign in at `/sign-in`. The browser offers the passkeys it holds for the address.
 
 ## More people
 
-A signed-in person invites others on the People page. The page shows the link to send, `ORIGIN/join#INVITE`, once. Steps that change who may act, such as inviting and removing, ask for your passkey again when you signed in more than 10 minutes ago.
+An admin invites others on the People page, each with their access. The page shows the link to send, `ORIGIN/join#INVITE`, once. Steps that change who may act, such as inviting, changing access and removing, ask for your passkey again when you signed in more than 10 minutes ago.
+
+## Access
+
+Each person has one of three kinds of access. The server checks it on every request, so a page and the API refuse the same things.
+
+| Access | May |
+|---|---|
+| Admin | Everything: people and their access, API keys, tools, connections, budgets and agents' settings |
+| Operator | Read everything. Stop every agent and resume them, start and stop runs, decide approvals, answer escalations, work with files and correct memory |
+| Viewer | Read how the system stands: runs' state and cost, approvals, agents, setup and the audit log. Not files, memory, or what runs were asked and answered, which may hold what customers wrote. Decide nothing |
+
+People who joined before access existed are admins. A project always keeps one admin: the last one cannot be removed or given other access. `GET /v1/me` answers your access and what it allows.
+
+Access is apart from the roles on the organisation's chart, which say what a member does there and what an agent in it starts with.
 
 ## Passkeys at two addresses
 

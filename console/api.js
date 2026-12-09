@@ -34,6 +34,38 @@ export const session = {
   },
 };
 
+/**
+ * What the signed-in person may do: their role and the scopes it holds
+ * (RFC 0061), read once a session from `GET /v1/me`. Pages show only what
+ * the role allows; the server refuses the rest either way.
+ */
+let mine = /** @type {{ role: string, scopes: string[] } | null} */ (null);
+export const access = {
+  /** Reads the person's role, once a session. */
+  async load() {
+    if (!mine) {
+      const me = await api("GET", "/v1/me");
+      mine = { role: me.role, scopes: me.scopes };
+    }
+    return mine;
+  },
+  /** `admin`, `operator` or `viewer`. */
+  role() {
+    return mine?.role ?? "viewer";
+  },
+  /** Whether the role may use `scope`. @param {string} scope */
+  can(scope) {
+    return mine ? mine.scopes.includes(scope) : false;
+  },
+  /** Whether the person is an admin, who sets the system up. */
+  admin() {
+    return mine?.role === "admin";
+  },
+  forget() {
+    mine = null;
+  },
+};
+
 /** A refusal from the server: its status, its code and its words. */
 export class ApiError extends Error {
   /** @param {number} status @param {string} code @param {string} message */

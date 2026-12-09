@@ -5,7 +5,7 @@
 // Stopping asks for no passkey, since it is the safe way and must be
 // quick; resuming asks for a recent sign-in, which the server checks.
 
-import { ApiError, api, fresh } from "./api.js";
+import { ApiError, access, api, fresh } from "./api.js";
 import { ago, h, icon, words } from "./dom.js";
 
 /** How often the banner reads the holds again, so a stop set elsewhere shows. */
@@ -75,15 +75,27 @@ export function halt({ slot, banner, redraw }) {
     stopped = holds.find((/** @type {any} */ x) => x.kind === "stop_all") ?? null;
     const paused = holds.filter((/** @type {any} */ x) => x.kind === "paused");
 
-    slot.replaceChildren(stopped ? h("span", { class: "stopped-mark" }, icon("stop"), h("span", { class: "label" }, "Agents stopped")) : button);
+    // Operators and admins stop and resume them; a viewer sees the banner.
+    const mayHold = access.can("holds:write");
+    slot.replaceChildren(
+      stopped ? h("span", { class: "stopped-mark" }, icon("stop"), h("span", { class: "label" }, "Agents stopped")) : mayHold ? button : "",
+    );
 
     const lines = [];
     if (stopped) {
-      lines.push(stoppedBanner(stopped, setter(stopped.set_by, who), async () => {
-        await fresh(() => api("DELETE", `/v1/holds/${stopped.id}`));
-        await refresh();
-        redraw();
-      }));
+      lines.push(
+        stoppedBanner(
+          stopped,
+          setter(stopped.set_by, who),
+          mayHold
+            ? async () => {
+                await fresh(() => api("DELETE", `/v1/holds/${stopped.id}`));
+                await refresh();
+                redraw();
+              }
+            : null,
+        ),
+      );
     }
     for (const p of paused) {
       lines.push(
@@ -126,7 +138,7 @@ export function halt({ slot, banner, redraw }) {
  * The banner while every agent is stopped, with a way to resume them.
  * @param {any} hold
  * @param {string} by
- * @param {() => Promise<void>} resume
+ * @param {(() => Promise<void>) | null} resume left out for a role that may not
  */
 function stoppedBanner(hold, by, resume) {
   const out = h("span", { class: "failure", role: "alert" });
@@ -138,7 +150,7 @@ function stoppedBanner(hold, by, resume) {
     button.setAttribute("disabled", "");
     out.textContent = "";
     try {
-      await resume();
+      await resume?.();
     } catch (e) {
       out.textContent = words(e);
       button.removeAttribute("disabled");
@@ -155,7 +167,7 @@ function stoppedBanner(hold, by, resume) {
       h("p", { class: "quiet" }, `Stopped by ${by} `, ago(hold.set_at), hold.reason ? `: ${hold.reason}` : "."),
       out,
     ),
-    button,
+    resume ? button : null,
   );
 }
 

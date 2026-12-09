@@ -3,7 +3,7 @@
 // person's passkey for this proposal and this decision; one that decides
 // with a session takes the signed-in session. The server says which.
 
-import { api, ApiError, fresh } from "./api.js";
+import { access, api, ApiError, fresh } from "./api.js";
 import { ago, avatar, badge, failure, h, icon, names, pageHead, panel, quiet, when } from "./dom.js";
 import { usePasskey } from "./passkeys.js";
 
@@ -94,7 +94,10 @@ function waiting(p, who, done) {
       "footer",
       {},
       h("span", { class: "quiet", title: when(p.expires_at) }, "Expires ", ago(p.expires_at)),
-      h("div", { class: "decide" }, button("decline", "Decline", "secondary"), button("approve", "Approve", "")),
+      // Operators and admins decide; a viewer reads (RFC 0061).
+      access.role() === "viewer"
+        ? h("span", { class: "quiet" }, "An operator or admin decides")
+        : h("div", { class: "decide" }, button("decline", "Decline", "secondary"), button("approve", "Approve", "")),
     ),
     out,
   );

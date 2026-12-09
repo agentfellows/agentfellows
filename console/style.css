@@ -148,6 +148,34 @@ body {
   display: none;
 }
 
+/* A page that sets the system up, for a role that only reads it (app.js):
+   a line above it, and none of its forms or buttons. */
+
+.role-note {
+  max-width: 78rem;
+  margin: 0;
+  padding: 1rem 2.25rem 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.role-note[hidden],
+body.reads-only main :is(form, button, select, textarea, input:not([type="checkbox"])),
+body.reads-only main a[href$="/new"] {
+  display: none;
+}
+
+/* A panel that holds only a form, such as one to add something, goes too. */
+body.reads-only main .panel:has(> .panel-body > form:only-child) {
+  display: none;
+}
+
+/* A switch still says whether a tool is on; the server refuses a change. */
+body.reads-only main input[type="checkbox"] {
+  pointer-events: none;
+  opacity: 0.6;
+}
+
 .halted {
   align-items: center;
 }
@@ -766,6 +794,19 @@ form.inline {
 form.inline input {
   flex: 1;
   min-width: 0;
+}
+
+/* A name on its own line, then the choices and the button. */
+form.inline.wrap {
+  flex-wrap: wrap;
+}
+
+form.inline.wrap input {
+  flex-basis: 100%;
+}
+
+form.inline.wrap select {
+  flex: 1;
 }
 
 .panel-body > p:first-child {
@@ -1548,7 +1589,8 @@ body.outside .content {
   max-width: 26rem;
 }
 
-body.outside .banner {
+body.outside .banner,
+body.outside .role-note {
   display: none;
 }
 
@@ -1896,7 +1938,8 @@ body.outside .banner {
     padding: 1.25rem 1rem 3rem;
   }
 
-  .banner {
+  .banner,
+  .role-note {
     padding: 0.75rem 1rem 0;
   }
 
