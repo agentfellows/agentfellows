@@ -97,7 +97,7 @@ export interface paths {
     put?: never;
     /**
      * Make a key
-     * @description Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * @description Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. A key past its `expires_at` is refused with `key_expired`. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
      */
     post: operations["createKey"];
     delete?: never;
@@ -121,6 +121,26 @@ export interface paths {
      * @description Needs the scope `keys:write`. Revoking again changes nothing. Recorded as `key.revoked`.
      */
     delete: operations["revokeKey"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/keys/{id}/rotate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Rotate a key
+     * @description Needs the scope `keys:write`, and every scope the key carries; a device's session is refused. Makes a new key with the same name and scopes, living as long as the old one was given, from now; its secret is in this answer only. The old key is marked `replaced_by` the new one and works until it is revoked, so an application changes its key without stopping. A revoked or already rotated key is refused. Recorded as `key.created` and `key.rotated`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     */
+    post: operations["rotateKey"];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -3820,6 +3840,26 @@ export interface components {
       created_at: string;
       /** Format: date-time */
       revoked_at: string | null;
+      /** @description Who made it: a person, a key, or the server's own commands (`system`). */
+      made_by: {
+        kind: string;
+        id: string;
+      };
+      /**
+       * Format: date-time
+       * @description When a request with it was last answered, to the minute; null before its first.
+       */
+      last_used_at: string | null;
+      /**
+       * Format: date-time
+       * @description When it stops working: a request with it after is refused with `key_expired`. Null for a key that never expires.
+       */
+      expires_at: string | null;
+      /**
+       * Format: uuid
+       * @description The key that replaced it when it was rotated; it works until it is revoked.
+       */
+      replaced_by: string | null;
     };
     Event: {
       seq: number;
@@ -5819,6 +5859,11 @@ export interface operations {
         "application/json": {
           name: string;
           scopes: components["schemas"]["Scope"][];
+          /**
+           * Format: date-time
+           * @description When it stops working, in the future. Left out, it never does.
+           */
+          expires_at?: string;
         };
       };
     };
@@ -5862,6 +5907,36 @@ export interface operations {
           "application/json": components["schemas"]["Key"];
         };
       };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  rotateKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The key, and its secret. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            key: components["schemas"]["Key"];
+            /** @description `af_` and 64 hex digits. */
+            secret: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];

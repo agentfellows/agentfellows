@@ -9,7 +9,7 @@
 //! makes a project and its first key, or any other steps, together or not
 //! at all; reads take any client.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio_postgres::{GenericClient, Transaction};
@@ -96,6 +96,19 @@ pub struct Key {
     pub created_at: DateTime<Utc>,
     #[serde(serialize_with = "crate::time::serialize_option")]
     pub revoked_at: Option<DateTime<Utc>>,
+    /// Who made it: a person, a key, or the server's own commands
+    /// (RFC 0061).
+    pub made_by: Actor,
+    /// When a request with it was last answered, to the minute; `None`
+    /// before its first.
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub last_used_at: Option<DateTime<Utc>>,
+    /// When it stops working; `None` for a key that never expires.
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// The key that replaced it when it was rotated. It works until it is
+    /// revoked, so an application changes keys without stopping.
+    pub replaced_by: Option<String>,
 }
 
 impl Key {
@@ -103,7 +116,16 @@ impl Key {
     pub fn allows(&self, scope: &str) -> bool {
         self.scopes.iter().any(|s| s == scope || s == EVERY_SCOPE)
     }
+
+    /// Whether the key has expired by `now`.
+    pub fn expired(&self, now: DateTime<Utc>) -> bool {
+        self.expires_at.is_some_and(|at| at <= now)
+    }
 }
+
+/// How often a key's `last_used_at` is written at most: a busy
+/// application adds no write to each request.
+const USED_EVERY_SECONDS: i64 = 60;
 
 /// A key just made, with its secret: the only time the secret exists
 /// outside the application that holds it.
@@ -123,7 +145,8 @@ impl std::fmt::Debug for NewKey {
 }
 
 const KEY_COLUMNS: &str =
-    "id::text, project_id::text, name, prefix, scopes, created_at, revoked_at";
+    "id::text, project_id::text, name, prefix, scopes, created_at, revoked_at,
+     created_by_kind, created_by_id, last_used_at, expires_at, replaced_by::text";
 
 fn scan_key(row: &tokio_postgres::Row) -> Key {
     Key {
@@ -134,6 +157,13 @@ fn scan_key(row: &tokio_postgres::Row) -> Key {
         scopes: row.get(4),
         created_at: row.get(5),
         revoked_at: row.get(6),
+        made_by: Actor {
+            kind: row.get(7),
+            id: row.get(8),
+        },
+        last_used_at: row.get(9),
+        expires_at: row.get(10),
+        replaced_by: row.get(11),
     }
 }
 
@@ -210,8 +240,8 @@ pub async fn project<C: GenericClient>(c: &C, id: &str) -> Result<Project, Error
     })
 }
 
-/// Makes a key for a project with these scopes, and records it. The
-/// secret in the answer is never kept.
+/// Makes a key for a project with these scopes, that never expires, and
+/// records it. The secret in the answer is never kept.
 pub async fn create_key(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -219,6 +249,22 @@ pub async fn create_key(
     name: &str,
     scopes: &[String],
 ) -> Result<NewKey, Error> {
+    create_key_until(tx, actor, project_id, name, scopes, None).await
+}
+
+/// Makes a key that stops working at `expires_at`, or never when `None`
+/// (RFC 0061), and records it. The secret in the answer is never kept.
+pub async fn create_key_until(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+    scopes: &[String],
+    expires_at: Option<DateTime<Utc>>,
+) -> Result<NewKey, Error> {
+    if expires_at.is_some_and(|at| at <= Utc::now()) {
+        return Err(Error::Invalid("a key's expiry is in the future".into()));
+    }
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 60 {
         return Err(Error::Invalid("a key name is 1 to 60 characters".into()));
@@ -242,7 +288,8 @@ pub async fn create_key(
     let taken = tx
         .query_opt(
             "SELECT 1 FROM agent_runtime.api_keys
-             WHERE project_id = $1::text::uuid AND lower(name) = lower($2) AND revoked_at IS NULL",
+             WHERE project_id = $1::text::uuid AND lower(name) = lower($2)
+               AND revoked_at IS NULL AND replaced_by IS NULL",
             &[&project_id, &name],
         )
         .await?;
@@ -253,8 +300,8 @@ pub async fn create_key(
         .query_one(
             &format!(
                 "INSERT INTO agent_runtime.api_keys
-                     (project_id, name, prefix, hash, scopes, created_by_kind, created_by_id)
-                 VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7) RETURNING {KEY_COLUMNS}"
+                     (project_id, name, prefix, hash, scopes, created_by_kind, created_by_id, expires_at)
+                 VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8) RETURNING {KEY_COLUMNS}"
             ),
             &[
                 &project_id,
@@ -264,6 +311,7 @@ pub async fn create_key(
                 &scopes,
                 &actor.kind,
                 &actor.id,
+                &expires_at,
             ],
         )
         .await?;
@@ -278,6 +326,7 @@ pub async fn create_key(
             target_id: key.id.clone(),
             data: audit::data(&serde_json::json!({
                 "name": key.name, "prefix": key.prefix, "scopes": key.scopes,
+                "expires_at": key.expires_at.map(|at| crate::gojson::time(&at)),
             })),
         },
     )
@@ -348,6 +397,88 @@ pub async fn revoke(
     )
     .await?;
     Ok(key)
+}
+
+/// Notes that a key was used now, at most once a minute for each key. A
+/// write that fails costs the request nothing: the key was good.
+pub async fn used<C: GenericClient>(c: &C, key: &Key) -> Result<(), Error> {
+    let now = Utc::now();
+    let stale = key
+        .last_used_at
+        .is_none_or(|at| now - at >= Duration::seconds(USED_EVERY_SECONDS));
+    if stale {
+        c.execute(
+            "UPDATE agent_runtime.api_keys SET last_used_at = now() WHERE id::text = $1",
+            &[&key.id],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Rotates a key (RFC 0061): a new key with the same name, scopes and
+/// length of life, whose secret is answered once. The old key is marked
+/// replaced and keeps working until it is revoked, so an application
+/// changes its key without stopping. Recorded as `key.created` and
+/// `key.rotated`.
+pub async fn rotate(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+) -> Result<NewKey, Error> {
+    let old = tx
+        .query_opt(
+            &format!(
+                "SELECT {KEY_COLUMNS} FROM agent_runtime.api_keys
+                 WHERE id::text = $1 AND project_id = $2::text::uuid FOR UPDATE"
+            ),
+            &[&id, &project_id],
+        )
+        .await?
+        .map(|row| scan_key(&row))
+        .ok_or_else(|| Error::NotFound("key".into()))?;
+    if old.revoked_at.is_some() {
+        return Err(Error::Invalid(format!("{} was revoked", old.name)));
+    }
+    if old.replaced_by.is_some() {
+        return Err(Error::Invalid(format!(
+            "{} was rotated already: rotate its new key",
+            old.name
+        )));
+    }
+    // The new key lives as long as the old was given, from now.
+    let expires_at = old
+        .expires_at
+        .map(|at| Utc::now() + (at - old.created_at).max(Duration::days(1)));
+    // Marked replaced before the new key is made, so the new key may take
+    // its name; then marked with the new key's id.
+    tx.execute(
+        "UPDATE agent_runtime.api_keys SET replaced_by = gen_random_uuid() WHERE id::text = $1",
+        &[&old.id],
+    )
+    .await?;
+    let made = create_key_until(tx, actor, project_id, &old.name, &old.scopes, expires_at).await?;
+    tx.execute(
+        "UPDATE agent_runtime.api_keys SET replaced_by = $2::text::uuid WHERE id::text = $1",
+        &[&old.id, &made.key.id],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "key.rotated".into(),
+            target_kind: "key".into(),
+            target_id: old.id.clone(),
+            data: audit::data(&serde_json::json!({
+                "prefix": old.prefix, "replaced_by": made.key.id,
+            })),
+        },
+    )
+    .await?;
+    Ok(made)
 }
 
 /// `af_` and 32 random bytes as lower-case hex.

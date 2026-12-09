@@ -11,12 +11,18 @@ A key does only what its scopes allow:
 ```ts
 const key = await orThrow(
   fella.POST("/v1/keys", {
-    body: { name: "Deploy pipeline", scopes: ["signals:send"] },
+    body: {
+      name: "Deploy pipeline",
+      scopes: ["signals:send"],
+      expires_at: "2027-12-31T00:00:00Z",
+    },
   }),
 );
 ```
 
-The answer holds the secret, and is the only time it is shown. A key can give a new key only the scopes it has.
+The answer holds the secret, and is the only time it is shown. A key can give a new key only the scopes it has. `expires_at` is optional: past it, a request with the key is refused with `key_expired`. Each key in `GET /v1/keys` says who made it (`made_by`) and when it was last used (`last_used_at`, to the minute).
+
+`POST /v1/keys/{id}/rotate` makes a new key with the same name, scopes and length of life, and answers its secret once. The old key is marked `replaced_by` the new one and keeps working until you revoke it, so an application changes keys without stopping.
 
 `DELETE /v1/keys/{id}` revokes a key at once. The [API reference](api/access.md) lists the scopes each operation needs.
 
