@@ -74,6 +74,8 @@ pub const OPERATIONS: &[&str] = &[
     "listSessions",
     "endSession",
     "listPasskeys",
+    "removePasskey",
+    "makeSignInLink",
     "startAddingPasskey",
     "finishAddingPasskey",
     "newRecoveryCodes",
@@ -1003,6 +1005,19 @@ impl Client {
         self.with_body(Method::POST, "/v1/people", &body).await
     }
 
+    /// A new sign-in link for someone already in the project, who stays the
+    /// same person; with `remove_old`, their passkeys, recovery codes and
+    /// sessions stop working. An admin's passkey session only.
+    pub async fn make_sign_in_link(&self, id: &str, remove_old: bool) -> Result<Invited, Error> {
+        let body = json!({ "remove_old": remove_old });
+        self.with_body(
+            Method::POST,
+            &format!("/v1/people/{id}/sign-in-link"),
+            &body,
+        )
+        .await
+    }
+
     /// Gives a person another role; an admin's passkey session only.
     pub async fn set_person_role(&self, id: &str, role: &str) -> Result<Person, Error> {
         let body = json!({ "role": role });
@@ -1064,6 +1079,17 @@ impl Client {
     /// The signed-in person's passkeys, oldest first.
     pub async fn passkeys(&self) -> Result<Vec<PasskeyInfo>, Error> {
         field(self.get("/v1/passkeys").await?, "passkeys")
+    }
+
+    /// How many recovery codes the signed-in person has left.
+    pub async fn recovery_codes_left(&self) -> Result<i64, Error> {
+        field(self.get("/v1/passkeys").await?, "recovery_codes_left")
+    }
+
+    /// Removes one of the signed-in person's passkeys; never their last.
+    pub async fn remove_passkey(&self, id: &str) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, &format!("/v1/passkeys/{id}")))
+            .await
     }
 
     /// Starts adding another passkey for the signed-in person this client

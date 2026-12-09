@@ -916,6 +916,94 @@
         }
       }
     },
+    "/v1/people/{id}/sign-in-link": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "makeSignInLink",
+        "summary": "Make a new sign-in link for a person",
+        "description": "An admin's passkey session; a key and a device's session are refused. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the answer makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is refused. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "remove_old"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "remove_old": {
+                    "type": "boolean",
+                    "description": "Whether the person's passkeys, recovery codes and sessions stop working."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The person, and the link that signs them in once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "person",
+                    "invite",
+                    "expires_at",
+                    "link"
+                  ],
+                  "properties": {
+                    "person": {
+                      "$ref": "#/components/schemas/Person"
+                    },
+                    "invite": {
+                      "type": "string",
+                      "description": "`fi_` and 64 hex digits."
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "link": {
+                      "type": "string",
+                      "description": "The link to send: `/join#` and the invite, at the server's `FELLA_ORIGIN`, whatever address the request came from."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/v1/me": {
       "get": {
         "tags": [
@@ -8926,7 +9014,7 @@
         ],
         "operationId": "listPasskeys",
         "summary": "The signed-in person's passkeys",
-        "description": "A person's session only. Oldest first, never their keys.",
+        "description": "A person's session only. Oldest first, never their keys, removed ones left out; and how many recovery codes the person has left.",
         "responses": {
           "200": {
             "description": "The passkeys.",
@@ -8935,7 +9023,8 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "passkeys"
+                    "passkeys",
+                    "recovery_codes_left"
                   ],
                   "properties": {
                     "passkeys": {
@@ -8943,6 +9032,10 @@
                       "items": {
                         "$ref": "#/components/schemas/PasskeyInfo"
                       }
+                    },
+                    "recovery_codes_left": {
+                      "type": "integer",
+                      "description": "How many of the person's recovery codes are left unused."
                     }
                   }
                 }
@@ -8954,6 +9047,44 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "access"
+        ],
+        "operationId": "removePasskey",
+        "summary": "Remove one of your passkeys",
+        "description": "A person's own passkey session; a key and a device's session are refused. The passkey stops working, and the sessions it opened end. The person's last passkey is refused: add another first. Recorded as `passkey.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }

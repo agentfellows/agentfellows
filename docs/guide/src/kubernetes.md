@@ -28,7 +28,7 @@ The server answers on the Service `af`, port 7080. Serve it at `origin`, with TL
 
 | Value | What it is |
 |---|---|
-| `origin` | The address people use |
+| `origin` | The address people use. See [choosing the console's address](console.md#choosing-the-consoles-address) |
 | `model.url`, `model.key` | The model provider Agent Workspace calls, and its key. Or `model.existingSecret`, a Secret holding the key under `model-key` |
 | `model.prices` | Prices of models Agent Workspace does not know, such as a local model's 0 |
 | `postgres.bundled` | A Postgres in the release, for a trial. For data you keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |

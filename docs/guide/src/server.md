@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/depl
 | `AF_VERSION` | The release to install. The latest when not set |
 | `AF_HOME` | Where the files go, `/opt/agentfellows` by default |
 | `AF_DATA` | Where Agent Workspace keeps sessions, `/var/lib/agentfellows` by default |
-| `AF_ORIGIN` | The address people use, `http://localhost:7080` by default |
+| `AF_ORIGIN` | The address people use, `http://localhost:7080` by default. See [choosing the console's address](console.md#choosing-the-consoles-address) |
 
 ## Choose the model
 

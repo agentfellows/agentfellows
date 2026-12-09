@@ -18,7 +18,8 @@ The server has pages for your project's people at its own address, such as `http
 | Budgets | Spending limits for the project, an agent or person, a group or a label, a day, a week or a month, each with what it has spent so far. A spent budget stops new runs until its period ends. Limits on how many runs go at once, for the project, an agent or a provider profile |
 | API keys | The keys applications use, for admins: each key's scopes, who made it, when it was last used and when it expires, keys unused for 90 days and keys expiring within 14 days first. Make a key with scopes chosen by area and an expiry, a year unless you choose otherwise; rotate one, which keeps the old key working until you revoke it; revoke one at once. A key is shown once, when it is made |
 | Audit log | Every event of the project, newest first, searched by words, area, who and when. **Verify the chain** checks every event's hash from the first, so nothing was changed or taken out |
-| People | Who is in the project and their access. Invite someone, change what they may do, remove someone who has left, and end your own sessions on other devices |
+| People | Who is in the project and their access. Invite someone, change what they may do, send someone a new sign-in link, and remove someone who has left |
+| Your sign-in | From your name at the foot of the menu: your passkeys, with when each was last used; add one for another device or a new address, or remove one; how many recovery codes you have left, and new ones; your sessions, each ended from here |
 
 ![Approvals: two proposals waiting, each with its tool's arguments in full and buttons to approve or decline, then the decisions made lately](images/console-approvals.webp)
 
@@ -50,6 +51,33 @@ Then sign in at `/sign-in`. The browser offers the passkeys it holds for the add
 ## More people
 
 An admin invites others on the People page, each with their access. The page shows the link to send, `ORIGIN/join#INVITE`, once. Steps that change who may act, such as inviting, changing access and removing, ask for your passkey again when you signed in more than 10 minutes ago.
+
+## When someone cannot sign in
+
+A person who still has a recovery code signs in with it, under **Lost your passkey?**, then adds a passkey on **Your sign-in**.
+
+Otherwise an admin sends them a new sign-in link: **Sign-in link** on their row of the People page. They make a passkey with it and stay the same person, with their history, access and notices. The admin chooses what happens to their old passkeys:
+
+- **Remove them,** when a device was lost or stolen: their passkeys, recovery codes and sessions stop working at once. They get new recovery codes with the new passkey.
+- **Keep them,** when the console moved to a new address: their passkeys still work where they were made.
+
+The link works once, within 24 hours, and opens at `FELLA_ORIGIN` whatever address the admin is at. When nobody can sign in, make it on the server's machine, naming the person or their id:
+
+```sh
+fella-server sign-in-link "Your name" --remove
+```
+
+## Choosing the console's address
+
+Browsers make passkeys only at `https://` with a domain name, or at `localhost`: not at `http://` on another host, and not at an IP address. `fella-server serve` warns at start when `FELLA_ORIGIN` is one of those, and starts anyway, for tests and SSH tunnels to `localhost`.
+
+Choose the address before you invite anyone, since a passkey belongs to its domain:
+
+- An `https://` address with a domain, such as `https://agents.example.com`, with TLS at a proxy in front of the server.
+- `FELLA_PASSKEY_DOMAIN` set to the parent domain, `example.com`, so a later move to another name under it, such as `https://ops.example.com`, keeps every passkey working.
+- If the domain changes after all, each person needs a new sign-in link that keeps their passkeys: an admin makes them on the People page at the new address, signed in with a recovery code or a link from `fella-server sign-in-link`.
+
+When the sign-in page is at the wrong address for a passkey, it says which address it is at and to open the one the admin gave.
 
 ## Access
 

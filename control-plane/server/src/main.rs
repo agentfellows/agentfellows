@@ -17,6 +17,11 @@
 //!   they join the console with, at `FELLA_ORIGIN`, good once within 24
 //!   hours (RFC 0060): the first person, or anyone, by whoever runs the
 //!   server.
+//! - `sign-in-link PERSON --keep|--remove` prints a new sign-in link for
+//!   someone already in the project, by name or id, who stays the same
+//!   person (RFC 0061): `--keep` their passkeys, after the server's address
+//!   moved; `--remove` them with their recovery codes and sessions, after a
+//!   lost device. Good once within 24 hours; for when nobody can sign in.
 //! - `key renew --key-file PATH` replaces the key in that file with a new
 //!   one carrying every scope and revokes the old: for a first key made
 //!   before the server gained a scope.
@@ -53,6 +58,12 @@ async fn main() -> ExitCode {
             Some([name]) => invite(name).await,
             _ => Err("usage: fella-server invite NAME".into()),
         },
+        Some("sign-in-link") => match args.get(1..) {
+            Some([who, how]) if how == "--keep" || how == "--remove" => {
+                sign_in_link(who, how == "--remove").await
+            }
+            _ => Err("usage: fella-server sign-in-link PERSON --keep|--remove".into()),
+        },
         Some("key") => match (
             args.get(1).map(String::as_str),
             args.get(2).map(String::as_str),
@@ -62,7 +73,7 @@ async fn main() -> ExitCode {
             _ => Err("usage: fella-server key renew --key-file PATH".into()),
         },
         _ => Err(
-            "usage: fella-server migrate | init NAME | invite NAME | key renew --key-file PATH | serve"
+            "usage: fella-server migrate | init NAME | invite NAME | sign-in-link PERSON --keep|--remove | key renew --key-file PATH | serve"
                 .into(),
         ),
     };
@@ -258,6 +269,77 @@ async fn invite(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A new sign-in link for someone already in the only project, from the
+/// server's shell: the way back when nobody can sign in (RFC 0061).
+async fn sign_in_link(who: &str, remove_old: bool) -> Result<(), String> {
+    let pool = pool(&database_url()?)?;
+    let mut conn = pool.get().await.map_err(|e| format!("database: {e}"))?;
+    let tx = conn
+        .transaction()
+        .await
+        .map_err(|e| format!("database: {e}"))?;
+    let project = match keys::projects(&*tx)
+        .await
+        .map_err(|e| e.to_string())?
+        .as_slice()
+    {
+        [one] => one.clone(),
+        [] => return Err("no project yet: run fella-server init NAME first".into()),
+        _ => {
+            return Err(
+                "this database holds more than one project; make the link through the API".into(),
+            );
+        }
+    };
+    let person = runtime::people::find(&*tx, &project.id, who)
+        .await
+        .map_err(|e| e.to_string())?;
+    let actor = Actor {
+        kind: "system".into(),
+        id: "fella-server sign-in-link".into(),
+    };
+    let made = runtime::people::sign_in_link(&tx, &actor, &project.id, &person.id, remove_old)
+        .await
+        .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| format!("database: {e}"))?;
+    let old = if remove_old {
+        "Their passkeys, recovery codes and sessions stopped working."
+    } else {
+        "Their passkeys still work where they were made."
+    };
+    println!(
+        "A new sign-in link for {} in {}. {old} Open it once, by {}:",
+        made.person.name,
+        project.name,
+        made.expires_at.format("%Y-%m-%d %H:%M UTC")
+    );
+    println!("{}/join#{}", origin().trim_end_matches('/'), made.code);
+    Ok(())
+}
+
+/// Why people cannot make passkeys at `origin`, if they cannot: browsers
+/// make them only at `https://` with a domain name, or at `localhost`.
+fn origin_warning(origin: &str) -> Option<String> {
+    let (scheme, rest) = origin.split_once("://")?;
+    let host = rest.split(['/', ':']).next().unwrap_or("");
+    let local = host == "localhost" || host.ends_with(".localhost");
+    let address = host.parse::<std::net::Ipv4Addr>().is_ok() || host.starts_with('[');
+    if local {
+        return None;
+    }
+    if address {
+        return Some(format!(
+            "FELLA_ORIGIN is {origin}, an IP address: browsers make no passkeys there, so nobody can sign in. Use https:// with a domain name, or localhost through a tunnel"
+        ));
+    }
+    if scheme != "https" {
+        return Some(format!(
+            "FELLA_ORIGIN is {origin}: browsers make passkeys only at https:// with a domain name, or at localhost, so nobody can sign in there"
+        ));
+    }
+    None
+}
+
 /// `key renew --key-file PATH`: the key in the file replaced by a new one
 /// carrying every scope, the old revoked, in one transaction; the file is
 /// written before the change is kept, so a file that could not be written
@@ -318,6 +400,11 @@ fn write_key(path: &Path, key: &str) -> Result<(), String> {
 }
 
 async fn serve() -> Result<(), String> {
+    // Warned, and still started: tests and tunnels run at such addresses
+    // (RFC 0061).
+    if let Some(warning) = origin_warning(&origin()) {
+        eprintln!("fella-server: warning: {warning}");
+    }
     let api = Api::new(
         pool(&database_url()?)?,
         &origin(),
@@ -421,4 +508,28 @@ async fn serve() -> Result<(), String> {
         })
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::origin_warning;
+
+    #[test]
+    fn only_an_address_that_holds_passkeys_passes_quietly() {
+        for quiet in [
+            "https://console.example.com",
+            "http://localhost:7080",
+            "https://app.localhost",
+        ] {
+            assert_eq!(origin_warning(quiet), None, "{quiet}");
+        }
+        for warned in [
+            "http://console.example.com",
+            "http://10.0.0.5:7080",
+            "https://192.168.1.4",
+            "http://127.0.0.1:7080",
+        ] {
+            assert!(origin_warning(warned).is_some(), "{warned}");
+        }
+    }
 }

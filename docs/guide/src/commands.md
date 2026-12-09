@@ -22,6 +22,7 @@ Each command takes `-c FILE`, the system's `fella.toml`. Without it, `fella` use
 | `fella-server migrate` | Creates or updates the database |
 | `fella-server init NAME` | Makes a project and its first key. `--key-file PATH` keeps the key in a file |
 | `fella-server invite NAME` | Invites a person and prints the link they join the [console](console.md) with |
+| `fella-server sign-in-link PERSON --keep\|--remove` | Prints a new sign-in link for someone already in the project, by name or id, who stays the same person: `--keep` their passkeys after the address moved, `--remove` them with their recovery codes and sessions after a lost device |
 | `fella-server key renew --key-file PATH` | Replaces the key in a file |
 | `fella-server serve` | Answers the API and serves the console |
 

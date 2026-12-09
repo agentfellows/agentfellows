@@ -250,6 +250,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/people/{id}/sign-in-link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make a new sign-in link for a person
+     * @description An admin's passkey session; a key and a device's session are refused. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the answer makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is refused. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     */
+    post: operations["makeSignInLink"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/me": {
     parameters: {
       query?: never;
@@ -2619,12 +2639,32 @@ export interface paths {
     };
     /**
      * The signed-in person's passkeys
-     * @description A person's session only. Oldest first, never their keys.
+     * @description A person's session only. Oldest first, never their keys, removed ones left out; and how many recovery codes the person has left.
      */
     get: operations["listPasskeys"];
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/passkeys/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove one of your passkeys
+     * @description A person's own passkey session; a key and a device's session are refused. The passkey stops working, and the sessions it opened end. The person's last passkey is refused: add another first. Recorded as `passkey.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     */
+    delete: operations["removePasskey"];
     options?: never;
     head?: never;
     patch?: never;
@@ -6112,6 +6152,47 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Person"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  makeSignInLink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Whether the person's passkeys, recovery codes and sessions stop working. */
+          remove_old: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description The person, and the link that signs them in once. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            person: components["schemas"]["Person"];
+            /** @description `fi_` and 64 hex digits. */
+            invite: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description The link to send: `/join#` and the invite, at the server's `FELLA_ORIGIN`, whatever address the request came from. */
+            link: string;
+          };
         };
       };
       400: components["responses"]["Invalid"];
@@ -10711,11 +10792,37 @@ export interface operations {
         content: {
           "application/json": {
             passkeys: components["schemas"]["PasskeyInfo"][];
+            /** @description How many of the person's recovery codes are left unused. */
+            recovery_codes_left: number;
           };
         };
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
+    };
+  };
+  removePasskey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
     };
   };
   startConfirm: {
