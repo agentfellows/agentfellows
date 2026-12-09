@@ -404,9 +404,21 @@ pub struct Person {
     pub created_at: DateTime<Utc>,
     /// How many passkeys the person has registered.
     pub passkeys: i64,
+    /// What they may do: `admin`, `operator` or `viewer` (RFC 0061).
+    /// Empty from a server older than roles.
+    #[serde(default)]
+    pub role: String,
     /// When they were removed from the project, if they were.
     #[serde(default)]
     pub removed_at: Option<DateTime<Utc>>,
+}
+
+/// The signed-in person, their role and the scopes it holds.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Me {
+    pub person: Person,
+    pub role: String,
+    pub scopes: Vec<String>,
 }
 
 /// A person invited, with the one-time invite, `fi_...`, shown only now.

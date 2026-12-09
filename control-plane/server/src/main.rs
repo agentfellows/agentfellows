@@ -241,9 +241,12 @@ async fn invite(name: &str) -> Result<(), String> {
         kind: "system".into(),
         id: "fella-server invite".into(),
     };
-    let invited = runtime::people::invite(&tx, &actor, &project.id, name)
-        .await
-        .map_err(|e| e.to_string())?;
+    // From the server's shell, for the first person or when no one can
+    // sign in: an admin (RFC 0061).
+    let invited =
+        runtime::people::invite(&tx, &actor, &project.id, name, runtime::people::Role::Admin)
+            .await
+            .map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| format!("database: {e}"))?;
     println!(
         "{} is invited to {}. Open this link to join, once, by {}:",

@@ -30,9 +30,15 @@ async fn two_projects(c: &mut Client) -> [(String, people::Person); 2] {
         let project = keys::create_project(&tx, &Actor::owner(), name)
             .await
             .unwrap();
-        let invited = people::invite(&tx, &Actor::owner(), &project.id, "Rosa")
-            .await
-            .unwrap();
+        let invited = people::invite(
+            &tx,
+            &Actor::owner(),
+            &project.id,
+            "Rosa",
+            people::Role::Admin,
+        )
+        .await
+        .unwrap();
         tx.commit().await.unwrap();
         made.push((project.id, invited.person));
     }

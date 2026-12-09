@@ -181,7 +181,7 @@ export interface paths {
     put?: never;
     /**
      * Invite a person
-     * @description Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The answer's invite lets the person register a passkey, once, within 24 hours; it is never shown again. Recorded as `person.invited`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * @description Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The answer's invite lets the person register a passkey, once, within 24 hours; it is never shown again. The person gets `role`; left out, a person invited by a key, the project's first, is an admin, and one invited by a person an operator. A person's session needs `people:write`, which only an admin's role holds. Recorded as `person.invited`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
      */
     post: operations["invitePerson"];
     delete?: never;
@@ -202,9 +202,49 @@ export interface paths {
     post?: never;
     /**
      * Remove a person who has left
-     * @description Needs another person's passkey session; a key and a device's session are refused. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. Recorded as `person.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * @description Needs another person's passkey session, an admin's; a key and a device's session are refused. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. The project's last admin is refused. Recorded as `person.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
      */
     delete: operations["removePerson"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/people/{id}/role": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Change a person's role
+     * @description Needs an admin's passkey session; a key and a device's session are refused. The project's last admin keeps their role. Recorded as `person.role_changed`, with the role before and after. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     */
+    put: operations["setPersonRole"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/me": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Who is signed in
+     * @description Needs a person's session; a key is refused. The person, their role and the scopes it holds, so a page shows only what they may do; the server refuses the rest either way.
+     */
+    get: operations["getMe"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -795,7 +835,7 @@ export interface paths {
     };
     /**
      * The project's runs, newest first
-     * @description Needs the scope `runs:read`, or a person's session.
+     * @description Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty (RFC 0061).
      */
     get: operations["listRuns"];
     put?: never;
@@ -819,7 +859,7 @@ export interface paths {
     };
     /**
      * One run
-     * @description Needs the scope `runs:read`, or a person's session.
+     * @description Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty (RFC 0061).
      */
     get: operations["getRun"];
     put?: never;
@@ -1308,7 +1348,7 @@ export interface paths {
     get: operations["listBudgets"];
     /**
      * Set a budget
-     * @description Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is refused at pre-flight. Recorded as `budget.set`.
+     * @description Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is refused at pre-flight. Recorded as `budget.set`. A person's session needs an admin's role (RFC 0061).
      */
     put: operations["setBudget"];
     post?: never;
@@ -1330,7 +1370,7 @@ export interface paths {
     post?: never;
     /**
      * Remove a budget
-     * @description Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`.
+     * @description Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`. A person's session needs an admin's role (RFC 0061).
      */
     delete: operations["removeBudget"];
     options?: never;
@@ -1520,13 +1560,13 @@ export interface paths {
     get?: never;
     /**
      * Set a limit
-     * @description Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`.
+     * @description Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role (RFC 0061).
      */
     put: operations["setLimit"];
     post?: never;
     /**
      * Remove a limit
-     * @description Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`.
+     * @description Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`. A person's session needs an admin's role (RFC 0061).
      */
     delete: operations["removeLimit"];
     options?: never;
@@ -2315,7 +2355,7 @@ export interface paths {
     };
     /**
      * A run's session events
-     * @description Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none.
+     * @description Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none. A viewer's session is refused (RFC 0061).
      */
     get: operations["getRunEvents"];
     put?: never;
@@ -2335,7 +2375,7 @@ export interface paths {
     };
     /**
      * What a run's harness printed
-     * @description Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts.
+     * @description Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts. A viewer's session is refused (RFC 0061).
      */
     get: operations["getRunOutput"];
     put?: never;
@@ -2659,7 +2699,7 @@ export interface paths {
     };
     /**
      * The prompt a run was given
-     * @description Needs the scope `runs:read`, or a person's session. The text its session was started with, as kept at the start: the agent's instructions as they were then, the memory pack and the task. Not found for a run that has not started a session, and for an imported run.
+     * @description Needs the scope `runs:read`, or a person's session. The text its session was started with, as kept at the start: the agent's instructions as they were then, the memory pack and the task. Not found for a run that has not started a session, and for an imported run. A viewer's session is refused (RFC 0061).
      */
     get: operations["getRunPrompt"];
     put?: never;
@@ -2947,7 +2987,7 @@ export interface paths {
     };
     /**
      * A run as AG-UI events
-     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once answered, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the answer waits up to `wait` seconds for more.
+     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once answered, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the answer waits up to `wait` seconds for more. A viewer's session is refused (RFC 0061).
      */
     get: operations["runAgUi"];
     put?: never;
@@ -3817,6 +3857,7 @@ export interface components {
       created_at: string;
       /** @description How many passkeys the person has registered. */
       passkeys: number;
+      role: components["schemas"]["PersonRole"];
       /**
        * Format: date-time
        * @description When they were removed from the project; not there for someone who was not.
@@ -5562,6 +5603,11 @@ export interface components {
         waited_over_an_hour: number;
       }[];
     };
+    /**
+     * @description What a person may do (RFC 0061), apart from the organisation's roles. `admin`: everything, people and their roles, API keys and setup included. `operator`: reads everything; starts and stops runs, stops and resumes every agent, wakes agents and sends signals, decides proposals, answers escalations, works with files and corrects memory. `viewer`: reads how the system stands, without files, memory, or runs' tasks and answers; decides nothing.
+     * @enum {string}
+     */
+    PersonRole: "admin" | "operator" | "viewer";
   };
   responses: {
     /** @description The request is refused; the message says why. */
@@ -5916,6 +5962,7 @@ export interface operations {
       content: {
         "application/json": {
           name: string;
+          role?: components["schemas"]["PersonRole"];
         };
       };
     };
@@ -5964,6 +6011,64 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  setPersonRole: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          role: components["schemas"]["PersonRole"];
+        };
+      };
+    };
+    responses: {
+      /** @description The person, with their role. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Person"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getMe: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The signed-in person. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            person: components["schemas"]["Person"];
+            role: components["schemas"]["PersonRole"];
+            scopes: string[];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
   startRegistration: {

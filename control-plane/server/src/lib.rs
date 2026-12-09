@@ -237,6 +237,8 @@ pub fn router(api: Api) -> Router {
         .route("/v1/audit/events", post(record_events))
         .route("/v1/people", get(list_people).post(invite_person))
         .route("/v1/people/{id}", delete(remove_person))
+        .route("/v1/people/{id}/role", put(set_person_role))
+        .route("/v1/me", get(get_me))
         .route("/v1/passkeys/register/start", post(start_registration))
         .route("/v1/passkeys/register/finish", post(finish_registration))
         .route("/v1/passkeys/sign-in/start", post(start_sign_in))
@@ -724,11 +726,19 @@ pub enum Caller {
 }
 
 impl Caller {
-    /// Refuses unless the caller may use `scope`. A person may use every
-    /// scope in their project, and their device's session those a device
-    /// needs (RFC 0010).
+    /// Refuses unless the caller may use `scope`. A person may use the
+    /// scopes their role holds (RFC 0061), and their device's session those
+    /// of them a device needs (RFC 0010).
     fn needs(&self, scope: &str) -> Result<(), ApiError> {
         match self {
+            Caller::Person(person, _) if !person.role.may(scope) => Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                format!(
+                    "your role, {}, may not use {scope}: ask an admin",
+                    person.role.as_str()
+                ),
+            )),
             Caller::Person(_, session) if session.device && !device_may(scope) => {
                 Err(Error::Forbidden(format!(
                     "a device's session may not use {scope}; use a passkey's"
@@ -745,6 +755,37 @@ impl Caller {
         }
     }
 
+    /// Refuses a person whose role is below `least`, letting a key by: for
+    /// what only a person may do, which no scope names (RFC 0061).
+    fn role(&self, least: people::Role, what: &str) -> Result<(), ApiError> {
+        let rank = |r: people::Role| match r {
+            people::Role::Viewer => 0,
+            people::Role::Operator => 1,
+            people::Role::Admin => 2,
+        };
+        match self {
+            Caller::Person(person, _) if rank(person.role) < rank(least) => Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                format!(
+                    "your role, {}, may not {what}: it needs {}",
+                    person.role.as_str(),
+                    match least {
+                        people::Role::Admin => "an admin",
+                        _ => "an operator or an admin",
+                    }
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether the caller reads what customers may have written: runs'
+    /// tasks and answers. A viewer does not (RFC 0061).
+    fn reads_content(&self) -> bool {
+        !matches!(self, Caller::Person(p, _) if p.role == people::Role::Viewer)
+    }
+
     /// Refuses unless the caller may use one of `scopes`: a read that a
     /// key allowed to change the same things may also make.
     fn needs_one_of(&self, scopes: &[&str]) -> Result<(), ApiError> {
@@ -754,6 +795,17 @@ impl Caller {
                 "forbidden",
                 format!("this key carries none of the scopes {}", scopes.join(", ")),
             )),
+            Caller::Person(person, _) if !scopes.iter().any(|s| person.role.may(s)) => {
+                Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "forbidden",
+                    format!(
+                        "your role, {}, may use none of {}: ask an admin",
+                        person.role.as_str(),
+                        scopes.join(", ")
+                    ),
+                ))
+            }
             _ => Ok(()),
         }
     }
@@ -1334,6 +1386,11 @@ async fn verify_audit(State(api): State<Api>, caller: Caller) -> Answer {
 #[serde(deny_unknown_fields)]
 struct InviteRequest {
     name: String,
+    /// What they may do. Left out, a person invited by a key, the
+    /// project's first, is an admin, and one invited by a person an
+    /// operator.
+    #[serde(default)]
+    role: Option<people::Role>,
 }
 
 /// Adds a person and gives the code that lets them register a passkey,
@@ -1348,7 +1405,12 @@ async fn invite_person(
     caller.fresh("invite people")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
-    let invited = people::invite(&tx, &caller.actor(), caller.project_id(), &req.name).await?;
+    let role = req.role.unwrap_or(match caller {
+        Caller::Key(_) => people::Role::Admin,
+        Caller::Person(..) => people::Role::Operator,
+    });
+    let invited =
+        people::invite(&tx, &caller.actor(), caller.project_id(), &req.name, role).await?;
     tx.commit().await.map_err(Error::from)?;
     let body = json!({
         "person": invited.person,
@@ -1358,15 +1420,52 @@ async fn invite_person(
     Ok((StatusCode::CREATED, Json(body)).into_response())
 }
 
-/// Removes a person who has left, by another with a passkey's session.
+/// Removes a person who has left, by an admin with a passkey's session.
 async fn remove_person(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     let (by, _) = caller.passkey_person("remove a person")?;
+    caller.role(people::Role::Admin, "remove a person")?;
     caller.fresh("remove a person")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let removed = people::remove(&tx, by, &id).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(removed).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleRequest {
+    role: people::Role,
+}
+
+/// Gives a person another role (RFC 0061): an admin's, with a passkey's
+/// session signed in for just now. Recorded as `person.role_changed`.
+async fn set_person_role(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<RoleRequest>,
+) -> Answer {
+    caller.passkey_person("change a person's role")?;
+    caller.needs("people:write")?;
+    caller.fresh("change a person's role")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let person = people::set_role(&tx, &caller.actor(), caller.project_id(), &id, req.role).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(person).into_response())
+}
+
+/// The signed-in person, their role and the scopes it holds (RFC 0061):
+/// what a page shows them, while the server refuses the rest either way.
+async fn get_me(caller: Caller) -> Answer {
+    let person = caller.person("ask who they are")?;
+    Ok(Json(json!({
+        "person": person,
+        "role": person.role,
+        "scopes": person.role.scopes(),
+    }))
+    .into_response())
 }
 
 async fn list_people(State(api): State<Api>, caller: Caller) -> Answer {
@@ -2809,6 +2908,9 @@ async fn list_runs(State(api): State<Api>, caller: Caller, Query(q): Query<RunsQ
     if let Some(rt) = &api.wakes {
         runtime::limits::waiting(rt, &mut list).await?;
     }
+    if !caller.reads_content() {
+        list.iter_mut().for_each(withhold);
+    }
     Ok(Json(json!({ "runs": list })).into_response())
 }
 
@@ -2819,7 +2921,31 @@ async fn get_run(State(api): State<Api>, caller: Caller, Path(id): Path<String>)
     if let Some(rt) = &api.wakes {
         runtime::limits::waiting(rt, std::slice::from_mut(&mut run)).await?;
     }
+    if !caller.reads_content() {
+        withhold(&mut run);
+    }
     Ok(Json(run).into_response())
+}
+
+/// A run as a viewer reads it: its task and answer, which may hold what
+/// customers wrote, left empty (RFC 0061).
+fn withhold(run: &mut runs::Run) {
+    run.task.clear();
+    run.answer.clear();
+}
+
+/// Refuses a viewer what holds a run's words: its prompt, output and
+/// session (RFC 0061).
+fn reads_run_content(caller: &Caller) -> Result<(), ApiError> {
+    if caller.reads_content() {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "your role, viewer, does not read runs' words: ask an admin".to_string(),
+        ))
+    }
 }
 
 async fn stop_run(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
@@ -2927,6 +3053,8 @@ async fn set_budget(
     Json(req): Json<budgets::NewBudget>,
 ) -> Answer {
     caller.needs("holds:write")?;
+    // Setup: an admin's, though operators set holds (RFC 0061).
+    caller.role(people::Role::Admin, "set budgets")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let budget = budgets::set(
@@ -2943,6 +3071,8 @@ async fn set_budget(
 
 async fn remove_budget(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     caller.needs("holds:write")?;
+    // Setup: an admin's, though operators set holds (RFC 0061).
+    caller.role(people::Role::Admin, "remove budgets")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     budgets::remove(&tx, &caller.actor(), caller.project_id(), &id).await?;
@@ -3099,6 +3229,7 @@ async fn start_settings(
     Json(req): Json<StartSettings>,
 ) -> Answer {
     let (person, _) = caller.passkey_person("apply a settings document")?;
+    caller.role(people::Role::Admin, "apply a settings document")?;
     runtime::settings::chosen(&req.document, &req.sections)?;
     let purpose = Purpose::Settings {
         digest: runtime::settings::digest(&req.document, &req.sections),
@@ -3124,6 +3255,7 @@ async fn finish_settings(
     Json(req): Json<FinishSettings>,
 ) -> Answer {
     let (person, _) = caller.passkey_person("apply a settings document")?;
+    caller.role(people::Role::Admin, "apply a settings document")?;
     let digest = runtime::settings::digest(&req.document, &req.sections);
     let purpose = Purpose::Settings {
         digest: digest.clone(),
@@ -3221,6 +3353,7 @@ async fn start_decision(
     let approve = approves(&req.decision)?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     let person = asked_person(&**conn, &caller, req.person_id).await?;
+    may_decide(&person)?;
     let proposal = proposals::get(&**conn, caller.project_id(), &id).await?;
     proposals::check_decider(&**conn, &person, &proposal).await?;
     let purpose = Purpose::Decide {
@@ -3232,6 +3365,23 @@ async fn start_decision(
 
 /// The person a passkey assertion is asked of: a signed-in person is asked
 /// only as themselves; a key names the person of its project.
+/// Refuses a viewer deciding a proposal: deciding is an operator's or an
+/// admin's (RFC 0061). Checked on the person who decides, who signs with
+/// their passkey when the caller is a key.
+fn may_decide(person: &Person) -> Result<(), ApiError> {
+    if person.role == people::Role::Viewer {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            format!(
+                "{}'s role, viewer, may not decide proposals: it needs an operator or an admin",
+                person.name
+            ),
+        ));
+    }
+    Ok(())
+}
+
 async fn asked_person<C: tokio_postgres::GenericClient>(
     c: &C,
     caller: &Caller,
@@ -3300,6 +3450,7 @@ async fn finish_decision(
     if signed.person.project_id != caller.project_id() {
         return Err(Error::NotFound(format!("proposal {id}")).into());
     }
+    may_decide(&signed.person)?;
     let stored = serde_json::to_value(&signed.passkey)
         .map_err(|e| Error::Invalid(format!("passkey: {e}")))?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
@@ -3347,6 +3498,7 @@ async fn decide_proposal(
         )
         .into());
     };
+    may_decide(person)?;
     let with = if session.device {
         proposals::With::Device
     } else {
@@ -3434,6 +3586,7 @@ async fn start_lowering(
     Json(req): Json<DecideWithInput>,
 ) -> Answer {
     let (person, _) = caller.passkey_person("set how a tool is decided")?;
+    caller.role(people::Role::Admin, "set how a tool is decided")?;
     let decide_with = agents::DecideWith::parse(&req.decide_with)?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     if !agents::tools(&**conn, &person.project_id)
@@ -3468,6 +3621,7 @@ async fn finish_lowering(
     Json(req): Json<FinishLowering>,
 ) -> Answer {
     let (person, _) = caller.passkey_person("set how a tool is decided")?;
+    caller.role(people::Role::Admin, "set how a tool is decided")?;
     let decide_with = agents::DecideWith::parse(&req.decide_with)?;
     let purpose = Purpose::DecideWith {
         tool: name.clone(),
@@ -3696,6 +3850,7 @@ async fn add_connection(
     Json(req): Json<NewConnection>,
 ) -> Answer {
     let person = caller.passkey_person("add a connection").map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "add a connection")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let added = runtime::connectors::add_connection(
@@ -3721,6 +3876,7 @@ async fn remove_connection(
     let person = caller
         .passkey_person("remove a connection")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "remove a connection")?;
     let (k, c) = {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::connectors::connection(&**conn, &person.project_id, &name).await?
@@ -3776,6 +3932,10 @@ async fn set_application_actions(
     let person = caller
         .passkey_person("allow applications to call a connection's actions")
         .map(|(p, _)| p)?;
+    caller.role(
+        people::Role::Admin,
+        "allow applications to call a connection's actions",
+    )?;
     let (k, c) = {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::connectors::connection(&**conn, &person.project_id, &name).await?
@@ -3819,6 +3979,10 @@ async fn set_knowledge_place(
     let person = caller
         .passkey_person("choose where the knowledge store is kept")
         .map(|(p, _)| p)?;
+    caller.role(
+        people::Role::Admin,
+        "choose where the knowledge store is kept",
+    )?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let store =
@@ -3830,6 +3994,7 @@ async fn set_knowledge_place(
 /// Forgets the index, built again from the files at the next use.
 async fn rebuild_knowledge(State(api): State<Api>, caller: Caller) -> Answer {
     let person = caller.person("rebuild the knowledge index")?;
+    caller.role(people::Role::Operator, "rebuild the knowledge index")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     runtime::knowledge::rebuild(&tx, &person.actor(), &person.project_id).await?;
@@ -3874,6 +4039,7 @@ async fn set_project_notes(
     let person = caller
         .passkey_person("change the project's notes")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Operator, "change the project's notes")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let notes =
@@ -3894,6 +4060,7 @@ async fn set_agent_core_notes(
     let person = caller
         .passkey_person("change an agent's core notes")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Operator, "change an agent's core notes")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let notes =
@@ -3940,6 +4107,7 @@ async fn make_file_folder(
     Json(req): Json<FolderReq>,
 ) -> Answer {
     let person = caller.person("make a folder")?;
+    caller.role(people::Role::Operator, "make a folder")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let folder =
@@ -3973,6 +4141,7 @@ struct ShareReq {
 /// passkey, as what an agent may reach is the person's to say.
 async fn share_files(State(api): State<Api>, caller: Caller, Json(req): Json<ShareReq>) -> Answer {
     let person = caller.passkey_person("share a folder").map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "share a folder")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let sharing = runtime::files::share(
@@ -4002,6 +4171,7 @@ async fn restrict_files(
     Json(req): Json<RestrictReq>,
 ) -> Answer {
     let person = caller.passkey_person("restrict a folder").map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "restrict a folder")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let sharing = runtime::files::restrict(
@@ -4056,6 +4226,10 @@ async fn set_agent_knowledge_areas(
     let person = caller
         .passkey_person("give an agent parts of the knowledge store")
         .map(|(p, _)| p)?;
+    caller.role(
+        people::Role::Admin,
+        "give an agent parts of the knowledge store",
+    )?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let areas =
@@ -4501,6 +4675,7 @@ async fn add_mcp_program(
     let person = caller
         .passkey_person("add a program as an MCP server")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "add a program as an MCP server")?;
     caller.fresh("add a program as an MCP server")?;
     let project = person.project_id.clone();
     let mut command = req.command;
@@ -4681,6 +4856,7 @@ async fn set_connection_limits(
     let person = caller
         .passkey_person("set a connection's limits")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "set a connection's limits")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     known_connection(&**conn, &person.project_id, &name).await?;
     let tx = conn.transaction().await.map_err(Error::from)?;
@@ -4724,6 +4900,7 @@ async fn add_mcp_server(
     Json(req): Json<NewMcpServer>,
 ) -> Answer {
     let person = caller.passkey_person("add an MCP server").map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "add an MCP server")?;
     let mut url = req.url.trim().to_string();
     if let Some(from) = &req.from_plugin {
         let w = plugin_server(&api, &person.project_id, from, "http").await?;
@@ -4768,6 +4945,7 @@ async fn remove_mcp_server(
     let person = caller
         .passkey_person("remove an MCP server")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "remove an MCP server")?;
     let s = {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::mcp::server(&**conn, &person.project_id, &name).await?
@@ -4798,6 +4976,7 @@ async fn sign_in_mcp_server(
     let person = caller
         .passkey_person("sign the project in to an MCP server")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "sign the project in to an MCP server")?;
     let req = body.map(|Json(b)| b).unwrap_or_default();
     if let Some(back) = &req.return_to
         && !on_this_machine(back)
@@ -4837,6 +5016,7 @@ async fn refresh_mcp_tools(
     Path(name): Path<String>,
 ) -> Answer {
     let person = caller.person("list an MCP server's tools again")?;
+    caller.role(people::Role::Admin, "list an MCP server's tools again")?;
     let s = {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::mcp::server(&**conn, &person.project_id, &name).await?
@@ -5039,6 +5219,7 @@ async fn make_connection(
     let person = caller
         .passkey_person("make what a connection needs")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "make what a connection needs")?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     if !signs_in(c.name) {
         return Err(Error::Invalid(format!("{} takes a key, not a sign-in", k.name)).into());
@@ -5102,6 +5283,7 @@ async fn sign_in(
     let person = caller
         .passkey_person("sign the project in to a service")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "sign the project in to a service")?;
     let req = body.map(|Json(b)| b).unwrap_or_default();
     if let Some(back) = &req.return_to
         && !on_this_machine(back)
@@ -5264,6 +5446,7 @@ async fn put_connector_secret(
     let person = caller
         .passkey_person("give the project a key")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "give the project a key")?;
     caller.fresh("give the project a key")?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     own_keys(&k)?;
@@ -5293,6 +5476,7 @@ async fn remove_connector_secret(
     let person = caller
         .passkey_person("remove the project's key")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "remove the project's key")?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     own_keys(&k)?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
@@ -5437,6 +5621,7 @@ struct OpenRoom {
 
 async fn open_room(State(api): State<Api>, caller: Caller, Json(req): Json<OpenRoom>) -> Answer {
     let person = caller.person("open a room")?;
+    caller.role(people::Role::Operator, "open a room")?;
     let room = runtime::rooms::open(
         rooms_store(&api)?,
         &api.pool,
@@ -5465,6 +5650,7 @@ async fn set_room_lead(
     Json(req): Json<RoomLead>,
 ) -> Answer {
     let person = caller.person("choose a room's lead")?;
+    caller.role(people::Role::Operator, "choose a room's lead")?;
     let room = runtime::rooms::set_lead(
         rooms_store(&api)?,
         &api.pool,
@@ -5492,6 +5678,7 @@ async fn add_room_agent(
     Json(req): Json<RoomAgent>,
 ) -> Answer {
     let person = caller.person("add an agent to a room")?;
+    caller.role(people::Role::Operator, "add an agent to a room")?;
     let room = runtime::rooms::add_agent(
         rooms_store(&api)?,
         &api.pool,
@@ -5512,6 +5699,7 @@ async fn remove_room_agent(
     Path((id, agent)): Path<(String, String)>,
 ) -> Answer {
     let person = caller.person("take an agent out of a room")?;
+    caller.role(people::Role::Operator, "take an agent out of a room")?;
     let room = runtime::rooms::remove_agent(
         rooms_store(&api)?,
         &api.pool,
@@ -5527,6 +5715,7 @@ async fn remove_room_agent(
 
 async fn list_rooms(State(api): State<Api>, caller: Caller) -> Answer {
     let person = caller.person("list a person's rooms")?;
+    caller.role(people::Role::Operator, "list a person's rooms")?;
     let rooms = runtime::rooms::list(
         rooms_store(&api)?,
         &api.pool,
@@ -5539,6 +5728,7 @@ async fn list_rooms(State(api): State<Api>, caller: Caller) -> Answer {
 
 async fn get_room(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     let person = caller.person("read a room")?;
+    caller.role(people::Role::Operator, "read a room")?;
     let room = runtime::rooms::get(
         rooms_store(&api)?,
         &api.pool,
@@ -5563,6 +5753,7 @@ async fn room_posts(
     Query(q): Query<PostsQuery>,
 ) -> Answer {
     let person = caller.person("read a room")?;
+    caller.role(people::Role::Operator, "read a room")?;
     let posts = runtime::rooms::posts(
         rooms_store(&api)?,
         &api.pool,
@@ -5589,6 +5780,7 @@ async fn say_in_room(
     Json(req): Json<SayInRoom>,
 ) -> Answer {
     let person = caller.person("say something in a room")?;
+    caller.role(people::Role::Operator, "say something in a room")?;
     let post = runtime::rooms::say(
         rooms_store(&api)?,
         &api.pool,
@@ -5660,6 +5852,7 @@ async fn say_on_brief(
     Json(req): Json<SayOnBrief>,
 ) -> Answer {
     let person = caller.person("say something on a brief")?;
+    caller.role(people::Role::Operator, "say something on a brief")?;
     let entry = runtime::briefs::say(
         &api.pool,
         &person.actor(),
@@ -5687,6 +5880,7 @@ async fn decide_brief(
     Json(req): Json<DecideBrief>,
 ) -> Answer {
     let person = caller.person("decide a brief's proposal")?;
+    caller.role(people::Role::Operator, "decide a brief's proposal")?;
     let approve = match req.decision.as_str() {
         "approve" => true,
         "return" => false,
@@ -5834,6 +6028,8 @@ async fn set_limit(
     Json(req): Json<SetLimit>,
 ) -> Answer {
     caller.needs("wakes:write")?;
+    // Setup: an admin's, though operators set holds (RFC 0061).
+    caller.role(people::Role::Admin, "set limits on runs at once")?;
     let rt = shift_runtime(&api)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
@@ -5853,6 +6049,8 @@ async fn set_limit(
 /// Removes one of the project's limits.
 async fn remove_limit(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
     caller.needs("wakes:write")?;
+    // Setup: an admin's, though operators set holds (RFC 0061).
+    caller.role(people::Role::Admin, "remove limits on runs at once")?;
     let rt = shift_runtime(&api)?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
@@ -5949,6 +6147,7 @@ async fn answer_escalation(
     Json(req): Json<EscalationAnswer>,
 ) -> Answer {
     let person = caller.person("answer an escalation")?;
+    caller.role(people::Role::Operator, "answer an escalation")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let e = escalations::answer(&tx, &person.actor(), &person.project_id, &id, &req.answer).await?;
@@ -5959,6 +6158,7 @@ async fn answer_escalation(
 /// A person marks one seen, which ends it and clears its notices.
 async fn escalation_seen(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     let person = caller.person("mark an escalation seen")?;
+    caller.role(people::Role::Operator, "mark an escalation seen")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let why = format!("marked seen by {}", person.name);
@@ -6022,6 +6222,7 @@ async fn run_memory(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
 /// The prompt a run's session was started with, exactly as it was given.
 async fn run_prompt(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     caller.needs("runs:read")?;
+    reads_run_content(&caller)?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     match runs::prompt(&**conn, caller.project_id(), &id).await? {
         Some(prompt) => Ok(Json(json!({ "prompt": prompt })).into_response()),
@@ -6316,6 +6517,7 @@ async fn import_agent_memory(
     let person = caller
         .passkey_person("bring an agent's memory in")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "bring an agent's memory in")?;
     {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::agents::get(&**conn, &person.project_id, &id).await?;
@@ -6375,6 +6577,7 @@ async fn forget_agent_memory(
     let person = caller
         .passkey_person("forget an agent's memory")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Operator, "forget an agent's memory")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     memory::forget_record(&tx, &person.actor(), &person.project_id, &id, record).await?;
@@ -6398,6 +6601,7 @@ async fn relabel_agent_memory(
     let person = caller
         .passkey_person("relabel an agent's memory")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Operator, "relabel an agent's memory")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let r = memory::relabel(
@@ -6430,6 +6634,7 @@ async fn promote_agent_memory(
     let person = caller
         .passkey_person("share an agent's memory")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Operator, "share an agent's memory")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let (shared, created) = memory::promote(
@@ -6470,6 +6675,7 @@ async fn forget_shared_memory(
     let person = caller
         .passkey_person("forget shared memory")
         .map(|(p, _)| p)?;
+    caller.role(people::Role::Operator, "forget shared memory")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     memory::forget_shared(&tx, &person.actor(), &person.project_id, record).await?;
@@ -6523,6 +6729,7 @@ async fn run_events(
     Query(q): Query<After>,
 ) -> Answer {
     caller.needs("runs:read")?;
+    reads_run_content(&caller)?;
     let run = {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runs::get(&**conn, caller.project_id(), &id).await?
@@ -6553,6 +6760,7 @@ async fn run_ag_ui(
     Query(q): Query<AgUiQuery>,
 ) -> Answer {
     caller.needs("runs:read")?;
+    reads_run_content(&caller)?;
     let until =
         std::time::Instant::now() + std::time::Duration::from_secs(q.wait.unwrap_or(0).min(30));
     loop {
@@ -6578,6 +6786,7 @@ async fn run_ag_ui(
 
 async fn run_output(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     caller.needs("runs:read")?;
+    reads_run_content(&caller)?;
     let run = {
         let conn = api.pool.get().await.map_err(Error::from)?;
         runs::get(&**conn, caller.project_id(), &id).await?

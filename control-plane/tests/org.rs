@@ -174,7 +174,14 @@ async fn the_tree_is_built_and_its_rules_refuse_what_breaks_them() {
     .unwrap();
 
     // A person member, from the project's people.
-    let invited = commit!(c, |tx| people::invite(&tx, &owner, &project, "Rosa")).unwrap();
+    let invited = commit!(c, |tx| people::invite(
+        &tx,
+        &owner,
+        &project,
+        "Rosa",
+        people::Role::Admin
+    ))
+    .unwrap();
     let rosa = commit!(c, |tx| org::add_member(
         &tx,
         &owner,

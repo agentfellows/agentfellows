@@ -10,7 +10,7 @@
 //! transaction, and each is in the project's audit chain.
 
 use chrono::{DateTime, Duration, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_postgres::{GenericClient, Transaction};
 
@@ -39,6 +39,79 @@ const INVITE_START: &str = "fi_";
 /// What a session starts with.
 pub const SESSION_START: &str = "fs_";
 
+/// What a person may do in the system (RFC 0061): the server checks it on
+/// every request of theirs, as it checks a key's scopes.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// Everything: people and their roles, API keys, setup.
+    Admin,
+    /// Runs the system day to day: reads everything; starts and stops runs,
+    /// stops and resumes every agent, decides proposals, answers
+    /// escalations, works with files and corrects memory.
+    Operator,
+    /// Reads how the system stands, without what customers may have
+    /// written: no files, no memory, no runs' tasks or answers.
+    Viewer,
+}
+
+/// What an operator may change besides reading.
+const OPERATOR_WRITES: &[&str] = &[
+    "runs:start",
+    "runs:stop",
+    "holds:write",
+    "escalations:write",
+    "files:write",
+    "memory:write",
+    "wakes:write",
+    "signals:send",
+    "briefs:write",
+];
+
+/// What a viewer may not read: what customers may have written.
+const VIEWER_UNREAD: &[&str] = &["files:read", "memory:read"];
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Admin => "admin",
+            Role::Operator => "operator",
+            Role::Viewer => "viewer",
+        }
+    }
+
+    /// Whether the role may use `scope`.
+    pub fn may(self, scope: &str) -> bool {
+        match self {
+            Role::Admin => true,
+            Role::Operator => scope.ends_with(":read") || OPERATOR_WRITES.contains(&scope),
+            Role::Viewer => scope.ends_with(":read") && !VIEWER_UNREAD.contains(&scope),
+        }
+    }
+
+    /// The scopes the role may use, as `GET /v1/me` lists them.
+    pub fn scopes(self) -> Vec<&'static str> {
+        crate::keys::SCOPES
+            .iter()
+            .copied()
+            .filter(|s| self.may(s))
+            .collect()
+    }
+}
+
+impl std::str::FromStr for Role {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Role, Error> {
+        match s {
+            "admin" => Ok(Role::Admin),
+            "operator" => Ok(Role::Operator),
+            "viewer" => Ok(Role::Viewer),
+            _ => Err(Error::Invalid("a role is admin, operator or viewer".into())),
+        }
+    }
+}
+
 /// A person in a project.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Person {
@@ -49,6 +122,8 @@ pub struct Person {
     pub created_at: DateTime<Utc>,
     /// How many passkeys the person has registered.
     pub passkeys: i64,
+    /// What they may do (RFC 0061).
+    pub role: Role,
     /// When they were removed from the project: they can no longer sign in.
     #[serde(
         serialize_with = "crate::time::serialize_option",
@@ -93,7 +168,7 @@ pub struct StoredPasskey {
 }
 
 const PERSON_COLUMNS: &str = "p.id::text, p.project_id::text, p.name, p.created_at,
-     (SELECT count(*) FROM agent_runtime.passkeys k WHERE k.person_id = p.id), p.removed_at";
+     (SELECT count(*) FROM agent_runtime.passkeys k WHERE k.person_id = p.id), p.removed_at, p.role";
 
 fn scan(row: &tokio_postgres::Row) -> Person {
     Person {
@@ -103,6 +178,9 @@ fn scan(row: &tokio_postgres::Row) -> Person {
         created_at: row.get(3),
         passkeys: row.get(4),
         removed_at: row.get(5),
+        // The column's check allows only these, so another word is not
+        // read; were it, the least role is the safe one.
+        role: row.get::<_, String>(6).parse().unwrap_or(Role::Viewer),
     }
 }
 
@@ -126,14 +204,15 @@ fn only_the_first() -> Error {
     )
 }
 
-/// Adds a person to a project and makes the code that invites them. A key
-/// may do so only until someone has a passkey: whoever holds the code can
-/// become that person, and decide what a key never may.
+/// Adds a person to a project with a role and makes the code that invites
+/// them. A key may do so only until someone has a passkey: whoever holds
+/// the code can become that person, and decide what a key never may.
 pub async fn invite(
     tx: &Transaction<'_>,
     actor: &Actor,
     project_id: &str,
     name: &str,
+    role: Role,
 ) -> Result<Invited, Error> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 {
@@ -147,9 +226,9 @@ pub async fn invite(
     }
     let row = tx
         .query_one(
-            "INSERT INTO agent_runtime.people (project_id, name, created_by_kind, created_by_id)
-             VALUES ($1::text::uuid, $2, $3, $4) RETURNING id::text",
-            &[&project_id, &name, &actor.kind, &actor.id],
+            "INSERT INTO agent_runtime.people (project_id, name, created_by_kind, created_by_id, role)
+             VALUES ($1::text::uuid, $2, $3, $4, $5) RETURNING id::text",
+            &[&project_id, &name, &actor.kind, &actor.id, &role.as_str()],
         )
         .await?;
     let id: String = row.get(0);
@@ -170,7 +249,7 @@ pub async fn invite(
             action: "person.invited".into(),
             target_kind: "person".into(),
             target_id: person.id.clone(),
-            data: audit::data(&serde_json::json!({ "name": person.name })),
+            data: audit::data(&serde_json::json!({ "name": person.name, "role": role.as_str() })),
         },
     )
     .await?;
@@ -398,6 +477,9 @@ pub async fn remove(tx: &Transaction<'_>, by: &Person, id: &str) -> Result<Perso
             person.name
         )));
     }
+    if person.role == Role::Admin {
+        last_admin(tx, &person, "remove").await?;
+    }
     // Sessions last, so one being opened meanwhile is ended too: each way in
     // is a row that the opening also changes, so this waits for it. A
     // passkey's credential is emptied, which an older release cannot use
@@ -420,6 +502,79 @@ pub async fn remove(tx: &Transaction<'_>, by: &Person, id: &str) -> Result<Perso
             target_kind: "person".into(),
             target_id: person.id.clone(),
             data: audit::data(&serde_json::json!({ "name": person.name })),
+        },
+    )
+    .await?;
+    get(tx, &person.id).await
+}
+
+/// Refuses to take away the project's last admin: someone must always be
+/// able to change who may act. The caller holds the project's people lock.
+async fn last_admin(tx: &Transaction<'_>, person: &Person, what: &str) -> Result<(), Error> {
+    let row = tx
+        .query_one(
+            "SELECT count(*) FROM agent_runtime.people
+             WHERE project_id::text = $1 AND role = 'admin' AND removed_at IS NULL AND id::text <> $2",
+            &[&person.project_id, &person.id],
+        )
+        .await?;
+    let others: i64 = row.get(0);
+    if others == 0 {
+        return Err(Error::Invalid(format!(
+            "{} is the project's last admin: make someone else an admin before you {what} them",
+            person.name
+        )));
+    }
+    Ok(())
+}
+
+/// Gives a person another role, recorded as `person.role_changed` with
+/// the role before and after. The project's last admin keeps theirs.
+pub async fn set_role(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+    role: Role,
+) -> Result<Person, Error> {
+    // The same lock as removing: two admins changing each other's roles
+    // take turns, so one of them stays an admin.
+    tx.execute(
+        "SELECT pg_advisory_xact_lock(hashtext('remove-person:' || $1::text))",
+        &[&project_id],
+    )
+    .await?;
+    let person = get(tx, id).await?;
+    if person.project_id != project_id {
+        return Err(Error::NotFound("person".into()));
+    }
+    if person.removed_at.is_some() {
+        return Err(Error::Invalid(format!("{} was removed", person.name)));
+    }
+    if person.role == role {
+        return Ok(person);
+    }
+    if person.role == Role::Admin {
+        last_admin(tx, &person, "change the role of").await?;
+    }
+    tx.execute(
+        "UPDATE agent_runtime.people SET role = $2 WHERE id::text = $1",
+        &[&person.id, &role.as_str()],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "person.role_changed".into(),
+            target_kind: "person".into(),
+            target_id: person.id.clone(),
+            data: audit::data(&serde_json::json!({
+                "name": person.name,
+                "from": person.role.as_str(),
+                "to": role.as_str(),
+            })),
         },
     )
     .await?;
