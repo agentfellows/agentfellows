@@ -5,7 +5,7 @@
 
 import { agent, agents } from "./agents.js";
 import { agentSettings } from "./agent-settings.js";
-import { api, onSessionEnded, session } from "./api.js";
+import { access, api, onSessionEnded, session } from "./api.js";
 import { approvals } from "./approvals.js";
 import { budgets } from "./budgets.js";
 import { file, files } from "./files.js";
@@ -33,14 +33,17 @@ const stopping = halt({
   banner: /** @type {HTMLElement} */ (document.querySelector(".content .banner")),
   redraw: () => draw(),
 });
+/** A line above a page whose changes the person's role may not make. */
+const roleNote = /** @type {HTMLElement} */ (document.querySelector(".content .role-note"));
 /** The count of proposals waiting, by Approvals in the sidebar. */
 const waiting = h("span", { class: "count-badge" });
 
 /**
  * The pages a signed-in person can open: a path, whose `(...)` parts are
- * handed to the page, and the label and icon of its menu item, if it has
- * one.
- * @type {{ path: RegExp, label?: string, href?: string, icon?: string, draw: Draw }[]}
+ * handed to the page, the label and icon of its menu item, if it has one,
+ * the scope a role needs to open it, if any, and whether it sets the system
+ * up, which only an admin changes (RFC 0061).
+ * @type {{ path: RegExp, label?: string, href?: string, icon?: string, needs?: string, setup?: boolean, draw: Draw }[]}
  */
 const PAGES = [
   { path: /^\/$/, label: "Overview", href: "/", icon: "overview", draw: overview },
@@ -49,17 +52,17 @@ const PAGES = [
   { path: /^\/approvals$/, label: "Approvals", href: "/approvals", icon: "approvals", draw: approvals },
   { path: /^\/agents$/, label: "Agents", href: "/agents", icon: "agents", draw: agents },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
-  { path: /^\/agents\/([0-9a-f-]+)\/settings$/, draw: agentSettings },
-  { path: /^\/files$/, label: "Files", href: "/files", icon: "files", draw: files },
-  { path: /^\/files\/view$/, draw: file },
-  { path: /^\/memory$/, label: "Memory", href: "/memory", icon: "memory", draw: memory },
-  { path: /^\/memory\/agents\/([0-9a-f-]+)$/, draw: agentMemory },
-  { path: /^\/tools$/, label: "Tools", href: "/tools", icon: "tools", draw: tools },
-  { path: /^\/tools\/new$/, draw: tool },
-  { path: /^\/tools\/([^/]+)$/, draw: tool },
-  { path: /^\/connections$/, label: "Connections", href: "/connections", icon: "connections", draw: connections },
-  { path: /^\/connections\/([^/]+)$/, draw: connection },
-  { path: /^\/budgets$/, label: "Budgets", href: "/budgets", icon: "budgets", draw: budgets },
+  { path: /^\/agents\/([0-9a-f-]+)\/settings$/, needs: "agents:write", draw: agentSettings },
+  { path: /^\/files$/, label: "Files", href: "/files", icon: "files", needs: "files:read", draw: files },
+  { path: /^\/files\/view$/, needs: "files:read", draw: file },
+  { path: /^\/memory$/, label: "Memory", href: "/memory", icon: "memory", needs: "memory:read", draw: memory },
+  { path: /^\/memory\/agents\/([0-9a-f-]+)$/, needs: "memory:read", draw: agentMemory },
+  { path: /^\/tools$/, label: "Tools", href: "/tools", icon: "tools", setup: true, draw: tools },
+  { path: /^\/tools\/new$/, needs: "agents:write", draw: tool },
+  { path: /^\/tools\/([^/]+)$/, setup: true, draw: tool },
+  { path: /^\/connections$/, label: "Connections", href: "/connections", icon: "connections", setup: true, draw: connections },
+  { path: /^\/connections\/([^/]+)$/, setup: true, draw: connection },
+  { path: /^\/budgets$/, label: "Budgets", href: "/budgets", icon: "budgets", setup: true, draw: budgets },
   { path: /^\/audit$/, label: "Audit log", href: "/audit", icon: "audit", draw: audit },
   { path: /^\/people$/, label: "People", href: "/people", icon: "people", draw: people },
 ];
@@ -108,15 +111,44 @@ function draw() {
   if (path === "/sign-in") {
     history.replaceState(null, "", "/");
   }
-  header(true);
-  for (const page of PAGES) {
-    const match = page.path.exec(location.pathname);
-    if (match) {
-      open(page.draw, match.slice(1));
-      return;
-    }
-  }
-  main.replaceChildren(h("h1", {}, "Not found"), h("p", { class: "quiet" }, "The console has no page here."));
+  // The person's role decides the menu and what each page offers, so it
+  // is read before either is drawn.
+  access
+    .load()
+    .then(() => {
+      if (signal.aborted) {
+        return;
+      }
+      header(true);
+      roleNote.hidden = true;
+      document.body.classList.remove("reads-only");
+      for (const page of PAGES) {
+        const match = page.path.exec(location.pathname);
+        if (match) {
+          // A setup page reads for everyone; its forms are an admin's.
+          if (page.setup && !access.admin()) {
+            document.body.classList.add("reads-only");
+            roleNote.textContent = `Your role, ${access.role()}, reads this page. An admin changes it.`;
+            roleNote.hidden = false;
+          }
+          if (page.needs && !access.can(page.needs)) {
+            main.replaceChildren(
+              h("h1", {}, "Not for your role"),
+              h("p", { class: "quiet" }, `Your role, ${access.role()}, does not open this page. An admin can change your role on the People page.`),
+            );
+            return;
+          }
+          open(page.draw, match.slice(1));
+          return;
+        }
+      }
+      main.replaceChildren(h("h1", {}, "Not found"), h("p", { class: "quiet" }, "The console has no page here."));
+    })
+    .catch((e) => {
+      if (!signal.aborted) {
+        main.replaceChildren(failure(e));
+      }
+    });
 }
 
 /**
@@ -137,7 +169,7 @@ function header(signedIn) {
   const here = (/** @type {string} */ href) =>
     href === "/" ? location.pathname === "/" : location.pathname.startsWith(href);
   nav.replaceChildren(
-    ...PAGES.filter((p) => p.label && p.href).map((p) => {
+    ...PAGES.filter((p) => p.label && p.href && (!p.needs || access.can(p.needs))).map((p) => {
       const href = /** @type {string} */ (p.href);
       return h(
         "a",
@@ -170,6 +202,7 @@ function header(signedIn) {
 async function signOut() {
   await api("POST", "/v1/sign-out").catch(() => {});
   session.clear();
+  access.forget();
   project.textContent = "Console";
   go("/sign-in");
 }
@@ -215,5 +248,8 @@ document.addEventListener("click", (e) => {
   }
 });
 window.addEventListener("popstate", draw);
-onSessionEnded(() => go("/sign-in"));
+onSessionEnded(() => {
+  access.forget();
+  go("/sign-in");
+});
 draw();

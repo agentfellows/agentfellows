@@ -1,7 +1,7 @@
 // The agents: the list, and one agent with its settings, its runs and its
 // revisions, paused, resumed or given a task from here.
 
-import { ApiError, api, fresh } from "./api.js";
+import { ApiError, access, api, fresh } from "./api.js";
 import { ago, avatar, badge, dollars, failure, h, names, pageHead, panel, quiet, when } from "./dom.js";
 import { markdown } from "./markdown.js";
 import { runTable } from "./runs.js";
@@ -203,7 +203,7 @@ export async function agent(main, { signal, go, params }) {
               "li",
               {},
               h("div", {}, h("b", {}, `Revision ${r.revision}`), " ", h("span", { class: "quiet" }, `by ${who.get(r.created_by.id) ?? r.created_by.kind}, `, ago(r.created_at))),
-              r.revision === a.revision ? h("span", { class: "you" }, "Now") : m.status === "retired" ? null : restore(r.revision),
+              r.revision === a.revision ? h("span", { class: "you" }, "Now") : m.status === "retired" || !access.can("agents:write") ? null : restore(r.revision),
             ),
           ),
         );
@@ -213,7 +213,7 @@ export async function agent(main, { signal, go, params }) {
       title: m.name,
       back: ["/agents", "Agents"],
       sub: h("span", { class: "head-facts" }, status(m.status), s.model ? h("code", {}, s.model) : null),
-      actions: m.status === "retired" ? [] : [toggle],
+      actions: m.status === "retired" || !access.can("org:write") ? [] : [toggle],
     }),
     out,
     h(
@@ -222,7 +222,7 @@ export async function agent(main, { signal, go, params }) {
       h(
         "div",
         { class: "stack" },
-        m.status === "active" && !a.unset ? panel("Give it a task", {}, start) : null,
+        m.status === "active" && !a.unset && access.can("runs:start") ? panel("Give it a task", {}, start) : null,
         panel("Its runs", { flush: true, action: h("a", { class: "panel-link", href: "/runs" }, "All runs") }, runTable(recent.runs, who)),
       ),
       h(
@@ -230,13 +230,18 @@ export async function agent(main, { signal, go, params }) {
         { class: "stack" },
         panel(
           "Settings",
-          { action: m.status === "retired" ? undefined : h("a", { class: "panel-link", href: `/agents/${id}/settings` }, a.unset ? "Set them" : "Edit") },
+          {
+            action:
+              m.status === "retired" || !access.can("agents:write")
+                ? undefined
+                : h("a", { class: "panel-link", href: `/agents/${id}/settings` }, a.unset ? "Set them" : "Edit"),
+          },
           a.unset
             ? h(
                 "p",
                 { class: "empty" },
                 "No settings yet. It runs once it has a model and its limits. ",
-                m.status === "retired" ? null : h("a", { href: `/agents/${id}/settings` }, "Set them"),
+                m.status === "retired" || !access.can("agents:write") ? null : h("a", { href: `/agents/${id}/settings` }, "Set them"),
               )
             : settings,
         ),

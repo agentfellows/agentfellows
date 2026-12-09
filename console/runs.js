@@ -3,7 +3,7 @@
 // or after `wait` seconds, so the page asks again at once and is never
 // more than a moment behind.
 
-import { api, fresh } from "./api.js";
+import { access, api, fresh } from "./api.js";
 import { ago, avatar, dollars, failure, h, icon, names, pageHead, panel, pill, quiet, when } from "./dom.js";
 import { markdown } from "./markdown.js";
 
@@ -42,7 +42,7 @@ export function runTable(runs, who) {
         h(
           "tr",
           {},
-          h("td", { class: "task" }, h("a", { href: `/runs/${r.id}`, title: r.task }, brief(r.task))),
+          h("td", { class: "task" }, h("a", { href: `/runs/${r.id}`, title: r.task }, r.task ? brief(r.task) : withheldTask())),
           h("td", {}, who.has(r.agent_id) ? avatar(/** @type {string} */ (who.get(r.agent_id))) : ""),
           h("td", {}, pill(r)),
           h("td", { class: "num" }, dollars(r.cost_usd)),
@@ -131,7 +131,7 @@ export async function run(main, { signal, params }) {
   const show = (r) => {
     // A long task (the server's own memory passes write pages) shows its
     // first line as the title, and the rest when asked.
-    title.textContent = brief(r.task);
+    title.textContent = r.task ? brief(r.task) : "A run";
     if (r.task && brief(r.task) !== r.task) {
       whole.replaceChildren(h("summary", {}, "The whole task"), h("div", { class: "answer" }, r.task));
     }
@@ -162,7 +162,7 @@ export async function run(main, { signal, params }) {
       ].filter((f) => f !== null),
     );
     actions.replaceChildren();
-    if (r.status !== "ended") {
+    if (r.status !== "ended" && access.can("runs:stop")) {
       const stop = h("button", { type: "button", class: "danger" }, "Stop the run");
       stop.addEventListener("click", async () => {
         if (!confirm("Stop this run, and every run it started?")) {
@@ -184,6 +184,12 @@ export async function run(main, { signal, params }) {
     }
   };
   show(await api("GET", `/v1/runs/${id}`, undefined, signal));
+
+  // A viewer reads a run's state and cost, never its words (RFC 0061).
+  if (access.role() === "viewer") {
+    feed.replaceWith(h("p", { class: "empty" }, "What the agent wrote and did is not shown to viewers."));
+    return;
+  }
 
   // Each event is drawn once; text and tool calls grow as their parts come.
   const draw = feedDrawer(feed);
@@ -294,6 +300,11 @@ function pretty(text) {
   } catch {
     return text;
   }
+}
+
+/** What a viewer sees for a run's task, which the server leaves out. */
+function withheldTask() {
+  return h("span", { class: "quiet" }, access.role() === "viewer" ? "Not shown to viewers" : "(no task)");
 }
 
 /**
