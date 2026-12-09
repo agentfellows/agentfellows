@@ -29,6 +29,8 @@ A signed-in person invites others from the People page.
 | `/agents/ID/settings` | Its settings edited: instructions, what it runs on (a tier, or a profile and a model), harness and effort, tools, skills, hosts and limits; saved as its next revision, every problem named at once |
 | `/files` | The project's files: a folder's folders and files, a folder made or a file added there, its shares changed or taken away and those it takes from above, and whether it is restricted. The first time, the folder connection the files are kept in is chosen |
 | `/files/view?path=PATH` | One file: a text file's words edited and saved, its earlier copies shown or put back, and moving it |
+| `/memory` | The project's notes every run is given, how many tokens of memory each run is given, and the records shared with the project or a group, searched or forgotten; each agent's memory linked |
+| `/memory/agents/ID` | One agent's records, searched by words and kind; each opened to see its versions and other agents' records like it, marked trusted or untrusted, shared with its group or the project, or forgotten. Its core notes, and a record written into it |
 | `/tools` | The tool catalog: each tool, its kind, how its calls are approved and whether it sends or reaches outside. The MCP servers: each signed in to, its tools listed again or switched on and off (a tool that writes or deletes is switched on needing approval), or removed; a server added at an address, then signed in to, or as a program on this machine with the folders it may read and change |
 | `/tools/new` | A webhook tool added: its name, what it does, its address, its arguments' schema, and whether a person approves each call |
 | `/tools/NAME` | One tool changed: a webhook tool's description, address and schema, and for any tool its approval, how long a proposal waits and what it does outside; how its calls are decided, lowered to any signed-in person with the person's passkey; or removed from the catalog |
@@ -38,7 +40,6 @@ A signed-in person invites others from the People page.
 | `/audit` | The audit log, newest first, searched by words, area, who and when, a page at a time; and the chain verified from its first event |
 | `/people` | The project's people, invited (the link shown once) and removed; the person's own sessions, each ended |
 
-The console does not yet have a page for memory.
 
 ## The look
 
@@ -68,6 +69,7 @@ Plain JavaScript modules, with no framework and no build step:
 - `agents.js`: the agents, paused, resumed and given tasks, revisions restored
 - `agent-settings.js`: an agent's settings, edited
 - `tools.js`: the tool catalog and MCP servers
+- `memory.js`: the project's notes and shared memory, and each agent's records and core notes
 - `files.js`: files, folders, their sharing and a text file's earlier copies
 - `budgets.js`: budgets, and limits on runs at once
 - `connections.js`: connections, their keys, settings, limits and what applications may call

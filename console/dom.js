@@ -130,6 +130,7 @@ const ICONS = /** @type {Record<string, string[]>} */ ({
   tools: ["M14.5 4.5a4 4 0 0 0-5 5L4 15l5 5 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z"],
   connections: ["M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0z", "M12 17v4"],
   budgets: ["M4 7h14v12H4z", "M4 7l11-3v3M14 12.5h4v3h-4z"],
+  memory: ["M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V7a3 3 0 0 0-3-3z", "M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0"],
   files: ["M3 6h6l2 2h10v11H3z"],
   folder: ["M3 6h6l2 2h10v11H3z"],
   file: ["M6 3h8l4 4v14H6z", "M14 3v4h4"],
