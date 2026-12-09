@@ -139,6 +139,7 @@ const ICONS = /** @type {Record<string, string[]>} */ ({
   out: ["M15 4h4v16h-4", "M10 8l-4 4 4 4M6 12h10"],
   back: ["M15 6l-6 6 6 6"],
   alert: ["M12 3l10 18H2z", "M12 10v4M12 17.5h.01"],
+  bell: ["M6 16V11a6 6 0 0 1 12 0v5l2 2H4z", "M10 20.5a2 2 0 0 0 4 0"],
   stop: ["M8 3h8l5 5v8l-5 5H8l-5-5V8z", "M9.5 9.5h5v5h-5z"],
   key: ["M8 15a4 4 0 1 1 3.5-6h9.5v3h-2v2.5h-3V12h-4.5A4 4 0 0 1 8 15z", "M7 11h.01"],
   check: ["M5 12.5l4.5 4.5L19 7.5"],

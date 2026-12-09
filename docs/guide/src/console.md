@@ -10,6 +10,7 @@ The server has pages for your project's people at its own address, such as `http
 | Runs | The runs, newest first, by state |
 | A run | What the agent does as it happens: its text, its tool calls with their results, and its proposals. Its cost, its answer, and a button to stop it |
 | Approvals | What waits for a person's decision, with the tool's arguments in full and a warning when the run had read outside content. Each is approved or declined with a passkey, or with the session when the tool allows it |
+| Notices | What the server and your application told you, newest first, the unseen ones marked, with their count by Notices in the menu, red when one is urgent. **Open** marks one seen and goes where it links, such as the audit log at an event; **Mark all seen** clears the count |
 | Agents | Each agent's settings, instructions, runs and revisions. Pause or resume it, or give it a task to start a run |
 | Tools | The tool catalog, and how each tool's calls are approved. Add a webhook tool, or change one; let any signed-in person decide a tool's calls, which asks for your passkey. Add an MCP server at an address and sign in to it, or a program on this machine, then switch its tools on or off |
 | Connections | Each service the project reaches: give or check its keys, or sign in on the service's own page; switch its actions on for agents; set its settings, how many calls a run and a day may make, and which actions your applications may call. Add a second account of the same service under a name of its own |
@@ -67,7 +68,7 @@ The link works once, within 24 hours, and opens at `FELLA_ORIGIN` whatever addre
 fella-server sign-in-link "Your name" --remove
 ```
 
-Every admin is told at once of a sign-in link, a change of access, a removed person and a key that can change who may act; see [changes to access](notices.md#changes-to-access).
+Every admin is told at once, on the Notices page, of a sign-in link, a change of access, a removed person and a key that can change who may act; see [changes to access](notices.md#changes-to-access).
 
 ## Choosing the console's address
 
