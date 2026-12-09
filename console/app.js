@@ -13,6 +13,7 @@ import { agentMemory, memory } from "./memory.js";
 import { connection, connections } from "./connections.js";
 import { audit } from "./audit.js";
 import { avatar, failure, h, icon } from "./dom.js";
+import { halt } from "./halt.js";
 import { join, overview, signIn } from "./pages.js";
 import { people } from "./people.js";
 import { run, runs } from "./runs.js";
@@ -26,6 +27,12 @@ const nav = /** @type {HTMLElement} */ (document.querySelector(".side nav"));
 const who = /** @type {HTMLElement} */ (document.querySelector(".side .who"));
 const project = /** @type {HTMLElement} */ (document.querySelector(".side .project"));
 const theme = /** @type {HTMLElement} */ (document.querySelector(".side .theme"));
+/** Stopping every agent, from any page, and the banner while they are stopped. */
+const stopping = halt({
+  slot: /** @type {HTMLElement} */ (document.querySelector(".side .stop")),
+  banner: /** @type {HTMLElement} */ (document.querySelector(".content .banner")),
+  redraw: () => draw(),
+});
 /** The count of proposals waiting, by Approvals in the sidebar. */
 const waiting = h("span", { class: "count-badge" });
 
@@ -122,8 +129,10 @@ function header(signedIn) {
   if (!signedIn) {
     nav.replaceChildren();
     who.replaceChildren();
+    stopping.stop();
     return;
   }
+  stopping.refresh();
   // A page's menu item is lit on its own pages too: /runs/... under Runs.
   const here = (/** @type {string} */ href) =>
     href === "/" ? location.pathname === "/" : location.pathname.startsWith(href);
