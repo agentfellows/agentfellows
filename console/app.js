@@ -44,35 +44,43 @@ const waiting = h("span", { class: "count-badge" });
 const unseen = h("span", { class: "count-badge" });
 
 /**
+ * The menu's headings (RFC 0061): running the system day to day, keeping
+ * what it is made of, and who may act. A heading shows when the person's
+ * role opens one of its pages.
+ */
+const GROUPS = ["Operate", "Maintain", "Govern"];
+
+/**
  * The pages a signed-in person can open: a path, whose `(...)` parts are
  * handed to the page, the label and icon of its menu item, if it has one,
  * the scope a role needs to open it, if any, and whether it sets the system
- * up, which only an admin changes (RFC 0061).
- * @type {{ path: RegExp, label?: string, href?: string, icon?: string, needs?: string, setup?: boolean, draw: Draw }[]}
+ * up, which only an admin changes (RFC 0061). A menu item's group is its
+ * heading in the menu, in the order of GROUPS.
+ * @type {{ path: RegExp, label?: string, href?: string, icon?: string, group?: string, needs?: string, setup?: boolean, draw: Draw }[]}
  */
 const PAGES = [
-  { path: /^\/$/, label: "Overview", href: "/", icon: "overview", draw: overview },
-  { path: /^\/runs$/, label: "Runs", href: "/runs", icon: "runs", draw: runs },
+  { path: /^\/$/, label: "Overview", href: "/", group: "Operate", icon: "overview", draw: overview },
+  { path: /^\/approvals$/, label: "Approvals", href: "/approvals", group: "Operate", icon: "approvals", draw: approvals },
+  { path: /^\/runs$/, label: "Runs", href: "/runs", group: "Operate", icon: "runs", draw: runs },
   { path: /^\/runs\/([0-9a-f-]+)$/, draw: run },
-  { path: /^\/approvals$/, label: "Approvals", href: "/approvals", icon: "approvals", draw: approvals },
-  { path: /^\/notices$/, label: "Notices", href: "/notices", icon: "bell", draw: notices },
-  { path: /^\/agents$/, label: "Agents", href: "/agents", icon: "agents", draw: agents },
+  { path: /^\/notices$/, label: "Notices", href: "/notices", group: "Operate", icon: "bell", draw: notices },
+  { path: /^\/agents$/, label: "Agents", href: "/agents", group: "Maintain", icon: "agents", draw: agents },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
   { path: /^\/agents\/([0-9a-f-]+)\/settings$/, needs: "agents:write", draw: agentSettings },
-  { path: /^\/files$/, label: "Files", href: "/files", icon: "files", needs: "files:read", draw: files },
-  { path: /^\/files\/view$/, needs: "files:read", draw: file },
-  { path: /^\/memory$/, label: "Memory", href: "/memory", icon: "memory", needs: "memory:read", draw: memory },
+  { path: /^\/memory$/, label: "Memory", href: "/memory", group: "Maintain", icon: "memory", needs: "memory:read", draw: memory },
   { path: /^\/memory\/agents\/([0-9a-f-]+)$/, needs: "memory:read", draw: agentMemory },
-  { path: /^\/tools$/, label: "Tools", href: "/tools", icon: "tools", setup: true, draw: tools },
+  { path: /^\/files$/, label: "Files", href: "/files", group: "Maintain", icon: "files", needs: "files:read", draw: files },
+  { path: /^\/files\/view$/, needs: "files:read", draw: file },
+  { path: /^\/tools$/, label: "Tools", href: "/tools", group: "Maintain", icon: "tools", setup: true, draw: tools },
   { path: /^\/tools\/new$/, needs: "agents:write", draw: tool },
   { path: /^\/tools\/([^/]+)$/, setup: true, draw: tool },
-  { path: /^\/connections$/, label: "Connections", href: "/connections", icon: "connections", setup: true, draw: connections },
+  { path: /^\/connections$/, label: "Connections", href: "/connections", group: "Maintain", icon: "connections", setup: true, draw: connections },
   { path: /^\/connections\/([^/]+)$/, setup: true, draw: connection },
-  { path: /^\/budgets$/, label: "Budgets", href: "/budgets", icon: "budgets", setup: true, draw: budgets },
-  { path: /^\/audit$/, label: "Audit log", href: "/audit", icon: "audit", draw: audit },
-  { path: /^\/people$/, label: "People", href: "/people", icon: "people", draw: people },
+  { path: /^\/budgets$/, label: "Budgets", href: "/budgets", group: "Maintain", icon: "budgets", setup: true, draw: budgets },
+  { path: /^\/people$/, label: "People", href: "/people", group: "Govern", icon: "people", draw: people },
   { path: /^\/me$/, draw: yourSignIn },
-  { path: /^\/keys$/, label: "API keys", href: "/keys", icon: "key", needs: "keys:write", draw: keys },
+  { path: /^\/keys$/, label: "API keys", href: "/keys", group: "Govern", icon: "key", needs: "keys:write", draw: keys },
+  { path: /^\/audit$/, label: "Audit log", href: "/audit", group: "Govern", icon: "audit", draw: audit },
 ];
 
 /** Aborts the page on screen when another is drawn. */
@@ -176,16 +184,24 @@ function header(signedIn) {
   // A page's menu item is lit on its own pages too: /runs/... under Runs.
   const here = (/** @type {string} */ href) =>
     href === "/" ? location.pathname === "/" : location.pathname.startsWith(href);
+  /** @param {(typeof PAGES)[number]} p */
+  const item = (p) => {
+    const href = /** @type {string} */ (p.href);
+    return h(
+      "a",
+      { href, ...(here(href) ? { "aria-current": "page" } : {}) },
+      icon(p.icon ?? ""),
+      h("span", { class: "label" }, /** @type {string} */ (p.label)),
+      href === "/approvals" ? waiting : href === "/notices" ? unseen : null,
+    );
+  };
+  const listed = PAGES.filter((p) => p.label && p.href && (!p.needs || access.can(p.needs)));
+  // Each heading with the pages under it that the role opens; a heading
+  // with none is left out.
   nav.replaceChildren(
-    ...PAGES.filter((p) => p.label && p.href && (!p.needs || access.can(p.needs))).map((p) => {
-      const href = /** @type {string} */ (p.href);
-      return h(
-        "a",
-        { href, ...(here(href) ? { "aria-current": "page" } : {}) },
-        icon(p.icon ?? ""),
-        h("span", { class: "label" }, /** @type {string} */ (p.label)),
-        href === "/approvals" ? waiting : href === "/notices" ? unseen : null,
-      );
+    ...GROUPS.flatMap((g) => {
+      const pages = listed.filter((p) => p.group === g);
+      return pages.length === 0 ? [] : [h("p", { class: "nav-group" }, g), ...pages.map(item)];
     }),
   );
   api("GET", "/v1/proposals?status=pending&limit=100")

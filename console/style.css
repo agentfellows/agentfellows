@@ -362,6 +362,19 @@ pre {
   flex: 1;
 }
 
+/* A heading over a group of the menu's pages (RFC 0061). */
+.side nav .nav-group {
+  margin: 0.85rem 0 0.2rem;
+  padding: 0 0.6rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.side nav .nav-group:first-child {
+  margin-top: 0;
+}
+
 .icon {
   flex: none;
   width: 1.1rem;
@@ -1938,6 +1951,20 @@ body.outside .role-note {
   .side nav {
     display: flex;
     overflow-x: auto;
+  }
+
+  /* A row of icons: a group's heading is a small gap before it. */
+  .side nav .nav-group {
+    flex: none;
+    width: 0;
+    margin: 0 0.3rem;
+    padding: 0;
+    overflow: hidden;
+    color: transparent;
+  }
+
+  .side nav .nav-group:first-child {
+    display: none;
   }
 
   .side .who {
