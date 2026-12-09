@@ -391,6 +391,12 @@ pre {
   display: none;
 }
 
+.count-badge.urgent {
+  background: var(--bad);
+  color: #fff;
+  box-shadow: none;
+}
+
 .side .who {
   display: flex;
   align-items: center;
@@ -2606,4 +2612,65 @@ fieldset.choices legend {
 
 table.events tr.here td {
   background: var(--accent-soft);
+}
+
+/* Notices (notices.js): newest first, unseen ones in full ink. */
+
+ul.notices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.notice {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr auto;
+  gap: 0.75rem;
+  align-items: start;
+  padding: 0.85rem 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.notice:first-child {
+  border-top: 0;
+}
+
+.notice .level {
+  justify-self: start;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.notice .level.urgent {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.notice .level.action {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.notice-text p {
+  margin: 0;
+}
+
+.notice-title {
+  color: var(--ink-2);
+}
+
+.notice.unseen .notice-title {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .notice {
+    grid-template-columns: 1fr;
+    gap: 0.4rem;
+  }
 }

@@ -49,7 +49,8 @@ pub async fn name_of<C: GenericClient>(c: &C, actor: &Actor) -> Result<String, E
             .await?
         }
         // `fella-server invite` and the like name themselves.
-        "system" => return Ok(format!("`{}` on the server", actor.id)),
+        // Plain text, as notices are: no Markdown.
+        "system" => return Ok(format!("{} on the server's machine", actor.id)),
         _ => None,
     };
     Ok(found
@@ -58,7 +59,8 @@ pub async fn name_of<C: GenericClient>(c: &C, actor: &Actor) -> Result<String, E
 }
 
 /// Tells every admin of the project but the actor of `event`, in the
-/// caller's transaction, with a link to the event in the audit log.
+/// caller's transaction, with a link to the event in the audit log. A
+/// person just invited is not told of their own invite.
 pub async fn tell(
     tx: &Transaction<'_>,
     project_id: &str,
@@ -71,6 +73,7 @@ pub async fn tell(
         .await?
         .into_iter()
         .filter(|id| !(event.actor.kind == "person" && event.actor.id == *id))
+        .filter(|id| !(event.action == "person.invited" && event.target_id == *id))
         .collect();
     if admins.is_empty() {
         return Ok(());

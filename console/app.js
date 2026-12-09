@@ -16,6 +16,7 @@ import { avatar, failure, h, icon } from "./dom.js";
 import { halt } from "./halt.js";
 import { join, overview, signIn } from "./pages.js";
 import { keys } from "./keys.js";
+import { notices } from "./notices.js";
 import { yourSignIn } from "./sign-in.js";
 import { people } from "./people.js";
 import { run, runs } from "./runs.js";
@@ -39,6 +40,8 @@ const stopping = halt({
 const roleNote = /** @type {HTMLElement} */ (document.querySelector(".content .role-note"));
 /** The count of proposals waiting, by Approvals in the sidebar. */
 const waiting = h("span", { class: "count-badge" });
+// The person's unseen notices, red when one is urgent.
+const unseen = h("span", { class: "count-badge" });
 
 /**
  * The pages a signed-in person can open: a path, whose `(...)` parts are
@@ -52,6 +55,7 @@ const PAGES = [
   { path: /^\/runs$/, label: "Runs", href: "/runs", icon: "runs", draw: runs },
   { path: /^\/runs\/([0-9a-f-]+)$/, draw: run },
   { path: /^\/approvals$/, label: "Approvals", href: "/approvals", icon: "approvals", draw: approvals },
+  { path: /^\/notices$/, label: "Notices", href: "/notices", icon: "bell", draw: notices },
   { path: /^\/agents$/, label: "Agents", href: "/agents", icon: "agents", draw: agents },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
   { path: /^\/agents\/([0-9a-f-]+)\/settings$/, needs: "agents:write", draw: agentSettings },
@@ -180,7 +184,7 @@ function header(signedIn) {
         { href, ...(here(href) ? { "aria-current": "page" } : {}) },
         icon(p.icon ?? ""),
         h("span", { class: "label" }, /** @type {string} */ (p.label)),
-        href === "/approvals" ? waiting : null,
+        href === "/approvals" ? waiting : href === "/notices" ? unseen : null,
       );
     }),
   );
@@ -189,6 +193,14 @@ function header(signedIn) {
       const n = answer.proposals.length;
       waiting.textContent = n > 0 ? String(n) : "";
       waiting.setAttribute("title", n === 1 ? "1 proposal waits for a decision" : `${n} proposals wait for a decision`);
+    })
+    .catch(() => {});
+  api("GET", "/v1/notices?limit=1")
+    .then((answer) => {
+      const n = answer.unacknowledged;
+      unseen.textContent = n > 0 ? String(n) : "";
+      unseen.classList.toggle("urgent", answer.urgent > 0);
+      unseen.setAttribute("title", answer.urgent > 0 ? `${n} unseen, ${answer.urgent} urgent` : `${n} unseen`);
     })
     .catch(() => {});
   const out = h("button", { type: "button", class: "icon-button", title: "Sign out", "aria-label": "Sign out", onclick: signOut }, icon("out"));
