@@ -275,7 +275,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 228);
+    assert_eq!(operations, 230);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -1039,6 +1039,18 @@ async fn a_removed_person_cannot_sign_in() {
 
     let (status, _) = send(Method::DELETE, path.clone(), key.clone(), Value::Null).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "never a key");
+    // Invited by Rosa, Ben is an operator, who removes no one; as an admin
+    // he is still refused removing himself.
+    let (status, _) = send(Method::DELETE, path.clone(), session.clone(), Value::Null).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "never an operator");
+    let (status, _) = send(
+        Method::PUT,
+        format!("{path}/role"),
+        rosa.clone(),
+        json!({ "role": "admin" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "Rosa makes Ben an admin");
     let (status, _) = send(Method::DELETE, path.clone(), session.clone(), Value::Null).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "never themselves");
     let (status, removed) = send(Method::DELETE, path.clone(), rosa.clone(), Value::Null).await;
@@ -9508,6 +9520,119 @@ async fn the_broker_leaves_a_shared_folder_as_it_is() {
         .mode();
     assert_eq!(mode & 0o777, 0o700);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A person's role is held by the server (RFC 0061, step 2): the first
+/// person is an admin, people they invite are operators, an admin makes
+/// one a viewer, who reads but makes no key, and the last admin keeps
+/// their role.
+#[tokio::test]
+async fn a_viewer_reads_but_makes_no_key() {
+    use reqwest::Method;
+    let (addr, key, _) = start_on_db().await;
+    let ada = signed_in_person(&addr, &key, "Ada").await;
+    let vic = signed_in_person(&addr, &ada, "Vic").await;
+    let call = |method: reqwest::Method, path: &str, token: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(token);
+        if let Some(body) = body {
+            r = r.json(&body);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+
+    let (_, me) = call(Method::GET, "/v1/me", &ada, None).await;
+    assert_eq!(me["role"], "admin", "{me}");
+    assert!(
+        me["scopes"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("keys:write"))
+    );
+    let (_, me) = call(Method::GET, "/v1/me", &vic, None).await;
+    assert_eq!(me["role"], "operator", "invited by a person: {me}");
+    let vic_id = me["person"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(Method::GET, "/v1/me", &key, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    // An operator neither changes roles nor makes keys.
+    let role = format!("/v1/people/{vic_id}/role");
+    let (status, _) = call(Method::PUT, &role, &vic, Some(json!({ "role": "admin" }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, person) = call(Method::PUT, &role, &ada, Some(json!({ "role": "viewer" }))).await;
+    assert_eq!(status, StatusCode::OK, "{person}");
+    assert_eq!(person["role"], "viewer");
+    let (_, me) = call(Method::GET, "/v1/me", &vic, None).await;
+    assert_eq!(me["role"], "viewer");
+    let scopes = me["scopes"].as_array().unwrap();
+    assert!(scopes.contains(&json!("runs:read")) && !scopes.contains(&json!("files:read")));
+
+    let new_key = json!({ "name": "Reports", "scopes": ["runs:read"] });
+    let (status, answer) = call(Method::POST, "/v1/keys", &vic, Some(new_key.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("viewer")
+    );
+    let stop = json!({ "kind": "stop_all", "reason": "x" });
+    assert_eq!(
+        call(Method::POST, "/v1/holds", &vic, Some(stop)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(Method::GET, "/v1/runs", &vic, None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(Method::GET, "/v1/audit", &vic, None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(Method::GET, "/v1/memory/shared", &vic, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(Method::POST, "/v1/keys", &ada, Some(new_key)).await.0,
+        StatusCode::CREATED
+    );
+
+    // The last admin keeps their role, and stays.
+    let me_ada = call(Method::GET, "/v1/me", &ada, None).await.1;
+    let ada_id = me_ada["person"]["id"].as_str().unwrap();
+    let mine = format!("/v1/people/{ada_id}/role");
+    let (status, answer) = call(
+        Method::PUT,
+        &mine,
+        &ada,
+        Some(json!({ "role": "operator" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("last admin")
+    );
+
+    let (_, audit) = call(
+        Method::GET,
+        "/v1/audit?action=person.role_changed",
+        &ada,
+        None,
+    )
+    .await;
+    assert!(audit.to_string().contains("person.role_changed"), "{audit}");
 }
 
 /// Every person is told, urgently, when every agent is stopped and when

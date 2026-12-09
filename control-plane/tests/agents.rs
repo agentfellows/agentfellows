@@ -336,7 +336,7 @@ async fn the_grade_and_the_catalog_refuse_what_they_do_not_allow() {
 
     // A person is not an agent.
     let tx = c.transaction().await.unwrap();
-    let invited = people::invite(&tx, &owner, &d.project, "Rosa")
+    let invited = people::invite(&tx, &owner, &d.project, "Rosa", people::Role::Admin)
         .await
         .unwrap();
     let rosa = org::add_member(

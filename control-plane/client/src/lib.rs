@@ -94,6 +94,8 @@ pub const OPERATIONS: &[&str] = &[
     "addTool",
     "replaceTool",
     "removePerson",
+    "setPersonRole",
+    "getMe",
     "removeTool",
     "signInConnection",
     "getConnectionLimits",
@@ -968,10 +970,31 @@ impl Client {
     }
 
     /// Invites a person: the invite, shown once, lets them register a
-    /// passkey.
+    /// passkey. Invited by a key, the project's first person, they are an
+    /// admin; [`Client::invite_person_as`] names the role.
     pub async fn invite_person(&self, name: &str) -> Result<Invited, Error> {
         self.with_body(Method::POST, "/v1/people", &json!({ "name": name }))
             .await
+    }
+
+    /// Invites a person with a role: `admin`, `operator` or `viewer`
+    /// (RFC 0061).
+    pub async fn invite_person_as(&self, name: &str, role: &str) -> Result<Invited, Error> {
+        let body = json!({ "name": name, "role": role });
+        self.with_body(Method::POST, "/v1/people", &body).await
+    }
+
+    /// Gives a person another role; an admin's passkey session only.
+    pub async fn set_person_role(&self, id: &str, role: &str) -> Result<Person, Error> {
+        let body = json!({ "role": role });
+        self.with_body(Method::PUT, &format!("/v1/people/{id}/role"), &body)
+            .await
+    }
+
+    /// The signed-in person, their role and its scopes; a person's
+    /// session only.
+    pub async fn me(&self) -> Result<Me, Error> {
+        self.get("/v1/me").await
     }
 
     /// Removes a person who has left: they can no longer sign in. Only
