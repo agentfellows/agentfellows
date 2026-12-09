@@ -51,7 +51,7 @@ export async function join(main, { go }) {
       main.replaceChildren(card(...recoveryCodes(done.person.name, done.recovery_codes ?? [], go)));
     } catch (e) {
       button.removeAttribute("disabled");
-      out.replaceChildren(failure(e));
+      out.replaceChildren(failure(explained(e)));
     }
   });
   main.replaceChildren(
@@ -76,6 +76,15 @@ export async function join(main, { go }) {
  * @returns {HTMLElement[]}
  */
 function recoveryCodes(name, codes, go) {
+  // A sign-in link that kept the person's passkeys brings no new codes:
+  // theirs still work.
+  if (codes.length === 0) {
+    return [
+      h("h1", {}, `Welcome back, ${name}`),
+      h("p", { class: "lead" }, "Your passkey is made, for this device and this address. Your recovery codes still work."),
+      h("button", { type: "button", class: "wide", onclick: () => go("/") }, "Go to the console"),
+    ];
+  }
   return [
     h("h1", {}, `Welcome, ${name}`),
     h(
@@ -86,6 +95,23 @@ function recoveryCodes(name, codes, go) {
     h("ol", { class: "codes" }, ...codes.map((c) => h("li", {}, h("code", {}, c)))),
     h("button", { type: "button", class: "wide", onclick: () => go("/") }, "I have kept them"),
   ];
+}
+
+/**
+ * A refused passkey ceremony in words, saying so when the reason is the
+ * page's address (RFC 0061): passkeys belong to the address they were
+ * made at, and are made only at https:// with a domain name, or at
+ * localhost.
+ * @param {unknown} e
+ * @returns {unknown}
+ */
+function explained(e) {
+  if (!(e instanceof DOMException) || e.name !== "SecurityError") {
+    return e;
+  }
+  return new Error(
+    `This browser makes and uses passkeys only at the address they belong to, at https:// with a domain name or at localhost, and this page is at ${location.origin}. Open the console at the address your admin gave you; if it moved, ask an admin for a new sign-in link.`,
+  );
 }
 
 /**
@@ -112,7 +138,7 @@ export async function signIn(main, { go }) {
       go("/");
     } catch (e) {
       button.removeAttribute("disabled");
-      out.replaceChildren(failure(e));
+      out.replaceChildren(failure(explained(e)));
     }
   });
 

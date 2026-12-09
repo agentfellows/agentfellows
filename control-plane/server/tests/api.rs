@@ -275,7 +275,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 231);
+    assert_eq!(operations, 233);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -9520,6 +9520,160 @@ async fn the_broker_leaves_a_shared_folder_as_it_is() {
         .mode();
     assert_eq!(mode & 0o777, 0o700);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Registers a passkey on `device` with an invite or a sign-in link, and
+/// answers the server's reply.
+async fn join_with(
+    addr: &str,
+    invite: &str,
+    device: &mut webauthn_authenticator_rs::WebauthnAuthenticator<
+        webauthn_authenticator_rs::softpasskey::SoftPasskey,
+    >,
+) -> (StatusCode, Value) {
+    let started: Value = http()
+        .post(format!("{addr}/v1/passkeys/register/start"))
+        .json(&json!({ "invite": invite }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let options = serde_json::from_value(started["options"].clone()).unwrap();
+    let credential = device
+        .do_registration(url::Url::parse(ORIGIN).unwrap(), options)
+        .unwrap();
+    let r = http()
+        .post(format!("{addr}/v1/passkeys/register/finish"))
+        .json(&json!({ "ceremony": started["ceremony"], "credential": credential }))
+        .send()
+        .await
+        .unwrap();
+    (r.status(), r.json().await.unwrap_or(Value::Null))
+}
+
+/// An admin makes a new sign-in link for a person, who stays the same
+/// person: once keeping their passkeys, as after the server's address
+/// moved, and once removing them, as after a lost device. A person removes
+/// a passkey of their own, never their last (RFC 0061, step 4).
+#[tokio::test]
+async fn a_sign_in_link_keeps_the_person() {
+    use reqwest::Method;
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let (addr, key) = start().await;
+    let call = |method: Method, path: String, token: String, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(token);
+        if let Some(body) = body {
+            r = r.json(&body);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    // Rosa, invited by the key, and Ben, invited by Rosa as an operator.
+    let mut rosa_phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let rosa = person_with_passkey(&addr, &key, "Rosa", &mut rosa_phone).await;
+    let rosa_s = sign_in(&addr, &rosa, &mut rosa_phone).await;
+    let mut ben_phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let ben = person_with_passkey(&addr, &rosa_s, "Ben", &mut ben_phone).await;
+    let ben_s = sign_in(&addr, &ben, &mut ben_phone).await;
+    let link = |remove_old: bool| Some(json!({ "remove_old": remove_old }));
+
+    let path = format!("/v1/people/{rosa}/sign-in-link");
+    let (status, _) = call(Method::POST, path.clone(), ben_s.clone(), link(false)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "an operator");
+    let (status, _) = call(Method::POST, path.clone(), key.clone(), link(false)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a key");
+    let role = Some(json!({ "role": "admin" }));
+    let (status, _) = call(
+        Method::PUT,
+        format!("/v1/people/{ben}/role"),
+        rosa_s.clone(),
+        role,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // The address moved: a link that keeps Rosa's passkey.
+    let (status, made) = call(Method::POST, path.clone(), ben_s.clone(), link(false)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let whole = format!("{ORIGIN}/join#{}", made["invite"].as_str().unwrap());
+    assert_eq!(made["link"], whole.as_str(), "at the server's own address");
+    let mut rosa_laptop = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let (status, joined) =
+        join_with(&addr, made["invite"].as_str().unwrap(), &mut rosa_laptop).await;
+    assert_eq!(status, StatusCode::CREATED, "{joined}");
+    assert_eq!(joined["person"]["id"], rosa.as_str(), "the same person");
+    assert_eq!(joined["person"]["role"], "admin");
+    assert_eq!(
+        joined["recovery_codes"],
+        json!([]),
+        "their codes still work"
+    );
+    let (status, _) = call(Method::GET, "/v1/me".into(), rosa_s.clone(), None).await;
+    assert_eq!(status, StatusCode::OK, "her session goes on");
+    let (_, mine) = call(Method::GET, "/v1/passkeys".into(), rosa_s.clone(), None).await;
+    let passkeys = mine["passkeys"].as_array().unwrap().clone();
+    assert_eq!(passkeys.len(), 2, "{mine}");
+    assert_eq!(mine["recovery_codes_left"], 10);
+
+    // Rosa removes the laptop's passkey, and then cannot remove her last.
+    let laptop = passkeys[1]["id"].as_str().unwrap();
+    let (status, _) = call(
+        Method::DELETE,
+        format!("/v1/passkeys/{laptop}"),
+        rosa_s.clone(),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let phone = passkeys[0]["id"].as_str().unwrap();
+    let (status, last) = call(
+        Method::DELETE,
+        format!("/v1/passkeys/{phone}"),
+        rosa_s.clone(),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{last}");
+
+    // The phone is lost: a link that removes the old ways in.
+    let (status, made) = call(Method::POST, path.clone(), ben_s.clone(), link(true)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (status, _) = call(Method::GET, "/v1/me".into(), rosa_s, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "her sessions ended");
+    let mut rosa_new = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let (status, joined) = join_with(&addr, made["invite"].as_str().unwrap(), &mut rosa_new).await;
+    assert_eq!(status, StatusCode::CREATED, "{joined}");
+    assert_eq!(joined["person"]["id"], rosa.as_str());
+    assert_eq!(
+        joined["recovery_codes"].as_array().unwrap().len(),
+        10,
+        "new codes"
+    );
+    assert_eq!(joined["person"]["passkeys"], 1, "the lost one is gone");
+    let again = http()
+        .post(format!("{addr}/v1/passkeys/register/start"))
+        .json(&json!({ "invite": made["invite"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(again.status(), StatusCode::BAD_REQUEST, "a link works once");
+
+    let (_, log) = call(Method::GET, "/v1/audit".into(), key, None).await;
+    let made_links = log["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "person.sign_in_link_made")
+        .count();
+    assert_eq!(made_links, 2);
 }
 
 /// An admin makes a read-only key that expires tomorrow, sees who made it

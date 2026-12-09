@@ -438,6 +438,10 @@ pub struct Me {
 pub struct Invited {
     pub person: Person,
     pub invite: String,
+    /// The whole link, at the server's own address: a sign-in link's
+    /// answer only.
+    #[serde(default)]
+    pub link: Option<String>,
     pub expires_at: DateTime<Utc>,
 }
 

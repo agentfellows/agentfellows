@@ -168,7 +168,8 @@ pub struct StoredPasskey {
 }
 
 const PERSON_COLUMNS: &str = "p.id::text, p.project_id::text, p.name, p.created_at,
-     (SELECT count(*) FROM agent_runtime.passkeys k WHERE k.person_id = p.id), p.removed_at, p.role";
+     (SELECT count(*) FROM agent_runtime.passkeys k WHERE k.person_id = p.id AND k.credential <> '{}'),
+     p.removed_at, p.role";
 
 fn scan(row: &tokio_postgres::Row) -> Person {
     Person {
@@ -317,12 +318,16 @@ pub async fn add_passkey(
         .query_opt(
             "UPDATE agent_runtime.invites SET used_at = now()
              WHERE hash = $1 AND used_at IS NULL AND expires_at > now()
-             RETURNING person_id::text",
+             RETURNING person_id::text, sign_in_link",
             &[&hash(code)],
         )
         .await?
         .ok_or_else(|| Error::Invalid("this invite was used or has expired".into()))?;
     let person = get(tx, &used.get::<_, String>(0)).await?;
+    let sign_in_link: bool = used.get(1);
+    if person.removed_at.is_some() {
+        return Err(Error::Invalid(format!("{} was removed", person.name)));
+    }
     // A key may have made several invites before anyone registered: only
     // the first one used counts. The lock makes two used at once take turns.
     tx.execute(
@@ -337,7 +342,10 @@ pub async fn add_passkey(
         )
         .await?
         .get(0);
-    if by_key && has_passkey(tx, &person.project_id).await? {
+    // A sign-in link was made by an admin or from the server's shell for
+    // someone already in the project: the first person's rule is not its
+    // business.
+    if by_key && !sign_in_link && has_passkey(tx, &person.project_id).await? {
         return Err(only_the_first());
     }
     let name = if name.trim().is_empty() {
@@ -907,7 +915,7 @@ pub async fn passkey_list<C: GenericClient>(
     let rows = c
         .query(
             "SELECT id::text, name, created_at, last_used_at FROM agent_runtime.passkeys
-             WHERE person_id::text = $1 ORDER BY created_at, id",
+             WHERE person_id::text = $1 AND credential <> '{}' ORDER BY created_at, id",
             &[&person_id],
         )
         .await?;
@@ -1049,6 +1057,150 @@ pub async fn recover(tx: &Transaction<'_>, code: &str) -> Result<Recovered, Erro
         session,
         left,
     })
+}
+
+/// How many recovery codes a person has left.
+pub async fn recovery_codes_left<C: GenericClient>(c: &C, person_id: &str) -> Result<i64, Error> {
+    let row = c
+        .query_one(
+            "SELECT count(*) FROM agent_runtime.recovery_codes
+             WHERE person_id::text = $1 AND used_at IS NULL",
+            &[&person_id],
+        )
+        .await?;
+    Ok(row.get(0))
+}
+
+/// Removes one of a person's own passkeys (RFC 0061): its credential is
+/// emptied, as a removed person's are, and the sessions it opened end. The
+/// last one is refused, so nobody locks themselves out. Recorded as
+/// `passkey.removed`.
+pub async fn remove_passkey(tx: &Transaction<'_>, person: &Person, id: &str) -> Result<(), Error> {
+    // The person's row, locked, so two removals at once take turns and the
+    // count below stays true.
+    tx.execute(
+        "SELECT 1 FROM agent_runtime.people WHERE id::text = $1 FOR UPDATE",
+        &[&person.id],
+    )
+    .await?;
+    let mine = passkey_list(tx, &person.id).await?;
+    let Some(passkey) = mine.iter().find(|p| p.id == id) else {
+        return Err(Error::NotFound("passkey".into()));
+    };
+    if mine.len() == 1 {
+        return Err(Error::Invalid(
+            "this is your last passkey: add another before you remove it".into(),
+        ));
+    }
+    tx.execute(
+        "UPDATE agent_runtime.passkeys SET credential = '{}' WHERE id::text = $1",
+        &[&id],
+    )
+    .await?;
+    tx.execute(
+        "UPDATE agent_runtime.sessions SET ended_at = now()
+         WHERE passkey_id::text = $1 AND ended_at IS NULL",
+        &[&id],
+    )
+    .await?;
+    audit::append(
+        tx,
+        &person.project_id,
+        Entry {
+            actor: person.actor(),
+            action: "passkey.removed".into(),
+            target_kind: "passkey".into(),
+            target_id: id.to_string(),
+            data: audit::data(&serde_json::json!({ "name": passkey.name })),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// A link that lets someone already in the project make a passkey and stay
+/// the same person, with their history, role and notices (RFC 0061): for a
+/// lost device, or a server whose address moved to another domain. Good
+/// once within [`INVITE_HOURS`]; earlier links stop working. With
+/// `remove_old`, their passkeys, recovery codes and sessions stop working
+/// at once. Recorded as `person.sign_in_link_made`.
+pub async fn sign_in_link(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    id: &str,
+    remove_old: bool,
+) -> Result<Invited, Error> {
+    let person = get(tx, id).await?;
+    if person.project_id != project_id {
+        return Err(Error::NotFound("person".into()));
+    }
+    if person.removed_at.is_some() {
+        return Err(Error::Invalid(format!(
+            "{} was removed: invite them again instead",
+            person.name
+        )));
+    }
+    let mut changes = vec![
+        "UPDATE agent_runtime.invites SET used_at = now() WHERE person_id::text = $1 AND used_at IS NULL",
+    ];
+    if remove_old {
+        changes.extend([
+            "UPDATE agent_runtime.recovery_codes SET used_at = now() WHERE person_id::text = $1 AND used_at IS NULL",
+            "UPDATE agent_runtime.passkeys SET credential = '{}' WHERE person_id::text = $1",
+            "UPDATE agent_runtime.sessions SET ended_at = now() WHERE person_id::text = $1 AND ended_at IS NULL",
+        ]);
+    }
+    for change in changes {
+        tx.execute(change, &[&person.id]).await?;
+    }
+    let code = token(INVITE_START)?;
+    let expires_at = Utc::now() + Duration::hours(INVITE_HOURS);
+    tx.execute(
+        "INSERT INTO agent_runtime.invites (hash, person_id, expires_at, sign_in_link)
+         VALUES ($1, $2::text::uuid, $3, true)",
+        &[&hash(&code), &person.id, &expires_at],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "person.sign_in_link_made".into(),
+            target_kind: "person".into(),
+            target_id: person.id.clone(),
+            data: audit::data(&serde_json::json!({
+                "name": person.name, "removed_old": remove_old,
+            })),
+        },
+    )
+    .await?;
+    Ok(Invited {
+        person: get(tx, &person.id).await?,
+        code,
+        expires_at,
+    })
+}
+
+/// A person of a project found by id, or by name when only one person who
+/// was not removed has it: for the server's shell.
+pub async fn find<C: GenericClient>(c: &C, project_id: &str, who: &str) -> Result<Person, Error> {
+    let all = list(c, project_id).await?;
+    if let Some(p) = all.iter().find(|p| p.id == who) {
+        return Ok(p.clone());
+    }
+    let named: Vec<&Person> = all
+        .iter()
+        .filter(|p| p.removed_at.is_none() && p.name.eq_ignore_ascii_case(who.trim()))
+        .collect();
+    match named.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err(Error::NotFound(format!("a person named {who:?}"))),
+        _ => Err(Error::Invalid(format!(
+            "more than one person is named {who:?}: give their id from the People page"
+        ))),
+    }
 }
 
 /// Keeps another passkey of a signed-in person, and records it as

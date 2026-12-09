@@ -125,7 +125,7 @@ A notice opens the audit log at the event. The server sends them, so a change ma
 
 Passkeys work only at `https://` with a domain name, or at `localhost`.
 
-- **A warning at start:** `fella-server serve` warns when `FELLA_ORIGIN` is `http://` on any host but `localhost` or `127.0.0.1`, or names an IP address: people cannot make passkeys there. The server still starts, for tests and tunnels.
+- **A warning at start:** `fella-server serve` warns when `FELLA_ORIGIN` is `http://` on any host but `localhost`, or names an IP address, `127.0.0.1` included, since browsers make no passkeys at an IP address: people cannot make passkeys there. The server still starts, for tests and tunnels.
 - **The sign-in page explains a failed ceremony:** when the browser refuses a passkey because the page's address is not the server's origin, the page says which address to open.
 - **The guide gains "Choosing the console's address"** on the Console page: an `https://` address with a domain, set before anyone is invited; `FELLA_PASSKEY_DOMAIN` set to the parent domain, so a later move to another name under it keeps passkeys working; and, when the domain changes after all, a new sign-in link for each person (section 5).
 - The compose and Helm guides link to it where they set `AF_ORIGIN` and `origin`.

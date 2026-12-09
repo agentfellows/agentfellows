@@ -16,6 +16,7 @@ import { avatar, failure, h, icon } from "./dom.js";
 import { halt } from "./halt.js";
 import { join, overview, signIn } from "./pages.js";
 import { keys } from "./keys.js";
+import { yourSignIn } from "./sign-in.js";
 import { people } from "./people.js";
 import { run, runs } from "./runs.js";
 import { tool, tools } from "./tools.js";
@@ -66,6 +67,7 @@ const PAGES = [
   { path: /^\/budgets$/, label: "Budgets", href: "/budgets", icon: "budgets", setup: true, draw: budgets },
   { path: /^\/audit$/, label: "Audit log", href: "/audit", icon: "audit", draw: audit },
   { path: /^\/people$/, label: "People", href: "/people", icon: "people", draw: people },
+  { path: /^\/me$/, draw: yourSignIn },
   { path: /^\/keys$/, label: "API keys", href: "/keys", icon: "key", needs: "keys:write", draw: keys },
 ];
 
@@ -190,7 +192,9 @@ function header(signedIn) {
     })
     .catch(() => {});
   const out = h("button", { type: "button", class: "icon-button", title: "Sign out", "aria-label": "Sign out", onclick: signOut }, icon("out"));
-  who.replaceChildren(avatar(session.person()?.name ?? ""), out);
+  // The name opens Your sign-in: one's own passkeys, codes and sessions.
+  const me = h("a", { href: "/me", class: "me", title: "Your sign-in" }, avatar(session.person()?.name ?? ""));
+  who.replaceChildren(me, out);
   if (project.textContent === "Console") {
     api("GET", "/v1/project")
       .then((p) => {

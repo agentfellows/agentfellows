@@ -81,6 +81,9 @@ pub const OPENAPI: &str = include_str!("../openapi.json");
 pub struct Api {
     pub pool: Pool,
     pub passkeys: Arc<Passkeys>,
+    /// Where people's pages are, `FELLA_ORIGIN`: the address a sign-in
+    /// link opens, whatever address the admin who made it is at.
+    pub origin: String,
     pub counters: Arc<Counters>,
     /// How often each caller asks.
     rate: Arc<rate::Rate>,
@@ -161,6 +164,7 @@ impl Api {
         Ok(Api {
             pool,
             passkeys,
+            origin: origin.trim_end_matches('/').to_string(),
             counters: Arc::new(Counters::default()),
             rate: Arc::default(),
             keys,
@@ -239,6 +243,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/people", get(list_people).post(invite_person))
         .route("/v1/people/{id}", delete(remove_person))
         .route("/v1/people/{id}/role", put(set_person_role))
+        .route("/v1/people/{id}/sign-in-link", post(make_sign_in_link))
         .route("/v1/me", get(get_me))
         .route("/v1/passkeys/register/start", post(start_registration))
         .route("/v1/passkeys/register/finish", post(finish_registration))
@@ -248,6 +253,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/sessions", get(list_sessions).post(issue_session))
         .route("/v1/sessions/{id}", delete(end_session))
         .route("/v1/passkeys", get(list_passkeys))
+        .route("/v1/passkeys/{id}", delete(remove_passkey))
         .route("/v1/passkeys/add/start", post(start_adding_passkey))
         .route("/v1/passkeys/add/finish", post(finish_adding_passkey))
         .route("/v1/recovery-codes", post(new_recovery_codes))
@@ -1463,6 +1469,47 @@ async fn invite_person(
 }
 
 /// Removes a person who has left, by an admin with a passkey's session.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignInLinkRequest {
+    /// Whether the person's passkeys, recovery codes and sessions stop
+    /// working: for a lost device. Kept, for an address that moved.
+    remove_old: bool,
+}
+
+/// A new sign-in link for someone already in the project, who stays the
+/// same person (RFC 0061). An admin's, signed in with a passkey: a key
+/// could otherwise make itself a way in as any person.
+async fn make_sign_in_link(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(req): Json<SignInLinkRequest>,
+) -> Answer {
+    caller.passkey_person("make a sign-in link")?;
+    caller.needs("people:write")?;
+    caller.role(people::Role::Admin, "make a sign-in link")?;
+    caller.fresh("make a sign-in link")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let made = people::sign_in_link(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        &id,
+        req.remove_old,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    let body = json!({
+        "person": made.person,
+        "invite": made.code,
+        "link": format!("{}/join#{}", api.origin, made.code),
+        "expires_at": runtime::gojson::time(&made.expires_at),
+    });
+    Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
 async fn remove_person(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     let (by, _) = caller.passkey_person("remove a person")?;
     caller.role(people::Role::Admin, "remove a person")?;
@@ -1578,7 +1625,23 @@ async fn list_passkeys(State(api): State<Api>, caller: Caller) -> Answer {
     let person = caller.person("list their passkeys")?.clone();
     let conn = api.pool.get().await.map_err(Error::from)?;
     let list = people::passkey_list(&**conn, &person.id).await?;
-    Ok(Json(json!({ "passkeys": list })).into_response())
+    let left = people::recovery_codes_left(&**conn, &person.id).await?;
+    Ok(Json(json!({ "passkeys": list, "recovery_codes_left": left })).into_response())
+}
+
+/// Removes one of the caller's own passkeys, and ends the sessions it
+/// opened; the last one is refused (RFC 0061).
+async fn remove_passkey(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    let person = caller
+        .passkey_person("remove a passkey")
+        .map(|(p, _)| p)?
+        .clone();
+    caller.fresh("remove a passkey")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    people::remove_passkey(&tx, &person, &id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// A signed-in person starts adding another passkey.

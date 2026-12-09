@@ -2574,3 +2574,30 @@ form.settings textarea.code,
   gap: 0.4rem;
   justify-content: flex-end;
 }
+
+/* Your sign-in, and the sign-in link's choice (RFC 0061). */
+
+.side .who .me {
+  min-width: 0;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.side .who .me:hover .who-is {
+  color: var(--accent);
+}
+
+fieldset.choices {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.choices legend {
+  margin-bottom: 0.35rem;
+  font-weight: 600;
+  font-size: 0.88rem;
+}

@@ -51,6 +51,12 @@ The answer holds the person's session and ten recovery codes. Show the codes onc
 
 After that, people invite each other.
 
+## A new sign-in link
+
+`POST /v1/people/{id}/sign-in-link`, by an admin signed in with a passkey, answers an invite for someone already in the project, and the whole `link` at the server's `FELLA_ORIGIN`. It registers a passkey through the same `register/start` and `register/finish`, and the person stays the same person. `remove_old: true` stops their passkeys, recovery codes and sessions at once, after a lost device; `false` keeps their passkeys, after the address moved, and the answer then has no new recovery codes.
+
+A person removes one of their own passkeys with `DELETE /v1/passkeys/{id}`, never their last. `GET /v1/passkeys` also answers `recovery_codes_left`.
+
 ## Sessions
 
 - A session lasts 12 hours from its last use, and at most 7 days.
