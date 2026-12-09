@@ -26,6 +26,9 @@ const TIDY_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How often rooms quiet long enough for a summary are looked for.
 const ROOMS_EVERY: Duration = Duration::from_secs(10 * 60);
+/// How often keys about to expire are looked for, to tell admins
+/// (RFC 0061).
+const KEYS_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// How often agents due a daily pass over their memory are looked for.
 const PASSES_EVERY: Duration = Duration::from_secs(10 * 60);
@@ -64,6 +67,7 @@ pub async fn run_worker(api: Api, every: Duration) {
     let mut moved: Option<Instant> = None;
     let mut passed: Option<Instant> = None;
     let mut summed: Option<Instant> = None;
+    let mut keys_checked: Option<Instant> = None;
     loop {
         cycle += 1;
         // Memory at start, then daily.
@@ -112,6 +116,13 @@ pub async fn run_worker(api: Api, every: Duration) {
                     }
                 }
                 Err(e) => eprintln!("fella-server: worker: rooms' summaries: {e}"),
+            }
+        }
+        // Admins told of keys expiring within 14 days, then 1.
+        if keys_checked.is_none_or(|t| t.elapsed() >= KEYS_EVERY) {
+            keys_checked = Some(Instant::now());
+            if let Err(e) = runtime::admins::warn_of_expiring_keys(&api.pool).await {
+                eprintln!("fella-server: worker: keys about to expire: {e}");
             }
         }
         match sessions::claim(&api.pool, BATCH).await {

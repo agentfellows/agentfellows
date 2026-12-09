@@ -316,7 +316,7 @@ pub async fn create_key_until(
         )
         .await?;
     let key = scan_key(&row);
-    audit::append(
+    let event = audit::append(
         tx,
         project_id,
         Entry {
@@ -331,6 +331,30 @@ pub async fn create_key_until(
         },
     )
     .await?;
+    // A key that can make keys or change people can let someone in: the
+    // admins hear of it (RFC 0061).
+    if crate::admins::manages_access(&key.scopes) {
+        let by = crate::admins::name_of(tx, actor).await?;
+        crate::admins::tell(
+            tx,
+            project_id,
+            &event,
+            agent_herald::Severity::Action,
+            &format!(
+                "{by} made the key {}, which can change who may act",
+                key.name
+            ),
+            &format!(
+                "It carries {}. Revoke it on the API keys page if it should not exist.",
+                if key.scopes.iter().any(|s| s == EVERY_SCOPE) {
+                    "every scope".to_string()
+                } else {
+                    key.scopes.join(", ")
+                }
+            ),
+        )
+        .await?;
+    }
     Ok(NewKey { key, secret })
 }
 

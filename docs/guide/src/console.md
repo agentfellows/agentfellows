@@ -67,6 +67,8 @@ The link works once, within 24 hours, and opens at `FELLA_ORIGIN` whatever addre
 fella-server sign-in-link "Your name" --remove
 ```
 
+Every admin is told at once of a sign-in link, a change of access, a removed person and a key that can change who may act; see [changes to access](notices.md#changes-to-access).
+
 ## Choosing the console's address
 
 Browsers make passkeys only at `https://` with a domain name, or at `localhost`: not at `http://` on another host, and not at an IP address. `fella-server serve` warns at start when `FELLA_ORIGIN` is one of those, and starts anyway, for tests and SSH tunnels to `localhost`.

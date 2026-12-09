@@ -2601,3 +2601,9 @@ fieldset.choices legend {
   font-weight: 600;
   font-size: 0.88rem;
 }
+
+/* The audit event a notice opened the log at. */
+
+table.events tr.here td {
+  background: var(--accent-soft);
+}

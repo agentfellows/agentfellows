@@ -9522,6 +9522,153 @@ async fn the_broker_leaves_a_shared_folder_as_it_is() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Every admin hears at once of changes to who may act, the actor aside,
+/// each notice opening the audit log at its event; and of keys about to
+/// expire, once at 14 days and once at 1 (RFC 0061, step 5).
+#[tokio::test]
+async fn admins_are_told_of_changes_to_access() {
+    use reqwest::Method;
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let (addr, key, url) = start_on_db().await;
+    let call = |method: Method, path: String, token: String, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(token);
+        if let Some(body) = body {
+            r = r.json(&body);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let notices = |token: String| async move {
+        let (_, list) = call(Method::GET, "/v1/notices".into(), token, None).await;
+        list["notices"].as_array().unwrap().clone()
+    };
+    let mut rosa_phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let rosa = person_with_passkey(&addr, &key, "Rosa", &mut rosa_phone).await;
+    let rosa_s = sign_in(&addr, &rosa, &mut rosa_phone).await;
+    let mut ben_phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let ben = person_with_passkey(&addr, &rosa_s, "Ben", &mut ben_phone).await;
+    let ben_s = sign_in(&addr, &ben, &mut ben_phone).await;
+
+    // Rosa makes Ben an admin: Ben is told, Rosa is not.
+    let role = Some(json!({ "role": "admin" }));
+    let (status, _) = call(
+        Method::PUT,
+        format!("/v1/people/{ben}/role"),
+        rosa_s.clone(),
+        role,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let told = notices(ben_s.clone()).await;
+    assert!(
+        told.iter().any(|n| n["title"] == "Ben is now admin"),
+        "{told:?}"
+    );
+    assert!(notices(rosa_s.clone()).await.is_empty());
+
+    // A sign-in link from the server's shell: every admin, urgent, opening
+    // the audit log at the event.
+    let db = connect(&url).await;
+    let project: String = db
+        .query_one(
+            "SELECT project_id::text FROM agent_runtime.people WHERE id::text = $1",
+            &[&rosa],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let shell = Actor {
+        kind: "system".into(),
+        id: "fella-server sign-in-link".into(),
+    };
+    let pool = pool(&url).unwrap();
+    {
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        runtime::people::sign_in_link(&tx, &shell, &project, &ben, false)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    for token in [rosa_s.clone(), ben_s.clone()] {
+        let told = notices(token).await;
+        let urgent = told
+            .iter()
+            .find(|n| n["kind"] == "access.person.sign_in_link_made")
+            .unwrap_or_else(|| panic!("{told:?}"));
+        assert_eq!(urgent["severity"], "urgent");
+        let link = urgent["link"].as_str().unwrap();
+        let seq: i64 = link.strip_prefix("/audit?at=").unwrap().parse().unwrap();
+        let (_, page) = call(
+            Method::GET,
+            format!("/v1/audit?before={}&limit=1", seq + 1),
+            key.clone(),
+            None,
+        )
+        .await;
+        assert_eq!(page["events"][0]["seq"], seq);
+        assert_eq!(page["events"][0]["action"], "person.sign_in_link_made");
+    }
+
+    // A key that can make keys: Ben is told. A read-only one: nobody.
+    let manage = json!({ "name": "Deploys", "scopes": ["keys:read", "keys:write"] });
+    let (status, _) = call(
+        Method::POST,
+        "/v1/keys".into(),
+        rosa_s.clone(),
+        Some(manage),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let soon = chrono::Utc::now() + chrono::Duration::days(2);
+    let read = json!({ "name": "Reports", "scopes": ["runs:read"], "expires_at": soon });
+    let (status, made) = call(Method::POST, "/v1/keys".into(), rosa_s.clone(), Some(read)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let titles = |list: Vec<Value>| -> Vec<String> {
+        list.iter()
+            .map(|n| n["title"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let ben_told = titles(notices(ben_s.clone()).await);
+    assert!(
+        ben_told.contains(&"Rosa made the key Deploys, which can change who may act".to_string()),
+        "{ben_told:?}"
+    );
+    assert!(!ben_told.iter().any(|t| t.contains("Reports")));
+
+    // The key expiring in two days: told once at 14 days, again at 1.
+    assert_eq!(
+        runtime::admins::warn_of_expiring_keys(&pool).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime::admins::warn_of_expiring_keys(&pool).await.unwrap(),
+        0
+    );
+    db.execute(
+        "UPDATE agent_runtime.api_keys SET expires_at = now() + interval '12 hours' WHERE id::text = $1",
+        &[&made["key"]["id"].as_str().unwrap()],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        runtime::admins::warn_of_expiring_keys(&pool).await.unwrap(),
+        1
+    );
+    let rosa_told = titles(notices(rosa_s).await);
+    assert!(
+        rosa_told.contains(&"The key Reports expires within 14 days".to_string()),
+        "{rosa_told:?}"
+    );
+    assert!(rosa_told.contains(&"The key Reports expires within a day".to_string()));
+}
+
 /// Registers a passkey on `device` with an invite or a sign-in link, and
 /// answers the server's reply.
 async fn join_with(

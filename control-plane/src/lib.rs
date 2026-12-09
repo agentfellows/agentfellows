@@ -23,6 +23,7 @@
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.
 
+pub mod admins;
 pub mod agents;
 pub mod agui;
 pub mod app_events;
