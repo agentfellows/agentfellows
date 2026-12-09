@@ -6,6 +6,7 @@
 
 import { api, fresh } from "./api.js";
 import { ago, h, pageHead, panel, quiet } from "./dom.js";
+import { markdown } from "./markdown.js";
 import { field, notDone, tag } from "./tools.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -182,7 +183,7 @@ export async function memory(main, { signal, go }) {
             "li",
             {},
             h("div", { class: "record-head" }, tag(KINDS[r.kind] ?? r.kind), h("span", { class: "quiet" }, whose(r.scope)), h("span", { class: "record-meta" }, `used ${r.uses} ${r.uses === 1 ? "time" : "times"}`)),
-            h("p", { class: "record-text" }, r.text),
+            markdown(r.text, "record-text"),
             h("div", { class: "record-foot" }, h("span", { class: "help" }, "Shared ", ago(r.created_at), r.promoted_by ? ` by ${byName(r.promoted_by, names)}` : ""), forget),
           );
         }),
@@ -320,7 +321,7 @@ function recordItem(agentId, r, names, redraw) {
       r.thread ? h("span", { class: "quiet" }, r.thread) : null,
       h("span", { class: "record-meta" }, `used ${r.uses} ${r.uses === 1 ? "time" : "times"}`),
     ),
-    h("p", { class: "record-text" }, r.text),
+    markdown(r.text, "record-text"),
     h(
       "div",
       { class: "record-foot" },

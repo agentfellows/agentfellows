@@ -1186,6 +1186,85 @@ meter {
   overflow-wrap: anywhere;
 }
 
+/* Markdown an agent wrote (markdown.js): its blocks keep their own
+   spacing, so the text between them is not kept as written. */
+
+.md {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md pre,
+.md blockquote {
+  margin: 0 0 0.7rem;
+}
+
+.md ul,
+.md ol {
+  padding-left: 1.3rem;
+}
+
+.md li + li {
+  margin-top: 0.2rem;
+}
+
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.md h3 {
+  font-size: 1.05rem;
+}
+
+.md code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+  background: var(--hover);
+}
+
+.md pre {
+  padding: 0.6rem 0.75rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--hover);
+}
+
+.md pre code {
+  padding: 0;
+  background: none;
+}
+
+.md blockquote {
+  margin-left: 1rem;
+  color: var(--ink-2);
+}
+
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0.9rem 0;
+}
+
 .answer.clamp {
   max-height: 14rem;
   overflow: auto;
@@ -2223,6 +2302,10 @@ form.settings textarea.code,
   margin: 0.35rem 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.record-text.md {
+  white-space: normal;
 }
 
 .record-foot {

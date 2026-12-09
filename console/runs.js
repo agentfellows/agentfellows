@@ -5,6 +5,7 @@
 
 import { api, fresh } from "./api.js";
 import { ago, avatar, dollars, failure, h, icon, names, pageHead, panel, pill, quiet, when } from "./dom.js";
+import { markdown } from "./markdown.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -179,7 +180,7 @@ export async function run(main, { signal, params }) {
       actions.append(stop);
     }
     if (r.status === "ended" && r.answer) {
-      answer.replaceChildren(panel("Its answer", {}, h("div", { class: "answer" }, r.answer)));
+      answer.replaceChildren(panel("Its answer", {}, markdown(r.answer, "answer")));
     }
   };
   show(await api("GET", `/v1/runs/${id}`, undefined, signal));
