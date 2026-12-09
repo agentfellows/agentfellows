@@ -62,7 +62,7 @@ The first version reads the project and does what a person on duty does. Each pa
 | Audit log | The chain, newest first, searched by area and text | Verifies the chain (`/v1/audit/verify`) |
 | People | The project's people; the person's own passkeys and sessions | Invites, removes a person who left, ends a session |
 
-Editing agents' settings, tools, connections, budgets, rooms, briefs, files and memory come later, each as a step of its own (Steps).
+Editing agents' settings, tools, connections, budgets, files and memory come later, each as a step of its own (Steps). Rooms and briefs stay out of the console (Steps).
 
 ### 4. How it is built
 
@@ -106,7 +106,7 @@ The charts are SVG drawn by the console's own script: no chart library, under th
 2. **Runs and approvals.** The Runs and run pages, live, with stopping; the Approvals page with the passkey ceremony. Exit: the quickstart's run is watched as it happens; a news-desk proposal is approved from the console.
 3. **Agents, audit log and people.** Pausing, resuming and starting runs; searching and verifying the chain; inviting and removing people; ending sessions.
 4. **Insights.** `GET /v1/insights` and the Overview's charts and sentences (section 6). Exit: on a project with a month of runs, the Overview shows its spend, outcomes, decisions and run times, and each sentence opens what it is about.
-5. **Later, one at a time:** editing an agent's settings, tools and MCP servers, connections, budgets and limits, rooms, briefs, files, memory.
+5. **Later, one at a time:** editing an agent's settings, tools and MCP servers, connections, budgets and limits, files, memory. Rooms and briefs, first planned here, stay out, decided 2026-12-09: the console is for the people who run and look after a system, and talking with agents or handing them work belongs to the applications built on it, through the API.
 
 Each step's pages are tested in a browser in CI, against a server started as the compose test starts one.
 
