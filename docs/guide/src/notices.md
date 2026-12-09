@@ -39,6 +39,21 @@ const { notices } = await orThrow(person.GET("/v1/notices"));
 
 `GET /v1/notices/feed` waits for new ones. Each person sets their time zone and quiet hours with `PUT /v1/notices/settings`.
 
+## Changes to access
+
+The server tells every admin of a change that could let someone in, at once, whoever made it: in the console, through the API with a key, or on the server's machine. The admin who made a change is not told of it. Each notice links to its event in the audit log, `/audit?at=SEQ`.
+
+| What happened | Severity |
+|---|---|
+| `fella-server invite` or `fella-server sign-in-link` run on the server's machine | `urgent` |
+| A sign-in link made in the console or the API | `action` |
+| A person's access changed, or a person removed | `action` |
+| A key made that can make keys or change people (`keys:write`, `people:write` or every scope) | `action` |
+| A key expiring within 14 days | `action` |
+| The same key expiring within a day | `urgent` |
+
+The server looks for keys about to expire every hour, and tells of each once at 14 days and once at 1. Their notices link to the API keys page.
+
 ## Escalations
 
 The server raises an escalation when:

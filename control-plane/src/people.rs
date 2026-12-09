@@ -9,12 +9,14 @@
 //! what they produce. Each change is a function over the caller's
 //! transaction, and each is in the project's audit chain.
 
+use agent_herald::Severity;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
+use crate::admins;
 use crate::audit::{self, Actor, Entry};
 use crate::keys::{hash, project, token};
 
@@ -242,7 +244,7 @@ pub async fn invite(
     )
     .await?;
     let person = get(tx, &id).await?;
-    audit::append(
+    let event = audit::append(
         tx,
         project_id,
         Entry {
@@ -254,6 +256,25 @@ pub async fn invite(
         },
     )
     .await?;
+    // An invite from the server's shell passes every check a person's
+    // would: the admins hear of it at once.
+    if actor.kind == "system" {
+        admins::tell(
+            tx,
+            project_id,
+            &event,
+            Severity::Urgent,
+            &format!("{} was invited from the server's shell", person.name),
+            &format!(
+                "{} made an invite for {} as {}. If nobody here ran it, remove {} on the People page.",
+                admins::name_of(tx, actor).await?,
+                person.name,
+                role.as_str(),
+                person.name
+            ),
+        )
+        .await?;
+    }
     Ok(Invited {
         person,
         code,
@@ -501,7 +522,7 @@ pub async fn remove(tx: &Transaction<'_>, by: &Person, id: &str) -> Result<Perso
     ] {
         tx.execute(change, &[&person.id]).await?;
     }
-    audit::append(
+    let event = audit::append(
         tx,
         &by.project_id,
         Entry {
@@ -511,6 +532,20 @@ pub async fn remove(tx: &Transaction<'_>, by: &Person, id: &str) -> Result<Perso
             target_id: person.id.clone(),
             data: audit::data(&serde_json::json!({ "name": person.name })),
         },
+    )
+    .await?;
+    admins::tell(
+        tx,
+        &by.project_id,
+        &event,
+        Severity::Action,
+        &format!("{} was removed", person.name),
+        &format!(
+            "{} removed {}, who was {}. Their passkeys, recovery codes and sessions stopped working.",
+            by.name,
+            person.name,
+            person.role.as_str()
+        ),
     )
     .await?;
     get(tx, &person.id).await
@@ -570,7 +605,7 @@ pub async fn set_role(
         &[&person.id, &role.as_str()],
     )
     .await?;
-    audit::append(
+    let event = audit::append(
         tx,
         project_id,
         Entry {
@@ -584,6 +619,21 @@ pub async fn set_role(
                 "to": role.as_str(),
             })),
         },
+    )
+    .await?;
+    let by = admins::name_of(tx, actor).await?;
+    admins::tell(
+        tx,
+        project_id,
+        &event,
+        Severity::Action,
+        &format!("{} is now {}", person.name, role.as_str()),
+        &format!(
+            "{by} changed {}'s access from {} to {}.",
+            person.name,
+            person.role.as_str(),
+            role.as_str()
+        ),
     )
     .await?;
     get(tx, &person.id).await
@@ -1162,7 +1212,7 @@ pub async fn sign_in_link(
         &[&hash(&code), &person.id, &expires_at],
     )
     .await?;
-    audit::append(
+    let event = audit::append(
         tx,
         project_id,
         Entry {
@@ -1174,6 +1224,40 @@ pub async fn sign_in_link(
                 "name": person.name, "removed_old": remove_old,
             })),
         },
+    )
+    .await?;
+    // A link lets whoever holds it in as this person: from the shell it is
+    // urgent, since it passes every check a person's would.
+    let by = admins::name_of(tx, actor).await?;
+    let (severity, title) = if actor.kind == "system" {
+        (
+            Severity::Urgent,
+            format!(
+                "A sign-in link for {} was made from the server's shell",
+                person.name
+            ),
+        )
+    } else {
+        (
+            Severity::Action,
+            format!("{by} made a sign-in link for {}", person.name),
+        )
+    };
+    let old = if remove_old {
+        "Their passkeys, recovery codes and sessions stopped working."
+    } else {
+        "Their passkeys still work."
+    };
+    admins::tell(
+        tx,
+        project_id,
+        &event,
+        severity,
+        &title,
+        &format!(
+            "{by} made a link that lets whoever opens it sign in as {}, once within {INVITE_HOURS} hours. {old}",
+            person.name
+        ),
     )
     .await?;
     Ok(Invited {
