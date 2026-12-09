@@ -2950,9 +2950,19 @@ async fn remove_budget(State(api): State<Api>, caller: Caller, Path(id): Path<St
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// Clears a hold. Resuming every agent from the kill switch needs a
+/// person's sign-in from the last minutes (RFC 0061): setting it does not,
+/// since stopping is the safe way and must be quick.
 async fn clear_hold(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
     caller.needs("holds:write")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let kill_switch = runs::holds(&**conn, caller.project_id())
+        .await?
+        .iter()
+        .any(|h| h.id == id && h.kind == "stop_all");
+    if kill_switch {
+        caller.fresh("resume every agent")?;
+    }
     let tx = conn.transaction().await.map_err(Error::from)?;
     runs::clear_hold(&tx, &caller.actor(), caller.project_id(), &id).await?;
     tx.commit().await.map_err(Error::from)?;

@@ -27,6 +27,8 @@ struct Desk {
 async fn desk() -> Desk {
     let url = fresh_runtime_db().await;
     let mut c = connect(&url).await;
+    // The kill switch tells the project's people through agent-herald.
+    agent_herald::migrate(&mut c).await.unwrap();
     let owner = Actor::owner();
     let tx = c.transaction().await.unwrap();
     let project = keys::create_project(&tx, &owner, "Desk").await.unwrap().id;

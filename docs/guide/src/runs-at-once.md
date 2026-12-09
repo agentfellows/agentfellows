@@ -41,7 +41,7 @@ A queued run says why it waits in `waiting_for`, such as `agent:ID 3 of 3`.
 
 ## Stop everything
 
-A hold of the kind `stop_all` stops every run and refuses new ones until you clear it.
+A hold of the kind `stop_all` stops every run and refuses new ones until you clear it. Every person of the project is told with an urgent notice when it is set and when it is cleared. Clearing it with a person's session needs a sign-in from the last 10 minutes; a key clears it as before. The console sets it with **Stop every agent** ([Console](console.md)).
 
 ```ts
 const hold = await orThrow(
