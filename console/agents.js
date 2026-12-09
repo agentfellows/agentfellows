@@ -1,11 +1,37 @@
 // The agents: the list, and one agent with its settings, its runs and its
 // revisions, paused, resumed or given a task from here.
 
-import { api, fresh } from "./api.js";
+import { ApiError, api, fresh } from "./api.js";
 import { ago, avatar, badge, dollars, failure, h, names, pageHead, panel, quiet, when } from "./dom.js";
+import { markdown } from "./markdown.js";
 import { runTable } from "./runs.js";
 
 /** @typedef {import("./dom.js").Context} Context */
+
+/**
+ * An agent with its settings. An agent made without settings has none
+ * yet, and `/v1/agents/{id}` answers not found for it; it is then read
+ * from the members, with no settings and `unset` true, so its pages can
+ * say so and offer to set them.
+ * @param {string} id
+ * @param {AbortSignal} signal
+ * @returns {Promise<{ member: any, settings: any, revision: number, unset: boolean }>}
+ */
+export async function readAgent(id, signal) {
+  try {
+    return { ...(await api("GET", `/v1/agents/${id}`, undefined, signal)), unset: false };
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) {
+      throw e;
+    }
+    const { members } = await api("GET", "/v1/members", undefined, signal);
+    const member = members.find((/** @type {any} */ m) => m.id === id && m.kind === "agent");
+    if (!member) {
+      throw e;
+    }
+    return { member, settings: {}, revision: 0, unset: true };
+  }
+}
 
 /**
  * A member's status as a word, coloured as runs' states are.
@@ -73,7 +99,7 @@ export async function agent(main, { signal, go, params }) {
   const [id] = params;
   const [who, a, recent, history, people] = await Promise.all([
     names(api),
-    api("GET", `/v1/agents/${id}`, undefined, signal),
+    readAgent(id, signal),
     api("GET", `/v1/runs?agent_id=${id}&limit=20`, undefined, signal),
     api("GET", `/v1/agents/${id}/revisions`, undefined, signal).catch(() => ({ revisions: [] })),
     api("GET", "/v1/people", undefined, signal).catch(() => ({ people: [] })),
@@ -125,22 +151,25 @@ export async function agent(main, { signal, go, params }) {
     }
   });
 
-  const settings = h(
-    "dl",
-    { class: "facts" },
-    ...[
-      fact("Status", status(m.status)),
-      fact("Model", s.model ? h("code", {}, s.model) : s.tier !== null && s.tier !== undefined ? `tier ${s.tier}` : ""),
-      fact("Harness", s.harness ?? "pi"),
-      fact("Effort", s.effort),
-      fact("A day", dollars(s.daily_budget_usd)),
-      fact("Run time", `${s.run_minutes || 15} minutes`),
-      fact("Tools", (s.tools ?? []).join(", ") || "none"),
-      fact("Hosts", (s.hosts ?? []).join(", ")),
-      fact("Skills", (s.skills ?? []).join(", ")),
-      fact("Revision", String(a.revision)),
-    ].filter((f) => f !== null),
-  );
+  // An agent with no settings yet shows a line instead, further down.
+  const settings = a.unset
+    ? null
+    : h(
+        "dl",
+        { class: "facts" },
+        ...[
+          fact("Status", status(m.status)),
+          fact("Model", s.model ? h("code", {}, s.model) : s.tier !== null && s.tier !== undefined ? `tier ${s.tier}` : ""),
+          fact("Harness", s.harness ?? "pi"),
+          fact("Effort", s.effort),
+          fact("A day", dollars(s.daily_budget_usd)),
+          fact("Run time", `${s.run_minutes || 15} minutes`),
+          fact("Tools", (s.tools ?? []).join(", ") || "none"),
+          fact("Hosts", (s.hosts ?? []).join(", ")),
+          fact("Skills", (s.skills ?? []).join(", ")),
+          fact("Revision", String(a.revision)),
+        ].filter((f) => f !== null),
+      );
 
   // An earlier revision can be put back: it becomes the next revision,
   // checked again as the project is now.
@@ -193,7 +222,7 @@ export async function agent(main, { signal, go, params }) {
       h(
         "div",
         { class: "stack" },
-        m.status === "active" ? panel("Give it a task", {}, start) : null,
+        m.status === "active" && !a.unset ? panel("Give it a task", {}, start) : null,
         panel("Its runs", { flush: true, action: h("a", { class: "panel-link", href: "/runs" }, "All runs") }, runTable(recent.runs, who)),
       ),
       h(
@@ -201,10 +230,17 @@ export async function agent(main, { signal, go, params }) {
         { class: "stack" },
         panel(
           "Settings",
-          { action: m.status === "retired" ? undefined : h("a", { class: "panel-link", href: `/agents/${id}/settings` }, "Edit") },
-          settings,
+          { action: m.status === "retired" ? undefined : h("a", { class: "panel-link", href: `/agents/${id}/settings` }, a.unset ? "Set them" : "Edit") },
+          a.unset
+            ? h(
+                "p",
+                { class: "empty" },
+                "No settings yet. It runs once it has a model and its limits. ",
+                m.status === "retired" ? null : h("a", { href: `/agents/${id}/settings` }, "Set them"),
+              )
+            : settings,
         ),
-        panel("Instructions", {}, s.instructions ? h("div", { class: "answer clamp" }, s.instructions) : h("p", { class: "empty" }, "None.")),
+        panel("Instructions", {}, s.instructions ? markdown(s.instructions, "answer clamp") : h("p", { class: "empty" }, "None.")),
         panel("Revisions", {}, revisions),
       ),
     ),
