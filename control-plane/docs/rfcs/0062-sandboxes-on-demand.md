@@ -1,0 +1,112 @@
+# RFC 0062: Sandboxes on demand
+
+**Status:** Proposed, 2026-12-09.
+
+## In one paragraph
+
+A system has two halves: the control plane, which is always on (`fella-server`, `fella-broker` and Postgres), and the sandboxes where agents' runs happen, which are needed only while a run goes. Today both sit on one machine, or in one Kubernetes Pod, and that machine is sized for the busiest hour. This RFC lets sandboxes run apart from the server and only when wanted. First, Agent Workspace runs on machines of its own, sandbox hosts, which the server reaches as it reaches any provider profile today. Then several hosts serve one profile, and the server places each run on one with room. Then a sandbox is a small virtual machine of its own (a microVM) rather than a container sharing the host's kernel, with Agent Workspace's Docker interface kept where it can be. Last, a host is started when runs wait and stopped when it has none, so a quiet system runs only its control plane. Every limit stays outside the sandbox: the key, the budget, the clock and the network are held by the gateway and the edge, wherever the sandbox runs.
+
+## Words used here
+
+- **Control plane:** `fella-server`, `fella-broker` and Postgres. It holds the API, the console, the keys and the records, and it is always on.
+- **Sandbox:** where one run's agent works, with its workspace; today a container Agent Workspace starts per session.
+- **Sandbox host:** a machine running Agent Workspace (`aw serve`), which starts sandboxes for the sessions the server asks for.
+- **MicroVM:** a small virtual machine with its own kernel that starts in about a second, such as one run by Firecracker or Cloud Hypervisor.
+- **On demand:** a sandbox host started when work waits for one, and stopped when it has none.
+
+## Why
+
+1. **One machine is sized for the busiest hour.** A server that runs ten agents at once at nine in the morning and none at night is paid for as ten all day. The control plane needs little; sandboxes need the memory and the processors.
+2. **Containers share the host's kernel.** Agent Workspace's `docker` sandbox gives a run its own filesystem and network, and the host's kernel. An agent runs code it wrote or read, and a flaw in the kernel is a way out of every container. Agent Workspace's `apple` sandbox is already a small virtual machine, on a Mac; Linux has no such kind in it yet.
+3. **Kubernetes needs a privileged Pod.** The Helm chart runs sandboxes in a Docker inside the Pod (`deploy/helm/agentfellows`, `sandbox.dindImage`), which must be privileged. Many managed clusters refuse privileged Pods, and a privileged Pod is a way to the node.
+4. **One machine is one place to fail.** A server whose sandboxes fill its memory slows its API and console with them; `FELLA_MIN_FREE_MEMORY` holds runs back to protect it.
+
+What exists already makes the first step small:
+
+- **The server reaches Agent Workspace by address.** A provider profile names an Agent Workspace (`service_url`) and the variable holding its key (`key_env`); `FELLA_SERVICES` lists which addresses may get which key. A tier maps to a profile. Two profiles at two addresses send runs to two places today.
+- **A session needs no shared disk with the server.** A run's uploads, skills and inputs are fetched by its session from the server's address before the sandbox starts (`/v1/runs/{id}/inputs/{n}`, `/v1/runs/{id}/skills/{n}`); its tools are called at the server's gateway; its events and output are read from Agent Workspace's API and copied into the ledger.
+
+## How others do it
+
+- **Hosted sandbox services** start a Firecracker microVM per session, in under a second from a snapshot, and stop it when the session ends; a customer pays for the seconds used.
+- **Kubernetes** runs a Pod in a microVM with Kata Containers, or under gVisor's kernel in user space, chosen per Pod with a RuntimeClass. Nothing else about the Pod changes.
+- **Docker** runs a container through Kata (the `kata` runtime) or gVisor (`runsc`) with `--runtime`, keeping the commands and images it has.
+- **Function platforms** run each call in a microVM too, and cap a call's length; AWS Lambda's is 15 minutes, shorter than many agents' runs.
+- **CI services** start a runner machine per job and stop it after, scaling to none overnight; a job waits for a machine when none is warm.
+
+A microVM per run, started on demand from a pool kept warm, and the control plane apart from it, are common to them.
+
+## The design
+
+### 1. Sandbox hosts apart from the server
+
+A sandbox host is a machine running `aw serve` and nothing of the control plane. The server reaches it through a provider profile, as today.
+
+- **The server's address, reachable from the host.** A session calls back to the server: its gateway, inputs and skills. `FELLA_TOOLS_URL` already names the gateway's address sandboxes use, `http://FELLA_LISTEN/v1/tools` by default, and the inputs and skills addresses follow it. A host on another machine needs it set to an `https://` address that host reaches. The guide's settings page gains it, which it lacks today.
+- **Traffic between them is encrypted.** The server to the host over `https://`, with the host's key in `FELLA_SERVICES`; the host's sessions to the server over `https://`, each with its run's own token, as now.
+- **A guide page, "Sandbox hosts":** one control plane and one or more hosts with Docker Compose, the addresses each needs, and the firewall: the host takes requests from the server alone, and reaches the server, the model provider and the hosts agents may reach.
+- **The Helm chart** gains hosts as a Deployment of their own, apart from the server's Pod.
+
+### 2. Several hosts for one profile
+
+A profile names one or more hosts. The server places each run on the one with the most free places, as `limits` counts them today for the whole server, and keeps which host a run is on with the run, so its events, output and stop go to the same host.
+
+- **A host's health:** each host answers whether it is well and how many places it has free; a host that does not answer gets no new runs, and its runs are marked `lost` after a time, as a run whose session was lost is today.
+- **Shown in the console:** the Health page of RFC 0061 lists each host, its runs and its free places.
+
+### 3. MicroVM sandboxes
+
+A sandbox kind in Agent Workspace that runs each session in its own microVM on Linux. Agent Workspace is its own product, so the kind is designed in its own RFC; this one asks for these properties:
+
+- **Its own kernel** for each session, as `apple` gives on a Mac.
+- **The same edge:** the sandbox's network reaches its edge and nothing else, and the key never enters it.
+- **Docker kept where it can be:** Kata or gVisor as Docker's runtime, so images, the edge and the session's commands are unchanged; Firecracker called directly only if starting time needs it.
+- **On Kubernetes, a Pod per session** with a RuntimeClass of Kata or gVisor, which removes the privileged Docker in the server's Pod.
+- **Needs hardware virtualisation (KVM).** A bare-metal machine has it; a cloud's virtual machine has it only where the cloud allows nested virtualisation, which differs by cloud and machine type. gVisor needs none, and is the fallback where KVM is missing.
+
+The control plane needs nothing for this beyond choosing hosts: a profile whose host runs microVM sandboxes gives its runs microVMs.
+
+### 4. Hosts on demand
+
+A host is started when runs wait for a place and none is free, and stopped when it has had no session for a while.
+
+- **One provider of machines first,** behind a small trait in the server only once there is a second: something that starts a machine from an image with `aw serve` on it, answers its address, and stops it.
+- **A run waits while a host starts,** with `waiting_for` saying so, as a queued run says why it waits today.
+- **A floor and a ceiling:** at least `min` hosts kept warm, so a run rarely waits, and at most `max`, so a mistake cannot start a hundred.
+- **A host is stopped only when empty,** never with a session on it.
+- **Costs counted:** each host's running time recorded, so the Overview can show what sandboxes cost beside what models cost.
+
+## Not in this RFC
+
+- **Running the control plane without a server.** It holds sessions, the gateway and the broker, and stays a long-running program.
+- **A hosted AgentFellows.** Hosts run in the operator's own account.
+- **Moving a run between hosts.** A host that fails loses its runs, as a machine that fails does today.
+
+## What does not change
+
+- `/v1` for applications, runs, holds, budgets and the console.
+- The gateway, the edge and the broker: keys stay with the broker, tool calls go through the gateway, and a sandbox reaches only its edge.
+- A system on one machine: with no sandbox host named, everything runs as it does today.
+
+## Steps
+
+1. **Sandbox hosts apart.** `FELLA_TOOLS_URL` in the guide's settings, the guide page "Sandbox hosts", a compose file for a host, and the chart's host Deployment. Exit: a run on a profile whose host is another machine starts, calls a tool, reads its inputs and ends, and its events show on its console page.
+2. **Several hosts for one profile.** Placement by free places, the host kept with the run, a host's health, and the hosts on the Health page. Exit: with two hosts and one stopped mid-run, new runs go to the other, and the stopped host's runs end `lost`.
+3. **MicroVM sandboxes,** in Agent Workspace's own RFC and release. Exit: a run on a host with the microVM kind runs with a kernel of its own, and a process in it sees no other session.
+4. **Hosts on demand,** with one provider of machines. Exit: a quiet system runs no host; a run asked for starts one and runs; the host stops after its idle time.
+
+Each step is tried against a control plane and a host on two machines.
+
+## Exit criteria
+
+- A system's control plane runs on a small machine, and its sandboxes elsewhere.
+- No run's code shares a kernel with another run's, on Linux as on a Mac.
+- The Helm chart runs with no privileged Pod.
+- A system with no runs for a night runs only its control plane that night.
+
+## Questions
+
+1. **The first provider of machines for step 4.** Recommended: one with an API that starts a microVM from an image in seconds and bills by the second, since that is what step 4 needs. The other way starts with a cloud's ordinary virtual machines, slower to start and found in every account.
+2. **Kata or gVisor first for step 3.** Recommended: Kata, for a kernel of each session's own, with gVisor where a host has no KVM. The other way starts with gVisor, which runs anywhere, with a kernel in user space shared by no one but less apart than a virtual machine.
+3. **Where a long run lives when its host is stopped by mistake.** Recommended: it is lost, as today, and the operator sees why. The other way keeps sessions able to move, which needs their workspace kept off the host.
+4. **Whether step 1's host takes requests from the server alone.** Recommended: yes, by firewall and its key. The other way lets several control planes share hosts, which needs each session kept apart by project on the host.
