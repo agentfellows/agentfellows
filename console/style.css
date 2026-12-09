@@ -2076,3 +2076,99 @@ form.settings textarea.code,
 .limit-line input {
   width: 5.5rem;
 }
+
+/* A text box with its button under it, and two fields side by side. */
+
+.say {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.say .decide {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+/* Files: a folder's path as links, its folders and files with an icon,
+   its shares a line each, and a text file's earlier copies. */
+
+.crumbs a {
+  color: inherit;
+}
+
+.file-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.file-name .icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+}
+
+.shares,
+.versions {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+
+.shares li,
+.versions li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0;
+}
+
+.shares li + li,
+.versions li + li {
+  border-top: 1px solid var(--line);
+}
+
+.share-who,
+.version-when {
+  flex: 1;
+  display: grid;
+}
+
+.shares select {
+  width: auto;
+}
+
+.share-form {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.stack-tight {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.file-edit textarea {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.version-shown pre {
+  margin: 0.35rem 0 0;
+  padding: 0.6rem;
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--hover);
+  font-size: 0.8rem;
+}
