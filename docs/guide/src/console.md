@@ -23,6 +23,10 @@ The server has pages for your project's people at its own address, such as `http
 
 ![An agent's page: a box to give it a task, its runs, and its settings, instructions and revisions](images/console-agent.webp)
 
+## Stopping every agent
+
+**Stop every agent**, at the foot of the menu on every page, stops every run going and refuses new ones until someone resumes them. It asks why, and needs no passkey, so it is quick when something goes wrong. Every person is told at once, and a banner on every page says who stopped them, when and why. **Resume them** on the banner asks for your passkey when you signed in more than 10 minutes ago; runs the stop ended are not started again. A paused group shows on the banner too.
+
 ## The first person
 
 Invite yourself from the server's machine:

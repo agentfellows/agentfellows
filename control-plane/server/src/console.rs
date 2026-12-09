@@ -49,6 +49,11 @@ const FILES: &[File] = &[
         body: include_str!("../../../console/pages.js"),
     },
     File {
+        path: "/halt.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/halt.js"),
+    },
+    File {
         path: "/dom.js",
         kind: "text/javascript; charset=utf-8",
         body: include_str!("../../../console/dom.js"),
