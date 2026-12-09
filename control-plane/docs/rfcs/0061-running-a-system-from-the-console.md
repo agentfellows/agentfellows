@@ -1,6 +1,6 @@
 # RFC 0061: Running a system from the console
 
-**Status:** Proposed, 2026-12-09.
+**Status:** Accepted, 2026-12-09.
 
 ## In one paragraph
 
@@ -64,7 +64,7 @@ Each person has one role in their project:
 - **Existing people become admins** when the server is upgraded, so nothing a person does today is refused after it.
 - **`GET /v1/me`** answers the signed-in person, their role and the scopes it holds. The console hides what the role may not do; the server refuses it either way.
 - **Changing a role** is `PUT /v1/people/{id}/role`, an admin's alone, with a sign-in from the last 10 minutes, recorded as `person.role_changed` with the role before and after.
-- **What a viewer reads** is a question below: files, memory and runs' prompts and output may hold what customers wrote.
+- **What a viewer reads:** runs' status, cost and events, approvals, the audit log and setup. Not files' contents, memory's records or runs' prompts and output, which may hold what customers wrote; an operator and an admin read those.
 
 The organisation's roles (`/v1/roles`) stay as they are: they describe what a member does in the organisation and what an agent in it starts with. The new roles say what a person may do in the system. The guide names them "access" on the People page to keep the two apart.
 
@@ -195,12 +195,12 @@ Each step's pages are tried in a browser against a server started as the compose
 - A leaked API key is revoked from the console in under a minute, by someone who writes no code, who sees who made it.
 - A person whose passkey no longer works is back in as themselves with one link, from the console or from a shell, and every admin is told.
 
-## Questions
+## Decided
 
-1. **Three roles, or roles made of scopes.** Recommended: the three fixed roles, enough for most systems and easy to read. The other way lets an admin make roles of any scopes, as keys have, at the cost of a page that explains scopes to people.
-2. **Old passkeys after a sign-in link.** Recommended: the admin chooses, with "remove them" chosen first, since a lost device is the more common case. The other way always keeps them, which is simpler and leaves a stolen device signed in until someone removes its passkey.
-3. **Keys that expire.** Recommended: an expiry on every key the console makes, a year unless the admin chooses another or none, and none for keys made before. The other way leaves expiry out, which is simpler and leaves a forgotten key working for good.
-4. **An `http://` origin on a public host.** Recommended: a warning at start. The other way refuses to start, which is safer and breaks reaching a server through an SSH tunnel at `localhost`.
-5. **Who sees the audit log.** Recommended: every role, since reading what happened is part of looking after a system. The other way keeps it to admins.
-6. **What a viewer reads.** Files, memory, and runs' prompts and output may hold what customers wrote. Recommended: a viewer reads runs' status, cost and events, approvals, the audit log and setup, and not files' contents, memory's records or runs' prompts and output; an operator and an admin read all of it. The other way lets a viewer read everything, which suits a small team where everyone sees the work.
-7. **Who may stop every agent.** Recommended: operators and admins, without a passkey, so stopping is never slowed. The other way lets viewers stop them too, as anyone on watch might, at the cost of a stop no viewer can undo.
+1. **Three fixed roles,** admin, operator and viewer, rather than roles made of scopes: enough for most systems, and read without knowing scopes. Roles made of scopes can come later from these.
+2. **Old passkeys after a sign-in link:** the admin chooses, with "remove them" chosen first, since a lost device is the more common case.
+3. **Keys expire:** every key the console makes has an expiry, a year unless the admin chooses another or none. Keys made before have none.
+4. **An `http://` origin on a public host** gets a warning at start, and the server still starts, so a server reached through an SSH tunnel at `localhost` keeps working.
+5. **Every role reads the audit log:** reading what happened is part of looking after a system.
+6. **A viewer reads** runs' status, cost and events, approvals, the audit log and setup, and not files' contents, memory's records or runs' prompts and output (section 2).
+7. **Operators and admins stop every agent,** without a passkey, so stopping is never slowed. A viewer cannot, since no viewer could undo it.
