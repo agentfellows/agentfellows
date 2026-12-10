@@ -16,6 +16,7 @@ import { avatar, failure, h, icon } from "./dom.js";
 import { halt } from "./halt.js";
 import { join, overview, signIn } from "./pages.js";
 import { keys } from "./keys.js";
+import { scheduled } from "./scheduled.js";
 import { notices } from "./notices.js";
 import { yourSignIn } from "./sign-in.js";
 import { people } from "./people.js";
@@ -63,6 +64,7 @@ const PAGES = [
   { path: /^\/approvals$/, label: "Approvals", href: "/approvals", group: "Operate", icon: "approvals", draw: approvals },
   { path: /^\/runs$/, label: "Runs", href: "/runs", group: "Operate", icon: "runs", draw: runs },
   { path: /^\/runs\/([0-9a-f-]+)$/, draw: run },
+  { path: /^\/scheduled$/, label: "Scheduled work", href: "/scheduled", group: "Operate", icon: "clock", needs: "wakes:read", draw: scheduled },
   { path: /^\/notices$/, label: "Notices", href: "/notices", group: "Operate", icon: "bell", draw: notices },
   { path: /^\/agents$/, label: "Agents", href: "/agents", group: "Maintain", icon: "agents", draw: agents },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
