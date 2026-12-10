@@ -4380,7 +4380,7 @@ async fn an_application_tells_its_people() {
         key,
         Some(
             json!({ "kind": "blocked", "subject_kind": "story", "subject_id": "story:1",
-                     "title": "Story 1 is blocked", "reason": "Waiting", "link": "/work/1" }),
+                     "title": "Story 1 is blocked", "reason": "Waiting" }),
         ),
     )
     .await;
@@ -4392,9 +4392,10 @@ async fn an_application_tells_its_people() {
         .unwrap()
         .iter()
         .find(|n| n["kind"] == "escalation.raised")
-        .unwrap_or_else(|| panic!("told of the escalation: {rosas}"))["id"]
-        .as_i64()
-        .unwrap();
+        .unwrap_or_else(|| panic!("told of the escalation: {rosas}"));
+    // With no link of the application's, it opens the escalation's page.
+    assert_eq!(told["link"], format!("/escalations/{escalation}"), "{told}");
+    let told = told["id"].as_i64().unwrap();
     let (status, _) = call(
         reqwest::Method::POST,
         &format!("/v1/notices/{told}/seen"),
