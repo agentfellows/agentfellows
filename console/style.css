@@ -2701,3 +2701,20 @@ ul.notices {
     gap: 0.4rem;
   }
 }
+
+/* Scheduled work (scheduled.js): a task cut to one line, whole on hover. */
+
+.wide-cell {
+  max-width: 22rem;
+}
+
+.from-cell {
+  max-width: 12rem;
+}
+
+.clip {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

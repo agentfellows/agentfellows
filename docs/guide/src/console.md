@@ -4,7 +4,7 @@ The server has pages for your project's people at its own address, such as `http
 
 ![The Overview: what waits for a person, sentences for what stands out, charts of spend, runs, decisions and run time, then recent runs, budgets and the server's parts](images/console-overview.webp)
 
-The menu groups the pages under three headings: **Operate**, for running the system day to day (Overview, Approvals, Runs, Notices); **Maintain**, for what it is made of (Agents, Memory, Files, Tools, Connections, Budgets); and **Govern**, for who may act (People, API keys, Audit log). A heading shows when your access opens one of its pages.
+The menu groups the pages under three headings: **Operate**, for running the system day to day (Overview, Approvals, Runs, Scheduled work, Notices); **Maintain**, for what it is made of (Agents, Memory, Files, Tools, Connections, Budgets); and **Govern**, for who may act (People, API keys, Audit log). A heading shows when your access opens one of its pages.
 
 | Page | What it shows |
 |---|---|
@@ -12,6 +12,7 @@ The menu groups the pages under three headings: **Operate**, for running the sys
 | Runs | The runs, newest first, by state |
 | A run | What the agent does as it happens: its text, its tool calls with their results, and its proposals. Its cost, its answer, and a button to stop it |
 | Approvals | What waits for a person's decision, with the tool's arguments in full and a warning when the run had read outside content. Each is approved or declined with a passkey, or with the session when the tool allows it |
+| Scheduled work | What wakes agents later: schedules with their next time and time zone, timers soonest first, and waits with how each stands, then the latest wakes and how their shifts ended. A role that may change wakes sets or removes a schedule or timer and removes a wait; one that may send signals sends a wait's signal. A viewer reads them without their tasks |
 | Notices | What the server and your application told you, newest first, the unseen ones marked, with their count by Notices in the menu, red when one is urgent. **Open** marks one seen and goes where it links, such as the audit log at an event; **Mark all seen** clears the count |
 | Agents | Each agent's settings, instructions, runs and revisions. Pause or resume it, or give it a task to start a run |
 | Tools | The tool catalog, and how each tool's calls are approved. Add a webhook tool, or change one; let any signed-in person decide a tool's calls, which asks for your passkey. Add an MCP server at an address and sign in to it, or a program on this machine, then switch its tools on or off |
