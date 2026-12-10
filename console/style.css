@@ -2752,3 +2752,11 @@ details.edit > form {
 .feed li.skipped {
   color: var(--muted);
 }
+
+/* Models (models.js): two forms side by side, of equal width. */
+
+@media (min-width: 1101px) {
+  .detail.even {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

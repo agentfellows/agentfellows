@@ -4,7 +4,7 @@ The server has pages for your project's people at its own address, such as `http
 
 ![The Overview: what waits for a person, sentences for what stands out, charts of spend, runs, decisions and run time, then recent runs, budgets and the server's parts](images/console-overview.webp)
 
-The menu groups the pages under three headings: **Operate**, for running the system day to day (Overview, Approvals, Runs, Escalations, Scheduled work, Notices); **Maintain**, for what it is made of (Agents, Memory, Files, Tools, Connections, Budgets); and **Govern**, for who may act (People, API keys, Audit log). A heading shows when your access opens one of its pages.
+The menu groups the pages under three headings: **Operate**, for running the system day to day (Overview, Approvals, Runs, Escalations, Scheduled work, Notices); **Maintain**, for what it is made of (Agents, Memory, Files, Tools, Connections, Models, Budgets); and **Govern**, for who may act (People, API keys, Audit log). A heading shows when your access opens one of its pages.
 
 | Page | What it shows |
 |---|---|
@@ -20,6 +20,7 @@ The menu groups the pages under three headings: **Operate**, for running the sys
 | Connections | Each service the project reaches: give or check its keys, or sign in on the service's own page; switch its actions on for agents; set its settings, how many calls a run and a day may make, and which actions your applications may call. Add a second account of the same service under a name of its own |
 | Files | The folders people and agents share. Make a folder, add a file or write a note; edit a text file and put back an earlier copy; move a file. Share a folder with an agent, a group or every agent, read, add, change or manage, and restrict it to its own shares. The first time, choose the folder connection the files are kept in |
 | Memory | What agents remember. Write the notes every run is given and set how much memory a run gets. Read each agent's records, search them, mark one trusted or untrusted, share it with the agent's group or the whole project, or forget it; edit an agent's core notes and teach it something |
+| Models | The provider profiles agents' runs go through: the service, the variable holding its key and the upstream provider, and what each compute tier from 0 to 5 runs on: its model, profile, harness and whether it thinks. An admin adds or changes a profile and sets or clears a tier. The key is held by the service and named here by its variable |
 | Budgets | Spending limits for the project, an agent or person, a group or a label, a day, a week or a month, each with what it has spent so far. A spent budget stops new runs until its period ends. Limits on how many runs go at once, for the project, an agent or a provider profile |
 | API keys | The keys applications use, for admins: each key's scopes, who made it, when it was last used and when it expires, keys unused for 90 days and keys expiring within 14 days first. Make a key with scopes chosen by area and an expiry, a year unless you choose otherwise; rotate one, which keeps the old key working until you revoke it; revoke one at once. A key is shown once, when it is made |
 | Audit log | Every event of the project, newest first, searched by words, area, who and when. **Verify the chain** checks every event's hash from the first, so nothing was changed or taken out |
