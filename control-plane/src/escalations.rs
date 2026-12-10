@@ -757,18 +757,23 @@ async fn group_lead(
 }
 
 /// Tells `people` of `e`, keyed by the escalation, so ending it clears them.
+/// The notice links where the application said, or else to the
+/// escalation's page in the console (RFC 0061).
 async fn tell(
     tx: &Transaction<'_>,
     e: &Escalation,
     people: &[String],
     severity: Severity,
 ) -> Result<(), Error> {
-    let mut notice = Notice::new("escalation.raised", severity, &e.title)
+    let link = if e.link.is_empty() {
+        format!("/escalations/{}", e.id)
+    } else {
+        e.link.clone()
+    };
+    let notice = Notice::new("escalation.raised", severity, &e.title)
         .body(&e.reason)
-        .key(&notice_key(&e.id));
-    if !e.link.is_empty() {
-        notice = notice.link(&e.link);
-    }
+        .key(&notice_key(&e.id))
+        .link(&link);
     notices::tell(tx, people, &notice).await?;
     Ok(())
 }
