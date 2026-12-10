@@ -64,6 +64,20 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         self.remove("schedules", agent, key, None).await
     }
 
+    /// When a schedule next wakes its agent, whoever set it: for an
+    /// application's pages, which show what is coming. `None` when there is
+    /// no schedule under the key, or it has ended.
+    pub async fn next_tick(&self, agent: &str, key: &str) -> Result<Option<SystemTime>, Error> {
+        let conn = self.inner.pool.get().await?;
+        let row = conn
+            .query_opt(
+                "SELECT next_at FROM agent_shift.schedules WHERE agent = $1 AND key = $2",
+                &[&agent, &key],
+            )
+            .await?;
+        Ok(row.map(|r| r.get(0)))
+    }
+
     /// A timer an agent sets for itself, through a tool the application gives
     /// it, after the application's own checks. It wakes the agent with source
     /// `self` and the timer's reason, the agent's note to itself. Setting the

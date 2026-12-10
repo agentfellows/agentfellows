@@ -6,6 +6,10 @@ Every change worth knowing about, newest first. The format follows [Keep a Chang
 
 Nothing is released yet. What exists, by milestone:
 
+### Reading schedules
+
+- `Runtime::next_tick`: when a schedule next wakes its agent, whoever set it, for an application's pages.
+
 ### Keyed limits and priority (M5)
 
 - `Runtime::set_limit`, `remove_limit` and `limits`: at most so many shifts at once among those under a key. Every shift falls under `agent:<agent>`, whose places default to `Config::agent_places`.
