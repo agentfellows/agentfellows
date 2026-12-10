@@ -30,6 +30,13 @@ export function target(link) {
 }
 
 /**
+ * Whether a notice is an escalation's: seeing it marks the escalation seen,
+ * which ends it, so it is seen only when the person says so.
+ * @param {any} n
+ */
+const escalates = (n) => n.kind === "escalation.raised";
+
+/**
  * Marks a notice seen; a failure leaves it as it was.
  * @param {number} id
  */
@@ -70,8 +77,10 @@ export async function notices(main, { signal, go }) {
       const open = to.inside
         ? h("a", { href: to.href, class: "button secondary small" }, "Open")
         : h("a", { href: to.href, class: "button secondary small", target: "_blank", rel: "noopener noreferrer" }, "Open");
-      // Opening it is seeing it: marked first, then followed.
+      // Opening it is seeing it: marked first, then followed. An
+      // escalation's stays unseen, since seeing it would end it.
       open.addEventListener("click", async (e) => {
+        if (escalates(n)) return;
         if (!to.inside) {
           markSeen(n.id).catch(() => {});
           return;
@@ -85,6 +94,7 @@ export async function notices(main, { signal, go }) {
     if (unseen) {
       const seen = h("button", { type: "button", class: "secondary small" }, "Seen");
       seen.addEventListener("click", async () => {
+        if (escalates(n) && !confirm("Marking it seen ends the escalation: nobody else is told of it. Mark it seen?")) return;
         seen.setAttribute("disabled", "");
         out.replaceChildren();
         try {
@@ -129,7 +139,8 @@ export async function notices(main, { signal, go }) {
     out.replaceChildren();
     try {
       // Seeing one sees every other with its key, so some are seen already.
-      for (const n of shown.filter((x) => !x.acknowledged_at)) await markSeen(n.id);
+      // An escalation's is left: seeing it would end the escalation.
+      for (const n of shown.filter((x) => !x.acknowledged_at && !escalates(x))) await markSeen(n.id);
       go("/notices");
     } catch (err) {
       allSeen.removeAttribute("disabled");

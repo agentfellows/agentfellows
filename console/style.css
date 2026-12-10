@@ -2261,6 +2261,7 @@ td.tags {
 }
 
 form.settings textarea.code,
+.fields textarea.code,
 .add-server textarea {
   font-family: var(--mono);
   font-size: 0.84rem;
@@ -2717,4 +2718,37 @@ ul.notices {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Escalations (escalations.js): a policy's steps, the rules choosing one,
+   and the editors an admin opens. */
+
+.policy h3,
+.stack-tight h3 {
+  font-size: 0.875rem;
+  margin: 0 0 0.25rem;
+}
+
+.policy ol,
+.rules {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+}
+
+details.edit {
+  margin-top: 0.75rem;
+}
+
+details.edit > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 0.875rem;
+}
+
+details.edit > form {
+  margin-top: 0.75rem;
+}
+
+.feed li.skipped {
+  color: var(--muted);
 }

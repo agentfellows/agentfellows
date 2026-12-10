@@ -15,6 +15,7 @@ import { audit } from "./audit.js";
 import { avatar, failure, h, icon } from "./dom.js";
 import { halt } from "./halt.js";
 import { join, overview, signIn } from "./pages.js";
+import { escalation, escalations } from "./escalations.js";
 import { keys } from "./keys.js";
 import { scheduled } from "./scheduled.js";
 import { notices } from "./notices.js";
@@ -41,6 +42,8 @@ const stopping = halt({
 const roleNote = /** @type {HTMLElement} */ (document.querySelector(".content .role-note"));
 /** The count of proposals waiting, by Approvals in the sidebar. */
 const waiting = h("span", { class: "count-badge" });
+/** The count of open escalations, by Escalations in the sidebar. */
+const stuck = h("span", { class: "count-badge" });
 // The person's unseen notices, red when one is urgent.
 const unseen = h("span", { class: "count-badge" });
 
@@ -64,6 +67,8 @@ const PAGES = [
   { path: /^\/approvals$/, label: "Approvals", href: "/approvals", group: "Operate", icon: "approvals", draw: approvals },
   { path: /^\/runs$/, label: "Runs", href: "/runs", group: "Operate", icon: "runs", draw: runs },
   { path: /^\/runs\/([0-9a-f-]+)$/, draw: run },
+  { path: /^\/escalations$/, label: "Escalations", href: "/escalations", group: "Operate", icon: "alert", needs: "escalations:read", draw: escalations },
+  { path: /^\/escalations\/([0-9a-f-]+)$/, needs: "escalations:read", draw: escalation },
   { path: /^\/scheduled$/, label: "Scheduled work", href: "/scheduled", group: "Operate", icon: "clock", needs: "wakes:read", draw: scheduled },
   { path: /^\/notices$/, label: "Notices", href: "/notices", group: "Operate", icon: "bell", draw: notices },
   { path: /^\/agents$/, label: "Agents", href: "/agents", group: "Maintain", icon: "agents", draw: agents },
@@ -194,7 +199,7 @@ function header(signedIn) {
       { href, ...(here(href) ? { "aria-current": "page" } : {}) },
       icon(p.icon ?? ""),
       h("span", { class: "label" }, /** @type {string} */ (p.label)),
-      href === "/approvals" ? waiting : href === "/notices" ? unseen : null,
+      href === "/approvals" ? waiting : href === "/escalations" ? stuck : href === "/notices" ? unseen : null,
     );
   };
   const listed = PAGES.filter((p) => p.label && p.href && (!p.needs || access.can(p.needs)));
@@ -213,6 +218,15 @@ function header(signedIn) {
       waiting.setAttribute("title", n === 1 ? "1 proposal waits for a decision" : `${n} proposals wait for a decision`);
     })
     .catch(() => {});
+  if (access.can("escalations:read")) {
+    api("GET", "/v1/escalations?status=open&limit=100")
+      .then((answer) => {
+        const n = answer.escalations.length;
+        stuck.textContent = n > 0 ? String(n) : "";
+        stuck.setAttribute("title", n === 1 ? "1 escalation is open" : `${n} escalations are open`);
+      })
+      .catch(() => {});
+  }
   api("GET", "/v1/notices?limit=1")
     .then((answer) => {
       const n = answer.unacknowledged;
