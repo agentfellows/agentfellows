@@ -54,6 +54,10 @@ pub struct Schedule {
     pub wake: NewSchedule,
     #[serde(serialize_with = "crate::time::serialize")]
     pub set_at: DateTime<Utc>,
+    /// When it next wakes its agent, as the scheduler has it; `None` when
+    /// it has ended or was not asked ([`with_next`]).
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub next_at: Option<DateTime<Utc>>,
 }
 
 /// agent-shift's key for a project's schedule: unique across projects.
@@ -218,7 +222,24 @@ fn scan(r: &tokio_postgres::Row) -> Schedule {
             data: wake["data"].clone(),
         },
         set_at: r.get(5),
+        next_at: None,
     }
+}
+
+/// Fills in when each schedule next wakes its agent, from the scheduler.
+pub async fn with_next(
+    rt: &Runtime,
+    project_id: &str,
+    mut list: Vec<Schedule>,
+) -> Result<Vec<Schedule>, Error> {
+    for s in &mut list {
+        let key = shift_key(project_id, &s.key);
+        s.next_at = rt
+            .next_repeat(&s.wake.agent_id, &key)
+            .await?
+            .map(DateTime::<Utc>::from);
+    }
+    Ok(list)
 }
 
 pub async fn get<C: GenericClient>(c: &C, project_id: &str, key: &str) -> Result<Schedule, Error> {

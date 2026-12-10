@@ -4725,6 +4725,41 @@ async fn a_shift_that_prepares_asks_the_application() {
         .await
         .unwrap();
     assert_eq!(listed["schedules"].as_array().unwrap().len(), 1, "{listed}");
+    // When it next wakes its agent, from the scheduler: within a few days.
+    let next: chrono::DateTime<chrono::Utc> = listed["schedules"][0]["next_at"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{listed}"))
+        .parse()
+        .unwrap();
+    assert!(next > chrono::Utc::now() && next < chrono::Utc::now() + chrono::Duration::days(4));
+    // A viewer reads it without its task (RFC 0061).
+    {
+        use webauthn_authenticator_rs::WebauthnAuthenticator;
+        use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+        let admin = signed_in_person(&addr, &key, "Rosa").await;
+        let mut phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
+        let val = person_with_passkey(&addr, &admin, "Val", &mut phone).await;
+        let role = http()
+            .put(format!("{addr}/v1/people/{val}/role"))
+            .bearer_auth(&admin)
+            .json(&json!({ "role": "viewer" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(role.status(), StatusCode::OK);
+        let viewer = sign_in(&addr, &val, &mut phone).await;
+        let read: Value = http()
+            .get(format!("{addr}/v1/schedules"))
+            .bearer_auth(&viewer)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(read["schedules"][0]["task"], "", "{read}");
+        assert_eq!(read["schedules"][0]["cron"], "0 9 * * 1-5");
+    }
     assert_eq!(
         send(reqwest::Method::DELETE, "/v1/schedules/morning", None)
             .await

@@ -984,6 +984,9 @@ pub struct Schedule {
     #[serde(flatten)]
     pub schedule: NewSchedule,
     pub set_at: DateTime<Utc>,
+    /// When it next wakes its agent; `None` once it has ended.
+    #[serde(default)]
+    pub next_at: Option<DateTime<Utc>>,
 }
 
 /// A timer to set: an agent woken once, at a time (RFC 0038).

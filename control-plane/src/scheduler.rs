@@ -246,6 +246,13 @@ pub trait Scheduler: Send + Sync {
         agent: &'a str,
         key: &'a str,
     ) -> BoxFuture<'a, Result<(), Error>>;
+    /// When a repeat next asks for work; `None` when there is none under
+    /// the key, or it has ended.
+    fn next_repeat<'a>(
+        &'a self,
+        agent: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<SystemTime>, Error>>;
     /// Asks for work once, at its time; the same agent and key again moves
     /// it.
     fn set_once<'a>(&'a self, o: &'a Once) -> BoxFuture<'a, Result<(), Error>>;
@@ -653,6 +660,19 @@ impl Scheduler for AgentShift {
                 .remove_schedule(agent, key)
                 .await
                 .map(|_| ())
+                .map_err(shift_error)
+        })
+    }
+
+    fn next_repeat<'a>(
+        &'a self,
+        agent: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<SystemTime>, Error>> {
+        Box::pin(async move {
+            self.runtime
+                .next_tick(agent, key)
+                .await
                 .map_err(shift_error)
         })
     }

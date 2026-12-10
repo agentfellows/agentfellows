@@ -1555,7 +1555,7 @@ export interface paths {
     };
     /**
      * The project's latest wakes, newest first
-     * @description Needs the scope `runs:read`, or a person's session. Every wake, answered or not, with what it carried and the shift that answered it. Only the project's own agents' wakes are listed.
+     * @description Needs the scope `runs:read`, or a person's session. Every wake, answered or not, with what it carried and the shift that answered it. Only the project's own agents' wakes are listed. A viewer's session reads them with each task and its data emptied (RFC 0061).
      */
     get: operations["listWakes"];
     put?: never;
@@ -1675,7 +1675,7 @@ export interface paths {
     };
     /**
      * A project's schedules
-     * @description Needs the scope `wakes:read`. Each wakes its agent at the times its cron line gives, in its time zone; each tick is a wake like any other, merged into the agent's next shift and held to the wake settings. A tick missed while the server was down is sent on its return.
+     * @description Needs the scope `wakes:read`. Each wakes its agent at the times its cron line gives, in its time zone; each tick is a wake like any other, merged into the agent's next shift and held to the wake settings. A tick missed while the server was down is sent on its return. A viewer's session reads them with each task and its data emptied (RFC 0061).
      */
     get: operations["listSchedules"];
     put?: never;
@@ -1695,7 +1695,7 @@ export interface paths {
     };
     /**
      * One schedule
-     * @description Needs the scope `wakes:read`.
+     * @description Needs the scope `wakes:read`. A viewer's session reads it with its task and data emptied (RFC 0061).
      */
     get: operations["getSchedule"];
     /**
@@ -1723,7 +1723,7 @@ export interface paths {
     };
     /**
      * A project's timers
-     * @description Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return.
+     * @description Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return. A viewer's session reads them with each task and its data emptied (RFC 0061).
      */
     get: operations["listTimers"];
     put?: never;
@@ -1743,7 +1743,7 @@ export interface paths {
     };
     /**
      * One timer
-     * @description Needs the scope `wakes:read`. Not found once it has come.
+     * @description Needs the scope `wakes:read`. Not found once it has come. A viewer's session reads it with its task and data emptied (RFC 0061).
      */
     get: operations["getTimer"];
     /**
@@ -1771,7 +1771,7 @@ export interface paths {
     };
     /**
      * A project's waits
-     * @description Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout.
+     * @description Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout. A viewer's session reads them with their tasks and data emptied (RFC 0061).
      */
     get: operations["listWaits"];
     put?: never;
@@ -1791,7 +1791,7 @@ export interface paths {
     };
     /**
      * One wait
-     * @description Needs the scope `wakes:read`.
+     * @description Needs the scope `wakes:read`. A viewer's session reads it with its tasks and data emptied (RFC 0061).
      */
     get: operations["getWait"];
     /**
@@ -2779,7 +2779,7 @@ export interface paths {
     };
     /**
      * The project's latest shifts, newest first
-     * @description Needs the scope `runs:read`, or a person's session. A shift is one run of an agent's wakes that arrived together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed.
+     * @description Needs the scope `runs:read`, or a person's session. A shift is one run of an agent's wakes that arrived together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed. A viewer's session reads them without their outcomes (RFC 0061).
      */
     get: operations["listShifts"];
     put?: never;
@@ -4821,6 +4821,11 @@ export interface components {
       key: string;
       /** Format: date-time */
       set_at: string;
+      /**
+       * Format: date-time
+       * @description When it next wakes its agent; null once it has ended.
+       */
+      next_at: string | null;
     };
     ShiftHook: {
       /** @description An http or https address, posted each shift that prepares, signed with `Fella-Signature`. */
