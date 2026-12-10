@@ -436,3 +436,21 @@ async fn an_agent_cancels_its_own_and_sees_only_its_own() {
     );
     db.drop().await;
 }
+
+/// An application reads when its schedule next ticks, and nothing once it
+/// is removed or for a key with no schedule.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_tick_of_a_schedule_is_read_back() {
+    let db = TestDb::new().await;
+    let rt = handle(&db).await;
+    rt.add_schedule(&Schedule::cron("d", "daily", "0 9 * * *", "UTC"))
+        .await
+        .unwrap();
+    let next = rt.next_tick("d", "daily").await.unwrap().expect("a tick");
+    let now = SystemTime::now();
+    assert!(next > now && next <= now + Duration::from_secs(24 * 60 * 60));
+    assert_eq!(rt.next_tick("d", "none").await.unwrap(), None);
+    rt.remove_schedule("d", "daily").await.unwrap();
+    assert_eq!(rt.next_tick("d", "daily").await.unwrap(), None);
+    db.drop().await;
+}
