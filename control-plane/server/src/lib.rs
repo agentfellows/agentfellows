@@ -3039,6 +3039,20 @@ fn withhold(run: &mut runs::Run) {
     run.answer.clear();
 }
 
+/// What a viewer is not shown of scheduled work (RFC 0061): the tasks it
+/// asks for and the application's data, which may hold what customers
+/// wrote, as a run's task may.
+fn withhold_value(v: &mut Value, fields: &[&str]) {
+    for f in fields {
+        if let Some(slot) = v.get_mut(*f) {
+            *slot = match slot {
+                Value::String(_) => Value::String(String::new()),
+                _ => Value::Null,
+            };
+        }
+    }
+}
+
 /// Refuses a viewer what holds a run's words: its prompt, output and
 /// session (RFC 0061).
 fn reads_run_content(caller: &Caller) -> Result<(), ApiError> {
@@ -6088,6 +6102,12 @@ async fn list_shifts(
         q.limit.unwrap_or(20),
     )
     .await?;
+    let mut list = list;
+    if !caller.reads_content() {
+        for s in &mut list {
+            withhold_value(s, &["outcome"]);
+        }
+    }
     Ok(Json(json!({ "shifts": list })).into_response())
 }
 
@@ -6104,6 +6124,12 @@ async fn list_wakes(State(api): State<Api>, caller: Caller, Query(q): Query<Wake
         q.limit.unwrap_or(20),
     )
     .await?;
+    let mut list = list;
+    if !caller.reads_content() {
+        for w in &mut list {
+            withhold_value(w, &["task", "data"]);
+        }
+    }
     Ok(Json(json!({ "wakes": list })).into_response())
 }
 
@@ -6422,14 +6448,32 @@ fn shift_runtime(api: &Api) -> Result<&runtime::wakes::Runtime, ApiError> {
 async fn list_schedules(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("wakes:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let list = runtime::schedules::list(&**conn, caller.project_id()).await?;
+    let mut list = runtime::schedules::list(&**conn, caller.project_id()).await?;
+    // Each one's next time, from the scheduler when it runs here.
+    if let Ok(rt) = shift_runtime(&api) {
+        list = runtime::schedules::with_next(rt, caller.project_id(), list).await?;
+    }
+    if !caller.reads_content() {
+        for s in &mut list {
+            s.wake.task.clear();
+            s.wake.data = Value::Null;
+        }
+    }
     Ok(Json(json!({ "schedules": list })).into_response())
 }
 
 async fn get_schedule(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
     caller.needs("wakes:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    Ok(Json(runtime::schedules::get(&**conn, caller.project_id(), &key).await?).into_response())
+    let mut one = vec![runtime::schedules::get(&**conn, caller.project_id(), &key).await?];
+    if let Ok(rt) = shift_runtime(&api) {
+        one = runtime::schedules::with_next(rt, caller.project_id(), one).await?;
+    }
+    if !caller.reads_content() {
+        one[0].wake.task.clear();
+        one[0].wake.data = Value::Null;
+    }
+    Ok(Json(&one[0]).into_response())
 }
 
 async fn put_schedule(
@@ -6449,7 +6493,9 @@ async fn put_schedule(
         req,
     )
     .await?;
-    Ok(Json(s).into_response())
+    // Answered as a read answers it, with its next time.
+    let s = runtime::schedules::with_next(rt, caller.project_id(), vec![s]).await?;
+    Ok(Json(&s[0]).into_response())
 }
 
 async fn remove_schedule(
@@ -6467,14 +6513,25 @@ async fn remove_schedule(
 async fn list_timers(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("wakes:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let list = runtime::timers::list(&**conn, caller.project_id()).await?;
+    let mut list = runtime::timers::list(&**conn, caller.project_id()).await?;
+    if !caller.reads_content() {
+        for t in &mut list {
+            t.wake.task.clear();
+            t.wake.data = Value::Null;
+        }
+    }
     Ok(Json(json!({ "timers": list })).into_response())
 }
 
 async fn get_timer(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
     caller.needs("wakes:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    Ok(Json(runtime::timers::get(&**conn, caller.project_id(), &key).await?).into_response())
+    let mut t = runtime::timers::get(&**conn, caller.project_id(), &key).await?;
+    if !caller.reads_content() {
+        t.wake.task.clear();
+        t.wake.data = Value::Null;
+    }
+    Ok(Json(t).into_response())
 }
 
 async fn put_timer(
@@ -6505,17 +6562,33 @@ async fn remove_timer(State(api): State<Api>, caller: Caller, Path(key): Path<St
 }
 
 /// A project's waits and how each stands (RFC 0038).
+/// A wait as a viewer reads it: no tasks or data.
+fn hide_wait(w: &mut runtime::waits::Wait) {
+    w.wait.task.clear();
+    w.wait.timeout_task = None;
+    w.wait.data = Value::Null;
+}
+
 async fn list_waits(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("wakes:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    let list = runtime::waits::list(&**conn, caller.project_id()).await?;
+    let mut list = runtime::waits::list(&**conn, caller.project_id()).await?;
+    if !caller.reads_content() {
+        for w in &mut list {
+            hide_wait(w);
+        }
+    }
     Ok(Json(json!({ "waits": list })).into_response())
 }
 
 async fn get_wait(State(api): State<Api>, caller: Caller, Path(key): Path<String>) -> Answer {
     caller.needs("wakes:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
-    Ok(Json(runtime::waits::get(&**conn, caller.project_id(), &key).await?).into_response())
+    let mut w = runtime::waits::get(&**conn, caller.project_id(), &key).await?;
+    if !caller.reads_content() {
+        hide_wait(&mut w);
+    }
+    Ok(Json(w).into_response())
 }
 
 async fn put_wait(

@@ -452,5 +452,11 @@ async fn work_and_asks_are_listed_and_repeats_set() {
         reason: json!({ "task": "the day's news" }),
     };
     b.scheduler.add_repeat(&repeat).await.unwrap();
+    // Its next time is within a day, and gone once it is removed.
+    let next = b.scheduler.next_repeat("a1", "daily").await.unwrap();
+    let next = next.expect("a next time");
+    assert!(next > std::time::SystemTime::now());
+    assert!(next <= std::time::SystemTime::now() + Duration::from_secs(25 * 60 * 60));
     b.scheduler.remove_repeat("a1", "daily").await.unwrap();
+    assert_eq!(b.scheduler.next_repeat("a1", "daily").await.unwrap(), None);
 }
