@@ -17,6 +17,7 @@ import { halt } from "./halt.js";
 import { join, overview, signIn } from "./pages.js";
 import { escalation, escalations } from "./escalations.js";
 import { keys } from "./keys.js";
+import { models } from "./models.js";
 import { scheduled } from "./scheduled.js";
 import { notices } from "./notices.js";
 import { yourSignIn } from "./sign-in.js";
@@ -83,6 +84,7 @@ const PAGES = [
   { path: /^\/tools\/([^/]+)$/, setup: true, draw: tool },
   { path: /^\/connections$/, label: "Connections", href: "/connections", group: "Maintain", icon: "connections", setup: true, draw: connections },
   { path: /^\/connections\/([^/]+)$/, setup: true, draw: connection },
+  { path: /^\/models$/, label: "Models", href: "/models", group: "Maintain", icon: "chip", setup: true, draw: models },
   { path: /^\/budgets$/, label: "Budgets", href: "/budgets", group: "Maintain", icon: "budgets", setup: true, draw: budgets },
   { path: /^\/people$/, label: "People", href: "/people", group: "Govern", icon: "people", draw: people },
   { path: /^\/me$/, draw: yourSignIn },
