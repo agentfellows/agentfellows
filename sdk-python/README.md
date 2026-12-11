@@ -66,6 +66,7 @@ The server signs each call it makes to one of your webhook tools, and each batch
 ```python
 from agentfellows import SIGNATURE_HEADER, verify_webhook
 
+
 async def publish(request):  # a Starlette handler
     body = await request.body()
     if not verify_webhook(SECRET, request.headers.get(SIGNATURE_HEADER), body):
