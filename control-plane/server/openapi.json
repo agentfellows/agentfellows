@@ -4822,7 +4822,7 @@
         ],
         "operationId": "getInsights",
         "summary": "The project's totals by day and agent",
-        "description": "Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions and tool calls with their failures over the last `days` days, today included, added up by the server for a page's charts.",
+        "description": "Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those refused, over the last `days` days, today included, added up by the server for a page's charts.",
         "parameters": [
           {
             "name": "days",
@@ -18795,7 +18795,8 @@
           "runs",
           "run_times",
           "decisions",
-          "tool_calls"
+          "tool_calls",
+          "refused_calls"
         ],
         "properties": {
           "from": {
@@ -18970,6 +18971,51 @@
                 "failed": {
                   "type": "integer",
                   "description": "The calls that answered an error: the service refused or failed, or could not be reached."
+                }
+              }
+            }
+          },
+          "refused_calls": {
+            "type": "array",
+            "description": "How many calls of each tool were refused each UTC day, and by what. A budget refuses runs, not calls: those are among `runs`, by outcome.",
+            "items": {
+              "type": "object",
+              "required": [
+                "day",
+                "tool",
+                "connection",
+                "reason",
+                "rule",
+                "count"
+              ],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "A UTC day."
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "connection": {
+                  "type": "string",
+                  "description": "The connection a connector's tool is called through; empty for any other tool."
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "guardrail",
+                    "connection_limits",
+                    "outside_content"
+                  ],
+                  "description": "A guardrail's rule; the project's limits on a connection's calls; or a sending tool called unasked after the run read outside content."
+                },
+                "rule": {
+                  "type": "string",
+                  "description": "The guardrail's rule; empty for the other reasons."
+                },
+                "count": {
+                  "type": "integer"
                 }
               }
             }

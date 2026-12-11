@@ -1646,6 +1646,9 @@ pub struct Insights {
     /// Tool calls that ran, and those that failed, by day and tool.
     #[serde(default)]
     pub tool_calls: Vec<DayToolCalls>,
+    /// Tool calls refused, by day, tool and what refused them.
+    #[serde(default)]
+    pub refused_calls: Vec<DayRefusedCalls>,
 }
 
 /// What one agent spent in one day, notional costs left out.
@@ -1701,6 +1704,19 @@ pub struct DayToolCalls {
     pub connection: String,
     pub calls: u64,
     pub failed: u64,
+}
+
+/// How many calls of one tool were refused in one day, and by what.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct DayRefusedCalls {
+    pub day: String,
+    pub tool: String,
+    pub connection: String,
+    /// `guardrail`, `connection_limits` or `outside_content`.
+    pub reason: String,
+    /// The guardrail's rule; empty for the other reasons.
+    pub rule: String,
+    pub count: u64,
 }
 
 /// One message on a person's feed: a notice, or a digest of several.

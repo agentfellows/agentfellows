@@ -1253,7 +1253,7 @@ class Client(SyncBase):
 
         `GET /v1/insights`
 
-        Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions and tool calls with their failures over the last `days` days, today included, added up by the server for a page's charts.
+        Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those refused, over the last `days` days, today included, added up by the server for a page's charts.
         """
         return self._request("GET", "/v1/insights", query={"days": days})
 
@@ -4353,7 +4353,7 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/insights`
 
-        Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions and tool calls with their failures over the last `days` days, today included, added up by the server for a page's charts.
+        Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those refused, over the last `days` days, today included, added up by the server for a page's charts.
         """
         return await self._request("GET", "/v1/insights", query={"days": days})
 
