@@ -18,6 +18,14 @@ await orThrow(
 );
 ```
 
+```python
+fella.wake_agent(
+    agent_id=agent_id,
+    task="Announce version 2.4.",
+    key="release:2.4:published",
+)
+```
+
 `key` names the event. A second wake with the same key does nothing, so you can send an event again safely.
 
 Wakes that arrive within five seconds of each other become one run with every task.
@@ -38,6 +46,16 @@ await orThrow(
 );
 ```
 
+```python
+fella.put_schedule(
+    "morning-digest",
+    agent_id=agent_id,
+    cron="0 8 * * 1-5",
+    time_zone="Europe/London",
+    task="Write the morning digest.",
+)
+```
+
 A time missed while the server was down is run when it returns.
 
 ## Run once, at a set time
@@ -53,6 +71,17 @@ await orThrow(
     },
   }),
 );
+```
+
+```python
+from datetime import UTC, datetime, timedelta
+
+fella.put_timer(
+    "reminder:2.4",
+    agent_id=agent_id,
+    at=(datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+    task="Remind the team to share the notes.",
+)
 ```
 
 Setting the same key again moves the timer.
@@ -74,6 +103,15 @@ await orThrow(
 );
 ```
 
+```python
+fella.put_wait(
+    "deploy:2.4",
+    agent_id=agent_id,
+    task="Write the changelog entry.",
+    timeout_seconds=86_400,
+)
+```
+
 The deploy sends the signal when it ends:
 
 ```ts
@@ -83,6 +121,10 @@ await orThrow(
     body: { data: { version: "2.4", environment: "production" } },
   }),
 );
+```
+
+```python
+fella.send_signal("deploy:2.4", data={"version": "2.4", "environment": "production"})
 ```
 
 The agent runs with the task and the signal's data. A signal sent before the wait is kept for it. Give the outside system a key with only the scope `signals:send`.
@@ -99,6 +141,12 @@ await orThrow(
     body: { time_zone: "Europe/London", from: "08:00", to: "18:00", daily_cap_usd: 10 },
   }),
 );
+```
+
+```python
+fella.set_wake_settings(
+    time_zone="Europe/London", from_="08:00", to="18:00", daily_cap_usd=10
+)
 ```
 
 Outside these hours, or past the cap, the work waits for the next opening.

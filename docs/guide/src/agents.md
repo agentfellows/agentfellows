@@ -31,6 +31,21 @@ await orThrow(
 );
 ```
 
+```python
+writer = fella.add_member(kind="agent", name="Writer")
+profiles = fella.list_profiles()["profiles"]
+
+fella.revise_agent(
+    writer["id"],
+    instructions="Write short, plain release notes.",
+    profile_id=profiles[0].get("id"),
+    model="claude-sonnet-5-5",
+    harness="talk",
+    daily_budget_usd=2,
+    tools=[],
+)
+```
+
 Each change to the settings makes a new revision. You can list the revisions and restore one.
 
 ## Choose a harness
@@ -61,6 +76,15 @@ const run = await orThrow(
 );
 ```
 
+```python
+run = fella.request_run(
+    agent_id=writer["id"],
+    task="Write the notes for version 2.4: faster search, dark mode.",
+    labels=["release:2.4"],
+    budget_usd=0.5,
+)
+```
+
 The server checks the agent's limits first. The run is then `queued`, or `ended` with the outcome `refused` and the reason.
 
 | Field | What it does |
@@ -80,6 +104,12 @@ const { events } = await orThrow(
 );
 const now = await orThrow(fella.GET("/v1/runs/{id}", { params: { path: { id: run.id } } }));
 console.log(now.status, now.outcome, now.answer, now.cost_usd, events.length);
+```
+
+```python
+events = fella.get_run_events(run["id"])["events"]
+now = fella.get_run(run["id"])
+print(now["status"], now["outcome"], now["answer"], now["cost_usd"], len(events))
 ```
 
 | Outcome | Meaning |
@@ -112,6 +142,18 @@ await orThrow(
     },
   }),
 );
+```
+
+```python
+fella.save_skill(
+    "release-notes",
+    files=[
+        {
+            "path": "SKILL.md",
+            "text": "---\nname: release-notes\ndescription: How we write release notes\n---\n\nOne line for each change.",
+        }
+    ],
+)
 ```
 
 Reference: [Sandboxed agents API](api/agents.md).

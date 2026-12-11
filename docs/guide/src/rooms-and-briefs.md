@@ -21,6 +21,12 @@ const { posts } = await orThrow(
 );
 ```
 
+```python
+room = person.open_room(title="Release 2.4", agents=[agent_id])
+person.say_in_room(room["id"], text="What is left to write?")
+posts = person.room_posts(room["id"])["posts"]
+```
+
 Each message wakes the room's agents, and each answers once. A room has up to 8 agents. If you choose a lead, it answers first.
 
 ## Briefs
@@ -44,6 +50,17 @@ const { entries } = await orThrow(
 );
 ```
 
+```python
+brief = fella.open_brief(
+    title="Release notes for 2.4",
+    request="Write the notes and a short announcement.",
+    lead_id=lead_id,
+    members=[agent_id],
+    budget_usd=3,
+)
+entries = fella.brief_entries(brief["id"])["entries"]
+```
+
 The team's result is one proposal. A person approves it, or returns it with a comment:
 
 ```ts
@@ -53,6 +70,12 @@ await orThrow(
     body: { decision: "return", comment: "Make the announcement shorter." },
   }),
 );
+```
+
+```python
+person.decide_brief(
+    brief["id"], decision="return", comment="Make the announcement shorter."
+)
 ```
 
 A brief stops when it reaches its budget or its number of runs: $2 and 12 runs, unless you set them.

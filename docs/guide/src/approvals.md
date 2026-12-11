@@ -16,6 +16,10 @@ const { proposals } = await orThrow(
 );
 ```
 
+```python
+proposals = fella.list_proposals(status="pending")["proposals"]
+```
+
 The person decides on your page, with their passkey:
 
 1. Your backend sends the person's `decision`, `approve` or `decline`, to `POST /v1/proposals/{id}/decide/start`, and gives the answer's `options` to the page.

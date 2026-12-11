@@ -16,6 +16,12 @@ await orThrow(
 const { budgets } = await orThrow(fella.GET("/v1/budgets"));
 ```
 
+```python
+fella.set_budget(scope="project", period="month", limit_usd=200)
+fella.set_budget(scope="label", scope_id="release:2.4", period="week", limit_usd=5)
+budgets = fella.list_budgets()["budgets"]
+```
+
 | Scope | Counts |
 |---|---|
 | `project` | Every run |

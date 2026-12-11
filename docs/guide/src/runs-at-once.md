@@ -16,6 +16,12 @@ await orThrow(
 );
 ```
 
+```python
+fella.request_run(
+    agent_id=agent_id, task="Answer the customer.", lane="chat:42", priority=2
+)
+```
+
 A run without a lane gets its own. When places are short, the highest `priority` starts first.
 
 ## Limits
@@ -28,6 +34,11 @@ await orThrow(
   }),
 );
 const { limits } = await orThrow(fella.GET("/v1/limits"));
+```
+
+```python
+fella.set_limit(f"agent:{agent_id}", places=3)
+limits = fella.list_limits()["limits"]
 ```
 
 | Key | Limits |
@@ -48,6 +59,11 @@ const hold = await orThrow(
   fella.POST("/v1/holds", { body: { kind: "stop_all", reason: "Checking a problem" } }),
 );
 await orThrow(fella.DELETE("/v1/holds/{id}", { params: { path: { id: hold.id } } }));
+```
+
+```python
+hold = fella.set_hold(kind="stop_all", reason="Checking a problem")
+fella.clear_hold(hold["id"])
 ```
 
 A hold of the kind `paused` pauses one group's agents.

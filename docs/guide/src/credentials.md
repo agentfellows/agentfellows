@@ -17,6 +17,10 @@ await orThrow(
 );
 ```
 
+```python
+person.put_connection_secret("web", "brave_search_api_key", value=brave_key)
+```
+
 `POST /v1/connections/{name}/secrets/{secret}/check` tries the key against its service.
 
 For Google's services, a person signs in with their Google account. `POST /v1/connections/{name}/sign-in` answers the page to open.
@@ -27,6 +31,10 @@ Add the service's action to the tool catalog, then name it in an agent's `tools`
 
 ```ts
 await orThrow(fella.POST("/v1/tools", { body: { name: "web.search", kind: "connector" } }));
+```
+
+```python
+fella.add_tool(name="web.search", kind="connector")
 ```
 
 Each run gets a grant for the keys its tools need. The grant ends with the run.

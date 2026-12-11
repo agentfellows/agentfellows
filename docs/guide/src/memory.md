@@ -24,6 +24,15 @@ const record = await orThrow(
 );
 ```
 
+```python
+record = fella.write_agent_memory(
+    agent_id,
+    kind="preference",
+    text="The editor reads the weekly digest on Mondays.",
+    trust="trusted",
+)
+```
+
 To let an agent keep and search its own notes, give it the tools `memory_remember`, `memory_recall` and `memory_forget`.
 
 ## Read and correct it
@@ -34,6 +43,10 @@ const memory = await orThrow(
     params: { path: { id: agentId }, query: { q: "digest" } },
   }),
 );
+```
+
+```python
+memory = fella.list_agent_memory(agent_id, q="digest")
 ```
 
 A person can forget a record, mark it trusted or untrusted, and share it with the agent's group or the whole project. `GET /v1/agents/{id}/memory/export` takes an agent's notes out.
@@ -52,6 +65,11 @@ await orThrow(
     body: { text: "This agent writes for the release team." },
   }),
 );
+```
+
+```python
+person.set_project_notes(text="We make a search engine for recipes.")
+person.set_agent_core_notes(agent_id, text="This agent writes for the release team.")
 ```
 
 The project's notes go to every agent. Core notes go to one.

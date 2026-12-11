@@ -20,6 +20,14 @@ const key = await orThrow(
 );
 ```
 
+```python
+key = fella.create_key(
+    name="Deploy pipeline",
+    scopes=["signals:send"],
+    expires_at="2027-12-31T00:00:00Z",
+)
+```
+
 The answer holds the secret, and is the only time it is shown. A key can give a new key only the scopes it has. `expires_at` is optional: past it, a request with the key is refused with `key_expired`. Each key in `GET /v1/keys` says who made it (`made_by`) and when it was last used (`last_used_at`, to the minute).
 
 `POST /v1/keys/{id}/rotate` makes a new key with the same name, scopes and length of life, and answers its secret once. The old key is marked `replaced_by` the new one and keeps working until you revoke it, so an application changes keys without stopping.
@@ -32,6 +40,10 @@ Your application's key invites the first person:
 
 ```ts
 const invited = await orThrow(fella.POST("/v1/people", { body: { name: "Editor" } }));
+```
+
+```python
+invited = fella.invite_person(name="Editor")
 ```
 
 They open your page with the invite and make a passkey there:
