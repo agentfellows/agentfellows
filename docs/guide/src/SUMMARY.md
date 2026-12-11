@@ -62,6 +62,7 @@
 - [Self-hosting](running.md)
   - [On a server](server.md)
   - [On Kubernetes](kubernetes.md)
+  - [Sandbox hosts](sandbox-hosts.md)
 - [Updating and backups](updating.md)
 - [Health and metrics](health.md)
 - [Security](security.md)
