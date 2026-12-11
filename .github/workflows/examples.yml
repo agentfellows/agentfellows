@@ -68,6 +68,25 @@ jobs:
           uv run pyright ../examples/hello/hello.py
         working-directory: sdk-python
 
+  support-desk:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    defaults:
+      run:
+        working-directory: examples/support-desk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: examples/support-desk/uv.lock
+      # The example uses the Python SDK from this repository, on the oldest
+      # Python the SDK supports.
+      - run: uv sync --locked --python 3.11
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyright
+      - run: uv run pytest
+
   durable-runs:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:

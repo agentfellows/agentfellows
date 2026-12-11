@@ -1,0 +1,37 @@
+[project]
+name = "support-desk"
+version = "0.0.0"
+description = "An example application on AgentFellows in Python: an agent triages a ticket and proposes a refund a person approves"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = ["agentfellows", "starlette>=0.40", "uvicorn>=0.30"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pyright>=1.1.390", "ruff>=0.8"]
+
+# The SDK from this repository, until it is published.
+[tool.uv.sources]
+agentfellows = { path = "../../sdk-python", editable = true }
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# The agent's instructions and its tools' descriptions are sentences, not wrapped.
+"project.py" = ["E501"]
+
+[tool.pyright]
+include = ["app.py", "project.py", "tools.py", "tests"]
+typeCheckingMode = "strict"
+pythonVersion = "3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
