@@ -2766,3 +2766,14 @@ details.edit > form {
 .panel-body > .callout + .facts {
   margin-top: 0.75rem;
 }
+
+/* Health (health.js): parts by the names people say, and room above the
+   note on scraping. */
+
+.parts .name.plain {
+  font-family: inherit;
+}
+
+.panel-body > .help.after {
+  margin-top: 0.75rem;
+}

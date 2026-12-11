@@ -294,7 +294,7 @@ export async function overview(main, { signal }) {
         ),
       );
 
-  const server = panel("Server", {}, health);
+  const server = panel("Server", { action: h("a", { class: "panel-link", href: "/health" }, "Health") }, health);
   main.replaceChildren(
     head,
     stats,
