@@ -218,3 +218,12 @@ html.af :is(.nav-wrapper, .nav-wide-wrapper) { display: none !important; }
   .flow div { padding: 26px 8px 8px; }
   .content { padding-inline: 16px; }
 }
+
+/* An example in two languages: one frame, a switch above the code. */
+.af-langs { margin: 12px 0; border: 1px solid var(--code-line); background: var(--code-bg); }
+.af-langs pre { margin: 0; border: 0; }
+.af-lang-tabs { display: flex; border-bottom: 1px solid var(--code-line); }
+.af-lang-tabs button { padding: 7px 14px; background: transparent; border: 0; border-right: 1px solid var(--code-line); color: var(--code-dim); font: 12px var(--mono-font); cursor: pointer; }
+.af-lang-tabs button:hover { color: var(--code-fg); }
+.af-lang-tabs button[aria-selected="true"] { color: var(--code-fg); background: #121019; }
+.af-lang-tabs button:focus-visible { outline: 2px solid var(--code-key); outline-offset: -2px; }

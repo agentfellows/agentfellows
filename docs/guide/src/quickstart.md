@@ -6,7 +6,8 @@ Run an agent on your own machine and ask it a question. The agent can use a loca
 
 - [Docker](https://docs.docker.com/get-started/get-docker/), running. The database runs in it.
 - A model: [Ollama](https://ollama.com) on your machine, or an API key from a provider.
-- [Rust](https://rustup.rs), [Go](https://go.dev/dl/) 1.26 or later, and [Node](https://nodejs.org) 24 or later with [pnpm](https://pnpm.io).
+- [Rust](https://rustup.rs) and [Go](https://go.dev/dl/) 1.26 or later.
+- For the application in step 4: [Node](https://nodejs.org) 24 or later with [pnpm](https://pnpm.io), or [uv](https://docs.astral.sh/uv/) for Python.
 - Git, a C compiler, `make` and OpenSSL's headers:
 
   | System | Command |
@@ -77,13 +78,20 @@ target/debug/fella status -c ~/my-desk/fella.toml
 
 ## 4. Ask an agent
 
-```sh
+In TypeScript or in Python:
+
+```sh,ts
 (cd sdk && pnpm install)
 cd examples/hello && pnpm install
 node --env-file="$HOME/my-desk/app.env" hello.ts "What is a message queue?"
 ```
 
-The agent answers in a few sentences. [`hello.ts`](https://github.com/agentfellows/agentfellows/blob/main/examples/hello/hello.ts) is the whole application. It creates the agent the first time, asks for a run and waits for it to end.
+```sh,python
+cd examples/hello
+uv run --env-file "$HOME/my-desk/app.env" --with ../../sdk-python hello.py "What is a message queue?"
+```
+
+The agent answers in a few sentences. [`hello.ts`](https://github.com/agentfellows/agentfellows/blob/main/examples/hello/hello.ts) or [`hello.py`](https://github.com/agentfellows/agentfellows/blob/main/examples/hello/hello.py) is the whole application. It creates the agent the first time, asks for a run and waits for it to end. The Python one needs [uv](https://docs.astral.sh/uv/) in place of Node and pnpm.
 
 ## If something goes wrong
 
