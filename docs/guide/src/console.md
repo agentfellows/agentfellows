@@ -8,7 +8,7 @@ The menu groups the pages under four headings: **Operate**, for running the syst
 
 | Page | What it shows |
 |---|---|
-| Overview | What needs a person now: runs going, proposals waiting and open escalations. Then how it is going over the last 7 or 30 days: spend by agent, runs by outcome, decisions and how long they waited, and run time by agent, with a sentence for what stands out, such as an agent failing more than the week before, a budget nearly spent or approvals left waiting. Then recent runs, budgets and the server's parts |
+| Overview | What needs a person now: runs going, proposals waiting and open escalations. Then how it is going over the last 7 or 30 days: spend by agent, runs by outcome, decisions and how long they waited, and run time by agent, with a sentence for what stands out, such as an agent, a connection or a tool failing more than the week before, a budget nearly spent or approvals left waiting. Then recent runs, budgets and the server's parts |
 | Runs | The runs, newest first, by state |
 | A run | What the agent does as it happens: its text, its tool calls with their results, and its proposals. Its cost, its answer, and a button to stop it |
 | Approvals | What waits for a person's decision, with the tool's arguments in full and a warning when the run had read outside content. Each is approved or declined with a passkey, or with the session when the tool allows it |
