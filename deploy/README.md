@@ -23,7 +23,7 @@ scripts/sandbox-images.sh ../agent-workspace local
 
 ## Docker Compose
 
-`compose.yaml` runs a whole system on one Linux host with Docker: Postgres, the setup, the broker, the server, and agent-workspace, which starts each agent's sandbox through the host's Docker.
+`compose.yaml` runs a whole system on one Linux host with Docker: Postgres, the setup, the broker, the server, and agent-workspace, which starts each agent's sandbox through the host's Docker. It includes `control-plane.yaml` (Postgres, the setup, the broker and the server) and `sandbox-host.yaml` (agent-workspace and the agents' images), which run the two halves on machines of their own: see the guide's [Sandbox hosts](../docs/guide/src/sandbox-hosts.md).
 
 ```sh
 deploy/init.sh                                 # writes deploy/.env, once
@@ -40,6 +40,8 @@ The server listens at `127.0.0.1:7080`. Put a proxy with TLS in front of it, at 
 | `AF_MODEL_URL`, `AF_MODEL_KEY` | The model provider agent-workspace calls, and its key |
 | `AF_DATA` | Where agent-workspace keeps sessions, on the host |
 | `AF_VERSION` | The release to run |
+| `AF_SERVICES`, `AF_TOOLS_URL` | With sandbox hosts apart: the hosts the server may send its key to, and where their sessions reach the server |
+| `AF_AW_LISTEN` | Where agent-workspace answers, `127.0.0.1:7171` by default |
 
 For a local model, start with `--profile ollama`, set `AF_MODEL_URL=http://127.0.0.1:11434` and `AF_MODEL_KEY=ollama`, then `docker compose -f deploy/compose.yaml exec ollama ollama pull MODEL`. Add the model's price, 0, to `$AF_DATA/aw/prices.toml` as `fella init` does.
 
@@ -51,7 +53,7 @@ For a local model, start with `--profile ollama`, set `AF_MODEL_URL=http://127.0
 
 ## Helm
 
-`helm/agentfellows` runs a whole system on Kubernetes 1.29 or later. The server, the broker and agent-workspace share one Pod, beside a Docker of the Pod's own that runs the sandboxes.
+`helm/agentfellows` runs a whole system on Kubernetes 1.29 or later. The server, the broker and agent-workspace share one Pod, beside a Docker of the Pod's own that runs the sandboxes; with `sandbox.apart`, agent-workspace and its Docker run in a Deployment of their own, a sandbox host.
 
 ```sh
 helm install af deploy/helm/agentfellows \

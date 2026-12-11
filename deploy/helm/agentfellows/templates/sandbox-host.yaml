@@ -1,0 +1,160 @@
+{{- if .Values.sandbox.apart }}
+{{- /*
+A sandbox host apart from the server (RFC 0062): agent-workspace and the
+Docker its sandboxes run in, a privileged sidecar, in a Deployment of their
+own. The server reaches it at the Service below, with the key in the
+chart's Secret; its sessions reach the server back at the server's Service.
+
+One replica: a run's events, output and stop go to the host that started
+it, which one Service in front of several replicas would not keep. Its
+sessions are kept in the Pod, and lost when it restarts.
+*/}}
+{{- $awHome := include "af.awHome" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "af.name" . }}-sandboxes
+  labels:
+    {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sandbox-host
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: sandbox-host
+  template:
+    metadata:
+      labels:
+        {{- include "af.labels" . | nindent 8 }}
+        app.kubernetes.io/component: sandbox-host
+      annotations:
+        checksum/values: {{ toJson .Values | sha256sum }}
+    spec:
+      initContainers:
+        # The sessions' folder, owned by agent-workspace's user, and the
+        # models' prices.
+        - name: volume
+          image: {{ include "af.awImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - { name: PRICES, value: {{ .Values.model.prices | quote }} }
+          command:
+            - sh
+            - -ec
+            - |
+              chown 1000:1000 /volume
+              if [ -n "$PRICES" ]; then
+                printf '%s\n' "$PRICES" > /volume/prices.toml
+                chown 1000:1000 /volume/prices.toml
+              fi
+          volumeMounts:
+            - { name: sessions, mountPath: /volume }
+        # The Docker the sandboxes run in, as in the server's Pod when not
+        # apart. Its socket is in a folder only this Pod mounts.
+        - name: docker
+          image: {{ .Values.sandbox.dindImage }}
+          restartPolicy: Always
+          securityContext: { privileged: true }
+          args: [dockerd, --host=unix:///run/docker/docker.sock, --group=1000]
+          env:
+            - { name: DOCKER_TLS_CERTDIR, value: "" }
+          startupProbe:
+            exec:
+              command: [docker, -H, unix:///run/docker/docker.sock, info]
+            periodSeconds: 2
+            failureThreshold: 60
+          volumeMounts:
+            - { name: docker-socket, mountPath: /run/docker }
+            - { name: docker-data, mountPath: /var/lib/docker }
+            - { name: sessions, mountPath: {{ $awHome }} }
+        {{- if .Values.sandbox.pullImages }}
+        # The agents' images under the names agent-workspace looks for.
+        - name: sandbox-images
+          image: {{ include "af.awImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: { runAsUser: 1000, runAsGroup: 1000 }
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: DOCKER_HOST, value: unix:///run/docker/docker.sock }
+            - { name: FROM, value: {{ .Values.image.registry | quote }} }
+            - { name: VERSION, value: {{ .Values.image.tag | default .Chart.AppVersion | quote }} }
+          command:
+            - sh
+            - -ec
+            - |
+              for name in claude-code opencode pi kodelet; do
+                docker pull -q "$FROM/sandbox-$name:$VERSION"
+                docker tag "$FROM/sandbox-$name:$VERSION" "agent-workspace/$name:latest"
+              done
+              docker pull -q "$FROM/sandbox-edge:$VERSION"
+          volumeMounts:
+            - { name: docker-socket, mountPath: /run/docker }
+        {{- end }}
+      containers:
+        # Runs each agent in a sandbox, in the Docker above. It listens on
+        # the Pod's address, for the server; a NetworkPolicy may keep every
+        # other caller out.
+        - name: agent-workspace
+          image: {{ include "af.awImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: { runAsUser: 1000, runAsGroup: 1000 }
+          args: [serve, --addr, "0.0.0.0:7171", --upstream, {{ .Values.model.url | quote }}]
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: DOCKER_HOST, value: unix:///run/docker/docker.sock }
+            - { name: AW_HOME, value: {{ $awHome }} }
+            - { name: AW_EDGE_IMAGE, value: "{{ .Values.image.registry }}/sandbox-edge:{{ .Values.image.tag | default .Chart.AppVersion }}" }
+            - name: AW_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "af.name" . }}, key: aw-key }
+            - name: AW_UPSTREAM_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "af.modelSecret" . }}, key: model-key }
+          ports:
+            - { name: aw, containerPort: 7171 }
+          readinessProbe:
+            httpGet: { path: /v1/health, port: aw }
+            periodSeconds: 5
+          {{- with .Values.sandbox.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - { name: docker-socket, mountPath: /run/docker }
+            - { name: sessions, mountPath: {{ $awHome }} }
+      volumes:
+        - name: sessions
+          emptyDir: {}
+        - name: docker-socket
+          emptyDir: {}
+        - name: docker-data
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "af.name" . }}-sandboxes
+  labels:
+    {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sandbox-host
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: sandbox-host
+  ports:
+    - name: aw
+      port: 7171
+      targetPort: aw
+{{- end }}

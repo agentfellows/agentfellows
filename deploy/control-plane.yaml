@@ -1,0 +1,157 @@
+# The control plane: what is always on, on a host with Docker (RFC 0002,
+# RFC 0062). Postgres, the setup, the broker and the server, with no
+# sandboxes: they run on sandbox hosts (sandbox-host.yaml), named in
+# AF_SERVICES, which reach the server back at AF_TOOLS_URL.
+#
+#   deploy/init.sh            # writes deploy/.env, once
+#   docker compose -f deploy/control-plane.yaml up -d
+#
+# compose.yaml runs this and a sandbox host together, on one machine.
+# Every part uses the host's network, and the server and the broker reach
+# the database at 127.0.0.1. The server listens at AF_LISTEN: put a proxy
+# with TLS in front of it.
+name: agentfellows
+
+x-image: &image ${AF_REGISTRY:-ghcr.io/agentfellows}/agentfellows:${AF_VERSION:?set AF_VERSION in .env}
+
+# What every part of the server is told, as `fella init` writes it.
+x-fella: &fella
+  FELLA_LISTEN: ${AF_LISTEN:-127.0.0.1:7080}
+  # Where people's pages are served: their passkeys belong to it.
+  FELLA_ORIGIN: ${AF_ORIGIN:?set AF_ORIGIN in .env}
+  FELLA_BROKER_SOCKET: /data/broker/broker.sock
+  FELLA_SECRETS_FILE: /data/broker/secrets.json
+  FELLA_PLUGINS_DIR: /data/plugins
+  # The system's key and agents' sessions, which no MCP program may read.
+  FELLA_PROGRAMS_NEVER: /data/key:/data/broker:${AF_DATA}/aw
+  FELLA_DATABASE_URL: postgres://fella_app:${FELLA_APP_PASSWORD}@127.0.0.1:${AF_PG_PORT:-55432}/fella
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    network_mode: host
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1", "-c", "port=${AF_PG_PORT:-55432}"]
+    environment:
+      POSTGRES_DB: fella
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/init.sh}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-p", "${AF_PG_PORT:-55432}", "-U", "postgres"]
+      interval: 2s
+      retries: 60
+    restart: unless-stopped
+
+  # The server's and the broker's role, the first time.
+  database:
+    image: postgres:18-alpine
+    network_mode: host
+    environment:
+      PGHOST: 127.0.0.1
+      PGPORT: ${AF_PG_PORT:-55432}
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: fella
+      FELLA_APP_PASSWORD: ${FELLA_APP_PASSWORD:?run deploy/init.sh}
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'fella_app'" | grep -q 1 ||
+          psql -q -c "CREATE ROLE fella_app LOGIN PASSWORD '$$FELLA_APP_PASSWORD'"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  migrate:
+    image: *image
+    network_mode: host
+    command: ["fella-server", "migrate"]
+    environment:
+      FELLA_OWNER_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@127.0.0.1:${AF_PG_PORT:-55432}/fella
+      FELLA_APP_ROLE: fella_app
+    depends_on:
+      database: { condition: service_completed_successfully }
+
+  # The project and its first key, written to /data/key, the first time.
+  project:
+    image: *image
+    network_mode: host
+    environment: *fella
+    volumes:
+      - data:/data
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        mkdir -p /data/broker /data/plugins
+        # The broker keeps its socket where no other user may open it.
+        chmod 700 /data/broker
+        [ -f /data/key ] || fella-server init "${AF_PROJECT:-agents}" --key-file /data/key
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # The only program that reads keys to outside services.
+  broker:
+    image: *image
+    network_mode: host
+    command: ["fella-broker", "serve"]
+    environment: *fella
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "test", "-S", "/data/broker/broker.sock"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      project: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  server:
+    image: *image
+    network_mode: host
+    command: ["fella-server", "serve"]
+    environment:
+      <<: *fella
+      FELLA_AW_KEY: ${AW_API_KEY}
+      # The sandbox hosts the server may send that key to: this machine's
+      # agent-workspace unless AF_SERVICES names others (RFC 0062).
+      FELLA_SERVICES: ${AF_SERVICES:-FELLA_AW_KEY=http://127.0.0.1:7171}
+      # Where a session calls the server back, for its tools, inputs and
+      # skills: an address a sandbox host elsewhere reaches, by https.
+      FELLA_TOOLS_URL: ${AF_TOOLS_URL:-http://${AF_LISTEN:-127.0.0.1:7080}/v1/tools}
+      # git fetches a plugin from the address that was checked, and no
+      # other, and gives up on a download slower than 1 kB a second.
+      GIT_CONFIG_COUNT: "3"
+      GIT_CONFIG_KEY_0: http.followRedirects
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: http.lowSpeedLimit
+      GIT_CONFIG_VALUE_1: "1000"
+      GIT_CONFIG_KEY_2: http.lowSpeedTime
+      GIT_CONFIG_VALUE_2: "30"
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/$${FELLA_LISTEN%:*}/$${FELLA_LISTEN##*:}"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      broker: { condition: service_healthy }
+    restart: unless-stopped
+
+  # A local model, for a machine large enough: --profile ollama, and
+  # AF_MODEL_URL=http://127.0.0.1:11434 with AF_MODEL_KEY=ollama.
+  ollama:
+    image: ollama/ollama:latest
+    network_mode: host
+    profiles: [ollama]
+    environment:
+      OLLAMA_HOST: 127.0.0.1:11434
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+
+volumes:
+  postgres:
+  data:
+  ollama:

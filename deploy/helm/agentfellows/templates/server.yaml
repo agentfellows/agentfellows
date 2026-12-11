@@ -7,6 +7,10 @@ the Pod's own, a privileged sidecar, on a bridge inside the Pod's network.
 The init containers run in order: each setup step, then the sidecars, each
 started and ready before the next (Kubernetes 1.29 or later), then the
 server.
+
+With sandbox.apart, agent-workspace and its Docker are not here: they are
+the sandbox host's Deployment (sandbox-host.yaml), and the server reaches
+it at its Service (RFC 0062).
 */}}
 {{- $db := printf "%s:%v/%s" (include "af.dbHost" .) .Values.postgres.port .Values.postgres.database }}
 {{- $awHome := include "af.awHome" . }}
@@ -106,6 +110,7 @@ spec:
               [ -f /data/key ] || fella-server init "$AF_PROJECT" --key-file /data/key
           volumeMounts:
             - { name: data, mountPath: /data, subPath: fella }
+        {{- if not .Values.sandbox.apart }}
         # The Docker the sandboxes run in. Its socket is in a folder only
         # this Pod mounts, owned by group 1000, agent-workspace's.
         - name: docker
@@ -149,6 +154,7 @@ spec:
           volumeMounts:
             - { name: docker-socket, mountPath: /run/docker }
         {{- end }}
+        {{- end }}
         # The only program that reads keys to outside services.
         - name: broker
           image: {{ include "af.image" . }}
@@ -164,6 +170,7 @@ spec:
             failureThreshold: 30
           volumeMounts:
             - { name: data, mountPath: /data, subPath: fella }
+        {{- if not .Values.sandbox.apart }}
         # Runs each agent in a sandbox, in the Docker above.
         - name: agent-workspace
           image: {{ include "af.awImage" . }}
@@ -192,6 +199,7 @@ spec:
           volumeMounts:
             - { name: docker-socket, mountPath: /run/docker }
             - { name: data, mountPath: {{ $awHome }}, subPath: aw }
+        {{- end }}
       containers:
         - name: server
           image: {{ include "af.image" . }}
@@ -202,7 +210,14 @@ spec:
             - name: FELLA_AW_KEY
               valueFrom:
                 secretKeyRef: { name: {{ include "af.name" . }}, key: aw-key }
+            {{- if .Values.sandbox.apart }}
+            # The sandbox host, at its Service; its sessions call the server
+            # back at the server's, for their tools, inputs and skills.
+            - { name: FELLA_SERVICES, value: "FELLA_AW_KEY=http://{{ include "af.name" . }}-sandboxes:7171" }
+            - { name: FELLA_TOOLS_URL, value: "http://{{ include "af.name" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/v1/tools" }
+            {{- else }}
             - { name: FELLA_SERVICES, value: "FELLA_AW_KEY=http://127.0.0.1:7171" }
+            {{- end }}
             # git fetches a plugin from the address that was checked, and
             # no other, and gives up on a download slower than 1 kB a second.
             - { name: GIT_CONFIG_COUNT, value: "3" }
@@ -227,11 +242,13 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "af.name" . }}-data
+        {{- if not .Values.sandbox.apart }}
         - name: docker-socket
           emptyDir: {}
         # The sidecar's images and containers: pulled again after a restart.
         - name: docker-data
           emptyDir: {}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

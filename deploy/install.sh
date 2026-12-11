@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/deploy/install.sh | sh
 #
 # It installs Docker if the server has none, adds swap to a small server,
-# puts the release's compose.yaml and init.sh in /opt/agentfellows/deploy,
+# puts the release's compose files and init.sh in /opt/agentfellows/deploy,
 # and makes the system's secrets in deploy/.env. It starts nothing: set the
 # model in .env, then start it, as it says at the end. Run again, it keeps
 # the .env it made, whose secrets the database was made with.
@@ -15,7 +15,7 @@
 #   AF_HOME      where its files go, /opt/agentfellows by default
 #   AF_DATA      where agent-workspace keeps sessions, /var/lib/agentfellows
 #   AF_ORIGIN    the address people use, http://localhost:7080 by default
-#   AF_SOURCE    a folder holding compose.yaml and init.sh to install
+#   AF_SOURCE    a folder holding the compose files and init.sh to install
 #                instead of downloading them, for trying a change
 set -eu
 
@@ -61,7 +61,7 @@ fi
 
 # The release's files.
 mkdir -p "$home/deploy"
-for file in compose.yaml init.sh; do
+for file in compose.yaml control-plane.yaml sandbox-host.yaml init.sh; do
 	if [ -n "${AF_SOURCE:-}" ]; then
 		cp "$AF_SOURCE/$file" "$home/deploy/$file"
 	else

@@ -1,0 +1,71 @@
+# A sandbox host: agent-workspace, which starts each agent's sandbox
+# through this host's Docker, and nothing of the control plane (RFC 0062).
+#
+#   docker compose -f deploy/sandbox-host.yaml up -d
+#
+# Its .env needs AF_VERSION, AF_DATA, AF_UID and DOCKER_GID (deploy/init.sh
+# writes them), AF_MODEL_URL and AF_MODEL_KEY for the model provider, and
+# AW_API_KEY, the key the control plane's server sends it: copy it from the
+# control plane's .env. AF_AW_LISTEN is where it answers: 127.0.0.1:7171
+# beside the server, or an address the server reaches, behind a proxy with
+# TLS, on a host of its own. Take requests from the control plane alone.
+#
+# Every part uses the host's network: agent-workspace listens for each
+# sandbox's edge on the Docker bridge, which only exists on the host.
+name: agentfellows-sandboxes
+
+x-aw-image: &aw-image ${AF_REGISTRY:-ghcr.io/agentfellows}/aw:${AF_VERSION:?set AF_VERSION in .env}
+
+services:
+  # The agents' images under the names agent-workspace looks for, pulled
+  # from this release: the edge is named to aw directly.
+  sandbox-images:
+    image: *aw-image
+    network_mode: host
+    group_add: ["${DOCKER_GID:?run deploy/init.sh}"]
+    environment:
+      HOME: /tmp
+      FROM: ${AF_REGISTRY:-ghcr.io/agentfellows}
+      VERSION: ${AF_VERSION}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        # An image already here, loaded by hand or built, is not pulled.
+        have() { docker image inspect "$$1" >/dev/null 2>&1 || docker pull -q "$$1"; }
+        for name in claude-code opencode pi kodelet; do
+          have "$$FROM/sandbox-$$name:$$VERSION"
+          docker tag "$$FROM/sandbox-$$name:$$VERSION" "agent-workspace/$$name:latest"
+        done
+        have "$$FROM/sandbox-edge:$$VERSION"
+
+  # Runs each agent in a sandbox of its own. The socket gives it the host's
+  # Docker, and nothing else here gets it. Its data has the same path inside
+  # and on the host, since each session's folder is mounted into a sandbox
+  # by its path on the host. It runs as AF_UID, which owns that folder, so
+  # the sandbox runs as the same user and can write the workspace.
+  agent-workspace:
+    image: *aw-image
+    network_mode: host
+    user: "${AF_UID:-1000}"
+    group_add: ["${DOCKER_GID}"]
+    command: ["serve", "--addr", "127.0.0.1:${AF_AW_PORT:-7171}", "--upstream", "${AF_MODEL_URL:?set AF_MODEL_URL in .env}"]
+    environment:
+      HOME: /tmp
+      AW_HOME: ${AF_DATA:?run deploy/init.sh}/aw
+      AW_API_KEY: ${AW_API_KEY:?run deploy/init.sh}
+      AW_UPSTREAM_API_KEY: ${AF_MODEL_KEY:?set AF_MODEL_KEY in .env}
+      AW_EDGE_IMAGE: ${AF_REGISTRY:-ghcr.io/agentfellows}/sandbox-edge:${AF_VERSION}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${AF_DATA}/aw:${AF_DATA}/aw
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${AF_AW_PORT:-7171}/v1/health"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      sandbox-images: { condition: service_completed_successfully }
+    restart: unless-stopped
+

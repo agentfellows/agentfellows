@@ -9,3 +9,9 @@ The project's first key, for the SDK and the fella command line:
 
 The server answers on the Service {{ include "af.name" . }}, port {{ .Values.service.port }}.
 Serve it at {{ .Values.origin }}, with TLS, through your Ingress or proxy.
+{{- if .Values.sandbox.apart }}
+
+Sandboxes run apart, on the sandbox host {{ include "af.name" . }}-sandboxes, which the
+server reaches at its Service on port 7171. Name it in your provider
+profiles as http://{{ include "af.name" . }}-sandboxes:7171.
+{{- end }}
