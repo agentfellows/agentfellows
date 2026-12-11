@@ -340,6 +340,59 @@ fn origin_warning(origin: &str) -> Option<String> {
     None
 }
 
+/// The host of an `http(s)://host[:port]/...` address, without its port.
+fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split('/').next().unwrap_or("");
+    // An IPv6 address is written in brackets, its port after them.
+    match authority.strip_prefix('[') {
+        Some(inner) => inner.split(']').next().unwrap_or(""),
+        None => authority.split(':').next().unwrap_or(""),
+    }
+}
+
+/// Whether a host is this machine's own: no other machine reaches it.
+fn is_loopback(host: &str) -> bool {
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Why a sandbox host may not reach the server, if it may not (RFC 0062):
+/// a session on another machine calls the server back at `tools_url`, for
+/// its tools, inputs and skills, so that address must be one the host
+/// reaches, and encrypted on its way there. `services` is
+/// `FELLA_SERVICES`, `VARIABLE=URL` pairs separated by commas.
+fn tools_url_warnings(tools_url: &str, services: &str) -> Vec<String> {
+    let elsewhere: Vec<&str> = services
+        .split(',')
+        .filter_map(|pair| pair.trim().split_once('=').map(|(_, url)| url.trim()))
+        .filter(|url| !is_loopback(host_of(url)))
+        .collect();
+    let mut warnings = Vec::new();
+    if elsewhere.is_empty() {
+        return warnings;
+    }
+    if is_loopback(host_of(tools_url)) {
+        warnings.push(format!(
+            "FELLA_SERVICES names a sandbox host on another machine ({}), but FELLA_TOOLS_URL is {tools_url}, this machine's own address: its sessions cannot call their tools or read their inputs. Set FELLA_TOOLS_URL to the server's address that host reaches, such as https://agents.example.com/v1/tools",
+            elsewhere.join(", ")
+        ));
+    } else if !tools_url.starts_with("https://") {
+        warnings.push(format!(
+            "FELLA_TOOLS_URL is {tools_url}: sessions on another machine send their runs' tokens to it unencrypted. Put the server behind TLS and use its https:// address"
+        ));
+    }
+    for url in elsewhere.iter().filter(|url| !url.starts_with("https://")) {
+        warnings.push(format!(
+            "FELLA_SERVICES names {url}: the server sends that host its key unencrypted. Put the host behind TLS and use its https:// address"
+        ));
+    }
+    warnings
+}
+
 /// `key renew --key-file PATH`: the key in the file replaced by a new one
 /// carrying every scope, the old revoked, in one transaction; the file is
 /// written before the change is kept, so a file that could not be written
@@ -439,6 +492,10 @@ async fn serve() -> Result<(), String> {
     // server listens, and calls `/mcp` under it; the origin is where
     // people's pages are, which may be an application's own address.
     api.tools_url = var("FELLA_TOOLS_URL").unwrap_or(format!("http://{listen}/v1/tools"));
+    // Warned, and still started, as for the origin.
+    for warning in tools_url_warnings(&api.tools_url, &var("FELLA_SERVICES").unwrap_or_default()) {
+        eprintln!("fella-server: warning: {warning}");
+    }
     // Each project's plugins (RFC 0053), in the server's own folder, never
     // the project's files.
     api.plugins.dir = match var("FELLA_PLUGINS_DIR") {
@@ -512,7 +569,37 @@ async fn serve() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::origin_warning;
+    use super::{origin_warning, tools_url_warnings};
+
+    #[test]
+    fn a_sandbox_host_elsewhere_needs_an_address_it_reaches() {
+        let local = "http://127.0.0.1:7080/v1/tools";
+        let public = "https://agents.example.com/v1/tools";
+        // Every host on this machine: nothing to say, whatever the address.
+        for services in [
+            "",
+            "FELLA_AW_KEY=http://127.0.0.1:7171",
+            "K=http://localhost:7171,L=http://[::1]:7172",
+        ] {
+            assert!(tools_url_warnings(local, services).is_empty(), "{services}");
+        }
+        // A host elsewhere, reached by https, calling back at https: quiet.
+        assert!(tools_url_warnings(public, "K=https://sandbox-1.example.com").is_empty());
+        // Calling back at this machine's own address: unreachable.
+        let w = tools_url_warnings(local, "K=https://sandbox-1.example.com");
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].contains("sandbox-1.example.com") && w[0].contains("cannot call"),
+            "{w:?}"
+        );
+        // Unencrypted either way.
+        let w = tools_url_warnings("http://10.0.0.2:7080/v1/tools", "K=http://10.0.0.5:7171");
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(
+            w[0].contains("unencrypted") && w[1].contains("10.0.0.5"),
+            "{w:?}"
+        );
+    }
 
     #[test]
     fn only_an_address_that_holds_passkeys_passes_quietly() {
