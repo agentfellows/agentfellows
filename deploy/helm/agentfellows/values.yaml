@@ -53,6 +53,14 @@ postgres:
 # Sandboxes run in a Docker of the Pod's own, a privileged sidecar: the
 # cluster must allow privileged Pods in this namespace.
 sandbox:
+  # Apart: agent-workspace and its Docker in a Deployment of their own, a
+  # sandbox host, which the server reaches at its Service, and which
+  # reaches the server back at the server's (RFC 0062). Its sessions are
+  # kept in the host's Pod, and lost when it restarts. Off: in the server's
+  # Pod, beside the server.
+  apart: false
+  # The sandbox host's resources, when apart.
+  resources: {}
   dindImage: docker:28-dind
   # Pull the agents' images when the Pod starts. Without them only agents
   # that talk run: those with the talk harness.
