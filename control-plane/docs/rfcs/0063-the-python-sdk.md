@@ -1,6 +1,6 @@
 # RFC 0063: The Python SDK
 
-**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 to 4 built on 2026-12-11: [`sdk-python/`](../../../sdk-python/), the guide's [SDK page](../../../docs/guide/src/sdk.md) in both languages, and [`examples/support-desk/`](../../../examples/support-desk/).
+**Status:** Accepted, 2026-12-11, every question answered as recommended; built on 2026-12-11: [`sdk-python/`](../../../sdk-python/), the guide's [SDK page](../../../docs/guide/src/sdk.md) in both languages, [`examples/support-desk/`](../../../examples/support-desk/), and Python on the landing page, in the site's repository.
 
 ## In one paragraph
 
@@ -114,7 +114,7 @@ for r in af.list_runs(status="running")["runs"]:
   - the three-step box ("Give agents your tools", "Send a task", "Act on what a person approved") gets a TypeScript and Python switch;
   - the feature grid's tabs gain `python` beside `typescript`, `curl` and `agent prompt`, a snippet for each of its 14 features;
   - "Add the SDK" shows both install lines.
-- The page opens in TypeScript and remembers the language a visitor chose, for every block on the page.
+- The page opens in TypeScript and remembers the language a visitor chose, for every block on the page. The choice is kept under the key the guide's switch uses, so it carries between the landing page and the guide.
 
 ## Not in this RFC
 
