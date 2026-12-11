@@ -2908,7 +2908,7 @@ class Client(SyncBase):
         return self._request("POST", "/v1/files/folders", fields={"folder": folder})
 
     def upload_file(
-        self, *, folder: str, name: str, content: bytes | IO[bytes]
+        self, *, folder: str, name: str, content: bytes | IO[bytes], content_type: str | Omit = OMIT
     ) -> t.UploadFileAnswer:
         """Add a file to a folder.
 
@@ -2917,7 +2917,11 @@ class Client(SyncBase):
         Needs the scope `files:write`, or a person's session. The bytes are the body, of any type, at most 20 MB and not empty; a taken name is numbered (`plan (2).md`). Adding a file gives no agent more than its shares. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `files.file_added`, with its size and digest, never what it says.
         """
         return self._request(
-            "POST", "/v1/files/upload", query={"folder": folder, "name": name}, content=content
+            "POST",
+            "/v1/files/upload",
+            query={"folder": folder, "name": name},
+            content=content,
+            content_type=content_type,
         )
 
     def get_file_text(self, *, path: str, version: str | Omit = OMIT) -> t.FileText:
@@ -3011,7 +3015,9 @@ class Client(SyncBase):
         """
         return self._request("GET", f"/v1/agents/{segment(id)}/files")
 
-    def upload_agent_file(self, id: str, *, name: str, content: bytes | IO[bytes]) -> t.Upload:
+    def upload_agent_file(
+        self, id: str, *, name: str, content: bytes | IO[bytes], content_type: str | Omit = OMIT
+    ) -> t.Upload:
         """Give an agent a file for its next run.
 
         `POST /v1/agents/{id}/uploads`
@@ -3019,7 +3025,11 @@ class Client(SyncBase):
         Needs the scope `runs:start`, or a person's session. The bytes are the body, at most 20 MB and not empty, with their media type as the `Content-Type`. Kept in the agent's own folder as `Added/<date>-<name>`, a taken name numbered; a run asked for with its `id` in `inputs` is given it. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `upload.made`, with its name, size and digest, never what it says.
         """
         return self._request(
-            "POST", f"/v1/agents/{segment(id)}/uploads", query={"name": name}, content=content
+            "POST",
+            f"/v1/agents/{segment(id)}/uploads",
+            query={"name": name},
+            content=content,
+            content_type=content_type,
         )
 
     def list_plugins(self) -> t.ListPluginsAnswer:
@@ -6024,7 +6034,7 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", "/v1/files/folders", fields={"folder": folder})
 
     async def upload_file(
-        self, *, folder: str, name: str, content: bytes | IO[bytes]
+        self, *, folder: str, name: str, content: bytes | IO[bytes], content_type: str | Omit = OMIT
     ) -> t.UploadFileAnswer:
         """Add a file to a folder.
 
@@ -6033,7 +6043,11 @@ class AsyncClient(AsyncBase):
         Needs the scope `files:write`, or a person's session. The bytes are the body, of any type, at most 20 MB and not empty; a taken name is numbered (`plan (2).md`). Adding a file gives no agent more than its shares. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `files.file_added`, with its size and digest, never what it says.
         """
         return await self._request(
-            "POST", "/v1/files/upload", query={"folder": folder, "name": name}, content=content
+            "POST",
+            "/v1/files/upload",
+            query={"folder": folder, "name": name},
+            content=content,
+            content_type=content_type,
         )
 
     async def get_file_text(self, *, path: str, version: str | Omit = OMIT) -> t.FileText:
@@ -6132,7 +6146,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", f"/v1/agents/{segment(id)}/files")
 
     async def upload_agent_file(
-        self, id: str, *, name: str, content: bytes | IO[bytes]
+        self, id: str, *, name: str, content: bytes | IO[bytes], content_type: str | Omit = OMIT
     ) -> t.Upload:
         """Give an agent a file for its next run.
 
@@ -6141,7 +6155,11 @@ class AsyncClient(AsyncBase):
         Needs the scope `runs:start`, or a person's session. The bytes are the body, at most 20 MB and not empty, with their media type as the `Content-Type`. Kept in the agent's own folder as `Added/<date>-<name>`, a taken name numbered; a run asked for with its `id` in `inputs` is given it. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `upload.made`, with its name, size and digest, never what it says.
         """
         return await self._request(
-            "POST", f"/v1/agents/{segment(id)}/uploads", query={"name": name}, content=content
+            "POST",
+            f"/v1/agents/{segment(id)}/uploads",
+            query={"name": name},
+            content=content,
+            content_type=content_type,
         )
 
     async def list_plugins(self) -> t.ListPluginsAnswer:

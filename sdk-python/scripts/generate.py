@@ -293,7 +293,9 @@ class Generator:
                 call.append("body=body")
         elif "application/octet-stream" in content:
             add("content", "bytes | IO[bytes]", True)
-            call.append("content=content")
+            # Sent as the Content-Type; application/octet-stream unless given.
+            add("content_type", "str", False)
+            call += ["content=content", "content_type=content_type"]
         elif content:
             raise SystemExit(f"{op_id} takes a body this script does not know: {list(content)}")
         if takes_key:
