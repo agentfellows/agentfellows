@@ -1,11 +1,24 @@
 # The SDK
 
-`@agentfellows/sdk` is a TypeScript client for the API. Every path, body and answer is typed. It runs on Node 24 or later and in browsers.
+The SDK is a client for the API, in TypeScript and in Python. Paths, bodies and answers are typed in both, so an editor completes them and a type checker refuses a field that does not exist.
 
-Until the first release, link it from a checkout:
+| | TypeScript | Python |
+|---|---|---|
+| Package | `@agentfellows/sdk` | `agentfellows` |
+| Runs on | Node 24 or later, and browsers | Python 3.11 or later |
+| A call | `fella.POST("/v1/runs", { body })`, by path | `fella.request_run(...)`, a method for each operation |
+| Async | Every call is a promise | `AsyncClient` has the same methods as `Client`, each awaited |
 
-```json
-{ "dependencies": { "@agentfellows/sdk": "link:../agentfellows/sdk" } }
+The examples on this page are in both languages. Choose one above any example, and every page shows it.
+
+Until the first release, install it from a checkout:
+
+```sh,ts
+pnpm add ../agentfellows/sdk
+```
+
+```sh,python
+uv add ../agentfellows/sdk-python    # or: pip install ../agentfellows/sdk-python
 ```
 
 ## Make a client
@@ -21,13 +34,60 @@ const fella = createClient({
 const project = await orThrow(fella.GET("/v1/project"));
 ```
 
-`fella init` writes both settings to `app.env`. Run your application with `node --env-file=PATH/app.env`.
+```python
+import os
+from pathlib import Path
+from agentfellows import Client
+
+fella = Client(
+    base_url=os.environ["FELLA_URL"],
+    key=Path(os.environ["FELLA_KEY_FILE"]).read_text().strip(),
+)
+project = fella.get_project()
+```
+
+`fella init` writes both settings to `app.env`. Run your application with it:
+
+```sh,ts
+node --env-file=PATH/app.env app.ts
+```
+
+```sh,python
+uv run --env-file PATH/app.env app.py
+```
 
 For requests a person makes, use their session as the `key`. The other pages call that client `person`.
 
+## Call an operation
+
+In TypeScript a call names its path. In Python it is the method named after the operation in the [API reference](api.md), such as `request_run` for `requestRun`:
+
+```ts
+const run = await orThrow(
+  fella.POST("/v1/runs", { body: { agent_id: agentId, task: "Write the notes." } }),
+);
+const again = await orThrow(fella.GET("/v1/runs/{id}", { params: { path: { id: run.id } } }));
+const { runs } = await orThrow(
+  fella.GET("/v1/runs", { params: { query: { status: "running", limit: 50 } } }),
+);
+```
+
+```python
+run = fella.request_run(agent_id=agent_id, task="Write the notes.")
+again = fella.get_run(run["id"])
+runs = fella.list_runs(status="running", limit=50)["runs"]
+```
+
+In Python:
+
+- A path parameter is positional. Query parameters and the body's fields are keyword arguments.
+- An argument you leave out is not sent. `None` is JSON's `null`.
+- A field named by a reserved word gains an underscore: `fella.move_file(from_="a.md", to="b.md")`.
+- A body that is not a record is one argument: `fella.set_tier(0, body=None)`.
+
 ## Handle errors
 
-`orThrow` gives the answer's data, or throws an `ApiError`:
+A refusal is an `ApiError`, with the server's status, code and message. In TypeScript `orThrow` gives the answer's data or throws it; in Python every method raises it:
 
 ```ts
 import { ApiError } from "@agentfellows/sdk";
@@ -38,6 +98,16 @@ try {
   if (!(error instanceof ApiError)) throw error;
   console.log(error.status, error.code, error.message);
 }
+```
+
+```python
+import uuid
+from agentfellows import ApiError
+
+try:
+    fella.get_run(str(uuid.uuid4()))
+except ApiError as error:
+    print(error.status, error.code, error.message)
 ```
 
 ## Retry safely
@@ -51,6 +121,14 @@ const key = idempotencyKey();
 const body = { agent_id: agentId, task: "Write the notes." };
 await orThrow(fella.POST("/v1/runs", { body, headers: idempotent(key) }));
 await orThrow(fella.POST("/v1/runs", { body, headers: idempotent(key) }));
+```
+
+```python
+from agentfellows import idempotency_key
+
+key = idempotency_key()
+fella.request_run(agent_id=agent_id, task="Write the notes.", idempotency_key=key)
+fella.request_run(agent_id=agent_id, task="Write the notes.", idempotency_key=key)
 ```
 
 ## Check a webhook
@@ -71,6 +149,40 @@ async function receive(request: Request): Promise<Response> {
 }
 ```
 
+```python
+import json
+from agentfellows import SIGNATURE_HEADER, verify_webhook
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+
+async def receive(request: Request) -> Response:
+    body = await request.body()
+    signature = request.headers.get(SIGNATURE_HEADER)
+    if not verify_webhook(webhook_secret, signature, body):
+        return Response("Wrong signature", status_code=401)
+    call = json.loads(body)
+    return JSONResponse({"published": call["arguments"]["text"]})
+```
+
+The Python example is a [Starlette](https://www.starlette.io) handler. `verify_webhook` takes the header and the body from any framework.
+
+## Async in Python
+
+`AsyncClient` has every method of `Client`:
+
+```python
+import asyncio
+from agentfellows import AsyncClient
+
+async def main() -> None:
+    async with AsyncClient(base_url, key) as fella:
+        project, members = await asyncio.gather(fella.get_project(), fella.list_members())
+
+asyncio.run(main())
+```
+
 ## Other languages
 
 Any language can call the [API](api.md) over HTTP. [`examples/durable-runs`](https://github.com/agentfellows/agentfellows/tree/main/examples/durable-runs) has samples in Rust and curl.
+
+The other pages of this guide show their examples in TypeScript. Each call there has a Python method of the same name as its operation.

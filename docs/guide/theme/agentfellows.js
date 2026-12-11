@@ -48,6 +48,68 @@
     $("#mdbook-content").append(outline);
   }
 
+  // An example in TypeScript followed at once by the same in Python becomes
+  // one frame with a switch. The choice holds for every example and page,
+  // kept under the key the landing page uses too. A block marked `sh,ts` or
+  // `sh,python` is a command for that language.
+  const LANGS = [["ts", "TypeScript"], ["python", "Python"]];
+  const langOf = (pre) => {
+    const code = pre?.matches?.("pre") ? pre.querySelector(":scope > code") : null;
+    if (!code) return null;
+    if (code.classList.contains("python") || code.classList.contains("language-python")) return "python";
+    if (["ts", "language-ts", "language-typescript"].some((c) => code.classList.contains(c))) return "ts";
+    return null;
+  };
+  let chosen = "ts";
+  try {
+    if (localStorage.getItem("af-lang") === "python") chosen = "python";
+  } catch {
+    // Storage is off: the choice lasts for this page.
+  }
+  const switches = [];
+  const show = () => {
+    for (const { tabs, blocks } of switches) {
+      for (const [lang, tab] of Object.entries(tabs)) tab.setAttribute("aria-selected", String(lang === chosen));
+      for (const [lang, pre] of Object.entries(blocks)) pre.hidden = lang !== chosen;
+    }
+  };
+  for (const first of [...document.querySelectorAll("#mdbook-content main pre")]) {
+    const second = first.nextElementSibling;
+    if (langOf(first) !== "ts" || langOf(second) !== "python") continue;
+    const frame = document.createElement("div");
+    frame.className = "af-langs";
+    const bar = document.createElement("div");
+    bar.className = "af-lang-tabs";
+    bar.setAttribute("role", "tablist");
+    bar.setAttribute("aria-label", "Language");
+    first.before(frame);
+    const blocks = { ts: first, python: second };
+    const tabs = {};
+    for (const [lang, name] of LANGS) {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.setAttribute("role", "tab");
+      tab.textContent = name;
+      tab.addEventListener("click", () => {
+        // The page keeps its place: the frame clicked stays where it was.
+        const top = frame.getBoundingClientRect().top;
+        chosen = lang;
+        try {
+          localStorage.setItem("af-lang", lang);
+        } catch {
+          // Storage is off.
+        }
+        show();
+        scrollBy(0, frame.getBoundingClientRect().top - top);
+      });
+      tabs[lang] = tab;
+      bar.append(tab);
+    }
+    frame.append(bar, first, second);
+    switches.push({ tabs, blocks });
+  }
+  show();
+
   const menu = [...document.querySelectorAll("#mdbook-sidebar a")];
   const next = document.createElement("nav");
   next.className = "af-next";
