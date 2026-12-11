@@ -1,6 +1,6 @@
 # RFC 0063: The Python SDK
 
-**Status:** Proposed, 2026-12-11.
+**Status:** Accepted, 2026-12-11, every question answered as recommended.
 
 ## In one paragraph
 
@@ -144,6 +144,8 @@ for r in af.list_runs(status="running")["runs"]:
 - `pyright --strict` passes over `examples/support-desk/`, and fails over a test file that names a field that does not exist.
 
 ## Questions
+
+Answered on 2026-12-11, each as recommended.
 
 1. **Methods on the client, named after each operation** (`af.request_run`), or grouped under resources (`af.runs.request`)? Recommended: on the client, since the tags are too broad to group by and the reference already names each operation.
 2. **The folder `sdk-python/` beside `sdk/`,** or `sdk/` split into `sdk/typescript/` and `sdk/python/`? Recommended: `sdk-python/`. It leaves the TypeScript package, its workflow and the examples' paths as they are.
