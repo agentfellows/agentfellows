@@ -10,7 +10,8 @@ import { dollars, failure, h, icon, quiet } from "./dom.js";
 /** @typedef {{ agent_id: string, runs: number, median_seconds: number, p90_seconds: number }} RunTime */
 /** @typedef {{ day: string, status: string, count: number, median_wait_seconds: number, waited_over_an_hour: number, waited_over_a_day?: number }} Decisions */
 /** @typedef {{ day: string, tool: string, connection: string, calls: number, failed: number }} ToolCalls */
-/** @typedef {{ from: string, to: string, days: number, spend: Spend[], runs: Runs[], run_times: RunTime[], decisions: Decisions[], tool_calls?: ToolCalls[] }} Insights */
+/** @typedef {{ day: string, tool: string, connection: string, reason: string, rule: string, count: number }} RefusedCalls */
+/** @typedef {{ from: string, to: string, days: number, spend: Spend[], runs: Runs[], run_times: RunTime[], decisions: Decisions[], tool_calls?: ToolCalls[], refused_calls?: RefusedCalls[] }} Insights */
 /** @typedef {{ name: string, value: number, kind: string }} Part */
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -255,6 +256,44 @@ export function findings(all, who, budgets) {
         href: `/tools/${encodeURIComponent(what)}`,
       });
     }
+  }
+
+  // Calls refused, and runs a budget stopped, more than the week before
+  // (RFC 0061, section 10). A refusal has no share to take, since one
+  // guardrail may cover every tool, so the rule is on the count: three at
+  // least, and twice the week before at least.
+  /** @param {number} now @param {number} before */
+  const risen = (now, before) => now >= 3 && now >= before * 2;
+  /** @type {Map<string, RefusedCalls[]>} */
+  const refusals = new Map();
+  for (const c of all.refused_calls ?? []) {
+    const key =
+      c.reason === "guardrail" ? `guardrail:${c.rule}` : c.reason === "connection_limits" ? `limits:${c.connection || c.tool}` : `outside:${c.tool}`;
+    refusals.set(key, [...(refusals.get(key) ?? []), c]);
+  }
+  for (const [key, rows] of refusals) {
+    const [now, before] = [sumIn(rows, thisWeek, (c) => c.count), sumIn(rows, weekBefore, (c) => c.count)];
+    if (!risen(now, before)) continue;
+    const [kind, what] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+    const times = `${now} ${now === 1 ? "call" : "calls"} this week, against ${before} the week before.`;
+    if (kind === "guardrail") {
+      out.push({ text: `The guardrail ${what} refused ${times}` });
+    } else if (kind === "limits") {
+      out.push({ text: `The limits on the connection ${what} refused ${times}`, href: `/connections/${encodeURIComponent(what)}` });
+    } else {
+      out.push({
+        text: `${what} was refused ${now} times this week because its runs had read outside content, against ${before} the week before.`,
+        href: `/tools/${encodeURIComponent(what)}`,
+      });
+    }
+  }
+  const stopped = all.runs.filter((r) => r.outcome === "budget");
+  const [spentOut, spentOutBefore] = [sumIn(stopped, thisWeek, (r) => r.count), sumIn(stopped, weekBefore, (r) => r.count)];
+  if (risen(spentOut, spentOutBefore)) {
+    out.push({
+      text: `${spentOut} runs were stopped by a budget this week, against ${spentOutBefore} the week before.`,
+      href: "/budgets",
+    });
   }
 
   // A budget nearly spent.
