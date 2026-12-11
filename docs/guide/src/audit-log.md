@@ -13,12 +13,22 @@ const { events } = await orThrow(
 for (const event of events) console.log(event.occurred_at, event.action, event.actor.kind);
 ```
 
+```python
+events = fella.list_audit(area="run", days=7, limit=20)["events"]
+for event in events:
+    print(event["occurred_at"], event["action"], event["actor"]["kind"])
+```
+
 `q` searches the events' words.
 
 ## Verify the chain
 
 ```ts
 const result = await orThrow(fella.GET("/v1/audit/verify"));
+```
+
+```python
+result = fella.verify_audit()
 ```
 
 The server computes the chain again from its first event and reports any event that was changed.
@@ -40,6 +50,19 @@ await orThrow(
     },
   }),
 );
+```
+
+```python
+fella.record_audit_events(
+    events=[
+        {
+            "actor": {"kind": "person", "id": "editor"},
+            "action": "page.edited",
+            "target_kind": "page",
+            "target_id": "release-notes",
+        }
+    ]
+)
 ```
 
 ## Send events to your application

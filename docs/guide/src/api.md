@@ -16,3 +16,10 @@ const run = await orThrow(
   fella.POST("/v1/runs", { body: { agent_id, task: "What is a message queue?" } }),
 );
 ```
+
+```python
+from agentfellows import Client
+
+fella = Client("http://127.0.0.1:7080", key)
+run = fella.request_run(agent_id=agent_id, task="What is a message queue?")
+```

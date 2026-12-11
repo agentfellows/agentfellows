@@ -185,4 +185,4 @@ asyncio.run(main())
 
 Any language can call the [API](api.md) over HTTP. [`examples/durable-runs`](https://github.com/agentfellows/agentfellows/tree/main/examples/durable-runs) has samples in Rust and curl.
 
-The other pages of this guide show their examples in TypeScript. Each call there has a Python method of the same name as its operation.
+The other pages of this guide show their examples in both languages too. Each Python call is the method named after its operation.

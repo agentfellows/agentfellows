@@ -23,6 +23,17 @@ await orThrow(
 await orThrow(person.PUT("/v1/knowledge", { body: { place: "project_files" } }));
 ```
 
+```python
+person.add_mcp_program(
+    name="project_files",
+    title="Project files",
+    command=["npx", "-y", "@modelcontextprotocol/server-filesystem@2.4.1", folder],
+    change=[folder],
+    network=True,
+)
+person.set_knowledge_place(place="project_files")
+```
+
 `network` lets `npx` download the package.
 
 ## Save and read
@@ -41,6 +52,14 @@ const { versions } = await orThrow(
 );
 ```
 
+```python
+fella.save_file_text(
+    path="Shared/plan.md", text="# Plan\n\nShip version 2.4 on Thursday.\n"
+)
+file = fella.get_file_text(path="Shared/plan.md")
+versions = fella.list_file_versions(path="Shared/plan.md")["versions"]
+```
+
 `POST /v1/files/restore` puts an earlier version back. `POST /v1/files/upload` adds a file of any type, up to 20 MB.
 
 ## Share a folder
@@ -51,6 +70,12 @@ await orThrow(
     body: { folder: "Shared", member: { kind: "agent", id: agentId }, role: "change" },
   }),
 );
+```
+
+```python
+person.share_files(
+    folder="Shared", member={"kind": "agent", "id": agent_id}, role="change"
+)
 ```
 
 | Role | Can |

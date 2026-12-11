@@ -32,6 +32,22 @@ await orThrow(
 );
 ```
 
+```python
+fella.add_tool(
+    name="posts.publish",
+    kind="webhook",
+    url="http://127.0.0.1:18998/tools/publish",
+    description="Publish a post.",
+    input_schema={
+        "type": "object",
+        "properties": {"text": {"type": "string"}},
+        "required": ["text"],
+    },
+    needs_approval=True,
+    sends=True,
+)
+```
+
 Add its name to an agent's `tools`. If your application runs on the server's machine or a private network, list its address in [`FELLA_PRIVATE_ADDRESSES`](settings.md).
 
 Your application checks each call with [`verifyWebhook`](sdk.md#check-a-webhook).

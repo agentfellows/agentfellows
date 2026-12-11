@@ -30,6 +30,16 @@ const profile = await orThrow(
 );
 ```
 
+```python
+profile = fella.create_profile(
+    name="Second provider",
+    kind="compatible",
+    service_url=os.environ["FELLA_AW_URL"],
+    key_env="FELLA_AW_KEY",
+    upstream="deepseek",
+)
+```
+
 `upstream` names a provider in `aw/upstreams.toml`, in your system's folder:
 
 ```toml

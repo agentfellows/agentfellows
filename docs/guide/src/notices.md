@@ -19,6 +19,15 @@ await orThrow(
 );
 ```
 
+```python
+fella.send_notice(
+    kind="release.ready",
+    severity="action",
+    title="The notes for 2.4 are ready to read",
+    key="release:2.4",
+)
+```
+
 | Severity | Sent |
 |---|---|
 | `urgent` | At once |
@@ -31,10 +40,18 @@ When the work is done, clear its notices with the same `key`:
 await orThrow(fella.POST("/v1/notices/acknowledge", { body: { key: "release:2.4" } }));
 ```
 
+```python
+fella.acknowledge_notices(key="release:2.4")
+```
+
 ## Show them
 
 ```ts
 const { notices } = await orThrow(person.GET("/v1/notices"));
+```
+
+```python
+notices = person.list_notices()["notices"]
 ```
 
 `GET /v1/notices/feed` waits for new ones. Each person sets their time zone and quiet hours with `PUT /v1/notices/settings`.
@@ -75,6 +92,15 @@ const raised = await orThrow(
     },
   }),
 );
+```
+
+```python
+raised = fella.raise_escalation(
+    kind="blocked",
+    subject_id="release:2.4",
+    title="The release is blocked",
+    reason="The test results are missing.",
+)
 ```
 
 It goes first to the group's lead. After 24 hours, it goes to the project's people. Change the steps with `PUT /v1/escalation-policies`, or on the console's Escalations page. A person told of one without a link of the application's is linked to its page in the console.

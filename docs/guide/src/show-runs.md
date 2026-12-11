@@ -18,6 +18,17 @@ for (let ended = false; !ended; ) {
 }
 ```
 
+```python
+known = 0
+ended = False
+while not ended:
+    run = fella.run_ag_ui(run_id, known=known, wait=20)
+    for item in run["events"][known:]:
+        print(item["event"])
+    known = len(run["events"])
+    ended = run["ended"]
+```
+
 `known` is how many events you have. With `wait`, the server holds the request until there are more, for up to that many seconds.
 
 | Event | What it shows |

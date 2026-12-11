@@ -27,6 +27,21 @@ const member = await orThrow(
 );
 ```
 
+```python
+grade = fella.create_grade(
+    slug="junior", name="Junior", level=1, daily_budget_max=2, models=["claude-*"]
+)
+role = fella.create_role(slug="writer", name="Writer")
+group = fella.create_group(name="Editorial")
+member = fella.add_member(
+    kind="agent",
+    name="News writer",
+    group_id=group["id"],
+    role_id=role["id"],
+    grade_id=grade["id"],
+)
+```
+
 | Record | What it sets |
 |---|---|
 | Group | The team, its parent group and its lead |
@@ -43,6 +58,10 @@ await orThrow(
     body: { status: "paused", reason: "Reviewing its work" },
   }),
 );
+```
+
+```python
+fella.set_member_status(member["id"], status="paused", reason="Reviewing its work")
 ```
 
 A paused agent starts no runs. Retiring an agent also stops the runs it has.
