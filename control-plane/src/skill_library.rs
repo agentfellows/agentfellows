@@ -301,10 +301,13 @@ pub async fn get<C: GenericClient>(
     if row.get::<_, bool>(2) {
         return Err(missing());
     }
+    // `COLLATE "C"` sorts the paths by their bytes, as a file listing does,
+    // so the order is the same whatever locale the database was made with.
     let files = c
         .query(
             "SELECT path, length(content)::bigint, sha256 FROM agent_runtime.skill_version_files
-             WHERE project_id::text = $1 AND name = $2 AND version = $3 ORDER BY path",
+             WHERE project_id::text = $1 AND name = $2 AND version = $3
+             ORDER BY path COLLATE \"C\"",
             &[&project_id, &name, &version],
         )
         .await?
