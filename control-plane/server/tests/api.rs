@@ -18877,11 +18877,13 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
     }
 
     // Decisions: one approved after two hours, one declined after a
-    // minute, and one still waiting, which is not a decision.
+    // minute, one declined after thirty hours, and one still waiting,
+    // which is not a decision.
     let db = connect(&url).await;
     for (status, waited, decided) in [
         ("approved", 7200, Some(now - Duration::minutes(5))),
         ("declined", 60, Some(now - Duration::minutes(4))),
+        ("declined", 30 * 3600, Some(now - Duration::minutes(3))),
         ("pending", 0, None),
     ] {
         let decided: Option<chrono::DateTime<Utc>> = decided;
@@ -19000,6 +19002,16 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
     assert_eq!(approved["count"], 1);
     assert_eq!(approved["waited_over_an_hour"], 1);
     assert_eq!(approved["median_wait_seconds"], 7200.0);
+    assert_eq!(approved["waited_over_a_day"], 0);
+    let declined = decisions
+        .iter()
+        .find(|d| d["status"] == "declined")
+        .unwrap();
+    assert_eq!(
+        (&declined["count"], &declined["waited_over_a_day"]),
+        (&json!(2), &json!(1)),
+        "{got}"
+    );
 
     let calls: Vec<(String, String, i64, i64)> = got["tool_calls"]
         .as_array()

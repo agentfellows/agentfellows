@@ -1386,6 +1386,7 @@ class InsightsDecisionsItem(TypedDict):
     count: int
     median_wait_seconds: float
     waited_over_an_hour: int
+    waited_over_a_day: int
 
 
 class InsightsToolCallsItem(TypedDict):

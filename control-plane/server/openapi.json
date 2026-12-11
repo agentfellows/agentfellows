@@ -18904,7 +18904,8 @@
                 "status",
                 "count",
                 "median_wait_seconds",
-                "waited_over_an_hour"
+                "waited_over_an_hour",
+                "waited_over_a_day"
               ],
               "properties": {
                 "day": {
@@ -18929,6 +18930,10 @@
                 },
                 "waited_over_an_hour": {
                   "type": "integer"
+                },
+                "waited_over_a_day": {
+                  "type": "integer",
+                  "description": "How many waited more than a day for a person; for an expired one, all of its time."
                 }
               }
             },

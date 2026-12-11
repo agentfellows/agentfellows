@@ -73,6 +73,8 @@ pub struct Decisions {
     pub median_wait_seconds: f64,
     /// How many waited more than an hour.
     pub waited_over_an_hour: i64,
+    /// How many waited more than a day (RFC 0061, section 10).
+    pub waited_over_a_day: i64,
 }
 
 /// How many calls of one tool ran in one day, and how many of them failed.
@@ -178,7 +180,8 @@ pub async fn read<C: GenericClient>(
             &format!(
                 "SELECT {d}, status, count(*),
                         percentile_cont(0.5) WITHIN GROUP (ORDER BY wait),
-                        count(*) FILTER (WHERE wait > 3600)
+                        count(*) FILTER (WHERE wait > 3600),
+                        count(*) FILTER (WHERE wait > 86400)
                  FROM (SELECT status, coalesce(decided_at, expires_at) AS ended,
                               extract(epoch FROM coalesce(decided_at, expires_at) - created_at)::float8 AS wait
                        FROM agent_runtime.proposals
@@ -197,6 +200,7 @@ pub async fn read<C: GenericClient>(
             count: r.get(2),
             median_wait_seconds: r.get(3),
             waited_over_an_hour: r.get(4),
+            waited_over_a_day: r.get(5),
         })
         .collect();
 

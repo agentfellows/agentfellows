@@ -5686,6 +5686,8 @@ export interface components {
         /** @description How long they waited for a person, the median. */
         median_wait_seconds: number;
         waited_over_an_hour: number;
+        /** @description How many waited more than a day for a person; for an expired one, all of its time. */
+        waited_over_a_day: number;
       }[];
       /** @description How many calls of each tool ran each UTC day, and how many failed. A call the guardrails or a connection's limits refused did not run, and is not counted. */
       tool_calls: {
