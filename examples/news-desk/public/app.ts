@@ -98,9 +98,22 @@ function esc(s: unknown): string {
 const time = (t: string) => new Date(t).toLocaleTimeString();
 
 let state: State | null = null;
+/**
+ * The codes a new person signs in with when their passkey is lost: the
+ * server shows them once, with their first passkey, so the page keeps them
+ * until the person says they have.
+ */
+let codes: string[] = [];
 
 function drawYou(s: State): void {
   const you = $("you");
+  if (me.session && codes.length) {
+    you.innerHTML = `<h2>You</h2><p><b>Keep these recovery codes.</b></p>
+      <p class="muted">Each signs you in once if your passkey is lost. They are shown only now.</p>
+      <p><code>${codes.map(esc).join("&nbsp; ")}</code></p>
+      <button type="button" id="kept">I have kept them</button>`;
+    return;
+  }
   if (!me.session) {
     const known = s.people.find((p) => p.id === me.person);
     you.innerHTML = known
@@ -217,12 +230,14 @@ async function join(name: string): Promise<void> {
     name,
   });
   const credential = await createPasskey(started.options);
-  const done = await api<{ person: { id: string }; session: string }>("POST", "/api/join/finish", {
-    ceremony: started.ceremony,
-    credential,
-  });
+  const done = await api<{ person: { id: string }; session: string; recovery_codes?: string[] }>(
+    "POST",
+    "/api/join/finish",
+    { ceremony: started.ceremony, credential },
+  );
   me.person = done.person.id;
   me.session = done.session;
+  codes = done.recovery_codes ?? [];
 }
 
 async function signIn(): Promise<void> {
@@ -290,7 +305,12 @@ document.addEventListener("click", (event) => {
   if (button?.type !== "button") {
     return;
   }
-  if (button.id === "sign-in") {
+  if (button.id === "kept") {
+    codes = [];
+    if (state) {
+      drawYou(state);
+    }
+  } else if (button.id === "sign-in") {
     void step(signIn);
   } else if (button?.dataset.decide && button.dataset.id) {
     button.disabled = true;
