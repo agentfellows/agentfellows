@@ -34,7 +34,7 @@ On a server that already exists, run `install.sh` yourself, as root:
 curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/deploy/install.sh | sh
 ```
 
-`install.sh` installs Docker if the server has none, adds 2 GB of swap to a server with less than 6 GB of memory, puts the release's `compose.yaml` and `init.sh` in `/opt/agentfellows/deploy` and makes the system's secrets in `deploy/.env`, readable by root alone. Run again, it keeps that `.env`.
+`install.sh` installs Docker if the server has none, adds 2 GB of swap to a server with less than 6 GB of memory, puts the release's compose files and `init.sh` in `/opt/agentfellows/deploy` and makes the system's secrets in `deploy/.env`, readable by root alone. Run again, it keeps that `.env`.
 
 | Setting | What it does |
 |---|---|

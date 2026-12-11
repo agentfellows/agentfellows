@@ -15,7 +15,8 @@ A system made by `fella init` has these set. Change the ones for every part unde
 | `FELLA_PASSKEY_ORIGINS` | More addresses where people use their passkeys, such as the console's beside your application's, separated by commas | None |
 | `FELLA_CONSOLE` | `off` stops serving the [console](console.md) | On |
 | `FELLA_PRIVATE_ADDRESSES` | Applications on this machine or a private network that the server may call, separated by commas | None |
-| `FELLA_SERVICES` | The services that run agents, each with the variable that holds its key | None |
+| `FELLA_SERVICES` | The services that run agents, each with the variable that holds its key, as `VARIABLE=URL` separated by commas | None |
+| `FELLA_TOOLS_URL` | Where a run's session calls the server back, for its tools, inputs and skills. On [sandbox hosts](sandbox-hosts.md) apart from the server, an `https://` address they reach | `http://` and `FELLA_LISTEN`, then `/v1/tools` |
 | `FELLA_MAX_RUNS` | Concurrent runs on the server | 16 |
 | `FELLA_AGENT_PLACES` | Concurrent runs for one agent | No limit |
 | `FELLA_MIN_FREE_MEMORY` | The percentage of memory that must be free to start a run. 0 turns this off | 10 |
