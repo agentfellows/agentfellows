@@ -85,3 +85,14 @@ def test_the_async_client(server: Server) -> None:
             assert refused.value.code == "not_found"
 
     asyncio.run(calls())
+
+
+def test_a_reserved_word_and_a_null_body_reach_the_server(af: Client) -> None:
+    # `from_` is sent as `from`.
+    hours = af.set_wake_settings(from_="09:00", to="17:00", time_zone="Europe/London")
+    assert (hours.get("from"), hours.get("to")) == ("09:00", "17:00")
+    # A null clears them again.
+    assert af.set_wake_settings(from_=None, to=None).get("from") is None
+    # A body of `null` clears a tier, and one never set is no error.
+    af.set_tier(5, body=None)
+    assert all(t.get("tier") != 5 for t in af.list_tiers()["tiers"])

@@ -37,7 +37,7 @@ Not published yet. Install it from a clone: `uv add ../sdk-python`, or `pip inst
 | A query parameter | Keyword | `af.list_runs(status="running", limit=50)` |
 | A field of the JSON body | Keyword | `af.request_run(agent_id=..., task=...)` |
 | A body that is not a record, or has a field named like a path parameter | `body=` | `af.set_tier(0, body=None)` |
-| A file | `content=`, bytes or a binary file | `af.upload_file(folder="in", name="a.pdf", content=data)` |
+| A file | `content=`, bytes or a binary file, and its media type as `content_type=` when you know it | `af.upload_file(folder="in", name="a.pdf", content=data, content_type="application/pdf")` |
 
 - **An argument you leave out is not sent.** `None` is JSON's `null`: `af.add_member(kind="agent", name="Ben", group_id=None)` sends `"group_id": null`.
 - **A field named by a Python reserved word gains an underscore:** `af.move_file(from_="a.md", to="b.md")` sends `from`.
@@ -59,6 +59,22 @@ Not published yet. Install it from a clone: `uv add ../sdk-python`, or `pip inst
 
   `code` is the server's: `invalid`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `limit`, `broker` or `internal`. A connection that fails raises `httpx`'s own error.
 
+## Webhook calls
+
+The server signs each call it makes to one of your webhook tools, and each batch of events it delivers, with the project's webhook secret, in the `Fella-Signature` header. Check it before acting on the call, with the body exactly as it arrived:
+
+```python
+from agentfellows import SIGNATURE_HEADER, verify_webhook
+
+async def publish(request):  # a Starlette handler
+    body = await request.body()
+    if not verify_webhook(SECRET, request.headers.get(SIGNATURE_HEADER), body):
+        return Response(status_code=401)
+    return publish_post(json.loads(body))
+```
+
+A signature older than five minutes is refused. `sign_webhook(secret, body)` signs a body as the server does, for your own tests.
+
 ## Working on it
 
 ```sh
@@ -78,4 +94,5 @@ The tests need Postgres, at `AGENTFELLOWS_CONTROL_PLANE_TEST_DATABASE_URL` or `p
 | `src/agentfellows/_client.py` | Generated: `Client` and `AsyncClient` |
 | `src/agentfellows/types.py` | Generated: a `TypedDict` for each record |
 | `src/agentfellows/_base.py` | By hand: how a request is built and an answer read, `ApiError`, `OMIT` |
+| `src/agentfellows/webhook.py` | By hand: `verify_webhook` and `sign_webhook` |
 | `wrong/` | A file `pyright` must refuse, checked by a test |

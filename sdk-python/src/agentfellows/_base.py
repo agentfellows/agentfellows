@@ -5,6 +5,7 @@ method's arguments, and how the server's answer becomes a value or an
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Mapping
 from types import TracebackType
@@ -89,6 +90,7 @@ def build(
     fields: Mapping[str, Any] | None,
     body: object,
     content: bytes | IO[bytes] | None,
+    content_type: str | Omit,
     idempotency_key: str | Omit,
     wait: int | Omit,
 ) -> dict[str, Any]:
@@ -100,13 +102,17 @@ def build(
     request: dict[str, Any] = {"method": method, "url": path}
     if query:
         request["params"] = _query(query)
-    if fields is not None:
-        request["json"] = _sent(fields)
-    elif not isinstance(body, Omit):
-        request["json"] = body
+    if fields is not None or not isinstance(body, Omit):
+        # Written here and not by httpx, which sends no body at all for
+        # `json=None`: a body of `null` clears a tier.
+        value = _sent(fields) if fields is not None else body
+        request["content"] = json.dumps(value, separators=(",", ":")).encode()
+        request["headers"] = {"Content-Type": "application/json"}
     elif content is not None:
         request["content"] = content
-        request["headers"] = {"Content-Type": "application/octet-stream"}
+        # The file's media type, when the caller knows it.
+        kind = "application/octet-stream" if isinstance(content_type, Omit) else content_type
+        request["headers"] = {"Content-Type": kind}
     if not isinstance(idempotency_key, Omit):
         request.setdefault("headers", {})["Idempotency-Key"] = idempotency_key
     if not isinstance(wait, Omit):
@@ -167,6 +173,7 @@ class SyncBase:
         fields: Mapping[str, Any] | None = None,
         body: object = OMIT,
         content: bytes | IO[bytes] | None = None,
+        content_type: str | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
         wait: int | Omit = OMIT,
         answer: Literal["json", "text"] = "json",
@@ -178,6 +185,7 @@ class SyncBase:
             fields=fields,
             body=body,
             content=content,
+            content_type=content_type,
             idempotency_key=idempotency_key,
             wait=wait,
         )
@@ -227,6 +235,7 @@ class AsyncBase:
         fields: Mapping[str, Any] | None = None,
         body: object = OMIT,
         content: bytes | IO[bytes] | None = None,
+        content_type: str | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
         wait: int | Omit = OMIT,
         answer: Literal["json", "text"] = "json",
@@ -238,6 +247,7 @@ class AsyncBase:
             fields=fields,
             body=body,
             content=content,
+            content_type=content_type,
             idempotency_key=idempotency_key,
             wait=wait,
         )
