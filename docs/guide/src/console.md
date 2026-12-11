@@ -4,7 +4,7 @@ The server has pages for your project's people at its own address, such as `http
 
 ![The Overview: what waits for a person, sentences for what stands out, charts of spend, runs, decisions and run time, then recent runs, budgets and the server's parts](images/console-overview.webp)
 
-The menu groups the pages under three headings: **Operate**, for running the system day to day (Overview, Approvals, Runs, Escalations, Scheduled work, Notices); **Maintain**, for what it is made of (Agents, Memory, Files, Tools, Connections, Models, Budgets); and **Govern**, for who may act (People, API keys, Audit log). A heading shows when your access opens one of its pages.
+The menu groups the pages under three headings: **Operate**, for running the system day to day (Overview, Approvals, Runs, Escalations, Scheduled work, Notices); **Maintain**, for what it is made of (Agents, Memory, Files, Tools, Connections, Models, Budgets); and **Govern**, for who may act (People, API keys, Audit log, Events out). A heading shows when your access opens one of its pages.
 
 | Page | What it shows |
 |---|---|
@@ -24,6 +24,7 @@ The menu groups the pages under three headings: **Operate**, for running the sys
 | Budgets | Spending limits for the project, an agent or person, a group or a label, a day, a week or a month, each with what it has spent so far. A spent budget stops new runs until its period ends. Limits on how many runs go at once, for the project, an agent or a provider profile |
 | API keys | The keys applications use, for admins: each key's scopes, who made it, when it was last used and when it expires, keys unused for 90 days and keys expiring within 14 days first. Make a key with scopes chosen by area and an expiry, a year unless you choose otherwise; rotate one, which keeps the old key working until you revoke it; revoke one at once. A key is shown once, when it is made |
 | Audit log | Every event of the project, newest first, searched by words, area, who and when. **Verify the chain** checks every event's hash from the first, so nothing was changed or taken out |
+| Events out | Where the project's audit events are delivered, in order and signed with the webhook secret, and how delivery stands: the last event taken, how many wait, and why the last batch was refused. An admin sets the address, the actions to deliver and where to start, stops delivery, or makes a new webhook secret, shown once. Webhook tools' calls are signed with the same secret, so a new one needs the application to use it at once. An address on the server's machine or a private network is refused until it is listed in [`FELLA_PRIVATE_ADDRESSES`](settings.md) |
 | People | Who is in the project and their access. Invite someone, change what they may do, send someone a new sign-in link, and remove someone who has left |
 | Your sign-in | From your name at the foot of the menu: your passkeys, with when each was last used; add one for another device or a new address, or remove one; how many recovery codes you have left, and new ones; your sessions, each ended from here |
 

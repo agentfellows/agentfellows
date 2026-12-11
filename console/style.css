@@ -2760,3 +2760,9 @@ details.edit > form {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+
+/* Events out (events-out.js): room between a refusal and the facts. */
+
+.panel-body > .callout + .facts {
+  margin-top: 0.75rem;
+}

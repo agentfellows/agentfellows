@@ -54,6 +54,11 @@ const FILES: &[File] = &[
         body: include_str!("../../../console/escalations.js"),
     },
     File {
+        path: "/events-out.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/events-out.js"),
+    },
+    File {
         path: "/models.js",
         kind: "text/javascript; charset=utf-8",
         body: include_str!("../../../console/models.js"),

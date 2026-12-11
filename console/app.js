@@ -16,6 +16,7 @@ import { avatar, failure, h, icon } from "./dom.js";
 import { halt } from "./halt.js";
 import { join, overview, signIn } from "./pages.js";
 import { escalation, escalations } from "./escalations.js";
+import { eventsOut } from "./events-out.js";
 import { keys } from "./keys.js";
 import { models } from "./models.js";
 import { scheduled } from "./scheduled.js";
@@ -90,6 +91,7 @@ const PAGES = [
   { path: /^\/me$/, draw: yourSignIn },
   { path: /^\/keys$/, label: "API keys", href: "/keys", group: "Govern", icon: "key", needs: "keys:write", draw: keys },
   { path: /^\/audit$/, label: "Audit log", href: "/audit", group: "Govern", icon: "audit", draw: audit },
+  { path: /^\/events-out$/, label: "Events out", href: "/events-out", group: "Govern", icon: "send", needs: "events:read", setup: true, draw: eventsOut },
 ];
 
 /** Aborts the page on screen when another is drawn. */
