@@ -1,6 +1,6 @@
 # RFC 0063: The Python SDK
 
-**Status:** Accepted, 2026-12-11, every question answered as recommended.
+**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11: [`sdk-python/`](../../../sdk-python/).
 
 ## In one paragraph
 
@@ -64,7 +64,7 @@ for r in af.list_runs(status="running")["runs"]:
   - Two operations have a body field named like a path parameter (`replaceTool`'s `name`, `changeProfile`'s `id`). There, and where the body is not an object with fields (`setTier`, which takes `null` to clear a tier, and the settings maps of `setConnectorSettings` and `setConnectionSettings`), the body is one argument, `body=`.
 - **Answers** are the JSON as `dict`s and `list`s, typed by the generated `TypedDict` of the operation's answer. An answer with no body, such as `204`, is `None`.
 - **Answers that are not JSON:** `get_run_output` and `metrics` answer text, as `str`.
-- **Uploads:** `upload_file` and `upload_agent_file` take `bytes` or a binary file object, sent as `application/octet-stream`.
+- **Uploads:** `upload_file` and `upload_agent_file` take `bytes` or a binary file object as `content=`, sent as `application/octet-stream`, or as the media type given in `content_type=`, which the server keeps with an agent's file.
 - **The key:** an application's API key (`af_...`) or a person's session (`fs_...`), sent as `Authorization: Bearer`. It may be left out: eight operations take none, which are `health`, `openapi`, `metrics`, the two steps each of a person's registration and sign-in, and `recover_with_code`. A client with no key calls those, and the server refuses it the rest.
 - **`Client` and `AsyncClient`** have the same methods; `AsyncClient`'s are `async def`. Both are context managers that close their connections, and both take an `httpx.Client` or `httpx.AsyncClient` of the application's own, for proxies, retries or tests.
 - **Timeouts:** 30 seconds by default, set with `timeout=`. `GET /v1/notices/feed` waits up to `wait` seconds for a notice, at most 30, so its method allows `wait` and 10 seconds more.
