@@ -1,0 +1,23 @@
+[
+  {
+    "id": "4177",
+    "customer": "A customer in Leeds",
+    "subject": "Charged twice for one order",
+    "message": "I ordered one desk lamp last week and my card shows two charges of $49. Please refund the second one.",
+    "order": { "id": "o-9012", "item": "Desk lamp", "charges_usd": [49, 49], "delivered": true }
+  },
+  {
+    "id": "4180",
+    "customer": "A customer in Porto",
+    "subject": "Where is my parcel?",
+    "message": "My order was due on Monday and has not arrived. Can you tell me where it is?",
+    "order": { "id": "o-9044", "item": "Notebook, pack of 3", "charges_usd": [18], "delivered": false }
+  },
+  {
+    "id": "4183",
+    "customer": "A customer in Lyon",
+    "subject": "The kettle arrived cracked",
+    "message": "The kettle I received has a crack along the base and leaks. I would like my money back.",
+    "order": { "id": "o-9057", "item": "Kettle", "charges_usd": [35], "delivered": true }
+  }
+]
