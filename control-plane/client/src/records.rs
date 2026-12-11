@@ -1686,6 +1686,9 @@ pub struct DayDecisions {
     pub count: u64,
     pub median_wait_seconds: f64,
     pub waited_over_an_hour: u64,
+    /// How many waited more than a day.
+    #[serde(default)]
+    pub waited_over_a_day: u64,
 }
 
 /// How many calls of one tool ran in one day, and how many failed.
