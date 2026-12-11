@@ -1,6 +1,6 @@
 # RFC 0063: The Python SDK
 
-**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11: [`sdk-python/`](../../../sdk-python/).
+**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 to 3 built on 2026-12-11: [`sdk-python/`](../../../sdk-python/), and the guide's [SDK page](../../../docs/guide/src/sdk.md) in both languages.
 
 ## In one paragraph
 
