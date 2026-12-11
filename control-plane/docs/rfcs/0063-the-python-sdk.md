@@ -1,6 +1,6 @@
 # RFC 0063: The Python SDK
 
-**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 to 3 built on 2026-12-11: [`sdk-python/`](../../../sdk-python/), and the guide's [SDK page](../../../docs/guide/src/sdk.md) in both languages.
+**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 to 4 built on 2026-12-11: [`sdk-python/`](../../../sdk-python/), the guide's [SDK page](../../../docs/guide/src/sdk.md) in both languages, and [`examples/support-desk/`](../../../examples/support-desk/).
 
 ## In one paragraph
 
@@ -105,7 +105,7 @@ for r in af.list_runs(status="running")["runs"]:
 
 ### 8. The example
 
-`examples/support-desk/`: a support desk in Python, built with the package alone, as `examples/news-desk/` is built with the TypeScript one. One agent triages a ticket, drafts a reply through the application's webhook tool, and proposes a refund, which a person approves on the application's page with a passkey. One process, on the standard library's HTTP server or one small framework (question 4).
+`examples/support-desk/`: a support desk in Python, built with the package alone, as `examples/news-desk/` is built with the TypeScript one. One agent triages a ticket, drafts a reply through the application's webhook tool, and proposes a refund, which a person approves on the application's page with a passkey. One process on Starlette (question 4), with `AsyncClient`. Its page's passkey steps are plain JavaScript in the example, since a Python application has no step that strips TypeScript's types.
 
 ### 9. The landing page and the guide
 
