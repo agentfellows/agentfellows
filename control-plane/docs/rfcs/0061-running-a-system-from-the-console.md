@@ -1,6 +1,6 @@
 # RFC 0061: Running a system from the console
 
-**Status:** Accepted, 2026-12-09.
+**Status:** Accepted, 2026-12-09; built, its last step, the insights, on 2026-12-11.
 
 ## In one paragraph
 
@@ -159,7 +159,7 @@ The Overview's insights (RFC 0060, section 6) add up spend, runs by outcome, run
 
 - **Tool calls that fail,** by tool and by connection, against the week before. Built on 2026-12-11: `GET /v1/insights` answers `tool_calls`, each tool's calls that ran and those that failed by day, with the connection of a connector's tool; the Overview says when a connection's or a tool's share of failures rose by a fifth, with two failures at least, as for an agent's runs.
 - **How long proposals wait** for a person, and the share decided after a day. Built on 2026-12-11: each day's decisions answer `waited_over_a_day`; the Overview says when the share decided after a day rose by a fifth, with two at least, and when two or more expired undecided, more than the week before. Either leaves out the sentence on approvals that waited an hour.
-- **Calls refused,** by the guardrails, by a budget, or by a connection's limits.
+- **Calls refused,** by the guardrails, by a budget, or by a connection's limits. Built on 2026-12-11: `GET /v1/insights` answers `refused_calls`, by day and tool, with the reason (`guardrail` with its rule, `connection_limits`, or `outside_content`, RFC 0050). A budget refuses runs, not calls: those are the runs whose outcome is `budget`. The Overview says when a guardrail's rule, a connection's limits or the rule on outside content refused at least three calls and twice the week before, and the same for runs a budget stopped. A refusal has no share to take, since one guardrail may cover every tool, so the rule is on the count.
 
 Each is its own step after this RFC's, with its RFC 0060 section amended.
 
@@ -184,7 +184,7 @@ Each is its own step after this RFC's, with its RFC 0060 section amended.
 5. **Admins told.** The notices of section 6. Exit: running `fella-server sign-in-link` makes an urgent notice for every admin that opens the audit log at it.
 6. **The menu, grouped.**
 7. **Operations pages,** one at a time: scheduled work, escalations, models, events out, health.
-8. **Later:** the insights of section 10, one at a time. The first two, failing tool calls and slow decisions, are built.
+8. **Later:** the insights of section 10, one at a time. All three are built.
 
 Each step's pages are tried in a browser against a server started as the compose test starts one.
 
