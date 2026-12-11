@@ -6,6 +6,7 @@ on:
     paths:
       - "examples/**"
       - "sdk/**"
+      - "sdk-python/**"
       # The Rust version of the durable runs example builds on the client.
       - "control-plane/client/**"
       - .github/workflows/examples.yml
@@ -13,6 +14,7 @@ on:
     paths:
       - "examples/**"
       - "sdk/**"
+      - "sdk-python/**"
       # The Rust version of the durable runs example builds on the client.
       - "control-plane/client/**"
       - .github/workflows/examples.yml
@@ -56,6 +58,15 @@ jobs:
         working-directory: examples/hello
       - run: pnpm lint && pnpm typecheck
         working-directory: examples/hello
+      # The Python version, checked with the Python SDK's own tools.
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+        working-directory: sdk-python
+      - run: |
+          uv run ruff check ../examples/hello/hello.py
+          uv run ruff format --check ../examples/hello/hello.py
+          uv run pyright ../examples/hello/hello.py
+        working-directory: sdk-python
 
   durable-runs:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
