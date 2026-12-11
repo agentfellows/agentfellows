@@ -34,7 +34,7 @@ The features are built by products, one per folder, each usable on its own:
 | [`sdk/`](sdk/) | @agentfellows/sdk | A typed TypeScript client for the server's `/v1` API, generated from its description. |
 | [`sdk-python/`](sdk-python/) | agentfellows | A typed Python client for the server's `/v1` API, sync and async, generated from its description. |
 
-[`examples/`](examples/) holds applications built on AgentFellows. The first, [`news-desk`](examples/news-desk/), is an agent who searches the web and drafts posts, published only when a person approves with a passkey, built with the SDK alone.
+[`examples/`](examples/) holds applications built on AgentFellows. The first, [`news-desk`](examples/news-desk/), is an agent who searches the web and drafts posts, published only when a person approves with a passkey, built with the SDK alone. [`support-desk`](examples/support-desk/) is the same idea in Python: an agent triages a ticket and proposes a refund, paid only when a person approves with a passkey.
 
 Each folder is a product with its own README, documents (its ADRs and RFCs, numbered from 0001), tests and, when it is released, its own version. Use one without the others.
 
