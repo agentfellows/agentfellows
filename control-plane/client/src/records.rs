@@ -1643,6 +1643,9 @@ pub struct Insights {
     pub runs: Vec<DayRuns>,
     pub run_times: Vec<RunTime>,
     pub decisions: Vec<DayDecisions>,
+    /// Tool calls that ran, and those that failed, by day and tool.
+    #[serde(default)]
+    pub tool_calls: Vec<DayToolCalls>,
 }
 
 /// What one agent spent in one day, notional costs left out.
@@ -1683,6 +1686,18 @@ pub struct DayDecisions {
     pub count: u64,
     pub median_wait_seconds: f64,
     pub waited_over_an_hour: u64,
+}
+
+/// How many calls of one tool ran in one day, and how many failed.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct DayToolCalls {
+    pub day: String,
+    pub tool: String,
+    /// The connection a connector's tool is called through; empty for any
+    /// other tool.
+    pub connection: String,
+    pub calls: u64,
+    pub failed: u64,
 }
 
 /// One message on a person's feed: a notice, or a digest of several.

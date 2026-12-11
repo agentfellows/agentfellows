@@ -18898,6 +18898,34 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
         .unwrap();
     }
 
+    // Tool calls (RFC 0061, section 10): a connector's tool that ran three
+    // times and failed once, and was refused once by its connection's
+    // limits, which is not a call that ran; and a webhook tool that failed.
+    db.execute(
+        "INSERT INTO agent_runtime.tools (project_id, name, kind)
+         SELECT project_id, 'web.search', 'connector' FROM agent_runtime.runs WHERE id = $1::text::uuid",
+        &[&r1],
+    )
+    .await
+    .unwrap();
+    for (tool, result, refused_by) in [
+        ("web.search", Some(json!({ "results": [] })), None),
+        ("web.search", Some(json!({ "results": [] })), None),
+        ("web.search", None, None),
+        ("web.search", None, Some("connection_limits")),
+        ("posts.draft", None, None),
+    ] {
+        let refused_by: Option<&str> = refused_by;
+        db.execute(
+            "INSERT INTO agent_runtime.tool_calls (project_id, run_id, tool, arguments, result, refused_by, created_at)
+             SELECT project_id, id, $2, '{}', $3, $4, now() - interval '10 minutes'
+             FROM agent_runtime.runs WHERE id = $1::text::uuid",
+            &[&r1, &tool, &result, &refused_by],
+        )
+        .await
+        .unwrap();
+    }
+
     let read = |days: &str| {
         http()
             .get(format!("{addr}/v1/insights{days}"))
@@ -18972,6 +19000,28 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
     assert_eq!(approved["count"], 1);
     assert_eq!(approved["waited_over_an_hour"], 1);
     assert_eq!(approved["median_wait_seconds"], 7200.0);
+
+    let calls: Vec<(String, String, i64, i64)> = got["tool_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["tool"].as_str().unwrap().to_string(),
+                c["connection"].as_str().unwrap().to_string(),
+                c["calls"].as_i64().unwrap(),
+                c["failed"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            ("posts.draft".into(), String::new(), 1, 1),
+            ("web.search".into(), "web".into(), 3, 1),
+        ],
+        "the refused call did not run: {got}"
+    );
 
     let month: Value = read("").await.unwrap().json().await.unwrap();
     assert_eq!(month["days"], 30, "30 days unless asked");

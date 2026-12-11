@@ -4822,7 +4822,7 @@
         ],
         "operationId": "getInsights",
         "summary": "The project's totals by day and agent",
-        "description": "Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times and decisions over the last `days` days, today included, added up by the server for a page's charts.",
+        "description": "Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions and tool calls with their failures over the last `days` days, today included, added up by the server for a page's charts.",
         "parameters": [
           {
             "name": "days",
@@ -18794,7 +18794,8 @@
           "spend",
           "runs",
           "run_times",
-          "decisions"
+          "decisions",
+          "tool_calls"
         ],
         "properties": {
           "from": {
@@ -18932,6 +18933,41 @@
               }
             },
             "description": "Proposals decided each day, by how; an expired one counts on the day it expired."
+          },
+          "tool_calls": {
+            "type": "array",
+            "description": "How many calls of each tool ran each UTC day, and how many failed. A call the guardrails or a connection's limits refused did not run, and is not counted.",
+            "items": {
+              "type": "object",
+              "required": [
+                "day",
+                "tool",
+                "connection",
+                "calls",
+                "failed"
+              ],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "A UTC day."
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "connection": {
+                  "type": "string",
+                  "description": "The connection a connector's tool is called through, the part of its name before the first full stop; empty for any other tool."
+                },
+                "calls": {
+                  "type": "integer"
+                },
+                "failed": {
+                  "type": "integer",
+                  "description": "The calls that answered an error: the service refused or failed, or could not be reached."
+                }
+              }
+            }
           }
         },
         "description": "A project's totals over its last days, by UTC day and agent."
