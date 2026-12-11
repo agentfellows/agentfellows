@@ -88,9 +88,9 @@ Added on 2026-12-07. The Overview also says how the project has been going, over
 | Decisions per day, approved, declined and expired, with how long they waited | Whether people hold the agents up |
 | Run time by agent, the median and the slowest tenth | Which agent is slow |
 
-Above the charts, a few sentences found by fixed rules, each linking to the runs, approvals or budgets behind it: an agent whose failures rose against the week before, a budget nearly spent, approvals that waited more than an hour. The rules and their words are the console's; no model writes them.
+Above the charts, a few sentences found by fixed rules, each linking to the runs, approvals, budgets, tools or connections behind it: an agent whose failures rose against the week before, a budget nearly spent, approvals that waited more than an hour, and, amended on 2026-12-11 (RFC 0061, section 10), a connection's or a tool's calls failing more than the week before. The rules and their words are the console's; no model writes them.
 
-The server adds them up. `GET /v1/insights?days=N` (1 to 90, 30 unless given), with `runs:read`, answers the totals by UTC day and agent from the runs, the ledger and the proposals, so a page never pages through every run. Notional costs are left out, as budgets leave them out. Applications read the same totals for their own pages.
+The server adds them up. `GET /v1/insights?days=N` (1 to 90, 30 unless given), with `runs:read`, answers the totals by UTC day and agent from the runs, the ledger, the proposals and the runs' tool calls, so a page never pages through every run. Notional costs are left out, as budgets leave them out. Applications read the same totals for their own pages.
 
 The charts are SVG drawn by the console's own script: no chart library, under the same Content Security Policy.
 

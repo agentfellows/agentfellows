@@ -9,7 +9,8 @@ import { dollars, failure, h, icon, quiet } from "./dom.js";
 /** @typedef {{ day: string, agent_id: string, outcome: string, count: number }} Runs */
 /** @typedef {{ agent_id: string, runs: number, median_seconds: number, p90_seconds: number }} RunTime */
 /** @typedef {{ day: string, status: string, count: number, median_wait_seconds: number, waited_over_an_hour: number }} Decisions */
-/** @typedef {{ from: string, to: string, days: number, spend: Spend[], runs: Runs[], run_times: RunTime[], decisions: Decisions[] }} Insights */
+/** @typedef {{ day: string, tool: string, connection: string, calls: number, failed: number }} ToolCalls */
+/** @typedef {{ from: string, to: string, days: number, spend: Spend[], runs: Runs[], run_times: RunTime[], decisions: Decisions[], tool_calls?: ToolCalls[] }} Insights */
 /** @typedef {{ name: string, value: number, kind: string }} Part */
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -216,6 +217,42 @@ export function findings(all, who, budgets) {
       out.push({
         text: `${name(id)} failed ${now} of its ${ranNow} runs this week, against ${before} of ${ranBefore} the week before.`,
         href: `/agents/${id}`,
+      });
+    }
+  }
+
+  // Tool calls failing more than the week before (RFC 0061, section 10):
+  // a connector's tools counted together by their connection, any other
+  // tool on its own. The rule is the agents' own: two failures at least,
+  // and a share a fifth higher than the week before.
+  const calls = all.tool_calls ?? [];
+  /** @type {Map<string, ToolCalls[]>} */
+  const groups = new Map();
+  for (const c of calls) {
+    const key = c.connection ? `connection:${c.connection}` : `tool:${c.tool}`;
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  for (const [key, rows] of groups) {
+    const [ranNow, ranBefore] = [sumIn(rows, thisWeek, (c) => c.calls), sumIn(rows, weekBefore, (c) => c.calls)];
+    const [now, before] = [sumIn(rows, thisWeek, (c) => c.failed), sumIn(rows, weekBefore, (c) => c.failed)];
+    const rateBefore = ranBefore === 0 ? 0 : before / ranBefore;
+    if (now < 2 || now / ranNow < rateBefore + 0.2) continue;
+    const [kind, what] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+    const against = `against ${before} of ${ranBefore} the week before.`;
+    if (kind === "connection") {
+      // The tool that failed most this week, named when there are several.
+      const tools = new Set(rows.map((c) => c.tool));
+      const worst = [...tools]
+        .map((t) => [t, sumIn(rows.filter((c) => c.tool === t), thisWeek, (c) => c.failed)])
+        .sort((a, b) => Number(b[1]) - Number(a[1]))[0][0];
+      out.push({
+        text: `Calls through the connection ${what} failed ${now} of ${ranNow} times this week${tools.size > 1 ? `, most of them ${worst}` : ""}, ${against}`,
+        href: `/connections/${encodeURIComponent(what)}`,
+      });
+    } else {
+      out.push({
+        text: `The tool ${what} failed ${now} of its ${ranNow} calls this week, ${against}`,
+        href: `/tools/${encodeURIComponent(what)}`,
       });
     }
   }
