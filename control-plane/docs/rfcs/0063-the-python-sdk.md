@@ -109,7 +109,7 @@ for r in af.list_runs(status="running")["runs"]:
 
 ### 9. The landing page and the guide
 
-- **The guide's SDK page** shows each example in both languages, and its quickstart says `pip install agentfellows` beside `npm install @agentfellows/sdk`.
+- **The guide's SDK page** shows each example in both languages, in one frame with a switch whose choice is remembered. Its quickstart runs `examples/hello/` in either: `hello.ts`, or `hello.py` with `uv`.
 - **The landing page:**
   - the three-step box ("Give agents your tools", "Send a task", "Act on what a person approved") gets a TypeScript and Python switch;
   - the feature grid's tabs gain `python` beside `typescript`, `curl` and `agent prompt`, a snippet for each of its 14 features;
