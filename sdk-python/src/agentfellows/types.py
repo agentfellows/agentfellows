@@ -1397,6 +1397,15 @@ class InsightsToolCallsItem(TypedDict):
     failed: int
 
 
+class InsightsRefusedCallsItem(TypedDict):
+    day: str
+    tool: str
+    connection: str
+    reason: Literal["guardrail", "connection_limits", "outside_content"]
+    rule: str
+    count: int
+
+
 class HealthAnswer(TypedDict):
     ok: bool
 
@@ -1966,5 +1975,6 @@ Insights = TypedDict(
         "run_times": list[InsightsRunTimesItem],
         "decisions": list[InsightsDecisionsItem],
         "tool_calls": list[InsightsToolCallsItem],
+        "refused_calls": list[InsightsRefusedCallsItem],
     },
 )

@@ -18914,8 +18914,11 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
         ("web.search", Some(json!({ "results": [] })), None),
         ("web.search", Some(json!({ "results": [] })), None),
         ("web.search", None, None),
-        ("web.search", None, Some("connection_limits")),
+        ("web.search", None, Some("connector-limits")),
         ("posts.draft", None, None),
+        ("posts.draft", None, Some("max-drafts")),
+        ("posts.draft", None, Some("max-drafts")),
+        ("posts.publish", None, Some("no-send-after-outside")),
     ] {
         let refused_by: Option<&str> = refused_by;
         db.execute(
@@ -19032,7 +19035,49 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
             ("posts.draft".into(), String::new(), 1, 1),
             ("web.search".into(), "web".into(), 3, 1),
         ],
-        "the refused call did not run: {got}"
+        "the refused calls did not run: {got}"
+    );
+    let refused: Vec<(String, String, String, String, i64)> = got["refused_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let s = |k: &str| c[k].as_str().unwrap().to_string();
+            (
+                s("tool"),
+                s("connection"),
+                s("reason"),
+                s("rule"),
+                c["count"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            (
+                "posts.draft".into(),
+                String::new(),
+                "guardrail".into(),
+                "max-drafts".into(),
+                2
+            ),
+            (
+                "posts.publish".into(),
+                String::new(),
+                "outside_content".into(),
+                String::new(),
+                1
+            ),
+            (
+                "web.search".into(),
+                "web".into(),
+                "connection_limits".into(),
+                String::new(),
+                1
+            ),
+        ],
+        "{got}"
     );
 
     let month: Value = read("").await.unwrap().json().await.unwrap();

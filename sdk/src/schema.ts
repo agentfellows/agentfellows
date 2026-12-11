@@ -1427,7 +1427,7 @@ export interface paths {
     };
     /**
      * The project's totals by day and agent
-     * @description Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions and tool calls with their failures over the last `days` days, today included, added up by the server for a page's charts.
+     * @description Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those refused, over the last `days` days, today included, added up by the server for a page's charts.
      */
     get: operations["getInsights"];
     put?: never;
@@ -5702,6 +5702,25 @@ export interface components {
         calls: number;
         /** @description The calls that answered an error: the service refused or failed, or could not be reached. */
         failed: number;
+      }[];
+      /** @description How many calls of each tool were refused each UTC day, and by what. A budget refuses runs, not calls: those are among `runs`, by outcome. */
+      refused_calls: {
+        /**
+         * Format: date
+         * @description A UTC day.
+         */
+        day: string;
+        tool: string;
+        /** @description The connection a connector's tool is called through; empty for any other tool. */
+        connection: string;
+        /**
+         * @description A guardrail's rule; the project's limits on a connection's calls; or a sending tool called unasked after the run read outside content.
+         * @enum {string}
+         */
+        reason: "guardrail" | "connection_limits" | "outside_content";
+        /** @description The guardrail's rule; empty for the other reasons. */
+        rule: string;
+        count: number;
       }[];
     };
     /**
