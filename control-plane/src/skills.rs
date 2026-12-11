@@ -220,11 +220,13 @@ async fn files_of<C: GenericClient>(
     name: &str,
 ) -> Result<Vec<String>, Error> {
     let prefix = format!("{FOLDER}/{name}/");
+    // `COLLATE "C"` sorts the paths by their bytes, as a file listing does,
+    // so the order is the same whatever locale the database was made with.
     let rows = c
         .query(
             "SELECT path FROM agent_runtime.knowledge_files
              WHERE project_id::text = $1 AND starts_with(path, $2)
-             ORDER BY path",
+             ORDER BY path COLLATE \"C\"",
             &[&project_id, &prefix],
         )
         .await?;

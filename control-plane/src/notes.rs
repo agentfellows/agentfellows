@@ -473,10 +473,12 @@ pub async fn export(
                 files: Vec::new(),
             });
         };
+        // `COLLATE "C"` sorts the paths by their bytes, so the export is the
+        // same whatever locale the database was made with.
         let paths: Vec<String> = conn
             .query(
                 "SELECT path FROM agent_runtime.knowledge_files
-                 WHERE project_id::text = $1 AND path LIKE $2 ORDER BY path",
+                 WHERE project_id::text = $1 AND path LIKE $2 ORDER BY path COLLATE \"C\"",
                 &[&project_id, &format!("{}/%", like_escaped(&folder))],
             )
             .await?
