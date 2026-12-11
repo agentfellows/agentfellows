@@ -158,7 +158,7 @@ Each on routes `/v1` has today, with the actions the role allows:
 The Overview's insights (RFC 0060, section 6) add up spend, runs by outcome, run times and decisions. Operators of agents also look for what this RFC does not yet add, each a later addition to `GET /v1/insights` and a sentence on the Overview when it changes:
 
 - **Tool calls that fail,** by tool and by connection, against the week before. Built on 2026-12-11: `GET /v1/insights` answers `tool_calls`, each tool's calls that ran and those that failed by day, with the connection of a connector's tool; the Overview says when a connection's or a tool's share of failures rose by a fifth, with two failures at least, as for an agent's runs.
-- **How long proposals wait** for a person, and the share decided after a day.
+- **How long proposals wait** for a person, and the share decided after a day. Built on 2026-12-11: each day's decisions answer `waited_over_a_day`; the Overview says when the share decided after a day rose by a fifth, with two at least, and when two or more expired undecided, more than the week before. Either leaves out the sentence on approvals that waited an hour.
 - **Calls refused,** by the guardrails, by a budget, or by a connection's limits.
 
 Each is its own step after this RFC's, with its RFC 0060 section amended.
@@ -184,7 +184,7 @@ Each is its own step after this RFC's, with its RFC 0060 section amended.
 5. **Admins told.** The notices of section 6. Exit: running `fella-server sign-in-link` makes an urgent notice for every admin that opens the audit log at it.
 6. **The menu, grouped.**
 7. **Operations pages,** one at a time: scheduled work, escalations, models, events out, health.
-8. **Later:** the insights of section 10, one at a time. The first, failing tool calls, is built.
+8. **Later:** the insights of section 10, one at a time. The first two, failing tool calls and slow decisions, are built.
 
 Each step's pages are tried in a browser against a server started as the compose test starts one.
 
