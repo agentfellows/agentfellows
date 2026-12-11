@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 57;
+pub const SCHEMA_VERSION: i32 = 58;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -32,7 +32,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
-    V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57,
+    V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -876,6 +876,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
 
 /// Version 57: the last warning an API key gave of its expiry, in days
 /// (14, then 1), so admins are told once each (RFC 0061). Only adds.
+/// Version 58: insights on tool calls (RFC 0061, section 10): a project's
+/// calls over its last days are read by project and time, which the index
+/// by run does not serve. Only adds.
+const V58: &str = r#"
+CREATE INDEX IF NOT EXISTS tool_calls_by_project ON agent_runtime.tool_calls (project_id, created_at);
+"#;
+
 const V57: &str = r#"
 ALTER TABLE agent_runtime.api_keys ADD COLUMN IF NOT EXISTS expiry_told integer;
 "#;

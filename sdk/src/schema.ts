@@ -1427,7 +1427,7 @@ export interface paths {
     };
     /**
      * The project's totals by day and agent
-     * @description Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times and decisions over the last `days` days, today included, added up by the server for a page's charts.
+     * @description Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions and tool calls with their failures over the last `days` days, today included, added up by the server for a page's charts.
      */
     get: operations["getInsights"];
     put?: never;
@@ -5686,6 +5686,20 @@ export interface components {
         /** @description How long they waited for a person, the median. */
         median_wait_seconds: number;
         waited_over_an_hour: number;
+      }[];
+      /** @description How many calls of each tool ran each UTC day, and how many failed. A call the guardrails or a connection's limits refused did not run, and is not counted. */
+      tool_calls: {
+        /**
+         * Format: date
+         * @description A UTC day.
+         */
+        day: string;
+        tool: string;
+        /** @description The connection a connector's tool is called through, the part of its name before the first full stop; empty for any other tool. */
+        connection: string;
+        calls: number;
+        /** @description The calls that answered an error: the service refused or failed, or could not be reached. */
+        failed: number;
       }[];
     };
     /**

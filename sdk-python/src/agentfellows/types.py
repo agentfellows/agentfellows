@@ -1388,6 +1388,14 @@ class InsightsDecisionsItem(TypedDict):
     waited_over_an_hour: int
 
 
+class InsightsToolCallsItem(TypedDict):
+    day: str
+    tool: str
+    connection: str
+    calls: int
+    failed: int
+
+
 class HealthAnswer(TypedDict):
     ok: bool
 
@@ -1956,5 +1964,6 @@ Insights = TypedDict(
         "runs": list[InsightsRunsItem],
         "run_times": list[InsightsRunTimesItem],
         "decisions": list[InsightsDecisionsItem],
+        "tool_calls": list[InsightsToolCallsItem],
     },
 )

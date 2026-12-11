@@ -1,7 +1,8 @@
 //! Insights (RFC 0060, section 6): a project's totals over its last days,
 //! by UTC day and agent, for a page's charts. Spend comes from the ledger,
 //! as budgets count it (notional costs left out); runs and their times from
-//! the runs; decisions from the proposals. The totals are added up here,
+//! the runs; decisions from the proposals; tool calls and their failures
+//! from the runs' tool calls (RFC 0061, section 10). The totals are added up here,
 //! in SQL, so a page never reads every run to draw a month.
 //!
 //! What the totals mean is the reader's: this module writes no sentences.
@@ -27,6 +28,7 @@ pub struct Insights {
     pub runs: Vec<Runs>,
     pub run_times: Vec<RunTime>,
     pub decisions: Vec<Decisions>,
+    pub tool_calls: Vec<ToolCalls>,
 }
 
 /// What one agent spent in one day.
@@ -71,6 +73,22 @@ pub struct Decisions {
     pub median_wait_seconds: f64,
     /// How many waited more than an hour.
     pub waited_over_an_hour: i64,
+}
+
+/// How many calls of one tool ran in one day, and how many of them failed.
+/// A call the guardrails or a connection's limits refused did not run, and
+/// is not counted here.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ToolCalls {
+    pub day: String,
+    pub tool: String,
+    /// The connection a connector's tool is called through, the part of
+    /// its name before the first full stop; empty for any other tool.
+    pub connection: String,
+    pub calls: i64,
+    /// The calls that ran and answered an error: the service refused or
+    /// failed, or could not be reached.
+    pub failed: i64,
 }
 
 /// The project's totals over its last `days` days, today included.
@@ -182,6 +200,32 @@ pub async fn read<C: GenericClient>(
         })
         .collect();
 
+    // A call that ran has no refusal; one that failed kept no result.
+    let tool_calls = c
+        .query(
+            &format!(
+                "SELECT {d}, c.tool,
+                        CASE WHEN t.kind = 'connector' THEN split_part(c.tool, '.', 1) ELSE '' END,
+                        count(*), count(*) FILTER (WHERE c.result IS NULL)
+                 FROM agent_runtime.tool_calls c
+                 LEFT JOIN agent_runtime.tools t ON t.project_id = c.project_id AND t.name = c.tool
+                 WHERE c.project_id = $1::text::uuid AND c.created_at >= $2 AND c.refused_by IS NULL
+                 GROUP BY 1, 2, 3 ORDER BY 1, 2",
+                d = day("c.created_at")
+            ),
+            &[&project_id, &start],
+        )
+        .await?
+        .iter()
+        .map(|r| ToolCalls {
+            day: r.get(0),
+            tool: r.get(1),
+            connection: r.get(2),
+            calls: r.get(3),
+            failed: r.get(4),
+        })
+        .collect();
+
     Ok(Insights {
         from: first.format("%Y-%m-%d").to_string(),
         to: now.date_naive().format("%Y-%m-%d").to_string(),
@@ -190,6 +234,7 @@ pub async fn read<C: GenericClient>(
         runs,
         run_times,
         decisions,
+        tool_calls,
     })
 }
 
