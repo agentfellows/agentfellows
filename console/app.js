@@ -17,6 +17,7 @@ import { halt } from "./halt.js";
 import { join, overview, signIn } from "./pages.js";
 import { escalation, escalations } from "./escalations.js";
 import { eventsOut } from "./events-out.js";
+import { health } from "./health.js";
 import { keys } from "./keys.js";
 import { models } from "./models.js";
 import { scheduled } from "./scheduled.js";
@@ -51,10 +52,10 @@ const unseen = h("span", { class: "count-badge" });
 
 /**
  * The menu's headings (RFC 0061): running the system day to day, keeping
- * what it is made of, and who may act. A heading shows when the person's
- * role opens one of its pages.
+ * what it is made of, who may act, and the server itself. A heading shows
+ * when the person's role opens one of its pages.
  */
-const GROUPS = ["Operate", "Maintain", "Govern"];
+const GROUPS = ["Operate", "Maintain", "Govern", "Server"];
 
 /**
  * The pages a signed-in person can open: a path, whose `(...)` parts are
@@ -92,6 +93,7 @@ const PAGES = [
   { path: /^\/keys$/, label: "API keys", href: "/keys", group: "Govern", icon: "key", needs: "keys:write", draw: keys },
   { path: /^\/audit$/, label: "Audit log", href: "/audit", group: "Govern", icon: "audit", draw: audit },
   { path: /^\/events-out$/, label: "Events out", href: "/events-out", group: "Govern", icon: "send", needs: "events:read", setup: true, draw: eventsOut },
+  { path: /^\/health$/, label: "Health", href: "/health", group: "Server", icon: "pulse", draw: health },
 ];
 
 /** Aborts the page on screen when another is drawn. */
