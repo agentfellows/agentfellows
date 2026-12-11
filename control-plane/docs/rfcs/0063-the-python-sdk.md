@@ -4,7 +4,7 @@
 
 ## In one paragraph
 
-`agentfellows`, a Python package for `/v1`, as `@agentfellows/sdk` is for TypeScript ([RFC 0003](0003-the-typescript-sdk-and-the-demo-app.md)). It has a method for each operation in `openapi.json`, named after the operation (`create_run`, `list_runs`), with a sync client and an async client. Path parameters are positional, query parameters and body fields are keyword arguments, and the types of bodies and answers are generated from the description as `TypedDict`s. A refusal raises `ApiError`. Beside the generated part, a few helpers are written by hand: checking a webhook call's signature, idempotency keys, and the answers that are bytes or text. Its only dependency is `httpx`. Then a small Python example application, and the landing page's code in Python beside TypeScript.
+`agentfellows`, a Python package for `/v1`, as `@agentfellows/sdk` is for TypeScript ([RFC 0003](0003-the-typescript-sdk-and-the-demo-app.md)). It has a method for each operation in `openapi.json` that an application calls, named after the operation (`request_run`, `list_runs`), with a sync client and an async client. Path parameters are positional, query parameters and body fields are keyword arguments, and the types of bodies and answers are generated from the description as `TypedDict`s. A refusal raises `ApiError`. Beside the generated part, a few helpers are written by hand: checking a webhook call's signature, idempotency keys, uploads and the answers that are text. Its only dependency is `httpx`. Then a small Python example application, and the landing page's code in Python beside TypeScript.
 
 ## Words used here
 
@@ -28,7 +28,7 @@ Grouping under resources reads well when the API's tags are fine-grained. `/v1`'
 
 ### 1. The package
 
-- **Name:** `agentfellows`, imported as `agentfellows`. Not published while releases are parked, like the TypeScript package.
+- **Name:** `agentfellows`, imported as `agentfellows`. Not published while releases are parked, like the TypeScript package. Whether the name is free on PyPI is checked before the first release.
 - **Where:** `sdk-python/` in this repository, beside `sdk/`, with its own README, tests, version and CI workflow, `.github/workflows/sdk-python.yml`.
 - **Python 3.11 or later.** `typing.NotRequired` and `Self` are there from 3.11.
 - **One dependency, `httpx`,** for HTTP/1.1 with keep-alive, timeouts and the same API for sync and async. Development uses `uv`, `ruff` for style and `pyright` in strict mode for types. The package is built with `hatchling`.
@@ -47,23 +47,33 @@ for r in af.list_runs(status="running")["runs"]:
     print(r["task"], r["cost_usd"])
 ```
 
-- **A method for each operation,** named in snake case from its `operationId`: `requestRun` becomes `request_run`, `listRuns` becomes `list_runs`. The methods sit on the client itself, so `af.` and a few letters in an editor lists them.
+- **A method for each operation an application calls,** 228 of the 233, named in snake case from its `operationId`: `requestRun` becomes `request_run`, `listRuns` becomes `list_runs`. The methods sit on the client itself, so `af.` and a few letters in an editor lists them.
+- **Five operations have no method,** since something else calls them:
+  - `toolsMcp`, the agents' door to their tools;
+  - `receiveHook`, which an outside service posts to;
+  - `oauthCallback`, where a person's browser arrives from a service;
+  - `getRunInput` and `getRunSkillFile`, which take a run's own inputs token.
+
+  The generator holds this list, and fails on an operation with a security scheme it does not know.
 - **Arguments:**
   - Path parameters are positional, in the path's order: `af.get_run(run_id)`.
   - Query parameters are keyword arguments: `af.list_runs(status="running", limit=50)`.
   - A JSON body's fields are keyword arguments too: `af.request_run(agent_id=..., task=...)`.
+  - A body field named `from`, a reserved word in Python, is the argument `from_` and is sent as `from`. `setWakeSettings` and `moveFile` have one. The generator does the same for any reserved word.
+  - An optional argument left out is not sent. Its default is `OMIT`, a marker of the package's own, so `None` always means JSON's `null`: `af.add_member(kind="person", person_id=None)` sends `"person_id": null`.
   - Two operations have a body field named like a path parameter (`replaceTool`'s `name`, `changeProfile`'s `id`). There, and where the body is not an object with fields (`setTier`, which takes `null` to clear a tier, and the settings maps of `setConnectorSettings` and `setConnectionSettings`), the body is one argument, `body=`.
 - **Answers** are the JSON as `dict`s and `list`s, typed by the generated `TypedDict` of the operation's answer. An answer with no body, such as `204`, is `None`.
-- **Answers that are not JSON:** run output, a run's inputs and skill files are `bytes`; `/v1/metrics` is `str`.
+- **Answers that are not JSON:** `get_run_output` and `metrics` answer text, as `str`.
 - **Uploads:** `upload_file` and `upload_agent_file` take `bytes` or a binary file object, sent as `application/octet-stream`.
-- **The key:** an application's API key (`af_...`) or a person's session (`fs_...`), sent as `Authorization: Bearer`.
+- **The key:** an application's API key (`af_...`) or a person's session (`fs_...`), sent as `Authorization: Bearer`. It may be left out: eight operations take none, which are `health`, `openapi`, `metrics`, the two steps each of a person's registration and sign-in, and `recover_with_code`. A client with no key calls those, and the server refuses it the rest.
 - **`Client` and `AsyncClient`** have the same methods; `AsyncClient`'s are `async def`. Both are context managers that close their connections, and both take an `httpx.Client` or `httpx.AsyncClient` of the application's own, for proxies, retries or tests.
-- **Timeouts:** 30 seconds by default, set with `timeout=`. `GET /v1/notices/feed` waits for a notice, so its method takes its own `timeout=`.
+- **Timeouts:** 30 seconds by default, set with `timeout=`. `GET /v1/notices/feed` waits up to `wait` seconds for a notice, at most 30, so its method allows `wait` and 10 seconds more.
 
 ### 3. Types
 
 - **Generated from `openapi.json` into `agentfellows/types.py`:** a `TypedDict` for each of the 114 schemas, and for each operation's body and answer.
 - A field the schema does not require is `NotRequired`. A nullable field is `X | None`, and an enum is a `Literal`.
+- A schema with a field named by a reserved word (`WakeSettings` and `Insights` have `from`) is written in `TypedDict`'s call form, `TypedDict("WakeSettings", {"from": str, ...})`, so the key stays `from`.
 - The types exist only for editors and type checkers. Nothing checks an answer at run time, so a new field in an answer never breaks an older client.
 
 ### 4. Errors
@@ -85,11 +95,11 @@ for r in af.list_runs(status="running")["runs"]:
 
 - `sdk-python/scripts/generate.py` reads `control-plane/server/openapi.json` and writes `agentfellows/_client.py` (both clients) and `agentfellows/types.py`, formatted with `ruff`.
 - CI runs it and fails when the result differs from what is committed, as `pnpm check:schema` does for TypeScript. A change to `/v1` that does not update the Python package fails its CI.
-- A test checks that every `operationId` is a method of both clients.
+- A test checks that every `operationId` is a method of both clients or one of the five left out.
 
 ### 7. Tests
 
-- `pytest` against a running `fella-server` on a fresh database, as the TypeScript SDK's and the server's tests run. One test for each kind of call: path, query, body, `body=`, no answer, bytes, upload, idempotency, a refusal.
+- `pytest` against a running `fella-server` on a fresh database, as the TypeScript SDK's and the server's tests run. One test for each kind of call: path, query, body, `body=`, `from_`, `None` sent as `null`, no answer, text, upload, idempotency, no key, a refusal.
 - `verify_webhook` against the signatures the server's own tests make.
 - `pyright --strict` over the package and its tests.
 
@@ -111,6 +121,7 @@ for r in af.list_runs(status="running")["runs"]:
 - Publishing to PyPI, as for npm.
 - Pydantic models for answers. An application that wants them can build them from the `TypedDict`s.
 - SDKs in other languages.
+- A helper for paging. Nine list operations page with `before` or `after`, which are their methods' arguments; the application passes the last answer's.
 - Retrying a failed request. `httpx`'s transport retries connections, and the application's own client can retry the rest.
 
 ## What does not change
@@ -121,7 +132,7 @@ for r in af.list_runs(status="running")["runs"]:
 ## Steps
 
 1. **The generator and the clients:** `generate.py`, `Client`, `AsyncClient`, `ApiError` and the types, with the drift check and the test that every operation has a method.
-2. **The hand-written helpers:** `verify_webhook`, `sign_webhook`, idempotency, bytes and uploads, each with its tests against a running server.
+2. **The hand-written helpers:** `verify_webhook`, `sign_webhook`, idempotency, text answers and uploads, each with its tests against a running server.
 3. **The guide:** the SDK page and the quickstart in both languages.
 4. **The example:** `examples/support-desk/`, from a fresh clone with `fella up`.
 5. **The landing page:** Python in the three-step box and the feature grid, and the remembered language.
@@ -130,7 +141,7 @@ for r in af.list_runs(status="running")["runs"]:
 
 - From a fresh clone, a person follows `examples/support-desk/`'s README and approves a refund that its agent proposed, and every step is in the audit log.
 - A change to `openapi.json` without regenerating the package fails CI.
-- `pyright --strict` passes over an application that calls ten operations, and fails when it names a field that does not exist.
+- `pyright --strict` passes over `examples/support-desk/`, and fails over a test file that names a field that does not exist.
 
 ## Questions
 
