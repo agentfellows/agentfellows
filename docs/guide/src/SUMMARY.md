@@ -63,6 +63,7 @@
   - [On a server](server.md)
   - [On Kubernetes](kubernetes.md)
 - [Updating and backups](updating.md)
+- [Health and metrics](health.md)
 - [Security](security.md)
 
 # Reference
