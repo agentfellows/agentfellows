@@ -8,7 +8,7 @@ import { dollars, failure, h, icon, quiet } from "./dom.js";
 /** @typedef {{ day: string, agent_id: string, usd: number }} Spend */
 /** @typedef {{ day: string, agent_id: string, outcome: string, count: number }} Runs */
 /** @typedef {{ agent_id: string, runs: number, median_seconds: number, p90_seconds: number }} RunTime */
-/** @typedef {{ day: string, status: string, count: number, median_wait_seconds: number, waited_over_an_hour: number }} Decisions */
+/** @typedef {{ day: string, status: string, count: number, median_wait_seconds: number, waited_over_an_hour: number, waited_over_a_day?: number }} Decisions */
 /** @typedef {{ day: string, tool: string, connection: string, calls: number, failed: number }} ToolCalls */
 /** @typedef {{ from: string, to: string, days: number, spend: Spend[], runs: Runs[], run_times: RunTime[], decisions: Decisions[], tool_calls?: ToolCalls[] }} Insights */
 /** @typedef {{ name: string, value: number, kind: string }} Part */
@@ -270,9 +270,31 @@ export function findings(all, who, budgets) {
     }
   }
 
+  // Approvals decided after more than a day, a larger share than the week
+  // before (RFC 0061, section 10), by the agents' rule; and approvals no
+  // one decided before they expired. Either says more than the hour's
+  // sentence, which is then left out.
+  const decided = all.decisions.filter((d) => d.status !== "expired");
+  const expired = all.decisions.filter((d) => d.status === "expired");
+  const [late, lateBefore] = [sumIn(decided, thisWeek, (d) => d.waited_over_a_day ?? 0), sumIn(decided, weekBefore, (d) => d.waited_over_a_day ?? 0)];
+  const [madeNow, madeBefore] = [sumIn(decided, thisWeek, (d) => d.count), sumIn(decided, weekBefore, (d) => d.count)];
+  const [lapsed, lapsedBefore] = [sumIn(expired, thisWeek, (d) => d.count), sumIn(expired, weekBefore, (d) => d.count)];
+  const lateRule = late >= 2 && late / madeNow >= (madeBefore === 0 ? 0 : lateBefore / madeBefore) + 0.2;
+  if (lateRule) {
+    out.push({
+      text: `${late} of ${madeNow} approvals this week were decided after more than a day, against ${lateBefore} of ${madeBefore} the week before.`,
+      href: "/approvals",
+    });
+  }
+  if (lapsed >= 2 && lapsed > lapsedBefore) {
+    out.push({
+      text: `${lapsed} approvals expired this week with no one deciding them, against ${lapsedBefore} the week before.`,
+      href: "/approvals",
+    });
+  }
   // Approvals that kept an agent waiting.
   const slow = sumIn(all.decisions, thisWeek, (d) => d.waited_over_an_hour);
-  if (slow > 0) {
+  if (slow > 0 && !lateRule && !(lapsed >= 2 && lapsed > lapsedBefore)) {
     out.push({
       text: `${slow} ${slow === 1 ? "approval" : "approvals"} waited more than an hour for a person this week.`,
       href: "/approvals",
