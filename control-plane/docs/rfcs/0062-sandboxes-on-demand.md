@@ -76,6 +76,29 @@ A host is started when runs wait for a place and none is free, and stopped when 
 - **A host is stopped only when empty,** never with a session on it.
 - **Costs counted:** each host's running time recorded, so the Overview can show what sandboxes cost beside what models cost.
 
+#### 4a. On Hetzner Cloud
+
+Amended on 2026-12-12: the first provider is Hetzner Cloud, chosen over a provider of microVMs (question 1). Its servers are ordinary virtual machines that start in about a minute, and are billed by the hour started, rounded up, until deleted; a server powered off is still billed. The design follows from that.
+
+- **A pool, named by a profile.** A provider profile whose `service_url` is `pool:hetzner` names the pool's hosts, not one address: its runs are placed, as in section 2, on the pool's hosts that answer. Hosts named in `FELLA_SERVICES` stay as they are, beside it.
+- **Settings, the operator's, read when the server starts:**
+
+  | Variable | What it sets |
+  |---|---|
+  | `FELLA_HETZNER_TOKEN` | The Hetzner Cloud API token, of a project used for sandbox hosts alone |
+  | `FELLA_HETZNER_TYPE`, `FELLA_HETZNER_LOCATION` | The server type, such as `cpx31`, and the location, such as `fsn1` |
+  | `FELLA_HOSTS_MIN`, `FELLA_HOSTS_MAX` | The floor and the ceiling: 0 and 3 unless set |
+  | `FELLA_HOST_RUNS` | The runs one host takes at once: 4 unless set |
+
+  The token is the operator's, as `FELLA_AW_KEY` is, and the server reads it from its environment. The broker keeps the keys a project's agents use, which this is not.
+- **Starting.** When a run waits and every pool host has `FELLA_HOST_RUNS` runs going, and fewer than `max` hosts exist or are starting, the server starts one. The run waits with `waiting_for` saying `a sandbox host is starting`, and is placed on the host once it answers. A host that has not answered within 10 minutes is deleted and another started; a create Hetzner refuses (no capacity, a limit) is told once to the project's admins, and retried with the waits growing.
+- **What a host runs.** Ubuntu, and cloud-init `user_data` that installs Docker, gVisor, and agent-workspace's release, and starts `aw serve --docker-runtime runsc` over HTTPS. Servers from Hetzner's ordinary types are virtual machines without KVM, so gVisor, not Kata.
+- **Its certificate.** The server keeps an authority of its own, made the first time and kept in its data folder, readable by it alone. For each host it reserves the address first (a Hetzner primary IP), signs a certificate for that address, and creates the server with the address and the certificate and its key in `user_data`. The server trusts its authority for pool hosts, as `FELLA_SERVICES_CA` does for others. `user_data` is readable by anyone with the token, which is why the token is for a project of sandbox hosts alone.
+- **Its key.** Each host gets an agent-workspace key of its own, made with it and kept by the server, so one host's key reaches no other.
+- **Stopping.** A host with no session, and above `min`, is deleted in the last 10 minutes of the hour it is billed for: deleting it sooner saves nothing, and later starts another hour. A host is never deleted with a session on it. Its address is released with it.
+- **On a restart** the server lists the pool's servers by their label, `agentfellows-pool=<server id>`, and takes them back, so none is left running unseen.
+- **Costs counted:** each host's start and end are kept, with the hours billed, from the server type's hourly price as Hetzner's API answers it.
+
 ## Not in this RFC
 
 - **Running the control plane without a server.** It holds sessions, the gateway and the broker, and stays a long-running program.
@@ -93,7 +116,7 @@ A host is started when runs wait for a place and none is free, and stopped when 
 1. **Sandbox hosts apart.** `FELLA_TOOLS_URL` in the guide's settings, the guide page "Sandbox hosts", a compose file for a host, and the chart's host Deployment. Built: `deploy/compose.yaml` includes `control-plane.yaml` and `sandbox-host.yaml`, which run the halves apart, a host's agent-workspace on loopback behind a proxy with TLS; the chart's `sandbox.apart` was refused at first, since agent-workspace listened on loopback only, found when CI first ran the chart that way; with agent-workspace's TLS (its RFC 0025), it runs the host over HTTPS with a certificate and an authority the chart makes, which the server trusts through `FELLA_SERVICES_CA`; the server warns when it starts if a host elsewhere cannot reach it at `FELLA_TOOLS_URL`, or either way is not `https://`. Exit: a run on a profile whose host is another machine starts, calls a tool, reads its inputs and ends, and its events show on its console page.
 2. **Several hosts for one profile.** Placement by free places, the host kept with the run, a host's health, and the hosts on the Health page. Built: a profile's `hosts`, the first its `service_url`; a run's `host`, kept from its start; each new run on the answering host with the fewest of the server's runs going, a server-wide count, since a host's own places are not yet known; each host asked how it is about every 15 seconds (`agent_runtime.sandbox_hosts`), its runs ended `lost` after about five minutes of silence; each host a part of `/v1/health/parts`. Exit: with two hosts and one stopped mid-run, new runs go to the other, and the stopped host's runs end `lost`.
 3. **MicroVM sandboxes,** in Agent Workspace's own RFC and release. Exit: a run on a host with the microVM kind runs with a kernel of its own, and a process in it sees no other session. Agent Workspace's RFC also takes TLS of its own, which a sandbox host in a Pod apart needs.
-4. **Hosts on demand,** with one provider of machines. Exit: a quiet system runs no host; a run asked for starts one and runs; the host stops after its idle time.
+4. **Hosts on demand,** with one provider of machines, Hetzner Cloud (section 4a). Exit, against a stand-in for Hetzner's API in the server's tests: a quiet system runs no host; a run asked for starts one, waits for it with `waiting_for` saying so, and runs on it; the host is deleted near the end of its billed hour when idle, never with a session; the ceiling holds; a restart takes back the pool's servers. Then once against Hetzner itself, with the operator's token.
 
 Each step is tried against a control plane and a host on two machines.
 
@@ -106,7 +129,7 @@ Each step is tried against a control plane and a host on two machines.
 
 ## Questions
 
-Answered on 2026-12-11, each as recommended: a provider that starts microVMs from an image in seconds and bills by the second; Kata first, with gVisor where a host has no KVM; a run on a host stopped by mistake is lost, as today; and a sandbox host takes requests from its own server alone.
+Answered on 2026-12-11, each as recommended: a provider that starts microVMs from an image in seconds and bills by the second (changed on 2026-12-12 to Hetzner Cloud, section 4a); Kata first, with gVisor where a host has no KVM; a run on a host stopped by mistake is lost, as today; and a sandbox host takes requests from its own server alone.
 
 1. **The first provider of machines for step 4.** Recommended: one with an API that starts a microVM from an image in seconds and bills by the second, since that is what step 4 needs. The other way starts with a cloud's ordinary virtual machines, slower to start and found in every account.
 2. **Kata or gVisor first for step 3.** Recommended: Kata, for a kernel of each session's own, with gVisor where a host has no KVM. The other way starts with gVisor, which runs anywhere, with a kernel in user space shared by no one but less apart than a virtual machine.
