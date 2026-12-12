@@ -166,6 +166,52 @@ The chart then runs Agent Workspace and its Docker in a Deployment of their own,
 
 The host's Docker is still privileged. A sandbox host on a machine outside the cluster works as with Docker Compose, named in the server's `FELLA_SERVICES`.
 
+## Hosts on demand, on Hetzner Cloud
+
+The server can start sandbox hosts itself when runs wait for room, and delete them when they are idle, on [Hetzner Cloud](https://www.hetzner.com/cloud). A quiet system then runs only its control plane.
+
+1. In Hetzner's console, make a project used for sandbox hosts alone, and an API token for it with **Read & Write**. Each host's startup data holds its certificate's key and the model's key, and anyone with the project's token can read it.
+2. Set these on the server, and restart it:
+
+   | Variable | What it sets | Default |
+   |---|---|---|
+   | `FELLA_HETZNER_TOKEN` | The project's API token | None: no pool |
+   | `FELLA_HOST_VERSION` | The release of the agent-workspace images each host runs | Required |
+   | `FELLA_HOST_MODEL_URL`, `FELLA_HOST_MODEL_KEY` | The model provider each host calls, and its key | Required |
+   | `FELLA_HOST_REGISTRY` | Where the images are | `ghcr.io/agentfellows` |
+   | `FELLA_HETZNER_TYPE`, `FELLA_HETZNER_LOCATION` | The server type and location | `cpx31`, `fsn1` |
+   | `FELLA_HOSTS_MIN`, `FELLA_HOSTS_MAX` | The hosts kept warm, and the most at once | 0, 3 |
+   | `FELLA_HOST_RUNS` | The runs one host takes at once | 4 |
+   | `FELLA_POOL_DIR` | Where the server keeps its authority for the hosts' certificates | `~/.fella/pool` |
+
+3. Give the project a provider profile whose `service_url` is `pool:hetzner`:
+
+```ts
+await orThrow(
+  fella.POST("/v1/profiles", {
+    body: { name: "Sandbox hosts", kind: "compatible", service_url: "pool:hetzner", key_env: "UNUSED" },
+  }),
+);
+```
+
+```python
+fella.create_profile(
+    name="Sandbox hosts",
+    kind="compatible",
+    service_url="pool:hetzner",
+    key_env="UNUSED",
+)
+```
+
+How the pool behaves:
+
+- **Starting.** When a run on the pool waits and every host is full, the server starts a host, up to `FELLA_HOSTS_MAX`. It takes about a minute. The run's `waiting_for` says `waiting for a sandbox host to start` until it runs on the host.
+- **Each host** installs Docker, gVisor and Agent Workspace when it first starts, and serves over HTTPS with a certificate the server's own authority signs for its address. Each has a key of its own. Hetzner's ordinary servers have no KVM, so sessions run under gVisor.
+- **Stopping.** Hetzner bills a server by the hour started, until it is deleted. So an idle host above `FELLA_HOSTS_MIN` is deleted in the last 10 minutes of its billed hour, never with a session on it.
+- **When Hetzner refuses a server,** for want of capacity or a limit, the server tries again after 1, 2, 4 and up to 16 minutes, and the Health page says why.
+- **After a restart,** the server finds its hosts by their label, `agentfellows-pool`, and takes them back.
+- **The Health page** shows the pool's hosts, ready and starting, and what they have cost.
+
 ## When a host stops answering
 
 The server asks each host how it is about every 15 seconds. The console's Health page lists each one, with the runs going on it.

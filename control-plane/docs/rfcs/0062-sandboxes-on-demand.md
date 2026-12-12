@@ -1,6 +1,6 @@
 # RFC 0062: Sandboxes on demand
 
-**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11 and 2026-12-12.
+**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11 and 2026-12-12; step 4 built on 2026-12-12 against a stand-in for Hetzner's API, not yet tried against Hetzner.
 
 ## In one paragraph
 
@@ -98,6 +98,11 @@ Amended on 2026-12-12: the first provider is Hetzner Cloud, chosen over a provid
 - **Stopping.** A host with no session, and above `min`, is deleted in the last 10 minutes of the hour it is billed for: deleting it sooner saves nothing, and later starts another hour. A host is never deleted with a session on it. Its address is released with it.
 - **On a restart** the server lists the pool's servers by their label, `agentfellows-pool=<server id>`, and takes them back, so none is left running unseen.
 - **Costs counted:** each host's start and end are kept, with the hours billed, from the server type's hourly price as Hetzner's API answers it.
+- **Built** on 2026-12-12 in `hetzner.rs` and `host_pool.rs`, with migration 60. Where it differs from the above:
+  - A create Hetzner refuses is shown on the Health page, with the next try, in place of being told to admins: the pool is the server's, not a project's, so there are no one project's admins to tell.
+  - Each host's `user_data` carries the model provider's key too (`FELLA_HOST_MODEL_KEY`), as each host's agent-workspace calls the model.
+  - The hosts' images come from `FELLA_HOST_REGISTRY` at `FELLA_HOST_VERSION`. While releases are parked, nothing is published there.
+  - Tested by `tests/host_pool.rs` against a stand-in for Hetzner's API and a stand-in agent-workspace: a quiet system starts no host; a run waits, saying so, and runs on the host once it answers; the ceiling holds; an idle host is kept early in its billed hour and deleted near its end; a server left behind is taken back.
 
 ## Not in this RFC
 
