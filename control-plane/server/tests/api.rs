@@ -18837,7 +18837,10 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
             .send()
     };
     let yesterday = now - Duration::days(1);
-    let today = now - Duration::minutes(30);
+    // Half an hour ago, or midnight (UTC) if that was nearer: within half an
+    // hour of midnight, half an hour ago is yesterday.
+    let midnight = now.date_naive().and_hms_opt(0, 0, 0).unwrap().and_utc();
+    let today = (now - Duration::minutes(30)).max(midnight);
     let r1 = "0196f6a2-0000-7000-8000-0000000000c1";
     for (id, who, outcome, when, seconds, usd) in [
         (r1, &ada, "done", yesterday, 60, 0.5),
