@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<!-- The source of how-it-runs.png, in the site's colours and type.
+     Rendered at 2x, 1280 by 720, in a Chromium browser once its fonts
+     have loaded (Playwright's page.screenshot). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* The landing page's lime palette. */
+    --bg: #09080F; --panel: #121019; --well: #050409; --line: #28243A;
+    --fg: #F0EEF7; --muted: #B8B3CC; --dim: #8F8AA6;
+    --hot: #C6F432; --on-hot: #1A2300; --purple: #8B5CF6; --purple-deep: #6B2BD9;
+    --str: #F2C3A0; --ok: #8FD9A8;
+    --sans: "Geist", system-ui, sans-serif; --mono: "DM Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; height: 720px; background: var(--bg); color: var(--fg); font-family: var(--sans); -webkit-font-smoothing: antialiased; position: relative; overflow: hidden; }
+  .head { position: absolute; left: 56px; top: 44px; display: flex; align-items: center; gap: 14px; }
+  .head svg { width: 34px; height: 34px; }
+  .head b { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  .head span { font: 13px var(--mono); color: var(--dim); margin-left: 10px; }
+  .box { position: absolute; background: var(--panel); border: 1px solid var(--line); padding: 18px 20px; }
+  .box h3 { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+  .box p { font-size: 14px; color: var(--muted); line-height: 1.45; margin-top: 8px; }
+  .tag { position: absolute; font: 11.5px var(--mono); color: var(--dim); }
+  .af { position: absolute; left: 470px; top: 118px; width: 560px; height: 440px; border: 1px solid var(--hot); box-shadow: 8px 8px 0 var(--purple-deep);
+        background-color: #000; background-image: radial-gradient(#fff .7px, transparent 1px), radial-gradient(var(--hot) 1px, transparent 1.4px), radial-gradient(var(--purple-deep) 1.2px, transparent 1.6px);
+        background-size: 37px 31px, 61px 47px, 89px 71px; background-position: 5px 7px, 23px 19px, 41px 11px; }
+  .af > .tag { left: 20px; top: 16px; color: var(--hot); }
+  .inner { background: var(--panel); }
+  .sandbox { border: 1px dashed var(--str); background: var(--well); }
+  .sandbox .harness { margin-top: 14px; border: 1px solid var(--line); background: var(--panel); padding: 12px 14px; }
+  .sandbox .harness b { font-size: 15px; font-weight: 600; }
+  .sandbox .harness div { font: 13px var(--mono); color: var(--str); margin-top: 6px; }
+  .key { color: var(--ok); }
+  .lbl { position: absolute; font: 12px var(--mono); color: var(--muted); background: var(--bg); padding: 2px 6px; white-space: nowrap; }
+  .af .lbl { background: #000; }
+  svg.wires { position: absolute; inset: 0; pointer-events: none; }
+  .facts { position: absolute; left: 56px; right: 56px; bottom: 44px; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); padding-top: 20px; gap: 24px; }
+  .facts div { font-size: 14px; color: var(--muted); line-height: 1.4; }
+  .facts b { display: block; color: var(--fg); font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+  .facts i { font-style: normal; display: inline-grid; place-items: center; width: 22px; height: 22px; background: var(--hot); color: var(--on-hot); font: 500 12px var(--mono); margin-right: 8px; vertical-align: 1px; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <svg viewBox="8 8 48 48" aria-hidden="true"><path fill="#8B5CF6" d="M48 16H56V56H16V48H48Z"/><path fill="#C6F432" fill-rule="evenodd" d="M8 8H48V48H8ZM24 22h7v14h-7zM37 22h7v14h-7z"/></svg>
+    <b>AgentFellows</b><span>how an agent runs</span>
+  </div>
+
+  <!-- Your app and the SDK -->
+  <div class="tag" style="left:56px; top:150px">you write this</div>
+  <div class="box" style="left:56px; top:174px; width:170px; height:150px">
+    <h3>Your app</h3>
+    <p>Your pages, your logic and the tools agents may call</p>
+  </div>
+  <div class="box" style="left:56px; top:378px; width:170px; height:130px">
+    <h3>SDK</h3>
+    <p>TypeScript or Python, one API: <span style="font-family:var(--mono)">/v1</span></p>
+  </div>
+
+  <!-- AgentFellows -->
+  <div class="af">
+    <div class="tag">agentfellows · on your machines</div>
+    <div class="box inner" style="left:20px; top:46px; width:300px; height:150px">
+      <h3>fella-server</h3>
+      <p>Runs and wakes, approvals, budgets, memory, and an audit log anyone can verify</p>
+    </div>
+    <div class="box inner" style="left:350px; top:46px; width:190px; height:150px">
+      <h3>fella-broker</h3>
+      <p><span class="key">Holds every key.</span> The only program that reads them</p>
+    </div>
+    <div class="box sandbox" style="left:20px; top:250px; width:520px; height:170px">
+      <h3>Sandbox <span style="font:13px var(--mono); color:var(--str); font-weight:400; margin-left:8px">isolated · no keys inside</span></h3>
+      <div class="harness">
+        <b>The agent's loop: a harness you choose</b>
+        <div>Claude Code · OpenCode · pi</div>
+      </div>
+    </div>
+    <div class="lbl" style="left:98px; top:212px">starts, follows</div>
+    <div class="lbl" style="left:258px; top:212px">tool calls, checked</div>
+    <div class="lbl" style="right:28px; top:386px; color:var(--ok)">model calls, key added on the way out</div>
+  </div>
+
+  <!-- The model -->
+  <div class="tag" style="left:1074px; top:356px">a model you choose</div>
+  <div class="box" style="left:1074px; top:380px; width:150px; height:186px">
+    <h3>The model</h3>
+    <p>Anthropic, DeepSeek, Ollama, or any API that speaks Anthropic's</p>
+  </div>
+
+  <svg class="wires" viewBox="0 0 1280 720" aria-hidden="true">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#B8B3CC"/></marker>
+      <marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#C6F432"/></marker>
+      <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8FD9A8"/></marker>
+    </defs>
+    <g fill="none" stroke-width="1.6">
+      <!-- app to SDK -->
+      <path d="M141 325 V376" stroke="#B8B3CC" marker-end="url(#a)"/>
+      <!-- SDK to server -->
+      <path d="M227 443 H350 V250 H488" stroke="#C6F432" marker-end="url(#h)"/>
+      <!-- server to sandbox, sandbox to server -->
+      <path d="M560 315 V366" stroke="#B8B3CC" marker-end="url(#a)"/>
+      <path d="M720 366 V317" stroke="#B8B3CC" marker-end="url(#a)"/>
+      <!-- broker adds the key on the way to the model -->
+      <path d="M905 366 V317" stroke="#8FD9A8" stroke-dasharray="4 4"/>
+      <!-- sandbox to the model -->
+      <path d="M1011 455 H1072" stroke="#8FD9A8" marker-end="url(#g)"/>
+    </g>
+  </svg>
+  <div class="lbl" style="left:244px; top:418px">tasks, tools</div>
+
+  <div class="facts">
+    <div><b><i>1</i>Keys never enter a sandbox</b>The broker adds them on the way out</div>
+    <div><b><i>2</i>A person decides</b>Approvals signed with a passkey</div>
+    <div><b><i>3</i>Every step on record</b>A tamper-evident audit log</div>
+    <div><b><i>4</i>Yours to run</b>Your laptop, your servers, your cloud</div>
+  </div>
+</body>
+</html>
