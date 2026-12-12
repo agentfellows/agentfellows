@@ -7,6 +7,9 @@ on:
     tags: ["v*"]
   # By hand: the packages, and with images set, the images too, tagged with
   # fella's version and kept private, for trying a server before a release.
+  # By hand it builds for Linux on x86 alone, on CI_RUNNER as CI does, as
+  # the hosts a server starts on demand are x86 (control-plane RFC 0062);
+  # a tag builds every package on GitHub's own machines.
   workflow_dispatch:
     inputs:
       images:
@@ -25,11 +28,12 @@ jobs:
   package:
     strategy:
       matrix:
-        include:
-          - { os: macos-15, target: aarch64-apple-darwin }
-          # On 22.04, so the programs start on older distributions too.
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+        # On Ubuntu 22.04, so the programs start on older distributions
+        # too; Ubicloud's runners are 22.04 unless they say otherwise.
+        include: >-
+          ${{ fromJSON(github.event_name == 'push'
+            && '[{"os":"macos-15","target":"aarch64-apple-darwin"},{"os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu"}]'
+            || format('[{{"os":"{0}","target":"x86_64-unknown-linux-gnu"}}]', vars.CI_RUNNER || 'ubuntu-22.04')) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +85,10 @@ jobs:
   images:
     if: github.event_name == 'push' || inputs.images
     needs: package
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    env:
+      # The architectures the packages were built for.
+      ARCHES: ${{ github.event_name == 'push' && 'amd64 arm64' || 'amd64' }}
     permissions:
       contents: read
       packages: write
@@ -96,10 +103,10 @@ jobs:
           v=${GITHUB_REF_NAME#v}
           # Started by hand: fella's version, as the packages are named.
           [ "$GITHUB_REF_TYPE" = tag ] || v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
-          for pair in amd64:x86_64 arm64:aarch64; do
-            arch=${pair%%:*}
+          for arch in $ARCHES; do
+            case $arch in amd64) target=x86_64 ;; arm64) target=aarch64 ;; esac
             mkdir -p "context/$arch"
-            tar -C "context/$arch" -xzf "dist/fella-v$v-${pair#*:}-unknown-linux-gnu.tar.gz" --strip-components 1
+            tar -C "context/$arch" -xzf "dist/fella-v$v-$target-unknown-linux-gnu.tar.gz" --strip-components 1
           done
       # QEMU runs the arm64 image's setup steps on this amd64 machine.
       - uses: docker/setup-qemu-action@v3
@@ -114,8 +121,9 @@ jobs:
           v=${GITHUB_REF_NAME#v}
           # Started by hand: fella's version, as the packages are named.
           [ "$GITHUB_REF_TYPE" = tag ] || v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
+          platforms=$(for arch in $ARCHES; do printf 'linux/%s,' "$arch"; done)
           for image in agentfellows aw; do
-            docker buildx build --push --platform linux/amd64,linux/arm64 \
+            docker buildx build --push --platform "${platforms%,}" \
               -f "deploy/images/$image.Dockerfile" --build-context dist=context \
               -t "ghcr.io/agentfellows/$image:$v" .
           done
@@ -129,4 +137,7 @@ jobs:
         with:
           go-version-file: agent-workspace/go.mod
           cache: false
-      - run: scripts/sandbox-images.sh agent-workspace ghcr.io/agentfellows --push amd64 arm64
+      - run: |
+          # Split on purpose: one argument per architecture.
+          # shellcheck disable=SC2086
+          scripts/sandbox-images.sh agent-workspace ghcr.io/agentfellows --push $ARCHES
