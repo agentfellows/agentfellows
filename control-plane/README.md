@@ -99,7 +99,7 @@ Run the broker, the one program given a `SecretStore`, as its own process: on ma
 
 ## Provider profiles and compute tiers
 
-- **`profiles`:** a provider profile is an agent-workspace service and how to reach it: a name, its kind (`anthropic`, or `compatible` for any API like it), its address, the name of the environment variable holding its key, and which of the service's upstream profiles its runs use (`upstream`, agent-workspace RFC 0010: one service may front several providers; empty is the service's default). The key itself is never stored. `Store::create` checks each part and records `provider_profile.created` in the audit log; `Store::change` changes one in place, as when a project's providers move to one service, and records `provider_profile.changed` with the parts that changed; `client` makes an agent-workspace client for it, with the key read through the application's lookup, and a run's session names the profile's upstream.
+- **`profiles`:** a provider profile is an agent-workspace service and how to reach it: a name, its kind (`anthropic`, or `compatible` for any API like it), its address, the name of the environment variable holding its key, and which of the service's upstream profiles its runs use (`upstream`, agent-workspace RFC 0010: one service may front several providers; empty is the service's default). A profile may name several sandbox hosts (`hosts`, RFC 0062), its address the first; `client_at` makes a client for one of them. The key itself is never stored. `Store::create` checks each part and records `provider_profile.created` in the audit log; `Store::change` changes one in place, as when a project's providers move to one service, and records `provider_profile.changed` with the parts that changed; `client` makes an agent-workspace client for it, with the key read through the application's lookup, and a run's session names the profile's upstream.
 - **`tiers`:** compute is chosen per task, not per agent. Each company maps a tier, T0 (a small local model) to T5 (a premium model with extended thinking), to a model, the profile serving it and the harness it runs best in (`HARNESSES`). `Store::set` checks the profile is the company's and records `tier.set`; `set_in`, `list_in` and the profiles' `create_in`, `change_in` and `list_in` do the same inside the caller's transaction, so a settings document is applied in one. What caps the tier an agent may use is the application's rule.
 
 ```sql
@@ -113,6 +113,8 @@ CREATE TABLE provider_profiles (
     -- The upstream profile inside the service its runs use (agent-workspace
     -- RFC 0010); empty for the service's default.
     upstream        text NOT NULL DEFAULT '' CHECK (upstream ~ '^[A-Za-z0-9_-]{0,64}$'),
+    -- Its sandbox hosts after service_url, the first (RFC 0062).
+    more_hosts      text[] NOT NULL DEFAULT '{}',
     created_at      timestamptz NOT NULL DEFAULT now(),
     created_by_kind text NOT NULL,
     created_by_id   text NOT NULL

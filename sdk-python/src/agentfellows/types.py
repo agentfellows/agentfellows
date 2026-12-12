@@ -222,6 +222,7 @@ class Profile(TypedDict):
     key_env: str
     created_at: NotRequired[str]
     upstream: NotRequired[str]
+    hosts: NotRequired[list[str]]
 
 
 class Tier(TypedDict):
@@ -295,6 +296,7 @@ class Run(TypedDict):
     tree_cost_usd: NotRequired[float]
     tools: NotRequired[list[str] | None]
     skills: NotRequired[list[str] | None]
+    host: NotRequired[str | None]
 
 
 class Hold(TypedDict):

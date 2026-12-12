@@ -119,6 +119,10 @@ pub struct Run {
     /// The skills it was given, fewer than its agent's (RFC 0043); `None`
     /// when its agent's apply.
     pub skills: Option<Vec<String>>,
+    /// The sandbox host its session is on, one of its profile's (RFC 0062);
+    /// `None` until its session starts, or for a run from before.
+    #[serde(default)]
+    pub host: Option<String>,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
@@ -133,7 +137,7 @@ const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, ou
           SELECT c.id FROM agent_runtime.runs c JOIN tree t ON c.parent_run_id = t.id)
       SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
       WHERE l.run_id IN (SELECT id FROM tree)),
-     own_tools, own_skills";
+     own_tools, own_skills, host";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -165,6 +169,7 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         tree_cost_usd: r.get(24),
         tools: r.get(25),
         skills: r.get(26),
+        host: r.get(27),
     }
 }
 
