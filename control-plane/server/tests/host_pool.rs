@@ -492,6 +492,23 @@ async fn a_pool_starts_a_host_when_runs_wait_and_deletes_it_idle() {
     .await
     .unwrap();
     until(|| async { (!cloud.lock().unwrap().deleted.is_empty(), String::new()) }).await;
+    // The server is deleted at Hetzner first and the host marked after:
+    // wait for the mark.
+    until(|| {
+        let db = &db;
+        async move {
+            let status: String = db
+                .query_one(
+                    "SELECT status FROM agent_runtime.pool_hosts ORDER BY created_at LIMIT 1",
+                    &[],
+                )
+                .await
+                .unwrap()
+                .get(0);
+            (status == "gone", status)
+        }
+    })
+    .await;
     let row = db
         .query_one(
             "SELECT status, reason FROM agent_runtime.pool_hosts ORDER BY created_at LIMIT 1",
