@@ -21,7 +21,9 @@ A session's key never enters its sandbox, wherever the host is: the gateway and 
 Use `https://` both ways. The server sends a host its key, and a session sends the server its run's token. The server warns when it starts if:
 
 - a host is named in `FELLA_SERVICES` on another machine, and `FELLA_TOOLS_URL` is still this machine's own address;
-- either address is `http://`.
+- either address is `http://`, unless `FELLA_TOOLS_URL` is a Kubernetes Service's name, on the cluster's own network.
+
+A host whose certificate is signed by an authority of your own, rather than a public one, is trusted by naming that authority's certificate in `FELLA_SERVICES_CA`.
 
 ## With Docker Compose
 
@@ -65,7 +67,7 @@ On each sandbox host:
    docker compose -f deploy/sandbox-host.yaml up -d
    ```
 
-4. Put a proxy with TLS on the host, at the address `AF_SERVICES` names. Agent Workspace listens on `127.0.0.1:7171` and refuses any other address until it serves TLS itself, so the proxy is how the control plane reaches it. With [Caddy](https://caddyserver.com), which gets the certificate itself:
+4. Put a proxy with TLS on the host, at the address `AF_SERVICES` names. In this compose file Agent Workspace listens on `127.0.0.1:7171`, so the proxy is how the control plane reaches it. With [Caddy](https://caddyserver.com), which gets the certificate itself:
 
    ```text
    sandbox-1.example.com {
@@ -146,9 +148,23 @@ A host serves one control plane: its sessions are not kept apart by project.
 
 ## On Kubernetes
 
-Not yet. The chart runs Agent Workspace in the server's Pod, where the server reaches it on loopback. A sandbox host apart needs Agent Workspace to answer on the Pod's address, which it refuses until it serves TLS itself. Until then, the chart refuses `sandbox.apart=true` with a message saying so.
+Set `sandbox.apart=true`:
 
-A sandbox host on a machine outside the cluster works as with Docker Compose, behind a proxy with TLS, named in the server's `FELLA_SERVICES`.
+```sh
+helm install af deploy/helm/agentfellows \
+  --set origin=https://agents.example.com \
+  --set model.url=https://api.anthropic.com --set model.key=$MODEL_KEY \
+  --set sandbox.apart=true
+```
+
+The chart then runs Agent Workspace and its Docker in a Deployment of their own, `af-sandboxes`:
+
+- **Over HTTPS.** The chart makes a certificate authority and a certificate for the host's Service, kept in the Secret `af-sandbox-tls` across upgrades. Agent Workspace serves with the certificate, and the server trusts the authority through `FELLA_SERVICES_CA`.
+- **Name the host** in your provider profiles as `https://af-sandboxes:7171`.
+- **The sessions reach the server back** at its Service, `af`, on the cluster's own network.
+- **`sandbox.resources`** sets the host's processors and memory. A NetworkPolicy can keep every caller but the server away from it.
+
+The host's Docker is still privileged. A sandbox host on a machine outside the cluster works as with Docker Compose, named in the server's `FELLA_SERVICES`.
 
 ## When a host stops answering
 
