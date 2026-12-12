@@ -1,4 +1,8 @@
 {{- if .Values.sandbox.apart }}
+{{- /* Refused for now (RFC 0062): agent-workspace listens on loopback only
+until it serves TLS, so a host apart cannot be reached. What follows is
+kept for when it does. */}}
+{{- fail "sandbox.apart is not available yet: agent-workspace listens on loopback only until it serves TLS of its own, so the server cannot reach a sandbox host in a Pod apart. Leave sandbox.apart off; see the guide's Sandbox hosts page." }}
 {{- /*
 A sandbox host apart from the server (RFC 0062): agent-workspace and the
 Docker its sandboxes run in, a privileged sidecar, in a Deployment of their

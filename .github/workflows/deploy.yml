@@ -171,16 +171,10 @@ jobs:
 
   # The Helm chart in a kind cluster, with the images built from the same
   # package, answering the quickstart's task. Its sandboxes' images are not
-  # pulled: the quickstart's agent only talks. Twice: agent-workspace in the
-  # server's Pod, and in a sandbox host of its own (RFC 0062).
+  # pulled: the quickstart's agent only talks.
   helm:
     needs: images
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        apart: [false, true]
-    name: helm (sandboxes apart ${{ matrix.apart }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -189,6 +183,13 @@ jobs:
           path: dist
       - run: scripts/images.sh local
       - uses: azure/setup-helm@v4
+      # A sandbox host apart is refused, with why, until agent-workspace
+      # serves TLS of its own (RFC 0062).
+      - name: The chart refuses sandboxes apart
+        run: |
+          ! helm template af deploy/helm/agentfellows --set sandbox.apart=true > /dev/null 2> "$RUNNER_TEMP/apart.err"
+          grep -q 'sandbox.apart is not available yet' "$RUNNER_TEMP/apart.err"
+          helm template af deploy/helm/agentfellows > /dev/null
       - uses: helm/kind-action@v1
         with:
           cluster_name: af
@@ -205,7 +206,7 @@ jobs:
           helm install af deploy/helm/agentfellows --wait --timeout 10m \
             --set origin=http://localhost:7080 \
             --set image.registry=local --set image.pullPolicy=Never \
-            --set sandbox.pullImages=false --set sandbox.apart=${{ matrix.apart }} \
+            --set sandbox.pullImages=false \
             --set model.url=http://$gateway:11434 --set model.key=ollama \
             --set-file model.prices=<(printf '[[model]]\nprefix = "qwen2.5"\ninput = 0\noutput = 0\ncache_read = 0\ncache_write_5m = 0\ncache_write_1h = 0\n')
       - name: Show what each part said
@@ -215,9 +216,6 @@ jobs:
           kubectl describe pods
           for c in volume database migrate project docker broker agent-workspace server; do
             echo "== $c"; kubectl logs deployment/af -c $c --tail 100 || true
-          done
-          for c in volume docker agent-workspace; do
-            echo "== sandboxes $c"; kubectl logs deployment/af-sandboxes -c $c --tail 100 || true
           done
       - uses: pnpm/action-setup@v4
         with:
@@ -235,10 +233,6 @@ jobs:
           kubectl port-forward service/af 7080:7080 >/dev/null &
           timeout 30 sh -c 'until curl -fs http://127.0.0.1:7080/v1/health; do sleep 1; done'
           kubectl exec deployment/af -c server -- cat /data/key > "$RUNNER_TEMP/key"
-          # The profile names agent-workspace as the server reaches it: on
-          # the Pod's loopback, or at the sandbox host's Service.
-          aw=http://127.0.0.1:7171
-          if [ "${{ matrix.apart }}" = true ]; then aw=http://af-sandboxes:7171; fi
-          printf 'FELLA_URL=http://127.0.0.1:7080\nFELLA_KEY_FILE=%s\nFELLA_AW_URL=%s\nFELLA_MODEL=qwen2.5:0.5b\n' \
-            "$RUNNER_TEMP/key" "$aw" > "$RUNNER_TEMP/app.env"
+          printf 'FELLA_URL=http://127.0.0.1:7080\nFELLA_KEY_FILE=%s\nFELLA_AW_URL=http://127.0.0.1:7171\nFELLA_MODEL=qwen2.5:0.5b\n' \
+            "$RUNNER_TEMP/key" > "$RUNNER_TEMP/app.env"
           timeout 600 node --env-file="$RUNNER_TEMP/app.env" hello.ts "What is a message queue?"
