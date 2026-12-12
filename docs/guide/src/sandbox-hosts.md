@@ -180,7 +180,7 @@ The server can start sandbox hosts itself when runs wait for room, and delete th
    | `FELLA_TOOLS_URL` | The server's `https://` address the hosts reach, ending `/v1/tools`. The hosts call the model at `/v1/model` beside it | Required |
    | `FELLA_HOST_REGISTRY` | Where the images are | `ghcr.io/agentfellows` |
    | `FELLA_HOST_REGISTRY_USER`, `FELLA_HOST_REGISTRY_TOKEN` | For private images: a user and a token that can only read them, such as a GitHub token with `read:packages` alone. Each host signs in, pulls, then signs out and removes the token | None: public images |
-   | `FELLA_HETZNER_TYPE`, `FELLA_HETZNER_LOCATION` | The server type and location | `cpx31`, `fsn1` |
+   | `FELLA_HETZNER_TYPE`, `FELLA_HETZNER_LOCATION` | The server type and location. A type is not offered everywhere, and may be sold out for a while: the Health page says so, and the pool tries again. `cx23` or `cx33` costs less, where offered | `cpx32`, `fsn1` |
    | `FELLA_HETZNER_SSH_KEYS` | Names of SSH keys in the Hetzner project, separated by commas, put on each host so you can look inside one that does not answer: its startup log is `/var/log/cloud-init-output.log`. Without one, Hetzner mails the project's owner a root password for each host | None |
    | `FELLA_HOSTS_MIN`, `FELLA_HOSTS_MAX` | The hosts kept warm, and the most at once | 0, 3 |
    | `FELLA_HOST_RUNS` | The runs one host takes at once | 4 |
