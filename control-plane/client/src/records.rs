@@ -743,6 +743,10 @@ pub struct Profile {
     /// 0010); empty for the service's default.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub upstream: String,
+    /// Every sandbox host its runs may go to, `service_url` first
+    /// (RFC 0062); empty when written leaves `service_url` alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
     #[serde(default, skip_serializing)]
     pub created_at: Option<DateTime<Utc>>,
 }
@@ -878,6 +882,9 @@ pub struct Run {
     /// The skills it was given, fewer than its agent's (RFC 0043).
     #[serde(default)]
     pub skills: Option<Vec<String>>,
+    /// The sandbox host its session is on (RFC 0062).
+    #[serde(default)]
+    pub host: Option<String>,
 }
 
 /// What a queued run waits for while the run before it on its lane is

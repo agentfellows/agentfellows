@@ -1126,8 +1126,16 @@ async fn health_parts(State(api): State<Api>, _caller: Caller) -> Answer {
         Some(_) => part("agent-herald", "down", "the notices worker has stopped"),
         None => part("agent-herald", "not set up", "notices are not running"),
     };
+    // Each sandbox host the profiles name (RFC 0062), as the worker last
+    // heard from it.
+    let hosts = match api.pool.get().await {
+        Ok(conn) => runtime::sandbox_hosts::list(&**conn)
+            .await
+            .unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
     let c = &api.counters;
-    let parts = vec![
+    let mut parts = vec![
         database,
         broker,
         shifts,
@@ -1152,6 +1160,17 @@ async fn health_parts(State(api): State<Api>, _caller: Caller) -> Answer {
             "steps stuck work through its policy",
         ),
     ];
+    for h in hosts {
+        let runs = match h.runs {
+            1 => "1 run going".to_string(),
+            n => format!("{n} runs going"),
+        };
+        parts.push(part(
+            &format!("sandbox host {}", h.url),
+            if h.ok { "ok" } else { "down" },
+            format!("{}; {runs}", h.detail),
+        ));
+    }
     Ok(Json(json!({ "parts": parts })).into_response())
 }
 

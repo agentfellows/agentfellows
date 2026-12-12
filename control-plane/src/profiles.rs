@@ -40,6 +40,11 @@ pub struct Profile {
     /// service's default.
     #[serde(default)]
     pub upstream: String,
+    /// Every sandbox host its runs may go to, `service_url` first (RFC 0062,
+    /// step 2). Given, its first is the profile's `service_url`; left out,
+    /// the profile has `service_url` alone.
+    #[serde(default)]
+    pub hosts: Vec<String>,
     #[serde(
         serialize_with = "crate::time::serialize",
         skip_deserializing,
@@ -89,19 +94,28 @@ pub struct Store {
     pool: Pool,
 }
 
-const COLUMNS: &str =
-    "id::text, company_id::text, name, kind, service_url, key_env, created_at, upstream";
+const COLUMNS: &str = "id::text, company_id::text, name, kind, service_url, key_env, created_at, upstream, more_hosts";
 
 fn scan(row: &tokio_postgres::Row) -> Profile {
+    let service_url: String = row.get(4);
+    let more: Vec<String> = row.get(8);
     Profile {
         id: row.get(0),
         company_id: row.get(1),
         name: row.get(2),
         kind: row.get(3),
-        service_url: row.get(4),
+        hosts: std::iter::once(service_url.clone()).chain(more).collect(),
+        service_url,
         key_env: row.get(5),
         created_at: row.get(6),
         upstream: row.get(7),
+    }
+}
+
+impl Profile {
+    /// The hosts after the first, as kept.
+    fn more_hosts(&self) -> Vec<String> {
+        self.hosts.iter().skip(1).cloned().collect()
     }
 }
 
@@ -173,10 +187,10 @@ pub async fn create_in(
     };
     let row = tx
             .query_one(
-                "INSERT INTO provider_profiles (id, company_id, name, kind, service_url, key_env, created_by_kind, created_by_id, upstream)
-                 VALUES (coalesce($8::text::uuid, gen_random_uuid()), $1::text::uuid, $2, $3, $4, $5, $6, $7, $9)
+                "INSERT INTO provider_profiles (id, company_id, name, kind, service_url, key_env, created_by_kind, created_by_id, upstream, more_hosts)
+                 VALUES (coalesce($8::text::uuid, gen_random_uuid()), $1::text::uuid, $2, $3, $4, $5, $6, $7, $9, $10)
                  RETURNING id::text, company_id::text, created_at",
-                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id, &id, &p.upstream],
+                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id, &id, &p.upstream, &p.more_hosts()],
             )
             .await;
     let row = match row {
@@ -201,7 +215,7 @@ pub async fn create_in(
             target_id: p.id.clone(),
             data: audit::data(&serde_json::json!({
                 "name": p.name, "kind": p.kind, "service_url": p.service_url, "key_env": p.key_env,
-                "upstream": p.upstream,
+                "upstream": p.upstream, "hosts": p.hosts,
             })),
         },
     )
@@ -218,8 +232,15 @@ pub async fn change_in(
     id: &str,
     mut p: Profile,
 ) -> Result<Profile, Error> {
-    check(&mut p)?;
     let was = get_in(tx, id).await?;
+    // A change that names no hosts keeps those after the first, behind
+    // the service it names: a form that knows only the service drops none.
+    if p.hosts.is_empty() {
+        p.hosts = std::iter::once(p.service_url.clone())
+            .chain(was.hosts.iter().skip(1).cloned())
+            .collect();
+    }
+    check(&mut p)?;
     if was.company_id != company_id {
         return Err(Error::NotFound("provider profile".into()));
     }
@@ -229,6 +250,7 @@ pub async fn change_in(
         ("service_url", was.service_url != p.service_url),
         ("key_env", was.key_env != p.key_env),
         ("upstream", was.upstream != p.upstream),
+        ("hosts", was.hosts != p.hosts),
     ]
     .into_iter()
     .filter_map(|(field, differs)| differs.then_some(field))
@@ -240,7 +262,7 @@ pub async fn change_in(
         .query_one(
             &format!(
                 "UPDATE provider_profiles
-                     SET name = $3, kind = $4, service_url = $5, key_env = $6, upstream = $7
+                     SET name = $3, kind = $4, service_url = $5, key_env = $6, upstream = $7, more_hosts = $8
                      WHERE id::text = $1 AND company_id::text = $2
                      RETURNING {COLUMNS}"
             ),
@@ -252,6 +274,7 @@ pub async fn change_in(
                 &p.service_url,
                 &p.key_env,
                 &p.upstream,
+                &p.more_hosts(),
             ],
         )
         .await;
@@ -305,7 +328,29 @@ pub async fn get_in<C: GenericClient>(c: &C, id: &str) -> Result<Profile, Error>
 /// Tidies a profile as written and checks each part.
 fn check(p: &mut Profile) -> Result<(), Error> {
     p.name = p.name.trim().to_string();
-    p.service_url = p.service_url.trim().trim_end_matches('/').to_string();
+    // The hosts, given or not: `service_url` is always the first.
+    let tidy = |u: &str| u.trim().trim_end_matches('/').to_string();
+    let mut hosts: Vec<String> = Vec::new();
+    for host in p.hosts.iter().map(|u| tidy(u)) {
+        if !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+    if hosts.is_empty() {
+        hosts.push(tidy(&p.service_url));
+    }
+    if hosts.len() > MOST_HOSTS {
+        return Err(Error::Invalid(format!(
+            "a profile names at most {MOST_HOSTS} sandbox hosts"
+        )));
+    }
+    p.service_url = hosts[0].clone();
+    if let Some(bad) = hosts.iter().find(|u| !reqwest_url_ok(u)) {
+        return Err(Error::Invalid(format!(
+            "a sandbox host's address must be http(s)://host:port, not {bad:?}"
+        )));
+    }
+    p.hosts = hosts;
     if p.name.is_empty() || p.name.len() > 60 {
         return Err(Error::Invalid(
             "a profile name is 1 to 60 characters".into(),
@@ -340,6 +385,9 @@ fn check(p: &mut Profile) -> Result<(), Error> {
     Ok(())
 }
 
+/// The most sandbox hosts one profile names.
+pub const MOST_HOSTS: usize = 20;
+
 /// Whether a URL is http(s)://host with an optional port and path.
 fn reqwest_url_ok(s: &str) -> bool {
     let rest = s
@@ -354,14 +402,24 @@ fn reqwest_url_ok(s: &str) -> bool {
     }
 }
 
-/// An agent-workspace client for the profile's service, with the key read
-/// through `keys`.
+/// An agent-workspace client for the profile's first host, with the key
+/// read through `keys`.
 pub fn client(p: &Profile, keys: &KeyLookup) -> Result<agent_workspace::Client, Error> {
-    match keys(&p.key_env, &p.service_url) {
-        Some(key) if !key.is_empty() => Ok(agent_workspace::Client::new(&p.service_url, &key)),
+    client_at(p, &p.service_url, keys)
+}
+
+/// An agent-workspace client for one of the profile's hosts: each is
+/// listed with the profile's key variable in `FELLA_SERVICES`.
+pub fn client_at(
+    p: &Profile,
+    host: &str,
+    keys: &KeyLookup,
+) -> Result<agent_workspace::Client, Error> {
+    match keys(&p.key_env, host) {
+        Some(key) if !key.is_empty() => Ok(agent_workspace::Client::new(host, &key)),
         _ => Err(Error::Invalid(format!(
             "profile {:?}: the server has no key in {} for {}: set it, and list {}={} in FELLA_SERVICES",
-            p.name, p.key_env, p.service_url, p.key_env, p.service_url
+            p.name, p.key_env, host, p.key_env, host
         ))),
     }
 }

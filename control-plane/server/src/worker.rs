@@ -33,6 +33,13 @@ const KEYS_EVERY: Duration = Duration::from_secs(60 * 60);
 /// How often agents due a daily pass over their memory are looked for.
 const PASSES_EVERY: Duration = Duration::from_secs(10 * 60);
 
+/// How many cycles between asking the sandbox hosts how they are
+/// (RFC 0062): about every 15 seconds at the server's second a cycle.
+const HOST_CYCLES: u64 = 15;
+/// How many cycles a host may be silent before its runs end `lost`:
+/// about five minutes.
+const HOST_LOST_CYCLES: u32 = 300;
+
 /// How often agents' notes waiting to become files are looked for.
 const MOVE_NOTES_EVERY: Duration = Duration::from_secs(5);
 
@@ -68,8 +75,23 @@ pub async fn run_worker(api: Api, every: Duration) {
     let mut passed: Option<Instant> = None;
     let mut summed: Option<Instant> = None;
     let mut keys_checked: Option<Instant> = None;
+    // The sandbox hosts are asked with a client of the worker's own: they
+    // are the operator's, named in FELLA_SERVICES, not an application's.
+    let hosts_http = reqwest::Client::new();
     loop {
         cycle += 1;
+        if cycle % HOST_CYCLES == 1 {
+            if let Err(e) = runtime::sandbox_hosts::check_all(&api.pool, &hosts_http).await {
+                eprintln!("fella-server: worker: asking the sandbox hosts: {e}");
+            }
+            match runtime::sandbox_hosts::lose_runs(&api.pool, every * HOST_LOST_CYCLES).await {
+                Ok(0) => {}
+                Ok(n) => {
+                    eprintln!("fella-server: worker: runs lost with a silent sandbox host: {n}")
+                }
+                Err(e) => eprintln!("fella-server: worker: runs on silent sandbox hosts: {e}"),
+            }
+        }
         // Memory at start, then daily.
         if tidied.is_none_or(|t| t.elapsed() >= TIDY_EVERY) {
             tidied = Some(Instant::now());

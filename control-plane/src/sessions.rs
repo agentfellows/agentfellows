@@ -215,9 +215,15 @@ pub async fn running(pool: &Pool) -> Result<Vec<Run>, Error> {
     Ok(out)
 }
 
-/// The agent-workspace client for a run's profile.
+/// The agent-workspace client for a run: at the host its session is on,
+/// or its profile's first for a run from before hosts were kept.
 async fn client_of(pool: &Pool, keys: &KeyLookup, run: &Run) -> Result<Client, Error> {
-    profiles::client(&profile_of(pool, run).await?, keys)
+    let profile = profile_of(pool, run).await?;
+    let host = run
+        .host
+        .clone()
+        .unwrap_or_else(|| profile.service_url.clone());
+    profiles::client_at(&profile, &host, keys)
 }
 
 /// The provider profile a run uses.
@@ -317,7 +323,16 @@ pub async fn start_with(
         Ok(p) => p,
         Err(e) => return end(pool, run, "error", &e.to_string()).await,
     };
-    let client = match profiles::client(&profile, keys) {
+    // The host it runs on, one of its profile's, kept with the run: placed
+    // once, so a start repeated after a crash goes to the same host.
+    let host = match &run.host {
+        Some(host) => host.clone(),
+        None => {
+            let conn = pool.get().await?;
+            crate::sandbox_hosts::place(&**conn, run, &profile.hosts).await?
+        }
+    };
+    let client = match profiles::client_at(&profile, &host, keys) {
         Ok(c) => c,
         Err(e) => return end(pool, run, "error", &e.to_string()).await,
     };

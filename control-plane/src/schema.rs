@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 58;
+pub const SCHEMA_VERSION: i32 = 59;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -32,7 +32,7 @@ pub const SEARCH_PATH: &str = "agent_runtime";
 pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
-    V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58,
+    V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -876,6 +876,23 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
 
 /// Version 57: the last warning an API key gave of its expiry, in days
 /// (14, then 1), so admins are told once each (RFC 0061). Only adds.
+/// Version 59: several sandbox hosts for one profile (RFC 0062, step 2): a
+/// profile's hosts after its first, the host a run's session is on, and
+/// what the server last heard from each host. Only adds.
+const V59: &str = r#"
+ALTER TABLE agent_runtime.provider_profiles ADD COLUMN IF NOT EXISTS more_hosts text[] NOT NULL DEFAULT '{}';
+ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS host text;
+CREATE TABLE IF NOT EXISTS agent_runtime.sandbox_hosts (
+    url        text PRIMARY KEY,
+    ok         boolean NOT NULL,
+    detail     text NOT NULL DEFAULT '',
+    checked_at timestamptz NOT NULL,
+    last_ok_at timestamptz,
+    -- Since when it has not answered; none while it answers.
+    down_since timestamptz
+);
+"#;
+
 /// Version 58: insights on tool calls (RFC 0061, section 10): a project's
 /// calls over its last days are read by project and time, which the index
 /// by run does not serve. Only adds.
@@ -1463,15 +1480,16 @@ pub fn grant_sql(role: &str) -> String {
              agent_runtime.members TO {role};
          GRANT INSERT ON agent_runtime.provider_profiles, agent_runtime.tools,
              agent_runtime.agent_revisions TO {role};
-         GRANT UPDATE (name, kind, service_url, key_env, upstream)
+         GRANT UPDATE (name, kind, service_url, key_env, upstream, more_hosts)
              ON agent_runtime.provider_profiles TO {role};
+         GRANT SELECT, INSERT, UPDATE ON agent_runtime.sandbox_hosts TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.compute_tiers TO {role};
          GRANT INSERT ON agent_runtime.idempotency_keys TO {role};
          GRANT INSERT ON agent_runtime.holds, agent_runtime.runs, agent_runtime.ledger_entries TO {role};
          GRANT UPDATE (cleared_at) ON agent_runtime.holds TO {role};
          GRANT UPDATE (status, outcome, reason, session_id, started_at, ended_at, last_seq, answer)
              ON agent_runtime.runs TO {role};
-         GRANT UPDATE (tool_token_hash) ON agent_runtime.runs TO {role};
+         GRANT UPDATE (tool_token_hash, host) ON agent_runtime.runs TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.policies, agent_runtime.webhook_secrets TO {role};
          GRANT INSERT ON agent_runtime.tool_calls, agent_runtime.proposals TO {role};
          GRANT UPDATE (status, decided_by_kind, decided_by_id, decided_at, result, failure, done_at)

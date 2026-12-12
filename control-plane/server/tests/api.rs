@@ -19098,3 +19098,152 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
         assert_eq!(read(wrong).await.unwrap().status(), StatusCode::BAD_REQUEST);
     }
 }
+
+/// RFC 0062, step 2: a profile with two sandbox hosts places each run on
+/// the one with fewer runs going, keeps it there, gives a host that stops
+/// answering no new runs, and ends its runs `lost` once it has been silent.
+#[tokio::test]
+async fn runs_go_to_a_profiles_hosts_and_a_silent_hosts_runs_are_lost() {
+    let (a, b) = (common::Fake::start().await, common::Fake::start().await);
+    let (addr, key) = start().await;
+    let send = |method: reqwest::Method, path: String, body: Option<Value>| {
+        let mut req = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(&key);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        async move {
+            let r = req.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let (status, profile) = send(
+        reqwest::Method::POST,
+        "/v1/profiles".into(),
+        Some(
+            json!({ "name": "Hosts", "kind": "compatible", "service_url": "http://ignored:1",
+                     "hosts": [a.url, b.url, a.url], "key_env": "AW_FAKE_KEY" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{profile}");
+    // The hosts, each once; the first is the service.
+    assert_eq!(profile["hosts"], json!([a.url, b.url]), "{profile}");
+    assert_eq!(profile["service_url"], json!(a.url));
+    let (_, agent) = send(
+        reqwest::Method::POST,
+        "/v1/members".into(),
+        Some(json!({ "kind": "agent", "name": "Ada" })),
+    )
+    .await;
+    let agent = agent["id"].as_str().unwrap().to_string();
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        format!("/v1/agents/{agent}/settings"),
+        Some(
+            json!({ "instructions": "Read.", "profile_id": profile["id"], "model": "qwen2.5:7b",
+                     "harness": "talk", "daily_budget_usd": 5 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let ask = || async {
+        let (status, run) = send(
+            reqwest::Method::POST,
+            "/v1/runs".into(),
+            Some(json!({ "agent_id": agent, "task": "Read the papers and hang on." })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{run}");
+        run["id"].as_str().unwrap().to_string()
+    };
+    // Waits until the run is as `done` says.
+    let wait = |id: String, done: fn(&Value) -> bool| async move {
+        for _ in 0..1000 {
+            let (_, run) = send(reqwest::Method::GET, format!("/v1/runs/{id}"), None).await;
+            if done(&run) {
+                return run;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("never as wanted: {id}");
+    };
+    let started = |r: &Value| r["session_id"].is_string();
+
+    // A change that names only the service keeps the other host.
+    let (status, changed) = send(
+        reqwest::Method::PUT,
+        format!("/v1/profiles/{}", profile["id"].as_str().unwrap()),
+        Some(json!({ "name": "Hosts", "kind": "compatible", "service_url": a.url, "key_env": "AW_FAKE_KEY" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["hosts"], json!([a.url, b.url]), "{changed}");
+
+    // Two runs: one on each host.
+    let first = wait(ask().await, started).await;
+    let second = wait(ask().await, started).await;
+    let on: std::collections::HashSet<&str> = [&first, &second]
+        .iter()
+        .map(|r| r["host"].as_str().unwrap())
+        .collect();
+    assert_eq!(on.len(), 2, "one on each host: {first} {second}");
+    assert_eq!((a.created(), b.created()), (1, 1));
+
+    // Both answer: two parts, each with its run.
+    let (_, parts) = send(reqwest::Method::GET, "/v1/health/parts".into(), None).await;
+    let host_part = |parts: &Value, url: &str| {
+        parts["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == format!("sandbox host {url}"))
+            .cloned()
+            .unwrap_or_else(|| panic!("no part for {url}: {parts}"))
+    };
+    let a_part = host_part(&parts, &a.url);
+    assert!(
+        a_part["detail"].as_str().unwrap().ends_with("1 run going"),
+        "{a_part}"
+    );
+
+    // The first host goes away: the worker hears nothing from it.
+    a.stop();
+    let on_a = if first["host"] == json!(a.url) {
+        &first
+    } else {
+        &second
+    };
+    for _ in 0..500 {
+        let (_, parts) = send(reqwest::Method::GET, "/v1/health/parts".into(), None).await;
+        if host_part(&parts, &a.url)["status"] == "down" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let (_, parts) = send(reqwest::Method::GET, "/v1/health/parts".into(), None).await;
+    assert_eq!(host_part(&parts, &a.url)["status"], "down", "{parts}");
+
+    // A new run goes to the host that answers, though it has more going.
+    let third = wait(ask().await, started).await;
+    assert_eq!(third["host"], json!(b.url), "{third}");
+    assert_eq!(b.created(), 2);
+
+    // The silent host's run ends lost, with why.
+    let lost = wait(on_a["id"].as_str().unwrap().to_string(), |r| {
+        r["status"] == "ended"
+    })
+    .await;
+    assert_eq!(lost["outcome"], "lost", "{lost}");
+    assert!(lost["reason"].as_str().unwrap().contains(&a.url), "{lost}");
+    // The other host's runs go on.
+    let (_, other) = send(
+        reqwest::Method::GET,
+        format!("/v1/runs/{}", third["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(other["status"], "running", "{other}");
+}

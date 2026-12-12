@@ -2799,7 +2799,7 @@ export interface paths {
     };
     /**
      * Each part of the server, and whether it is well
-     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet.
+     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it answers, with the runs going on it.
      */
     get: operations["healthParts"];
     put?: never;
@@ -4117,7 +4117,7 @@ export interface components {
       name: string;
       /** @enum {string} */
       kind: "anthropic" | "compatible";
-      /** @description The agent-workspace service, http(s)://host:port. */
+      /** @description The agent-workspace service, http(s)://host:port: the profile's first sandbox host. */
       service_url: string;
       /** @description The environment variable holding the service's key; the key is never stored. */
       key_env: string;
@@ -4125,6 +4125,8 @@ export interface components {
       readonly created_at?: string;
       /** @description The agent-workspace service's upstream profile its runs use; empty for the service's default. Letters, digits, - and _, at most 64. */
       upstream?: string;
+      /** @description Every sandbox host its runs may go to, the first being `service_url` (RFC 0062). Each new run goes to the one answering with the fewest of the server's runs going, and stays there. Given, it sets `service_url` to its first; left out when creating, the profile has `service_url` alone, and left out when changing, it keeps the hosts after its first. Each is listed with `key_env` in the server's `FELLA_SERVICES`. */
+      hosts?: string[];
     };
     Tier: {
       readonly tier?: number;
@@ -4249,6 +4251,8 @@ export interface components {
       tools?: string[] | null;
       /** @description The skills it was given, fewer than its agent's (RFC 0043); null when its agent's applied. */
       skills?: string[] | null;
+      /** @description The sandbox host its session is on, one of its profile's (RFC 0062); null until its session starts. */
+      host?: string | null;
     };
     Hold: {
       /** Format: uuid */

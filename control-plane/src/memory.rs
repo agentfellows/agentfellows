@@ -1306,6 +1306,7 @@ mod tests {
             tree_cost_usd: 0.0,
             tools: None,
             skills: None,
+            host: None,
         }
     }
 
