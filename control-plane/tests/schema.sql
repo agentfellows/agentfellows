@@ -61,7 +61,8 @@ CREATE TABLE provider_profiles (
     company_id      uuid NOT NULL,
     name            text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60),
     kind            text NOT NULL CHECK (kind IN ('anthropic', 'compatible')),
-    service_url     text NOT NULL CHECK (service_url ~ '^https?://'),
+    -- An address, or pool:hetzner for the server's pool of hosts (RFC 0062).
+    service_url     text NOT NULL CHECK (service_url ~ '^https?://' OR service_url = 'pool:hetzner'),
     key_env         text NOT NULL CHECK (key_env ~ '^[A-Z_][A-Z0-9_]*$'),
     -- The upstream profile inside the service its runs use (agent-workspace
     -- RFC 0010); empty for the service's default.

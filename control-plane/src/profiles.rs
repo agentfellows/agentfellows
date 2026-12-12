@@ -345,7 +345,14 @@ fn check(p: &mut Profile) -> Result<(), Error> {
         )));
     }
     p.service_url = hosts[0].clone();
-    if let Some(bad) = hosts.iter().find(|u| !reqwest_url_ok(u)) {
+    // The pool names its own hosts (RFC 0062, section 4a): it stands alone.
+    let hosts = if p.service_url == crate::host_pool::POOL_URL {
+        vec![p.service_url.clone()]
+    } else {
+        hosts
+    };
+    let pool = p.service_url == crate::host_pool::POOL_URL;
+    if let Some(bad) = hosts.iter().find(|u| !pool && !reqwest_url_ok(u)) {
         return Err(Error::Invalid(format!(
             "a sandbox host's address must be http(s)://host:port, not {bad:?}"
         )));
@@ -366,7 +373,7 @@ fn check(p: &mut Profile) -> Result<(), Error> {
             "the key variable must be an environment variable name, such as AW_LOCAL_KEY".into(),
         ));
     }
-    let url_ok = reqwest_url_ok(&p.service_url);
+    let url_ok = reqwest_url_ok(&p.service_url) || p.service_url == crate::host_pool::POOL_URL;
     if !url_ok {
         return Err(Error::Invalid(
             "the service URL must be http(s)://host:port".into(),
@@ -427,14 +434,17 @@ pub fn trust_services_ca(pem: Vec<u8>) -> Result<(), Error> {
 /// An HTTP client for asking sandbox hosts how they are, trusting the
 /// authority `trust_services_ca` set, if any.
 pub fn services_http() -> reqwest::Client {
-    let builder = reqwest::Client::builder();
-    let builder = match SERVICES_CA
-        .get()
-        .map(|pem| reqwest::Certificate::from_pem(pem))
+    let mut builder = reqwest::Client::builder();
+    // The pool's hosts' authority too, when the server has a pool.
+    let pool_ca = crate::host_pool::get().and_then(|p| p.ca_pem());
+    for pem in [SERVICES_CA.get().map(Vec::as_slice), pool_ca]
+        .into_iter()
+        .flatten()
     {
-        Some(Ok(root)) => builder.add_root_certificate(root),
-        _ => builder,
-    };
+        if let Ok(root) = reqwest::Certificate::from_pem(pem) {
+            builder = builder.add_root_certificate(root);
+        }
+    }
     builder.build().unwrap_or_default()
 }
 
@@ -451,6 +461,21 @@ pub fn client_at(
     host: &str,
     keys: &KeyLookup,
 ) -> Result<agent_workspace::Client, Error> {
+    // A pool host's key is its own, and its certificate the pool's.
+    if p.service_url == crate::host_pool::POOL_URL {
+        let pool = crate::host_pool::get().ok_or_else(|| {
+            Error::Invalid(format!(
+                "profile {:?} names the sandbox host pool, and this server has none: set FELLA_HETZNER_TOKEN",
+                p.name
+            ))
+        })?;
+        let key = pool.key_for(host);
+        return match pool.ca_pem() {
+            Some(pem) => agent_workspace::Client::with_root_certificate(host, &key, pem)
+                .map_err(|e| Error::Invalid(format!("the pool's authority: {e}"))),
+            None => Ok(agent_workspace::Client::new(host, &key)),
+        };
+    }
     match keys(&p.key_env, host) {
         Some(key) if !key.is_empty() => match SERVICES_CA.get() {
             Some(pem) => agent_workspace::Client::with_root_certificate(host, &key, pem)

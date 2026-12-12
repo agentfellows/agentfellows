@@ -45,6 +45,8 @@ pub mod gateway;
 pub mod github;
 pub mod gojson;
 pub mod guardrails;
+pub mod hetzner;
+pub mod host_pool;
 pub mod idempotency;
 pub mod imports;
 pub mod insights;
