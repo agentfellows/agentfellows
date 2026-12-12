@@ -35,6 +35,13 @@ const LABELS = /** @type {Record<string, string>} */ ({
 });
 
 /**
+ * A part's name as people say it: one of the server's own, or a sandbox
+ * host's, named by its address (RFC 0062).
+ * @param {string} name
+ */
+const named = (name) => NAMES[name] ?? name.replace(/^sandbox host /, "Sandbox host ");
+
+/**
  * A part that is not `ok` or `down`: one the server was started without,
  * or a worker that has not run yet, as its detail says.
  * @param {any} p
@@ -109,7 +116,7 @@ export async function health(main, { signal }) {
             "div",
             {},
             h("b", {}, down.length ? `${down.length === 1 ? "1 part is" : `${down.length} parts are`} down` : "All parts operational"),
-            h("p", {}, down.length ? down.map((/** @type {any} */ p) => NAMES[p.name] ?? p.name).join(", ") : unset.length ? `${parts.length - unset.length} of ${parts.length} parts checked; the others are not set up or have not run yet.` : `${parts.length} parts checked.`),
+            h("p", {}, down.length ? down.map((/** @type {any} */ p) => named(p.name)).join(", ") : unset.length ? `${parts.length - unset.length} of ${parts.length} parts checked; the others are not set up or have not run yet.` : `${parts.length} parts checked.`),
           ),
         ),
       );
@@ -119,7 +126,7 @@ export async function health(main, { signal }) {
             "li",
             {},
             h("span", { class: `dot ${p.status.replace(/ /g, "-")}`, "aria-hidden": "true" }),
-            h("div", {}, h("span", { class: "name plain", title: p.name }, NAMES[p.name] ?? p.name), p.detail ? h("span", { class: "detail" }, p.detail) : null),
+            h("div", {}, h("span", { class: "name plain", title: p.name }, named(p.name)), p.detail ? h("span", { class: "detail" }, p.detail) : null),
             h(
               "span",
               { class: `state ${p.status === "ok" ? "ok" : p.status === "down" ? "down" : "other"}` },

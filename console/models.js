@@ -205,7 +205,8 @@ export async function models(main, { signal, go }) {
       {},
       h("td", {}, p.name),
       h("td", {}, p.kind === "anthropic" ? "Anthropic" : "Compatible"),
-      h("td", {}, h("code", { class: "clip", title: p.service_url }, p.service_url)),
+      // Every sandbox host its runs go to (RFC 0062), the service first.
+      h("td", {}, ...(p.hosts?.length ? p.hosts : [p.service_url]).map((/** @type {string} */ u) => h("code", { class: "clip", title: u }, u))),
       h("td", {}, h("code", {}, p.key_env)),
       h("td", {}, p.upstream ? h("code", {}, p.upstream) : h("span", { class: "quiet" }, "Default")),
       h("td", { class: "nowrap", title: when(p.created_at) }, new Date(p.created_at).toLocaleDateString()),
