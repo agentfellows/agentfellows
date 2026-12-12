@@ -13197,6 +13197,168 @@
           }
         }
       }
+    },
+    "/v1/model/v1/messages": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "operationId": "relayMessages",
+        "summary": "A sandbox host's model call, relayed",
+        "security": [],
+        "description": "The model relay for sandbox hosts the server starts (RFC 0062, section 4b). Only a pool host's agent-workspace calls it, with its own relay key as `x-api-key`; the host holds no model key. The server checks the key against the pool's hosts that are starting or ready, and hands the call to the broker, which adds the model provider's key (`FELLA_RELAY_MODEL_KEY`) and sends it on. Only `content-type`, `accept`, `anthropic-version` and `anthropic-beta` go on. The body is Anthropic's Messages API, at most 32 MiB; refusals are in Anthropic's form.",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The sandbox host's own relay key."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The model provider's answer, passed on as it streams: JSON, or `text/event-stream` for a streamed reply.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not the key of a sandbox host this server started, starting or ready.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelayError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The broker or the model provider could not be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The broker has no model key for sandbox hosts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelayError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/model/v1/messages/count_tokens": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "operationId": "relayCountTokens",
+        "summary": "A sandbox host's count of a request's tokens, relayed",
+        "security": [],
+        "description": "The model relay for sandbox hosts the server starts (RFC 0062, section 4b). Only a pool host's agent-workspace calls it, with its own relay key as `x-api-key`; the host holds no model key. The server checks the key against the pool's hosts that are starting or ready, and hands the call to the broker, which adds the model provider's key (`FELLA_RELAY_MODEL_KEY`) and sends it on. Only `content-type`, `accept`, `anthropic-version` and `anthropic-beta` go on. The body is Anthropic's Messages API, at most 32 MiB; refusals are in Anthropic's form.",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The sandbox host's own relay key."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The model provider's answer, passed on as it streams: JSON, or `text/event-stream` for a streamed reply.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not the key of a sandbox host this server started, starting or ready.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelayError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The broker or the model provider could not be reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The broker has no model key for sandbox hosts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelayError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -19046,6 +19208,35 @@
           "viewer"
         ],
         "description": "What a person may do (RFC 0061), apart from the organisation's roles. `admin`: everything, people and their roles, API keys and setup included. `operator`: reads everything; starts and stops runs, stops and resumes every agent, wakes agents and sends signals, decides proposals, answers escalations, works with files and corrects memory. `viewer`: reads how the system stands, without files, memory, or runs' tasks and answers; decides nothing."
+      },
+      "RelayError": {
+        "type": "object",
+        "description": "A refusal in Anthropic's form, which the harness reads.",
+        "required": [
+          "type",
+          "error"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "error"
+          },
+          "error": {
+            "type": "object",
+            "required": [
+              "type",
+              "message"
+            ],
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
       }
     },
     "parameters": {

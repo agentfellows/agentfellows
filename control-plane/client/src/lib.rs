@@ -254,6 +254,14 @@ pub const OPERATIONS: &[&str] = &[
 /// Operations an application does not call, and why.
 pub const NOT_HERE: &[(&str, &str)] = &[
     (
+        "relayMessages",
+        "a sandbox host's agent-workspace calls the model there, with the host's own key",
+    ),
+    (
+        "relayCountTokens",
+        "a sandbox host's agent-workspace counts tokens there, with the host's own key",
+    ),
+    (
         "toolsMcp",
         "agents call their tools there, through agent-workspace, with their run's token",
     ),

@@ -22,6 +22,10 @@
 //!   say where.
 //! - `FELLA_BRAVE_URL` and `FELLA_DEEPSEEK_URL`: the search engines'
 //!   addresses, for stand-ins in tests and trials.
+//! - `FELLA_RELAY_MODEL_KEY` and `FELLA_RELAY_MODEL_URL` (default
+//!   `https://api.anthropic.com`): the model provider sandbox hosts the
+//!   server starts call through its relay (RFC 0062, section 4b), and its
+//!   key, which only this program holds.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -113,6 +117,8 @@ const BROKER_ENV: &[&str] = &[
     "FELLA_SECRETS_FILE",
     "FELLA_KEYCHAIN_SERVICE",
     "FELLA_GOOGLE_PROJECT",
+    "FELLA_RELAY_MODEL_KEY",
+    "FELLA_RELAY_MODEL_URL",
 ];
 
 /// Reads and records the keys, then becomes the program with them in its
@@ -186,6 +192,12 @@ async fn serve() -> Result<(), String> {
     }
     if let Some(url) = var("FELLA_DEEPSEEK_URL") {
         broker = broker.with_search_url(Engine::DeepSeek, &url);
+    }
+    // The model sandbox hosts call through the server's relay.
+    if let Some(key) = var("FELLA_RELAY_MODEL_KEY") {
+        let url = var("FELLA_RELAY_MODEL_URL").unwrap_or("https://api.anthropic.com".into());
+        broker = broker.with_relay(&url, agent_coffer::Secret::new(key.trim()));
+        eprintln!("fella-broker: relaying sandbox hosts' model calls to {url}");
     }
     // Keys set before connections get their connection's name, once.
     let renamed = broker.rename_keys().await?;

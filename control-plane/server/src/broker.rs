@@ -83,6 +83,9 @@ pub struct Broker {
     /// addresses, and each connector's base.
     oauth_at: Option<String>,
     bases: HashMap<String, String>,
+    /// The model provider and key the relay sends sandbox hosts' model
+    /// calls to (RFC 0062, section 4b); none until the operator sets them.
+    relay: Option<crate::relay::Relay>,
 }
 
 /// A run's copy of a program: none until its first call starts it.
@@ -294,7 +297,15 @@ impl Broker {
             programs: Mutex::new(HashMap::new()),
             oauth_at: None,
             bases: HashMap::new(),
+            relay: None,
         }
+    }
+
+    /// The same, sending sandbox hosts' model calls to the provider at
+    /// `url` with `key` (RFC 0062, section 4b).
+    pub fn with_relay(mut self, url: &str, key: Secret) -> Broker {
+        self.relay = Some(crate::relay::Relay::new(url, key));
+        self
     }
 
     /// The same, listing a provider's models at `url` to try its key: a
@@ -2346,6 +2357,10 @@ impl Broker {
             .route("/v1/store/{name}/replace", put(store_replace))
             .route("/v1/check/{project}/{connector}", post(check_connector))
             .route("/v1/perform", post(perform))
+            .route(
+                "/v1/relay/{*path}",
+                post(relay).layer(DefaultBodyLimit::max(runtime::broker::RELAY_BYTES)),
+            )
             .route("/v1/sign-in/start", post(sign_in_start))
             .route("/v1/sign-in/finish", post(sign_in_finish))
             .route("/v1/make", post(make))
@@ -2749,6 +2764,24 @@ fn extension(content_type: &str) -> &str {
 
 async fn perform(State(b): Shared, Json(p): Json<Perform>) -> Json<Result<Value, String>> {
     Json(b.perform(&p).await)
+}
+
+/// One model call of a sandbox host, from the server, which checked the
+/// host's key (RFC 0062, section 4b): the key added and sent on.
+async fn relay(
+    State(b): Shared,
+    UrlPath(path): UrlPath<String>,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> Response {
+    match &b.relay {
+        Some(r) => r.call(&path, &headers, body).await,
+        None => crate::relay::refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "api_error",
+            "the broker has no model key for sandbox hosts: set FELLA_RELAY_MODEL_KEY on fella-broker",
+        ),
+    }
 }
 
 /// Listens on `socket`. Its directory is made, or set, readable and

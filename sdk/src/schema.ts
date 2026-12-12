@@ -3794,6 +3794,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/model/v1/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * A sandbox host's model call, relayed
+     * @description The model relay for sandbox hosts the server starts (RFC 0062, section 4b). Only a pool host's agent-workspace calls it, with its own relay key as `x-api-key`; the host holds no model key. The server checks the key against the pool's hosts that are starting or ready, and hands the call to the broker, which adds the model provider's key (`FELLA_RELAY_MODEL_KEY`) and sends it on. Only `content-type`, `accept`, `anthropic-version` and `anthropic-beta` go on. The body is Anthropic's Messages API, at most 32 MiB; refusals are in Anthropic's form.
+     */
+    post: operations["relayMessages"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/model/v1/messages/count_tokens": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * A sandbox host's count of a request's tokens, relayed
+     * @description The model relay for sandbox hosts the server starts (RFC 0062, section 4b). Only a pool host's agent-workspace calls it, with its own relay key as `x-api-key`; the host holds no model key. The server checks the key against the pool's hosts that are starting or ready, and hands the call to the broker, which adds the model provider's key (`FELLA_RELAY_MODEL_KEY`) and sends it on. Only `content-type`, `accept`, `anthropic-version` and `anthropic-beta` go on. The body is Anthropic's Messages API, at most 32 MiB; refusals are in Anthropic's form.
+     */
+    post: operations["relayCountTokens"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5732,6 +5772,15 @@ export interface components {
      * @enum {string}
      */
     PersonRole: "admin" | "operator" | "viewer";
+    /** @description A refusal in Anthropic's form, which the harness reads. */
+    RelayError: {
+      /** @constant */
+      type: "error";
+      error: {
+        type: string;
+        message: string;
+      };
+    };
   };
   responses: {
     /** @description The request is refused; the message says why. */
@@ -13020,6 +13069,124 @@ export interface operations {
         };
         content: {
           "application/json": Record<string, never>;
+        };
+      };
+    };
+  };
+  relayMessages: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The sandbox host's own relay key. */
+        "x-api-key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description The model provider's answer, passed on as it streams: JSON, or `text/event-stream` for a streamed reply. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+          "text/event-stream": string;
+        };
+      };
+      /** @description Not the key of a sandbox host this server started, starting or ready. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RelayError"];
+        };
+      };
+      /** @description The broker or the model provider could not be reached. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RelayError"];
+        };
+      };
+      /** @description The broker has no model key for sandbox hosts. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RelayError"];
+        };
+      };
+    };
+  };
+  relayCountTokens: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The sandbox host's own relay key. */
+        "x-api-key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description The model provider's answer, passed on as it streams: JSON, or `text/event-stream` for a streamed reply. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+          "text/event-stream": string;
+        };
+      };
+      /** @description Not the key of a sandbox host this server started, starting or ready. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RelayError"];
+        };
+      };
+      /** @description The broker or the model provider could not be reached. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RelayError"];
+        };
+      };
+      /** @description The broker has no model key for sandbox hosts. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RelayError"];
         };
       };
     };

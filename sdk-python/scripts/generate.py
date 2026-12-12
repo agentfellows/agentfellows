@@ -31,6 +31,8 @@ Schema = dict[str, Any]
 # calls them (RFC 0063, section 2).
 LEFT_OUT = {
     "toolsMcp": "the agents' door to their tools",
+    "relayMessages": "a sandbox host's agent-workspace calls it",
+    "relayCountTokens": "a sandbox host's agent-workspace calls it",
     "receiveHook": "an outside service posts to it",
     "oauthCallback": "a person's browser arrives at it from a service",
     "getRunInput": "takes a run's own inputs token",

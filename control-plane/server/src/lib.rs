@@ -48,6 +48,7 @@ mod console;
 mod mcp;
 pub mod passkeys;
 mod rate;
+pub mod relay;
 pub use passkeys::{Passkeys, Purpose, Registering};
 mod worker;
 pub use worker::run_worker;
@@ -515,6 +516,20 @@ pub fn router(api: Api) -> Router {
             "/v1/tools/mcp",
             post(mcp::handle).layer(axum::extract::DefaultBodyLimit::max(mcp::MAX_REQUEST_BYTES)),
         )
+        // The model relay for the pool's sandbox hosts (RFC 0062, section
+        // 4b): each host's agent-workspace calls the model here.
+        .route(
+            "/v1/model/v1/messages",
+            post(relay::messages).layer(axum::extract::DefaultBodyLimit::max(
+                runtime::broker::RELAY_BYTES,
+            )),
+        )
+        .route(
+            "/v1/model/v1/messages/count_tokens",
+            post(relay::count_tokens).layer(axum::extract::DefaultBodyLimit::max(
+                runtime::broker::RELAY_BYTES,
+            )),
+        )
         .fallback(not_a_route)
         .layer(middleware::from_fn_with_state(api.clone(), request_id))
         .with_state(api)
@@ -574,7 +589,12 @@ fn request_id_of(req: &Request) -> String {
 fn caller_of(req: &Request) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hasher = DefaultHasher::new();
-    match req.headers().get(axum::http::header::AUTHORIZATION) {
+    // A sandbox host's model calls sign in with `x-api-key` (RFC 0062).
+    let headers = req.headers();
+    match headers
+        .get(axum::http::header::AUTHORIZATION)
+        .or_else(|| headers.get("x-api-key"))
+    {
         Some(token) => token.as_bytes().hash(&mut hasher),
         None => req.uri().path().hash(&mut hasher),
     }
