@@ -395,7 +395,7 @@ write_files:
 {sign_in}  - for name in claude-code opencode pi kodelet; do docker pull -q {registry}/sandbox-$name:{version} && docker tag {registry}/sandbox-$name:{version} agent-workspace/$name:latest; done
   - docker pull -q {registry}/sandbox-edge:{version}
   - docker pull -q {registry}/aw:{version}
-{sign_out}  - docker run -d --restart unless-stopped --name agent-workspace --network host --user 1000:1000 --group-add $(getent group docker | cut -d: -f3) --env-file /etc/agentfellows/aw.env -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/agentfellows/aw:/var/lib/agentfellows/aw -v /etc/agentfellows:/etc/agentfellows:ro {registry}/aw:{version} serve --addr 0.0.0.0:{port} --docker-runtime runsc --tls-cert /etc/agentfellows/tls.crt --tls-key /etc/agentfellows/tls.key --upstream {relay_url}
+{sign_out}  - docker run -d --restart unless-stopped --name agent-workspace --network host --user 1000:1000 --group-add $(stat -c %g /var/run/docker.sock) --env-file /etc/agentfellows/aw.env -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/agentfellows/aw:/var/lib/agentfellows/aw -v /etc/agentfellows:/etc/agentfellows:ro {registry}/aw:{version} serve --addr 0.0.0.0:{port} --docker-runtime runsc --tls-cert /etc/agentfellows/tls.crt --tls-key /etc/agentfellows/tls.key --upstream {relay_url}
 "#,
             cert = indent(cert),
             key = indent(key),
@@ -816,6 +816,12 @@ mod tests {
         assert!(data.contains(&format!("AW_UPSTREAM_API_KEY={}", pool.relay_key_for(url))));
         assert!(data.contains(&format!("AW_API_KEY={}", pool.key_for(url))));
         assert!(data.len() < 32 * 1024, "Hetzner takes at most 32 KiB");
+        // A command holding ": " is read by YAML as a mapping, and
+        // cloud-init then runs none of them: found on Hetzner.
+        let commands = &data[data.find("runcmd:").unwrap()..];
+        for line in commands.lines().filter(|l| l.starts_with("  - ")) {
+            assert!(!line.contains(": ") && !line.contains(" #"), "{line}");
+        }
         // Private images: signed in for the pulls, then signed out, the
         // token removed, before agent-workspace starts.
         let mut private = config(&dir);
