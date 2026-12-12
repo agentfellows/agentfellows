@@ -110,7 +110,10 @@ impl Config {
         Ok(Some(Config {
             token: token.trim().to_string(),
             api: var("FELLA_HETZNER_API").unwrap_or_else(|| crate::hetzner::API.into()),
-            server_type: var("FELLA_HETZNER_TYPE").unwrap_or_else(|| "cpx31".into()),
+            // Four cores and 8 GB, for four runs, and offered in Hetzner's
+            // European locations: cpx31 is no longer, and cx33 is often
+            // sold out.
+            server_type: var("FELLA_HETZNER_TYPE").unwrap_or_else(|| "cpx32".into()),
             location: var("FELLA_HETZNER_LOCATION").unwrap_or_else(|| "fsn1".into()),
             image: var("FELLA_HETZNER_IMAGE").unwrap_or_else(|| "ubuntu-24.04".into()),
             ssh_keys: var("FELLA_HETZNER_SSH_KEYS")
@@ -753,7 +756,7 @@ mod tests {
         let c = config(Path::new("/tmp"));
         assert_eq!(
             (c.min, c.max, c.runs_per_host, c.server_type.as_str()),
-            (0, 3, 4, "cpx31")
+            (0, 3, 4, "cpx32")
         );
         assert_eq!(c.relay_url, "https://fella.example.com/v1/model");
         // The hosts are on the internet: plain HTTP, or another path, is

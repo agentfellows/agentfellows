@@ -225,7 +225,7 @@ async fn a_pool_starts_a_host_when_runs_wait_and_deletes_it_idle() {
     let host_pool = runtime::host_pool::start(runtime::host_pool::Config {
         token: "test-token".into(),
         api: hetzner,
-        server_type: "cpx31".into(),
+        server_type: "cpx32".into(),
         location: "fsn1".into(),
         image: "ubuntu-24.04".into(),
         ssh_keys: vec!["operator".into()],
