@@ -1,6 +1,6 @@
 # RFC 0062: Sandboxes on demand
 
-**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11 and 2026-12-12; step 4 built on 2026-12-12 against a stand-in for Hetzner's API, not yet tried against Hetzner; amended on 2026-12-12 with the model relay (section 4b).
+**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11 and 2026-12-12; step 4 built on 2026-12-12 against a stand-in for Hetzner's API, tried against Hetzner on 2026-12-12; amended on 2026-12-12 with the model relay (section 4b).
 
 ## In one paragraph
 
@@ -86,7 +86,7 @@ Amended on 2026-12-12: the first provider is Hetzner Cloud, chosen over a provid
   | Variable | What it sets |
   |---|---|
   | `FELLA_HETZNER_TOKEN` | The Hetzner Cloud API token, of a project used for sandbox hosts alone |
-  | `FELLA_HETZNER_TYPE`, `FELLA_HETZNER_LOCATION` | The server type, such as `cpx31`, and the location, such as `fsn1` |
+  | `FELLA_HETZNER_TYPE`, `FELLA_HETZNER_LOCATION` | The server type, such as `cpx32`, and the location, such as `fsn1` |
   | `FELLA_HOSTS_MIN`, `FELLA_HOSTS_MAX` | The floor and the ceiling: 0 and 3 unless set |
   | `FELLA_HOST_RUNS` | The runs one host takes at once: 4 unless set |
 
@@ -102,6 +102,7 @@ Amended on 2026-12-12: the first provider is Hetzner Cloud, chosen over a provid
   - A create Hetzner refuses is shown on the Health page, with the next try, in place of being told to admins: the pool is the server's, not a project's, so there are no one project's admins to tell.
   - Each host's `user_data` carried the model provider's key at first (`FELLA_HOST_MODEL_KEY`), as each host's agent-workspace calls the model. Replaced, before any host ran on Hetzner, by the model relay of section 4b.
   - The hosts' images come from `FELLA_HOST_REGISTRY` at `FELLA_HOST_VERSION`. While releases are parked, they are private images pushed by hand, and each host signs in with `FELLA_HOST_REGISTRY_USER` and a token that can only read them (`FELLA_HOST_REGISTRY_TOKEN`), then signs out and removes the token before agent-workspace starts. The token is in the host's `user_data`, as its certificate's key is.
+  - Tried against Hetzner on 2026-12-12, a `cx23` in `hel1`, with a control plane on another machine reached through a tunnel and DeepSeek's Anthropic API behind the relay. The first hosts ran none of their startup commands: one held `: `, which YAML reads as a mapping, so cloud-init refused the list (fixed, with a test). Then: the host was ready 2 minutes after its first command, pulled private images signed in and signed out, served agent-workspace over HTTPS with the pool's certificate, and ran a `claude-code` run under gVisor (`uname` in the sandbox: `4.19.0-gvisor`) whose model calls went through the relay; a sandbox asking Hetzner's metadata address for the host's `user_data` was refused (403), which the host itself reads (200); the idle host was deleted with its address through Hetzner's API. Found too: `cpx31` is no longer offered in Hetzner's European locations, so the default is `cpx32`; and a host needs an SSH key to be looked into, so `FELLA_HETZNER_SSH_KEYS`.
   - Tested by `tests/host_pool.rs` against a stand-in for Hetzner's API and a stand-in agent-workspace: a quiet system starts no host; a run waits, saying so, and runs on the host once it answers; the ceiling holds; an idle host is kept early in its billed hour and deleted near its end; a server left behind is taken back.
 
 #### 4b. The model relay
