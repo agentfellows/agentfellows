@@ -1,62 +1,135 @@
-# AgentFellows
+<p align="center">
+  <img src="docs/assets/logo.svg" width="64" height="64" alt="AgentFellows">
+</p>
 
-Open-source infrastructure for applications that run AI agents: one server, one API (`/v1`), and the command `fella` that runs it on your machine or in your cloud. [agentfellows.dev](https://agentfellows.dev)
+<h1 align="center">AgentFellows</h1>
 
-## Start here
+<p align="center">
+  <b>Let agents do real work in your app, safely.</b><br>
+  Agents run in a sandbox with no keys inside. A person approves what matters, and every step is on record. Open source, on your machines.
+</p>
 
-The [quickstart](docs/guide/src/quickstart.md) takes you from nothing to one agent answering one question, on your own machine. The rest of the guide is in [`docs/guide/`](docs/guide/src/SUMMARY.md); `mdbook serve docs/guide` shows it as a site.
+<p align="center">
+  <a href="https://github.com/agentfellows/agentfellows/releases/latest"><img src="https://img.shields.io/github/v/release/agentfellows/agentfellows?color=C6F432&labelColor=09080F" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-8B5CF6?labelColor=09080F" alt="License: Apache 2.0"></a>
+  <a href="https://github.com/agentfellows/agentfellows/actions/workflows/control-plane.yml"><img src="https://github.com/agentfellows/agentfellows/actions/workflows/control-plane.yml/badge.svg" alt="Server tests"></a>
+  <a href="https://github.com/agentfellows/agentfellows/actions/workflows/sdk.yml"><img src="https://github.com/agentfellows/agentfellows/actions/workflows/sdk.yml/badge.svg" alt="SDK tests"></a>
+  <a href="https://agentfellows.dev"><img src="https://img.shields.io/badge/docs-agentfellows.dev-C6F432?labelColor=09080F" alt="Docs"></a>
+</p>
+
+---
+
+AgentFellows is one server with one API, `/v1`, for applications that run AI agents. Your app sends a task. The server runs the agent in a sandbox, with the harness and the model you choose, and handles everything around it: keys, approvals, budgets, memory, files and an audit log.
+
+![How an agent runs: your app calls the SDK, the server runs the agent's harness in a sandbox with no keys inside, and the broker adds the model's key on the way out](docs/assets/how-it-runs.png)
+
+## Why
+
+An agent that acts needs your keys, your tools and your data. Each team that gives an agent these builds the same parts by hand: a sandbox, a place for the keys, a way for a person to say yes, and a record of what happened. AgentFellows is those parts, as one server you run yourself.
+
+- **Keys never enter a sandbox.** The broker holds them and adds them to each call on the way out.
+- **A person decides.** A tool call that needs approval waits as a proposal, decided with a passkey.
+- **Every step is on record.** The audit log is a hash chain anyone can verify.
+- **Your choice of harness and model.** Claude Code, OpenCode or pi; Anthropic, DeepSeek, Ollama, or any API compatible with Anthropic's Messages API.
+- **Yours to run.** A laptop, your servers, Docker Compose or Kubernetes. Apache 2.0.
+
+## Quickstart
+
+You need Docker running, and a model: [Ollama](https://ollama.com) with `ollama pull qwen2.5:7b`, or an API key.
+
+**1. Install `fella`.** Download the package for your machine from the [latest release](https://github.com/agentfellows/agentfellows/releases/latest): Apple silicon Macs, or Linux on x86-64 and arm64.
+
+```sh
+curl -LO https://github.com/agentfellows/agentfellows/releases/download/v0.1.0/fella-v0.1.0-aarch64-apple-darwin.tar.gz
+tar -xzf fella-v0.1.0-aarch64-apple-darwin.tar.gz
+export PATH="$PWD/fella-v0.1.0-aarch64-apple-darwin:$PATH"
+```
+
+**2. Make a system and start it.**
+
+```sh
+fella init ~/my-desk
+fella up --foreground -c ~/my-desk/fella.toml
+```
+
+`~/my-desk/app.env` holds the server's address, `FELLA_URL`, and the file with your application's key, `FELLA_KEY_FILE`.
+
+**3. Ask an agent,** from TypeScript or Python:
+
+```ts
+import { readFileSync } from "node:fs";
+import { createClient, orThrow } from "@agentfellows/sdk";
+
+const key = readFileSync(process.env.FELLA_KEY_FILE!, "utf8").trim();
+const fella = createClient({ baseUrl: process.env.FELLA_URL!, key });
+const run = await orThrow(
+  fella.POST("/v1/runs", { body: { agent_id: agentId, task: "What is a message queue?" } }),
+);
+```
+
+```python
+import os
+from pathlib import Path
+from agentfellows import Client
+
+key = Path(os.environ["FELLA_KEY_FILE"]).read_text().strip()
+af = Client(base_url=os.environ["FELLA_URL"], key=key)
+run = af.request_run(agent_id=agent_id, task="What is a message queue?")
+```
+
+The [quickstart](docs/guide/src/quickstart.md) has every step, an API provider instead of Ollama, and [`examples/hello`](examples/hello/), the whole application in both languages.
 
 ## Features
 
-- **Execution:** sandboxed agents on your model and your harness; durable runs, woken by events, schedules, timers, signals and answers, with bursts merged and waits that survive restarts; runs at once, within limits per agent, per model and per machine.
-- **Control:** credential isolation, so agents never see a key; approvals decided with a passkey; budgets; an audit log anyone can verify; scoped keys and passkeys.
-- **Context:** tools and MCP servers; memory a person can read and correct; files agents and people share.
-- **Collaboration:** rooms and briefs where agents work together; notices and escalations; people and teams.
+| | |
+|---|---|
+| **Execution** | Sandboxed agents on your model and your harness. Durable runs, started by webhooks, events, schedules, timers and signals, with waits that survive restarts. Runs side by side, within limits per agent, per model and per machine. |
+| **Control** | Credential isolation. Approvals decided with a passkey. Budgets by project, group, agent or label. An audit log anyone can verify. Scoped API keys and passkeys. |
+| **Context** | Tools from connectors, MCP servers, programs and your own webhooks. Memory a person can read and correct. Files agents and people share. |
+| **People** | Notices and escalations to the people agents work for. People and teams. A console to watch, approve and steer your agents. |
+| **Running it** | `fella` on one machine, Docker Compose, a Helm chart, sandbox hosts apart from the server, and hosts started on demand on Hetzner Cloud. |
 
-Each feature, its part of the API and the product that builds it: [docs/features.md](docs/features.md).
+Each feature and its part of the API: [docs/features.md](docs/features.md). The guide: [`docs/guide/`](docs/guide/src/SUMMARY.md), or `mdbook serve docs/guide`.
+
+## SDKs
+
+| Language | Package | Install |
+|---|---|---|
+| TypeScript | [`@agentfellows/sdk`](sdk/) | `npm install ./agentfellows-sdk-0.1.0.tgz`, from the release |
+| Python | [`agentfellows`](sdk-python/) | `pip install ./agentfellows-0.1.0-py3-none-any.whl`, from the release |
+
+Both are generated from the server's [OpenAPI description](control-plane/server/openapi.json). [`examples/`](examples/) holds applications built on them: [`news-desk`](examples/news-desk/) drafts posts a person approves before they are published, and [`support-desk`](examples/support-desk/) proposes refunds a person approves before they are paid.
 
 ## How it is built
 
-The features are built by products, one per folder, each usable on its own:
+One repository, a product in each folder, each usable on its own:
 
 | Folder | Product | What it is |
 |---|---|---|
-| [`shift/`](shift/) | agent-shift | Durable shifts for AI agents: events turned into agent runs, on your Postgres. |
-| [`post/`](post/) | agent-post | A durable mailbox for AI agents: addresses, inboxes, and messages that are never lost. |
-| [`coffer/`](coffer/) | agent-coffer | Credentials for AI agents that never hold them: every use a short grant, redeemed outside the agent. |
-| [`fs/`](fs/) | agent-fs | Files for agents: one set of MCP file tools over any place files are kept, a folder first; the program `fella-fs`. |
-| [`guard/`](guard/) | agent-guard | Deterministic guardrails for agents' tool calls: rules as data, checked against the run's own history. |
-| [`herald/`](herald/) | agent-herald | Notices from agent systems to the people they work for, told once and never lost. |
-| [`lore/`](lore/) | agent-lore | Memory for agents: short records kept between runs, labelled by the trusted side, recalled by search. |
-| [`armory/`](armory/) | agent-armory | Connectors as data: a manifest file per service, run by one engine that never lets a key leave the program that links it. |
-| [`control-plane/`](control-plane/) | agentfellows-control-plane | The runtime of an agent system, as a library: a tamper-evident audit log first. |
-| [`fella/`](fella/) | fella | The command line: runs an agent system's parts on one machine, and updates them. |
-| [`sdk/`](sdk/) | @agentfellows/sdk | A typed TypeScript client for the server's `/v1` API, generated from its description. |
-| [`sdk-python/`](sdk-python/) | agentfellows | A typed Python client for the server's `/v1` API, sync and async, generated from its description. |
+| [`control-plane/`](control-plane/) | agentfellows-control-plane | The runtime, as a library, and `fella-server` and `fella-broker`. |
+| [`fella/`](fella/) | fella | The command line: runs a system's parts on one machine, and updates them. |
+| [`shift/`](shift/) | agent-shift | Durable shifts: events turned into agent runs, on your Postgres. |
+| [`post/`](post/) | agent-post | A durable mailbox: addresses, inboxes, and messages that are never lost. |
+| [`coffer/`](coffer/) | agent-coffer | Credentials agents never hold: every use a short grant, redeemed outside the agent. |
+| [`guard/`](guard/) | agent-guard | Guardrails for tool calls: rules as data, checked against the run's own history. |
+| [`armory/`](armory/) | agent-armory | Connectors as data: a manifest per service, run by one engine that keeps the keys. |
+| [`lore/`](lore/) | agent-lore | Memory: short records kept between runs, recalled by search. |
+| [`fs/`](fs/) | agent-fs | Files: MCP file tools over any place files are kept; the program `fella-fs`. |
+| [`herald/`](herald/) | agent-herald | Notices to the people agents work for, told once and never lost. |
+| [`sdk/`](sdk/), [`sdk-python/`](sdk-python/) | SDKs | Typed clients for `/v1`. |
 
-[`examples/`](examples/) holds applications built on AgentFellows. The first, [`news-desk`](examples/news-desk/), is an agent who searches the web and drafts posts, published only when a person approves with a passkey, built with the SDK alone. [`support-desk`](examples/support-desk/) is the same idea in Python: an agent triages a ticket and proposes a refund, paid only when a person approves with a passkey.
+Sandboxes are run by [agent-workspace](https://github.com/agentfellows/agent-workspace), a repository of its own; [`vendor/agent-workspace`](vendor/agent-workspace/) is a copy of its Rust SDK, refreshed with `scripts/vendor-agent-workspace.sh`.
 
-Each folder is a product with its own README, documents (its ADRs and RFCs, numbered from 0001), tests and, when it is released, its own version. Use one without the others.
-
-## Building
+## Building from source
 
 One Cargo workspace for every product. Name the product's crate:
 
 ```sh
-cargo build -p fella
-cargo test -p agent-fs
+cargo build -p fella -p agentfellows-server
 cargo test -p agent-guard
 ```
 
-The SDKs are TypeScript, with pnpm, in `sdk/`, and Python, with uv, in `sdk-python/`: each README says how to build and test it. The libraries' tests need Postgres: each folder's `compose.yaml` starts it (`docker compose up -d --wait`), and its README names the port.
-
-## Vendored
-
-`vendor/agent-workspace` is a copy of [agent-workspace](https://github.com/agentfellows/agent-workspace)'s Rust SDK, the client for its service, while agent-workspace is its own repository. Refresh it with `scripts/vendor-agent-workspace.sh`; never edit it here.
-
-## Decisions for the whole repository
-
-- [ADR 0001](docs/decisions/0001-schemas-only-add.md): schemas only add, apply in the application's transaction, and say which releases may use them.
+The SDKs use pnpm (`sdk/`) and uv (`sdk-python/`), and each README says how to build and test them. The libraries' tests need Postgres: each folder's `compose.yaml` starts it with `docker compose up -d --wait`. [docs/releasing.md](docs/releasing.md) says how a release is made, and [ADR 0001](docs/decisions/0001-schemas-only-add.md) records how schemas change.
 
 ## Contributing
 
