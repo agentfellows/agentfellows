@@ -1,6 +1,6 @@
 # RFC 0062: Sandboxes on demand
 
-**Status:** Accepted, 2026-12-11, every question answered as recommended; step 1 built on 2026-12-11.
+**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11 and 2026-12-12.
 
 ## In one paragraph
 
@@ -91,7 +91,7 @@ A host is started when runs wait for a place and none is free, and stopped when 
 ## Steps
 
 1. **Sandbox hosts apart.** `FELLA_TOOLS_URL` in the guide's settings, the guide page "Sandbox hosts", a compose file for a host, and the chart's host Deployment. Built: `deploy/compose.yaml` includes `control-plane.yaml` and `sandbox-host.yaml`, which run the halves apart; the chart's `sandbox.apart` makes the Deployment `<release>-sandboxes`; the server warns when it starts if a host elsewhere cannot reach it at `FELLA_TOOLS_URL`, or either way is not `https://`. Exit: a run on a profile whose host is another machine starts, calls a tool, reads its inputs and ends, and its events show on its console page.
-2. **Several hosts for one profile.** Placement by free places, the host kept with the run, a host's health, and the hosts on the Health page. Exit: with two hosts and one stopped mid-run, new runs go to the other, and the stopped host's runs end `lost`.
+2. **Several hosts for one profile.** Placement by free places, the host kept with the run, a host's health, and the hosts on the Health page. Built: a profile's `hosts`, the first its `service_url`; a run's `host`, kept from its start; each new run on the answering host with the fewest of the server's runs going, a server-wide count, since a host's own places are not yet known; each host asked how it is about every 15 seconds (`agent_runtime.sandbox_hosts`), its runs ended `lost` after about five minutes of silence; each host a part of `/v1/health/parts`. Exit: with two hosts and one stopped mid-run, new runs go to the other, and the stopped host's runs end `lost`.
 3. **MicroVM sandboxes,** in Agent Workspace's own RFC and release. Exit: a run on a host with the microVM kind runs with a kernel of its own, and a process in it sees no other session.
 4. **Hosts on demand,** with one provider of machines. Exit: a quiet system runs no host; a run asked for starts one and runs; the host stops after its idle time.
 
