@@ -76,8 +76,9 @@ pub async fn run_worker(api: Api, every: Duration) {
     let mut summed: Option<Instant> = None;
     let mut keys_checked: Option<Instant> = None;
     // The sandbox hosts are asked with a client of the worker's own: they
-    // are the operator's, named in FELLA_SERVICES, not an application's.
-    let hosts_http = reqwest::Client::new();
+    // are the operator's, named in FELLA_SERVICES, not an application's. It
+    // trusts their authority, FELLA_SERVICES_CA, as sessions do.
+    let hosts_http = runtime::profiles::services_http();
     loop {
         cycle += 1;
         if cycle % HOST_CYCLES == 1 {
