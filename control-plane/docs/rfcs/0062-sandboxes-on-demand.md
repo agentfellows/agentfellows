@@ -101,7 +101,7 @@ Amended on 2026-12-12: the first provider is Hetzner Cloud, chosen over a provid
 - **Built** on 2026-12-12 in `hetzner.rs` and `host_pool.rs`, with migration 60. Where it differs from the above:
   - A create Hetzner refuses is shown on the Health page, with the next try, in place of being told to admins: the pool is the server's, not a project's, so there are no one project's admins to tell.
   - Each host's `user_data` carried the model provider's key at first (`FELLA_HOST_MODEL_KEY`), as each host's agent-workspace calls the model. Replaced, before any host ran on Hetzner, by the model relay of section 4b.
-  - The hosts' images come from `FELLA_HOST_REGISTRY` at `FELLA_HOST_VERSION`. While releases are parked, nothing is published there.
+  - The hosts' images come from `FELLA_HOST_REGISTRY` at `FELLA_HOST_VERSION`. While releases are parked, they are private images pushed by hand, and each host signs in with `FELLA_HOST_REGISTRY_USER` and a token that can only read them (`FELLA_HOST_REGISTRY_TOKEN`), then signs out and removes the token before agent-workspace starts. The token is in the host's `user_data`, as its certificate's key is.
   - Tested by `tests/host_pool.rs` against a stand-in for Hetzner's API and a stand-in agent-workspace: a quiet system starts no host; a run waits, saying so, and runs on the host once it answers; the ceiling holds; an idle host is kept early in its billed hour and deleted near its end; a server left behind is taken back.
 
 #### 4b. The model relay
