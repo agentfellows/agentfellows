@@ -92,7 +92,41 @@ fella.create_profile(
 )
 ```
 
-Several hosts with the same key are listed in `AF_SERVICES` separated by commas, each with a profile of its own.
+One profile can name several hosts, with `hosts`. Each new run goes to the one answering with the fewest of the server's runs going, and stays on it to the end. List each in `AF_SERVICES` with the same key, separated by commas:
+
+```sh
+AF_SERVICES=FELLA_AW_KEY=https://sandbox-1.example.com,FELLA_AW_KEY=https://sandbox-2.example.com
+```
+
+```ts
+await orThrow(
+  fella.PUT("/v1/profiles/{id}", {
+    params: { path: { id: profileId } },
+    body: {
+      name: "Sandbox hosts",
+      kind: "compatible",
+      service_url: "https://sandbox-1.example.com",
+      hosts: ["https://sandbox-1.example.com", "https://sandbox-2.example.com"],
+      key_env: "FELLA_AW_KEY",
+    },
+  }),
+);
+```
+
+```python
+fella.change_profile(
+    profile_id,
+    body={
+        "name": "Sandbox hosts",
+        "kind": "compatible",
+        "service_url": "https://sandbox-1.example.com",
+        "hosts": ["https://sandbox-1.example.com", "https://sandbox-2.example.com"],
+        "key_env": "FELLA_AW_KEY",
+    },
+)
+```
+
+A change that leaves `hosts` out keeps the hosts after the first.
 
 ## The firewall
 
@@ -118,7 +152,9 @@ The chart then runs Agent Workspace and its Docker in a Deployment of their own,
 
 The host's Docker is still privileged.
 
-## What to know
+## When a host stops answering
 
-- A run stays on the host it started on. A host that stops, or a host's Pod that restarts, loses its runs, as a machine that stops does.
-- Each profile names one host.
+The server asks each host how it is about every 15 seconds. The console's Health page lists each one, with the runs going on it.
+
+- A host that does not answer gets no new runs while another of its profile's does.
+- A run stays on the host it started on. When its host has not answered for about five minutes, the run ends `lost`, with the host's address in its reason. A host's Pod that restarts loses its runs too.
