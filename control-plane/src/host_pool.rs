@@ -68,6 +68,9 @@ pub struct Config {
     /// under the same registry and version.
     pub registry: String,
     pub version: String,
+    /// The user and read-only token each host signs in to the registry
+    /// with, for private images; none for public ones.
+    pub registry_login: Option<(String, String)>,
     /// Where each host's agent-workspace calls the model: the server's
     /// relay, `/v1/model` beside `FELLA_TOOLS_URL`.
     pub relay_url: String,
@@ -118,9 +121,38 @@ impl Config {
             scheme: "https".into(),
             registry: var("FELLA_HOST_REGISTRY").unwrap_or_else(|| "ghcr.io/agentfellows".into()),
             version: need("FELLA_HOST_VERSION")?,
+            registry_login: match (
+                var("FELLA_HOST_REGISTRY_USER").filter(|v| !v.trim().is_empty()),
+                var("FELLA_HOST_REGISTRY_TOKEN").filter(|v| !v.trim().is_empty()),
+            ) {
+                // Both go into the host's startup script: plain words only.
+                (Some(user), Some(token)) if plain(&user) && plain(&token) => {
+                    Some((user.trim().into(), token.trim().into()))
+                }
+                (Some(_), Some(_)) => {
+                    return Err(Error::Invalid(
+                        "FELLA_HOST_REGISTRY_USER and FELLA_HOST_REGISTRY_TOKEN are letters, digits, -, _ and . only".into(),
+                    ));
+                }
+                (None, None) => None,
+                _ => {
+                    return Err(Error::Invalid(
+                        "set FELLA_HOST_REGISTRY_USER and FELLA_HOST_REGISTRY_TOKEN together, or neither".into(),
+                    ));
+                }
+            },
             relay_url: relay_url(&need("FELLA_TOOLS_URL")?)?,
         }))
     }
+}
+
+/// Letters, digits, `-`, `_` and `.`, nothing else, and not empty.
+fn plain(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
 /// The relay's address from the tools' (`FELLA_TOOLS_URL`), which the
@@ -312,12 +344,28 @@ impl HostPool {
     /// and agent-workspace over HTTPS under gVisor, with its certificate,
     /// the key the server reaches it with, and the key it calls the model
     /// relay with. No model key: that stays with the server's broker.
+    /// For private images it signs in to the registry, pulls every image,
+    /// then signs out and removes the token, before agent-workspace starts.
     pub fn user_data(&self, cert: &str, key: &str, url: &str) -> String {
         let c = &self.config;
         let indent = |s: &str| {
             s.lines()
                 .map(|l| format!("      {l}\n"))
                 .collect::<String>()
+        };
+        // The registry's host, such as ghcr.io, is what Docker signs in to.
+        let host = c.registry.split('/').next().unwrap_or_default();
+        let (token_file, sign_in, sign_out) = match &c.registry_login {
+            Some((user, token)) => (
+                format!(
+                    "  - path: /etc/agentfellows/registry-token\n    permissions: \"0600\"\n    content: {token}\n"
+                ),
+                format!(
+                    "  - docker login {host} -u {user} --password-stdin < /etc/agentfellows/registry-token\n"
+                ),
+                format!("  - docker logout {host}; rm -f /etc/agentfellows/registry-token\n"),
+            ),
+            None => (String::new(), String::new(), String::new()),
         };
         format!(
             r#"#cloud-config
@@ -337,16 +385,17 @@ write_files:
       AW_EDGE_IMAGE={registry}/sandbox-edge:{version}
       HOME=/tmp
       AW_HOME=/var/lib/agentfellows/aw
-runcmd:
+{token_file}runcmd:
   - curl -fsSL https://get.docker.com | sh
   - curl -fsSL https://gvisor.dev/archive.key | gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
   - echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" > /etc/apt/sources.list.d/gvisor.list
   - apt-get update -q && apt-get install -yq runsc
   - runsc install && systemctl restart docker
   - mkdir -p /var/lib/agentfellows/aw && chown 1000:1000 /var/lib/agentfellows/aw && chgrp 1000 /etc/agentfellows/tls.key
-  - for name in claude-code opencode pi kodelet; do docker pull -q {registry}/sandbox-$name:{version} && docker tag {registry}/sandbox-$name:{version} agent-workspace/$name:latest; done
+{sign_in}  - for name in claude-code opencode pi kodelet; do docker pull -q {registry}/sandbox-$name:{version} && docker tag {registry}/sandbox-$name:{version} agent-workspace/$name:latest; done
   - docker pull -q {registry}/sandbox-edge:{version}
-  - docker run -d --restart unless-stopped --name agent-workspace --network host --user 1000:1000 --group-add $(getent group docker | cut -d: -f3) --env-file /etc/agentfellows/aw.env -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/agentfellows/aw:/var/lib/agentfellows/aw -v /etc/agentfellows:/etc/agentfellows:ro {registry}/aw:{version} serve --addr 0.0.0.0:{port} --docker-runtime runsc --tls-cert /etc/agentfellows/tls.crt --tls-key /etc/agentfellows/tls.key --upstream {relay_url}
+  - docker pull -q {registry}/aw:{version}
+{sign_out}  - docker run -d --restart unless-stopped --name agent-workspace --network host --user 1000:1000 --group-add $(getent group docker | cut -d: -f3) --env-file /etc/agentfellows/aw.env -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/agentfellows/aw:/var/lib/agentfellows/aw -v /etc/agentfellows:/etc/agentfellows:ro {registry}/aw:{version} serve --addr 0.0.0.0:{port} --docker-runtime runsc --tls-cert /etc/agentfellows/tls.crt --tls-key /etc/agentfellows/tls.key --upstream {relay_url}
 "#,
             cert = indent(cert),
             key = indent(key),
@@ -759,6 +808,7 @@ mod tests {
         let url = "https://203.0.113.7:7171";
         assert_ne!(pool.key_for(url), pool.relay_key_for(url));
         let data = pool.user_data(&cert, &key, url);
+        assert!(!data.contains("docker login"), "public images: no sign-in");
         assert!(data.starts_with("#cloud-config") && data.contains("--docker-runtime runsc"));
         // The host calls the model through the server's relay, with its
         // own relay key, and holds no model key.
@@ -766,6 +816,30 @@ mod tests {
         assert!(data.contains(&format!("AW_UPSTREAM_API_KEY={}", pool.relay_key_for(url))));
         assert!(data.contains(&format!("AW_API_KEY={}", pool.key_for(url))));
         assert!(data.len() < 32 * 1024, "Hetzner takes at most 32 KiB");
+        // Private images: signed in for the pulls, then signed out, the
+        // token removed, before agent-workspace starts.
+        let mut private = config(&dir);
+        private.registry_login = Some(("someone".into(), "ghp_pull".into()));
+        let private = HostPool::open(private).unwrap();
+        let data = private.user_data(&cert, &key, url);
+        let at = |s: &str| data.find(s).unwrap_or_else(|| panic!("{s}: {data}"));
+        assert!(
+            at("docker login ghcr.io -u someone") < at("docker pull -q ghcr.io/agentfellows/aw:")
+        );
+        assert!(at("docker pull -q ghcr.io/agentfellows/aw:") < at("docker logout ghcr.io"));
+        assert!(at("rm -f /etc/agentfellows/registry-token") < at("docker run -d"));
+        assert!(data.contains("content: ghp_pull"));
+        let half = Config::from(|n| match n {
+            "FELLA_HOST_REGISTRY_USER" => Some("someone".into()),
+            _ => config(Path::new("/tmp")).pick(n),
+        });
+        assert!(half.is_err(), "a user without a token");
+        let odd = Config::from(|n| match n {
+            "FELLA_HOST_REGISTRY_USER" => Some("someone".into()),
+            "FELLA_HOST_REGISTRY_TOKEN" => Some("x; rm -rf /".into()),
+            _ => config(Path::new("/tmp")).pick(n),
+        });
+        assert!(odd.is_err(), "a token that is not a plain word");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
