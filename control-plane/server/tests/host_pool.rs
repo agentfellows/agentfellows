@@ -240,7 +240,8 @@ async fn a_pool_starts_a_host_when_runs_wait_and_deletes_it_idle() {
     let host_url = host_pool.url_of("127.0.0.1");
     aw.also_accept(&host_pool.key_for(&host_url));
 
-    let socket = dir.join("broker.sock");
+    // A folder of its own, which the broker makes for its user alone.
+    let socket = dir.join("broker").join("broker.sock");
     let (addr, key, db_url) = start_server(&socket).await;
     // The broker, the one program with the model key, relays to the
     // stand-in provider.
