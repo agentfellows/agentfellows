@@ -1,0 +1,33 @@
+{{- if .Values.sandbox.apart }}
+{{- /*
+The sandbox host's certificate (RFC 0062): agent-workspace serves HTTPS
+with it, and the server trusts the authority that signed it. Both are made
+here, once, and kept: an upgrade keeps the ones already in the cluster, so
+the server and the host keep agreeing.
+*/}}
+{{- $name := printf "%s-sandbox-tls" (include "af.name" .) }}
+{{- $old := lookup "v1" "Secret" .Release.Namespace $name }}
+{{- $host := printf "%s-sandboxes" (include "af.name" .) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "af.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: kubernetes.io/tls
+data:
+  {{- if $old }}
+  ca.crt: {{ index $old.data "ca.crt" }}
+  tls.crt: {{ index $old.data "tls.crt" }}
+  tls.key: {{ index $old.data "tls.key" }}
+  {{- else }}
+  {{- $ca := genCA (printf "%s sandbox hosts" (include "af.name" .)) 3650 }}
+  {{- $names := list $host (printf "%s.%s" $host .Release.Namespace) (printf "%s.%s.svc" $host .Release.Namespace) (printf "%s.%s.svc.cluster.local" $host .Release.Namespace) }}
+  {{- $cert := genSignedCert $host nil $names 3650 $ca }}
+  ca.crt: {{ $ca.Cert | b64enc }}
+  tls.crt: {{ $cert.Cert | b64enc }}
+  tls.key: {{ $cert.Key | b64enc }}
+  {{- end }}
+{{- end }}

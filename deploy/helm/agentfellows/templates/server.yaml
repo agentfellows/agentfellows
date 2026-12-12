@@ -213,8 +213,10 @@ spec:
             {{- if .Values.sandbox.apart }}
             # The sandbox host, at its Service; its sessions call the server
             # back at the server's, for their tools, inputs and skills.
-            - { name: FELLA_SERVICES, value: "FELLA_AW_KEY=http://{{ include "af.name" . }}-sandboxes:7171" }
+            - { name: FELLA_SERVICES, value: "FELLA_AW_KEY=https://{{ include "af.name" . }}-sandboxes:7171" }
             - { name: FELLA_TOOLS_URL, value: "http://{{ include "af.name" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/v1/tools" }
+            # The authority that signed the host's certificate.
+            - { name: FELLA_SERVICES_CA, value: /sandbox-ca/ca.crt }
             {{- else }}
             - { name: FELLA_SERVICES, value: "FELLA_AW_KEY=http://127.0.0.1:7171" }
             {{- end }}
@@ -238,10 +240,20 @@ spec:
           {{- end }}
           volumeMounts:
             - { name: data, mountPath: /data, subPath: fella }
+            {{- if .Values.sandbox.apart }}
+            - { name: sandbox-ca, mountPath: /sandbox-ca, readOnly: true }
+            {{- end }}
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "af.name" . }}-data
+        {{- if .Values.sandbox.apart }}
+        # Only the authority, never the host's key.
+        - name: sandbox-ca
+          secret:
+            secretName: {{ include "af.name" . }}-sandbox-tls
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
         {{- if not .Values.sandbox.apart }}
         - name: docker-socket
           emptyDir: {}

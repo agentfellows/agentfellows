@@ -53,7 +53,7 @@ For a local model, start with `--profile ollama`, set `AF_MODEL_URL=http://127.0
 
 ## Helm
 
-`helm/agentfellows` runs a whole system on Kubernetes 1.29 or later. The server, the broker and agent-workspace share one Pod, beside a Docker of the Pod's own that runs the sandboxes. Sandbox hosts apart from that Pod wait for agent-workspace to serve TLS of its own.
+`helm/agentfellows` runs a whole system on Kubernetes 1.29 or later. The server, the broker and agent-workspace share one Pod, beside a Docker of the Pod's own that runs the sandboxes; with `sandbox.apart`, agent-workspace and its Docker run in a Deployment of their own, a sandbox host the server reaches over HTTPS, with a certificate the chart makes.
 
 ```sh
 helm install af deploy/helm/agentfellows \

@@ -54,9 +54,10 @@ postgres:
 # cluster must allow privileged Pods in this namespace.
 sandbox:
   # Apart: agent-workspace and its Docker in a Deployment of their own, a
-  # sandbox host, which the server reaches at its Service (RFC 0062). Not
-  # yet: agent-workspace listens on loopback only until it serves TLS, so
-  # the chart refuses it. Off: in the server's Pod, beside the server.
+  # sandbox host, which the server reaches at its Service over HTTPS, with
+  # a certificate and an authority the chart makes (RFC 0062). Its
+  # sessions are kept in its Pod, and lost when it restarts. Off: in the
+  # server's Pod, beside the server.
   apart: false
   # The sandbox host's resources, when apart.
   resources: {}

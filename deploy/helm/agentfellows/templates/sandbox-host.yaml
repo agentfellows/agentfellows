@@ -1,13 +1,10 @@
 {{- if .Values.sandbox.apart }}
-{{- /* Refused for now (RFC 0062): agent-workspace listens on loopback only
-until it serves TLS, so a host apart cannot be reached. What follows is
-kept for when it does. */}}
-{{- fail "sandbox.apart is not available yet: agent-workspace listens on loopback only until it serves TLS of its own, so the server cannot reach a sandbox host in a Pod apart. Leave sandbox.apart off; see the guide's Sandbox hosts page." }}
 {{- /*
 A sandbox host apart from the server (RFC 0062): agent-workspace and the
 Docker its sandboxes run in, a privileged sidecar, in a Deployment of their
-own. The server reaches it at the Service below, with the key in the
-chart's Secret; its sessions reach the server back at the server's Service.
+own. The server reaches it at the Service below, over HTTPS with the
+certificate in sandbox-tls.yaml, and with the key in the chart's Secret;
+its sessions reach the server back at the server's Service.
 
 One replica: a run's events, output and stop go to the host that started
 it, which one Service in front of several replicas would not keep. Its
@@ -99,13 +96,14 @@ spec:
         {{- end }}
       containers:
         # Runs each agent in a sandbox, in the Docker above. It listens on
-        # the Pod's address, for the server; a NetworkPolicy may keep every
-        # other caller out.
+        # the Pod's address over HTTPS, for the server; a NetworkPolicy may
+        # keep every other caller out.
         - name: agent-workspace
           image: {{ include "af.awImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext: { runAsUser: 1000, runAsGroup: 1000 }
-          args: [serve, --addr, "0.0.0.0:7171", --upstream, {{ .Values.model.url | quote }}]
+          args: [serve, --addr, "0.0.0.0:7171", --upstream, {{ .Values.model.url | quote }},
+                 --tls-cert, /tls/tls.crt, --tls-key, /tls/tls.key]
           env:
             - { name: HOME, value: /tmp }
             - { name: DOCKER_HOST, value: unix:///run/docker/docker.sock }
@@ -120,7 +118,7 @@ spec:
           ports:
             - { name: aw, containerPort: 7171 }
           readinessProbe:
-            httpGet: { path: /v1/health, port: aw }
+            httpGet: { path: /v1/health, port: aw, scheme: HTTPS }
             periodSeconds: 5
           {{- with .Values.sandbox.resources }}
           resources:
@@ -129,9 +127,18 @@ spec:
           volumeMounts:
             - { name: docker-socket, mountPath: /run/docker }
             - { name: sessions, mountPath: {{ $awHome }} }
+            - { name: tls, mountPath: /tls, readOnly: true }
       volumes:
         - name: sessions
           emptyDir: {}
+        # Its certificate and key. A secret's files belong to root, so they
+        # are readable by all, for agent-workspace's user; only this
+        # container mounts them, and no sandbox does.
+        - name: tls
+          secret:
+            secretName: {{ include "af.name" . }}-sandbox-tls
+            items: [{ key: tls.crt, path: tls.crt }, { key: tls.key, path: tls.key }]
+            defaultMode: 0444
         - name: docker-socket
           emptyDir: {}
         - name: docker-data
