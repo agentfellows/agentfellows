@@ -1160,6 +1160,26 @@ async fn health_parts(State(api): State<Api>, _caller: Caller) -> Answer {
             "steps stuck work through its policy",
         ),
     ];
+    // The pool of hosts on demand, when the server has one.
+    if let Some(host_pool) = runtime::host_pool::get()
+        && let Ok(conn) = api.pool.get().await
+        && let Ok((starting, ready, spent)) = runtime::host_pool::summary(&**conn).await
+    {
+        let problem = host_pool.last_problem();
+        let c = &host_pool.config;
+        parts.push(part(
+            "sandbox host pool",
+            if problem.is_empty() { "ok" } else { "down" },
+            format!(
+                "{ready} ready and {starting} starting, of {} to {} {} hosts in {}; {spent:.2} spent on them{}",
+                c.min,
+                c.max,
+                c.server_type,
+                c.location,
+                if problem.is_empty() { String::new() } else { format!("; {problem}") }
+            ),
+        ));
+    }
     for h in hosts {
         let runs = match h.runs {
             1 => "1 run going".to_string(),

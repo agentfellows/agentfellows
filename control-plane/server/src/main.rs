@@ -498,6 +498,16 @@ async fn serve() -> Result<(), String> {
     // server listens, and calls `/mcp` under it; the origin is where
     // people's pages are, which may be an application's own address.
     api.tools_url = var("FELLA_TOOLS_URL").unwrap_or(format!("http://{listen}/v1/tools"));
+    // A pool of sandbox hosts on Hetzner Cloud, started on demand
+    // (RFC 0062, section 4a), when a token is set.
+    if let Some(config) = runtime::host_pool::Config::from(var).map_err(|e| e.to_string())? {
+        let host_pool = runtime::host_pool::start(config).map_err(|e| e.to_string())?;
+        let c = &host_pool.config;
+        eprintln!(
+            "fella-server: a pool of {} to {} sandbox hosts on Hetzner Cloud, {} in {}",
+            c.min, c.max, c.server_type, c.location
+        );
+    }
     // The authority that signs sandbox hosts' certificates, when a cluster
     // made its own (RFC 0062).
     if let Some(path) = var("FELLA_SERVICES_CA") {

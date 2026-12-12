@@ -81,6 +81,14 @@ pub async fn run_worker(api: Api, every: Duration) {
     let hosts_http = runtime::profiles::services_http();
     loop {
         cycle += 1;
+        // The pool of hosts on demand (RFC 0062, section 4a), when the
+        // server has one, before the hosts are asked how they are.
+        if cycle % HOST_CYCLES == 1
+            && let Some(host_pool) = runtime::host_pool::get()
+            && let Err(e) = host_pool.tick(&api.pool, &hosts_http).await
+        {
+            eprintln!("fella-server: worker: the sandbox host pool: {e}");
+        }
         if cycle % HOST_CYCLES == 1 {
             if let Err(e) = runtime::sandbox_hosts::check_all(&api.pool, &hosts_http).await {
                 eprintln!("fella-server: worker: asking the sandbox hosts: {e}");

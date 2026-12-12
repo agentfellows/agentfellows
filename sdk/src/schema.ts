@@ -2799,7 +2799,7 @@ export interface paths {
     };
     /**
      * Each part of the server, and whether it is well
-     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it answers, with the runs going on it.
+     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it answers, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
      */
     get: operations["healthParts"];
     put?: never;
@@ -4117,7 +4117,7 @@ export interface components {
       name: string;
       /** @enum {string} */
       kind: "anthropic" | "compatible";
-      /** @description The agent-workspace service, http(s)://host:port: the profile's first sandbox host. */
+      /** @description The agent-workspace service, http(s)://host:port: the profile's first sandbox host. Or `pool:hetzner`: the server's pool of sandbox hosts started on demand on Hetzner Cloud (RFC 0062), which a server has when its operator set `FELLA_HETZNER_TOKEN`. */
       service_url: string;
       /** @description The environment variable holding the service's key; the key is never stored. */
       key_env: string;
@@ -4236,7 +4236,7 @@ export interface components {
       labels: string[];
       /** @description The lane it was queued on; null for a run a shift asked for. */
       lane?: string | null;
-      /** @description Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. */
+      /** @description Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. Or, for a run started on the sandbox host pool, `waiting for a sandbox host to start` while the pool starts one (RFC 0062). */
       waiting_for?: string | null;
       /** @description Its own time limit in minutes, when it was asked for with one; null when its agent's applied. */
       run_minutes?: number | null;

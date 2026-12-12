@@ -85,8 +85,11 @@ pub async fn place<C: GenericClient>(c: &C, run: &Run, hosts: &[String]) -> Resu
 /// Every host the server's profiles name, each once.
 async fn named<C: GenericClient>(c: &C) -> Result<Vec<String>, Error> {
     Ok(c.query(
-        "SELECT DISTINCT h FROM agent_runtime.provider_profiles,
-                    unnest(array_prepend(service_url, more_hosts)) AS h ORDER BY h",
+        "SELECT h FROM agent_runtime.provider_profiles,
+                    unnest(array_prepend(service_url, more_hosts)) AS h WHERE h ~ '^https?://'
+         UNION
+         SELECT url FROM agent_runtime.pool_hosts WHERE status = 'ready'
+         ORDER BY 1",
         &[],
     )
     .await?

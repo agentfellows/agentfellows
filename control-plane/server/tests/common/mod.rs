@@ -41,6 +41,8 @@ struct Inner {
     keys: HashMap<String, String>,
     created: usize,
     revokes: usize,
+    /// A key it takes beside [`KEY`], as a pool host's own (RFC 0062).
+    also: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -69,8 +71,16 @@ impl Fake {
         fake
     }
 
+    /// Takes `key` too, beside the one every test uses. Each test binary
+    /// uses some of these helpers and not others.
+    #[allow(dead_code)]
+    pub fn also_accept(&self, key: &str) {
+        self.inner.lock().unwrap().also = Some(key.to_string());
+    }
+
     /// Stops answering, as a sandbox host that went away: its address
     /// refuses every request from now on.
+    #[allow(dead_code)]
     pub fn stop(&self) {
         if let Some(serving) = self.serving.lock().unwrap().take() {
             serving.abort();
@@ -156,7 +166,20 @@ fn civil(z: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-fn authorised(headers: &HeaderMap) -> bool {
+fn authorised(fake: &Fake, headers: &HeaderMap) -> bool {
+    let also = fake.inner.lock().unwrap().also.clone();
+    if let Some(also) = also
+        && headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v == format!("Bearer {also}"))
+    {
+        return true;
+    }
+    authorised_by_key(headers)
+}
+
+fn authorised_by_key(headers: &HeaderMap) -> bool {
     headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -171,7 +194,7 @@ fn session_json(id: &str, outcome: &str) -> Value {
 }
 
 async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Value>) -> Response {
-    if !authorised(&headers) {
+    if !authorised(&fake, &headers) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": { "code": "unauthenticated", "message": "no" } })),

@@ -327,6 +327,34 @@ pub async fn start_with(
     // once, so a start repeated after a crash goes to the same host.
     let host = match &run.host {
         Some(host) => host.clone(),
+        None if profile.service_url == crate::host_pool::POOL_URL => {
+            // The pool's ready hosts with room (RFC 0062, section 4a). With
+            // none, the run waits, saying so, and the pool starts a host;
+            // the worker asks again each pass.
+            let Some(host_pool) = crate::host_pool::get() else {
+                let why = format!(
+                    "profile {:?} names the sandbox host pool, and this server has none: set FELLA_HETZNER_TOKEN",
+                    profile.name
+                );
+                return end(pool, run, "error", &why).await;
+            };
+            let conn = pool.get().await?;
+            let room = crate::host_pool::with_room(&**conn, host_pool.config.runs_per_host).await?;
+            if room.is_empty() {
+                conn.execute(
+                    "UPDATE agent_runtime.runs SET reason = $2 WHERE id::text = $1",
+                    &[&run.id, &crate::host_pool::WAITING],
+                )
+                .await?;
+                return Ok(run.clone());
+            }
+            conn.execute(
+                "UPDATE agent_runtime.runs SET reason = '' WHERE id::text = $1",
+                &[&run.id],
+            )
+            .await?;
+            crate::sandbox_hosts::place(&**conn, run, &room).await?
+        }
         None => {
             let conn = pool.get().await?;
             crate::sandbox_hosts::place(&**conn, run, &profile.hosts).await?

@@ -180,6 +180,14 @@ pub async fn remove(
 pub async fn waiting(runtime: &Runtime, runs: &mut [Run]) -> Result<(), Error> {
     let mut lanes: HashMap<String, Vec<LaneState>> = HashMap::new();
     for run in runs.iter_mut() {
+        // Started and waiting for a pool host (RFC 0062, section 4a).
+        if run.status == "running"
+            && run.session_id.is_none()
+            && run.reason == crate::host_pool::WAITING
+        {
+            run.waiting_for = Some(run.reason.clone());
+            continue;
+        }
         let Some(lane) = run.lane.as_deref() else {
             continue;
         };
