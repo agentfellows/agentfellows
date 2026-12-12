@@ -1,6 +1,6 @@
 # RFC 0062: Sandboxes on demand
 
-**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11 and 2026-12-12; step 4 built on 2026-12-12 against a stand-in for Hetzner's API, not yet tried against Hetzner.
+**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11 and 2026-12-12; step 4 built on 2026-12-12 against a stand-in for Hetzner's API, not yet tried against Hetzner; amended on 2026-12-12 with the model relay (section 4b).
 
 ## In one paragraph
 
@@ -100,9 +100,20 @@ Amended on 2026-12-12: the first provider is Hetzner Cloud, chosen over a provid
 - **Costs counted:** each host's start and end are kept, with the hours billed, from the server type's hourly price as Hetzner's API answers it.
 - **Built** on 2026-12-12 in `hetzner.rs` and `host_pool.rs`, with migration 60. Where it differs from the above:
   - A create Hetzner refuses is shown on the Health page, with the next try, in place of being told to admins: the pool is the server's, not a project's, so there are no one project's admins to tell.
-  - Each host's `user_data` carries the model provider's key too (`FELLA_HOST_MODEL_KEY`), as each host's agent-workspace calls the model.
+  - Each host's `user_data` carried the model provider's key at first (`FELLA_HOST_MODEL_KEY`), as each host's agent-workspace calls the model. Replaced, before any host ran on Hetzner, by the model relay of section 4b.
   - The hosts' images come from `FELLA_HOST_REGISTRY` at `FELLA_HOST_VERSION`. While releases are parked, nothing is published there.
   - Tested by `tests/host_pool.rs` against a stand-in for Hetzner's API and a stand-in agent-workspace: a quiet system starts no host; a run waits, saying so, and runs on the host once it answers; the ceiling holds; an idle host is kept early in its billed hour and deleted near its end; a server left behind is taken back.
+
+#### 4b. The model relay
+
+Amended on 2026-12-12. Each host's agent-workspace calls the model, and section 4a first gave each host the model provider's key in its `user_data`. That put the key on every host, readable by anyone with the Hetzner project's token, by a sandbox that escapes, and by anyone who breaks into a host, and a key that leaked could not be revoked without changing it everywhere. Keys belong with the broker (RFC 0002), so the hosts hold none:
+
+- **Each host calls the model through its server.** Its agent-workspace's `--upstream` is the server's relay, `/v1/model` beside `FELLA_TOOLS_URL`, which must be `https://` with a pool. agent-workspace sends each call there as it would to the provider, with `AW_UPSTREAM_API_KEY` as `x-api-key`.
+- **That key is the host's own:** another HMAC of the pool's secret, over the host's address, not the key the server reaches the host with. The server takes a call only with the key of a host that is starting or ready, compared in constant time; a deleted host's key stops working with it.
+- **The broker adds the key.** The server hands the call over the broker's socket, and the broker, the one program that reads keys, adds the provider's key and sends it on. The provider and key are the operator's, `FELLA_RELAY_MODEL_URL` (Anthropic's API unless set) and `FELLA_RELAY_MODEL_KEY`, in the broker's environment alone, as the pool is the server's and not a project's. `fella-broker run` takes them out of the program it starts.
+- **Only model calls pass:** `POST /v1/messages` and `/v1/messages/count_tokens`, with `content-type`, `accept`, `anthropic-version` and `anthropic-beta`, a body of at most 32 MiB. The reply streams back as it comes. A refusal is in Anthropic's form, so the harness says why.
+- **Costs:** model traffic goes through the control plane, one hop more, and the server must be reachable from the hosts over HTTPS, which `FELLA_TOOLS_URL` already needs. In return every model call of the pool passes one place, where it can later be counted or limited per host.
+- **Built** on 2026-12-12 in `relay.rs` of the server, with `host_pool.rs`. Tested by `tests/host_pool.rs` with a real broker and a stand-in provider: a host's call and its streamed reply pass, the provider sees the broker's key and only the model's headers; the key the server reaches a host with, another host's, a malformed one and none are refused; a deleted host's key is refused; no host's `user_data` holds the model key.
 
 ## Not in this RFC
 
@@ -121,7 +132,7 @@ Amended on 2026-12-12: the first provider is Hetzner Cloud, chosen over a provid
 1. **Sandbox hosts apart.** `FELLA_TOOLS_URL` in the guide's settings, the guide page "Sandbox hosts", a compose file for a host, and the chart's host Deployment. Built: `deploy/compose.yaml` includes `control-plane.yaml` and `sandbox-host.yaml`, which run the halves apart, a host's agent-workspace on loopback behind a proxy with TLS; the chart's `sandbox.apart` was refused at first, since agent-workspace listened on loopback only, found when CI first ran the chart that way; with agent-workspace's TLS (its RFC 0025), it runs the host over HTTPS with a certificate and an authority the chart makes, which the server trusts through `FELLA_SERVICES_CA`; the server warns when it starts if a host elsewhere cannot reach it at `FELLA_TOOLS_URL`, or either way is not `https://`. Exit: a run on a profile whose host is another machine starts, calls a tool, reads its inputs and ends, and its events show on its console page.
 2. **Several hosts for one profile.** Placement by free places, the host kept with the run, a host's health, and the hosts on the Health page. Built: a profile's `hosts`, the first its `service_url`; a run's `host`, kept from its start; each new run on the answering host with the fewest of the server's runs going, a server-wide count, since a host's own places are not yet known; each host asked how it is about every 15 seconds (`agent_runtime.sandbox_hosts`), its runs ended `lost` after about five minutes of silence; each host a part of `/v1/health/parts`. Exit: with two hosts and one stopped mid-run, new runs go to the other, and the stopped host's runs end `lost`.
 3. **MicroVM sandboxes,** in Agent Workspace's own RFC and release. Exit: a run on a host with the microVM kind runs with a kernel of its own, and a process in it sees no other session. Agent Workspace's RFC also takes TLS of its own, which a sandbox host in a Pod apart needs.
-4. **Hosts on demand,** with one provider of machines, Hetzner Cloud (section 4a). Exit, against a stand-in for Hetzner's API in the server's tests: a quiet system runs no host; a run asked for starts one, waits for it with `waiting_for` saying so, and runs on it; the host is deleted near the end of its billed hour when idle, never with a session; the ceiling holds; a restart takes back the pool's servers. Then once against Hetzner itself, with the operator's token.
+4. **Hosts on demand,** with one provider of machines, Hetzner Cloud (section 4a). Exit, against a stand-in for Hetzner's API in the server's tests: a quiet system runs no host; a run asked for starts one, waits for it with `waiting_for` saying so, and runs on it; the host is deleted near the end of its billed hour when idle, never with a session; the ceiling holds; a restart takes back the pool's servers; the hosts hold no model key and call the model through the server's relay (section 4b). Then once against Hetzner itself, with the operator's token.
 
 Each step is tried against a control plane and a host on two machines.
 
