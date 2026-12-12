@@ -50,6 +50,9 @@ async fn create(State(c): State<Shared>, Json(body): Json<Value>) -> Json<Value>
         .to_string();
     let name = body["name"].as_str().unwrap_or_default().to_string();
     let user_data = body["user_data"].as_str().unwrap_or_default().to_string();
+    // The operator's SSH key goes on each host; a failed check answers 500,
+    // so no host is made.
+    assert_eq!(body["ssh_keys"], json!(["operator"]));
     c.servers.push((id, name, label, user_data));
     c.created += 1;
     Json(json!({ "server": { "id": id } }))
@@ -225,6 +228,7 @@ async fn a_pool_starts_a_host_when_runs_wait_and_deletes_it_idle() {
         server_type: "cpx31".into(),
         location: "fsn1".into(),
         image: "ubuntu-24.04".into(),
+        ssh_keys: vec!["operator".into()],
         min: 0,
         max: 1,
         runs_per_host: 1,
