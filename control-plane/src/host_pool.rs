@@ -314,7 +314,7 @@ runcmd:
     /// makes the server. A refusal releases the address and waits longer
     /// before the next try.
     async fn start_one(&self, db: &Pool) -> Result<(), Error> {
-        let name = format!("{}-host-{}", self.config.name, &uuid_part());
+        let name = format!("{}-host-{}", self.config.name, uuid_part());
         let label = (LABEL, self.config.name.as_str());
         let made = async {
             let address = self
