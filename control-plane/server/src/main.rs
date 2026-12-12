@@ -360,6 +360,12 @@ fn is_loopback(host: &str) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
 }
 
+/// Whether a host is a Kubernetes Service's name, reached on the cluster's
+/// own network, as the Helm chart's server is by its sandbox hosts.
+fn in_cluster(host: &str) -> bool {
+    host.ends_with(".svc") || host.ends_with(".svc.cluster.local")
+}
+
 /// Why a sandbox host may not reach the server, if it may not (RFC 0062):
 /// a session on another machine calls the server back at `tools_url`, for
 /// its tools, inputs and skills, so that address must be one the host
@@ -380,7 +386,7 @@ fn tools_url_warnings(tools_url: &str, services: &str) -> Vec<String> {
             "FELLA_SERVICES names a sandbox host on another machine ({}), but FELLA_TOOLS_URL is {tools_url}, this machine's own address: its sessions cannot call their tools or read their inputs. Set FELLA_TOOLS_URL to the server's address that host reaches, such as https://agents.example.com/v1/tools",
             elsewhere.join(", ")
         ));
-    } else if !tools_url.starts_with("https://") {
+    } else if !tools_url.starts_with("https://") && !in_cluster(host_of(tools_url)) {
         warnings.push(format!(
             "FELLA_TOOLS_URL is {tools_url}: sessions on another machine send their runs' tokens to it unencrypted. Put the server behind TLS and use its https:// address"
         ));
@@ -492,6 +498,12 @@ async fn serve() -> Result<(), String> {
     // server listens, and calls `/mcp` under it; the origin is where
     // people's pages are, which may be an application's own address.
     api.tools_url = var("FELLA_TOOLS_URL").unwrap_or(format!("http://{listen}/v1/tools"));
+    // The authority that signs sandbox hosts' certificates, when a cluster
+    // made its own (RFC 0062).
+    if let Some(path) = var("FELLA_SERVICES_CA") {
+        let pem = std::fs::read(&path).map_err(|e| format!("FELLA_SERVICES_CA, {path}: {e}"))?;
+        runtime::profiles::trust_services_ca(pem).map_err(|e| e.to_string())?;
+    }
     // Warned, and still started, as for the origin.
     for warning in tools_url_warnings(&api.tools_url, &var("FELLA_SERVICES").unwrap_or_default()) {
         eprintln!("fella-server: warning: {warning}");
@@ -591,6 +603,14 @@ mod tests {
         assert!(
             w[0].contains("sandbox-1.example.com") && w[0].contains("cannot call"),
             "{w:?}"
+        );
+        // In a cluster, at the server's Service: on the cluster's network.
+        assert!(
+            tools_url_warnings(
+                "http://af.default.svc:7080/v1/tools",
+                "K=https://af-sandboxes:7171"
+            )
+            .is_empty()
         );
         // Unencrypted either way.
         let w = tools_url_warnings("http://10.0.0.2:7080/v1/tools", "K=http://10.0.0.5:7171");

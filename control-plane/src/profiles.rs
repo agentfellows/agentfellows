@@ -402,6 +402,42 @@ fn reqwest_url_ok(s: &str) -> bool {
     }
 }
 
+/// A certificate authority the server trusts for its sandbox hosts beside
+/// the public ones (RFC 0062): one made inside a cluster, which no public
+/// authority signs. Set once, when the server starts, from
+/// `FELLA_SERVICES_CA`; `OnceLock` holds a value written once and read
+/// from every task after.
+static SERVICES_CA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+
+/// Trusts the certificate authority in `pem` for every sandbox host, from
+/// now on. Refuses text that holds no certificate.
+pub fn trust_services_ca(pem: Vec<u8>) -> Result<(), Error> {
+    const BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
+    let has_certificate = pem.windows(BEGIN.len()).any(|w| w == BEGIN);
+    if !has_certificate || reqwest::Certificate::from_pem(&pem).is_err() {
+        return Err(Error::Invalid(
+            "FELLA_SERVICES_CA holds no PEM certificate".into(),
+        ));
+    }
+    SERVICES_CA
+        .set(pem)
+        .map_err(|_| Error::Invalid("the sandbox hosts' authority is set already".into()))
+}
+
+/// An HTTP client for asking sandbox hosts how they are, trusting the
+/// authority `trust_services_ca` set, if any.
+pub fn services_http() -> reqwest::Client {
+    let builder = reqwest::Client::builder();
+    let builder = match SERVICES_CA
+        .get()
+        .map(|pem| reqwest::Certificate::from_pem(pem))
+    {
+        Some(Ok(root)) => builder.add_root_certificate(root),
+        _ => builder,
+    };
+    builder.build().unwrap_or_default()
+}
+
 /// An agent-workspace client for the profile's first host, with the key
 /// read through `keys`.
 pub fn client(p: &Profile, keys: &KeyLookup) -> Result<agent_workspace::Client, Error> {
@@ -416,7 +452,11 @@ pub fn client_at(
     keys: &KeyLookup,
 ) -> Result<agent_workspace::Client, Error> {
     match keys(&p.key_env, host) {
-        Some(key) if !key.is_empty() => Ok(agent_workspace::Client::new(host, &key)),
+        Some(key) if !key.is_empty() => match SERVICES_CA.get() {
+            Some(pem) => agent_workspace::Client::with_root_certificate(host, &key, pem)
+                .map_err(|e| Error::Invalid(format!("the sandbox hosts' authority: {e}"))),
+            None => Ok(agent_workspace::Client::new(host, &key)),
+        },
         _ => Err(Error::Invalid(format!(
             "profile {:?}: the server has no key in {} for {}: set it, and list {}={} in FELLA_SERVICES",
             p.name, p.key_env, host, p.key_env, host
@@ -427,6 +467,12 @@ pub fn client_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hosts_authority_must_be_a_certificate() {
+        assert!(trust_services_ca(b"not a certificate".to_vec()).is_err());
+        assert!(trust_services_ca(Vec::new()).is_err());
+    }
 
     #[test]
     fn a_client_needs_the_profiles_key() {
