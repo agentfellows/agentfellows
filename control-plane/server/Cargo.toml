@@ -59,6 +59,9 @@ agent-armory = { path = "../../armory" }
 agent-fs = { path = "../../fs" }
 # Calling webhook tools, through the runtime library's gateway.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# A model reply relayed piece by piece as it streams (RFC 0062); the
+# same version agent-post already builds.
+futures-util = { version = "0.3", default-features = false }
 # A skill's files that are not text, saved to the library (RFC 0052);
 # already built for agent-armory.
 base64 = "0.22"

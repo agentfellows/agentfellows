@@ -1408,6 +1408,18 @@ class InsightsRefusedCallsItem(TypedDict):
     count: int
 
 
+class RelayError(TypedDict):
+    """A refusal in Anthropic's form, which the harness reads."""
+
+    type: Literal["error"]
+    error: RelayErrorError
+
+
+class RelayErrorError(TypedDict):
+    type: str
+    message: str
+
+
 class HealthAnswer(TypedDict):
     ok: bool
 

@@ -9,6 +9,10 @@
 //! server's own authority signs for its address, reserved before the
 //! server is made, and takes a key of its own, derived from a secret only
 //! the server holds. The pool is the server's, one for every project.
+//!
+//! A host holds no model key (section 4b): its agent-workspace calls the
+//! model through the server's relay, `/v1/model`, with a second key of the
+//! host's own, which works only while the host is the pool's.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -64,9 +68,9 @@ pub struct Config {
     /// under the same registry and version.
     pub registry: String,
     pub version: String,
-    /// The model provider each host's agent-workspace calls, and its key.
-    pub model_url: String,
-    pub model_key: String,
+    /// Where each host's agent-workspace calls the model: the server's
+    /// relay, `/v1/model` beside `FELLA_TOOLS_URL`.
+    pub relay_url: String,
 }
 
 impl Config {
@@ -114,9 +118,21 @@ impl Config {
             scheme: "https".into(),
             registry: var("FELLA_HOST_REGISTRY").unwrap_or_else(|| "ghcr.io/agentfellows".into()),
             version: need("FELLA_HOST_VERSION")?,
-            model_url: need("FELLA_HOST_MODEL_URL")?,
-            model_key: need("FELLA_HOST_MODEL_KEY")?,
+            relay_url: relay_url(&need("FELLA_TOOLS_URL")?)?,
         }))
+    }
+}
+
+/// The relay's address from the tools' (`FELLA_TOOLS_URL`), which the
+/// hosts reach already: an `https://` address ending `/v1/tools`, as the
+/// hosts are on the internet.
+fn relay_url(tools_url: &str) -> Result<String, Error> {
+    let tools_url = tools_url.trim().trim_end_matches('/');
+    match tools_url.strip_suffix("/v1/tools") {
+        Some(base) if base.starts_with("https://") => Ok(format!("{base}/v1/model")),
+        _ => Err(Error::Invalid(format!(
+            "FELLA_HETZNER_TOKEN is set: FELLA_TOOLS_URL must be the server's https:// address the hosts reach, ending /v1/tools, not {tools_url:?}"
+        ))),
     }
 }
 
@@ -229,13 +245,44 @@ impl HostPool {
     /// The agent-workspace key of the host at `url`, derived from the
     /// secret, so one host's key reaches no other.
     pub fn key_for(&self, url: &str) -> String {
+        hex(&self.mac(url).finalize().into_bytes())
+    }
+
+    /// The key the host at `url` calls the model relay with: another
+    /// derived from the secret, so the key the server reaches the host
+    /// with is never sent to the server.
+    pub fn relay_key_for(&self, url: &str) -> String {
+        hex(&self.mac(&format!("relay {url}")).finalize().into_bytes())
+    }
+
+    /// The secret's HMAC, fed `text`.
+    fn mac(&self, text: &str) -> Hmac<Sha256> {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).expect("any length");
-        mac.update(url.as_bytes());
-        mac.finalize()
-            .into_bytes()
+        mac.update(text.as_bytes());
+        mac
+    }
+
+    /// The pool host, starting or ready, whose relay key `key` is; none
+    /// for any other key, a gone host's included.
+    pub async fn host_of_relay_key(&self, db: &Pool, key: &str) -> Result<Option<String>, Error> {
+        let Some(key) = unhex(key) else {
+            return Ok(None);
+        };
+        let conn = db.get().await?;
+        let hosts: Vec<String> = conn
+            .query(
+                "SELECT url FROM agent_runtime.pool_hosts WHERE status IN ('starting', 'ready')",
+                &[],
+            )
+            .await?
             .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
+            .map(|r| r.get(0))
+            .collect();
+        // `verify_slice` compares in constant time, so a guess learns
+        // nothing from how long the answer takes.
+        Ok(hosts
+            .into_iter()
+            .find(|url| self.mac(&format!("relay {url}")).verify_slice(&key).is_ok()))
     }
 
     /// The address a host at `ip` serves on.
@@ -263,8 +310,9 @@ impl HostPool {
 
     /// What a host runs, as cloud-init: Docker, gVisor, the agents' images,
     /// and agent-workspace over HTTPS under gVisor, with its certificate,
-    /// its key and the model provider's.
-    pub fn user_data(&self, cert: &str, key: &str, aw_key: &str) -> String {
+    /// the key the server reaches it with, and the key it calls the model
+    /// relay with. No model key: that stays with the server's broker.
+    pub fn user_data(&self, cert: &str, key: &str, url: &str) -> String {
         let c = &self.config;
         let indent = |s: &str| {
             s.lines()
@@ -285,7 +333,7 @@ write_files:
     permissions: "0600"
     content: |
       AW_API_KEY={aw_key}
-      AW_UPSTREAM_API_KEY={model_key}
+      AW_UPSTREAM_API_KEY={relay_key}
       AW_EDGE_IMAGE={registry}/sandbox-edge:{version}
       HOME=/tmp
       AW_HOME=/var/lib/agentfellows/aw
@@ -298,15 +346,16 @@ runcmd:
   - mkdir -p /var/lib/agentfellows/aw && chown 1000:1000 /var/lib/agentfellows/aw && chgrp 1000 /etc/agentfellows/tls.key
   - for name in claude-code opencode pi kodelet; do docker pull -q {registry}/sandbox-$name:{version} && docker tag {registry}/sandbox-$name:{version} agent-workspace/$name:latest; done
   - docker pull -q {registry}/sandbox-edge:{version}
-  - docker run -d --restart unless-stopped --name agent-workspace --network host --user 1000:1000 --group-add $(getent group docker | cut -d: -f3) --env-file /etc/agentfellows/aw.env -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/agentfellows/aw:/var/lib/agentfellows/aw -v /etc/agentfellows:/etc/agentfellows:ro {registry}/aw:{version} serve --addr 0.0.0.0:{port} --docker-runtime runsc --tls-cert /etc/agentfellows/tls.crt --tls-key /etc/agentfellows/tls.key --upstream {model_url}
+  - docker run -d --restart unless-stopped --name agent-workspace --network host --user 1000:1000 --group-add $(getent group docker | cut -d: -f3) --env-file /etc/agentfellows/aw.env -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/agentfellows/aw:/var/lib/agentfellows/aw -v /etc/agentfellows:/etc/agentfellows:ro {registry}/aw:{version} serve --addr 0.0.0.0:{port} --docker-runtime runsc --tls-cert /etc/agentfellows/tls.crt --tls-key /etc/agentfellows/tls.key --upstream {relay_url}
 "#,
             cert = indent(cert),
             key = indent(key),
-            model_key = c.model_key,
+            aw_key = self.key_for(url),
+            relay_key = self.relay_key_for(url),
             registry = c.registry,
             version = c.version,
             port = c.port,
-            model_url = c.model_url,
+            relay_url = c.relay_url,
         )
     }
 
@@ -324,7 +373,7 @@ runcmd:
             let url = self.url_of(&address.ip);
             let made = async {
                 let (cert, key) = self.issue(&address.ip)?;
-                let user_data = self.user_data(&cert, &key, &self.key_for(&url));
+                let user_data = self.user_data(&cert, &key, &url);
                 self.hetzner
                     .create_server(&NewServer {
                         name: &name,
@@ -551,6 +600,22 @@ runcmd:
     }
 }
 
+/// Bytes as lowercase hex.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Hex as bytes; none for anything else.
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
 /// Eight characters of a fresh random id, for a server's name.
 fn uuid_part() -> String {
     let mut b = [0u8; 4];
@@ -600,8 +665,7 @@ mod tests {
         let vars = [
             ("FELLA_HETZNER_TOKEN", "t"),
             ("FELLA_HOST_VERSION", "1.2.3"),
-            ("FELLA_HOST_MODEL_URL", "https://api.anthropic.com"),
-            ("FELLA_HOST_MODEL_KEY", "sk-test"),
+            ("FELLA_TOOLS_URL", "https://fella.example.com/v1/tools"),
         ];
         let dir = dir.to_string_lossy().into_owned();
         Config::from(|n| {
@@ -625,13 +689,26 @@ mod tests {
         let only_token = Config::from(|n| (n == "FELLA_HETZNER_TOKEN").then(|| "t".to_string()));
         assert!(
             only_token.is_err(),
-            "the hosts' version and model are needed"
+            "the hosts' version and the server's address are needed"
         );
         let c = config(Path::new("/tmp"));
         assert_eq!(
             (c.min, c.max, c.runs_per_host, c.server_type.as_str()),
             (0, 3, 4, "cpx31")
         );
+        assert_eq!(c.relay_url, "https://fella.example.com/v1/model");
+        // The hosts are on the internet: plain HTTP, or another path, is
+        // refused.
+        for bad in [
+            "http://fella.example.com/v1/tools",
+            "https://fella.example.com/tools",
+        ] {
+            let plain = Config::from(|n| match n {
+                "FELLA_TOOLS_URL" => Some(bad.into()),
+                _ => config(Path::new("/tmp")).pick(n),
+            });
+            assert!(plain.is_err(), "{bad}");
+        }
         let upside_down = Config::from(|n| match n {
             "FELLA_HOSTS_MIN" => Some("4".into()),
             "FELLA_HOSTS_MAX" => Some("2".into()),
@@ -646,8 +723,7 @@ mod tests {
             match n {
                 "FELLA_HETZNER_TOKEN" => Some(self.token.clone()),
                 "FELLA_HOST_VERSION" => Some(self.version.clone()),
-                "FELLA_HOST_MODEL_URL" => Some(self.model_url.clone()),
-                "FELLA_HOST_MODEL_KEY" => Some(self.model_key.clone()),
+                "FELLA_TOOLS_URL" => Some("https://fella.example.com/v1/tools".into()),
                 _ => None,
             }
         }
@@ -680,8 +756,15 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
-        let data = pool.user_data(&cert, &key, "host-key");
+        let url = "https://203.0.113.7:7171";
+        assert_ne!(pool.key_for(url), pool.relay_key_for(url));
+        let data = pool.user_data(&cert, &key, url);
         assert!(data.starts_with("#cloud-config") && data.contains("--docker-runtime runsc"));
+        // The host calls the model through the server's relay, with its
+        // own relay key, and holds no model key.
+        assert!(data.contains("--upstream https://fella.example.com/v1/model"));
+        assert!(data.contains(&format!("AW_UPSTREAM_API_KEY={}", pool.relay_key_for(url))));
+        assert!(data.contains(&format!("AW_API_KEY={}", pool.key_for(url))));
         assert!(data.len() < 32 * 1024, "Hetzner takes at most 32 KiB");
         let _ = std::fs::remove_dir_all(dir);
     }

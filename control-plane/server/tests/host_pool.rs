@@ -2,7 +2,8 @@
 //! server and its worker, a stand-in for Hetzner Cloud's API, and a
 //! stand-in agent-workspace that answers as the host the stand-in Hetzner
 //! "started". In a test binary of its own: the pool is the server
-//! process's, set once.
+//! process's, set once. The model relay (section 4b) through a real
+//! broker to a stand-in model provider.
 
 // This binary uses a few of the shared stand-in's helpers.
 #[allow(dead_code)]
@@ -99,6 +100,44 @@ async fn stand_in_hetzner() -> (String, Shared) {
     (url, cloud)
 }
 
+/// What the stand-in model provider was sent: each call's path, its
+/// headers, and its body.
+type Calls = Arc<Mutex<Vec<(String, axum::http::HeaderMap, Value)>>>;
+
+/// A stand-in model provider: a streamed reply to each message, and a
+/// count of tokens.
+async fn stand_in_provider() -> (String, Calls) {
+    let calls: Calls = Arc::default();
+    async fn reply(
+        State(calls): State<Calls>,
+        uri: axum::http::Uri,
+        headers: axum::http::HeaderMap,
+        Json(body): Json<Value>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse;
+        calls
+            .lock()
+            .unwrap()
+            .push((uri.path().to_string(), headers, body));
+        if uri.path().ends_with("count_tokens") {
+            return Json(json!({ "input_tokens": 7 })).into_response();
+        }
+        (
+            [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+            "event: message_start\ndata: {}\n\nevent: message_stop\ndata: {}\n\n",
+        )
+            .into_response()
+    }
+    let app = Router::new()
+        .route("/v1/messages", post(reply))
+        .route("/v1/messages/count_tokens", post(reply))
+        .with_state(calls.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, calls)
+}
+
 async fn connect(url: &str) -> tokio_postgres::Client {
     let (client, conn) = tokio_postgres::connect(url, tokio_postgres::NoTls)
         .await
@@ -108,8 +147,9 @@ async fn connect(url: &str) -> tokio_postgres::Client {
 }
 
 /// A server on a database of its own, with its worker, as the other server
-/// tests start one: its address, a key with every scope, the database.
-async fn start_server() -> (String, String, String) {
+/// tests start one, asking the broker at `broker`: its address, a key with
+/// every scope, the database.
+async fn start_server(broker: &std::path::Path) -> (String, String, String) {
     let server = std::env::var("AGENTFELLOWS_CONTROL_PLANE_TEST_DATABASE_URL")
         .unwrap_or_else(|_| "postgres://postgres:postgres@127.0.0.1:5439/postgres".into());
     let name = format!("fella_server_test_{}_pool", std::process::id());
@@ -135,6 +175,7 @@ async fn start_server() -> (String, String, String) {
     let mut api = Api::new(pool(&url).unwrap(), "http://localhost:7080", keys_lookup)
         .await
         .unwrap();
+    api.broker = runtime::broker::Client::new(broker).unwrap();
     let mut conn = api.pool.get().await.unwrap();
     let tx = conn.transaction().await.unwrap();
     let project = keys::create_project(&tx, &Actor::owner(), "Desk")
@@ -193,14 +234,40 @@ async fn a_pool_starts_a_host_when_runs_wait_and_deletes_it_idle() {
         scheme: "http".into(),
         registry: "registry.test".into(),
         version: "1.2.3".into(),
-        model_url: "https://models.test".into(),
-        model_key: "sk-test".into(),
+        relay_url: "https://fella.test/v1/model".into(),
     })
     .unwrap();
     let host_url = host_pool.url_of("127.0.0.1");
     aw.also_accept(&host_pool.key_for(&host_url));
 
-    let (addr, key, db_url) = start_server().await;
+    let socket = dir.join("broker.sock");
+    let (addr, key, db_url) = start_server(&socket).await;
+    // The broker, the one program with the model key, relays to the
+    // stand-in provider.
+    let (provider, calls) = stand_in_provider().await;
+    let broker = agentfellows_server::broker::Broker::new(
+        pool(&db_url).unwrap(),
+        runtime::secrets::SecretStore::file(dir.join("secrets")),
+    )
+    .with_relay(&provider, agent_coffer::Secret::new("sk-real"));
+    let listener = agentfellows_server::broker::bind(&socket).unwrap();
+    tokio::spawn(agentfellows_server::broker::serve(
+        broker,
+        listener,
+        std::future::pending(),
+    ));
+    let relay = |path: &str, host_key: String| {
+        let req = reqwest::Client::new()
+            .post(format!("{addr}/v1/model/{path}"))
+            .header("x-api-key", host_key)
+            .header("anthropic-version", "2023-06-01")
+            .header("cookie", "kept=here")
+            .json(&json!({ "model": "claude-test", "stream": true }));
+        async move {
+            let r = req.send().await.unwrap();
+            (r.status(), r.text().await.unwrap())
+        }
+    };
     let call = |method: reqwest::Method, path: String, body: Option<Value>| {
         let req = reqwest::Client::new()
             .request(method, format!("{addr}{path}"))
@@ -312,7 +379,57 @@ async fn a_pool_starts_a_host_when_runs_wait_and_deletes_it_idle() {
         assert!(
             user_data.contains("registry.test/aw:1.2.3") && user_data.contains("BEGIN CERTIFICATE")
         );
+        // No model key goes to a host: only its relay key and the relay.
+        assert!(
+            user_data.contains("--upstream https://fella.test/v1/model")
+                && user_data.contains(&host_pool.relay_key_for(&host_url))
+                && !user_data.contains("sk-real"),
+            "{user_data}"
+        );
     }
+
+    // The host's model call goes through the relay: the provider sees the
+    // broker's key, never the host's, and the reply streams back whole.
+    let (status, text) = relay("v1/messages", host_pool.relay_key_for(&host_url)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(text.contains("event: message_start") && text.contains("event: message_stop"));
+    let (status, text) = relay(
+        "v1/messages/count_tokens",
+        host_pool.relay_key_for(&host_url),
+    )
+    .await;
+    assert_eq!(
+        (status, text.as_str()),
+        (StatusCode::OK, r#"{"input_tokens":7}"#)
+    );
+    {
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        let (path, headers, body) = &calls[0];
+        assert_eq!(path, "/v1/messages");
+        assert_eq!(headers["x-api-key"], "sk-real");
+        assert_eq!(headers["anthropic-version"], "2023-06-01");
+        assert!(
+            headers.get("cookie").is_none(),
+            "only the model's headers go on"
+        );
+        assert_eq!(body["model"], "claude-test");
+        assert_eq!(calls[1].0, "/v1/messages/count_tokens");
+    }
+    // Any other key is refused, the key the server reaches the host with
+    // included, in Anthropic's form, and never reaches the provider.
+    for wrong in [
+        host_pool.key_for(&host_url),
+        host_pool.relay_key_for("https://203.0.113.9:7171"),
+        "not hex".to_string(),
+        String::new(),
+    ] {
+        let (status, text) = relay("v1/messages", wrong).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{text}");
+        let refusal: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(refusal["error"]["type"], "authentication_error");
+    }
+    assert_eq!(calls.lock().unwrap().len(), 2);
 
     // The ceiling holds: a second run waits, and no second host starts.
     let second = ask().await;
@@ -386,6 +503,9 @@ async fn a_pool_starts_a_host_when_runs_wait_and_deletes_it_idle() {
         row.get::<_, String>(1),
         "idle at the end of its billed hour"
     );
+    // A host that is gone has no relay any more.
+    let (status, _) = relay("v1/messages", host_pool.relay_key_for(&host_url)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // A server labelled as the pool's that it does not know, as after a
     // restart, is taken back.

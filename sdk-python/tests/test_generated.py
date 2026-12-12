@@ -18,7 +18,15 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT.parent / "control-plane" / "server" / "openapi.json"
 
 # As scripts/generate.py leaves them out (RFC 0063, section 2).
-LEFT_OUT = {"toolsMcp", "receiveHook", "oauthCallback", "getRunInput", "getRunSkillFile"}
+LEFT_OUT = {
+    "toolsMcp",
+    "receiveHook",
+    "oauthCallback",
+    "getRunInput",
+    "getRunSkillFile",
+    "relayMessages",
+    "relayCountTokens",
+}
 
 
 def operation_ids() -> set[str]:

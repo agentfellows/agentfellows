@@ -176,6 +176,25 @@ pub struct KnowledgeMove {
 /// upload (RFC 0022) or a file a person adds (RFC 0023).
 pub const FILE_BYTES: usize = 20 << 20;
 
+/// The model calls the relay passes on (RFC 0062, section 4b): a sandbox
+/// host's agent-workspace asks the model through the server, and the
+/// broker adds the key. Anthropic's Messages API, a reply and a count of a
+/// request's tokens, and nothing else of the provider's.
+pub const RELAY_PATHS: &[&str] = &["v1/messages", "v1/messages/count_tokens"];
+
+/// The headers of a model call the relay passes on. The key is the
+/// broker's to add, and nothing else of the host's goes further.
+pub const RELAY_HEADERS: &[&str] = &[
+    "content-type",
+    "accept",
+    "anthropic-version",
+    "anthropic-beta",
+];
+
+/// The most bytes of one model call through the relay: Anthropic's own
+/// limit on a request.
+pub const RELAY_BYTES: usize = 32 << 20;
+
 /// A file of any kind to add to a knowledge folder, its bytes the body:
 /// never over one already there, a taken name numbered (`brief (2).pdf`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -281,6 +300,9 @@ pub fn default_socket() -> Result<PathBuf, String> {
 #[derive(Clone, Debug)]
 pub struct Client {
     http: reqwest::Client,
+    /// For the relay's model calls, which may stream for many minutes, so
+    /// with no limit on the whole request.
+    relay_http: reqwest::Client,
     socket: PathBuf,
 }
 
@@ -298,7 +320,16 @@ impl Client {
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|e| format!("the broker's client: {e}"))?;
-        Ok(Client { http, socket })
+        let relay_http = reqwest::Client::builder()
+            .unix_socket(socket.as_path())
+            .read_timeout(Duration::from_secs(300))
+            .build()
+            .map_err(|e| format!("the broker's client: {e}"))?;
+        Ok(Client {
+            http,
+            relay_http,
+            socket,
+        })
     }
 
     pub fn socket(&self) -> &Path {
@@ -512,5 +543,28 @@ impl Client {
     pub async fn perform(&self, p: &Perform) -> Result<Value, String> {
         let req = self.http.post(format!("{BASE}/v1/perform")).json(p);
         self.call::<Result<Value, String>>(req).await?
+    }
+
+    /// One model call through the relay (RFC 0062, section 4b): `path`,
+    /// one of [`RELAY_PATHS`], with `headers` of [`RELAY_HEADERS`] and the
+    /// body. Answers the provider's reply as it comes, to be streamed on,
+    /// or why the broker could not be reached.
+    pub async fn relay(
+        &self,
+        path: &str,
+        headers: &[(String, String)],
+        body: Vec<u8>,
+    ) -> Result<reqwest::Response, String> {
+        let mut req = self.relay_http.post(format!("{BASE}/v1/relay/{path}"));
+        for (name, value) in headers {
+            req = req.header(name, value);
+        }
+        req.body(body).send().await.map_err(|e| {
+            format!(
+                "the broker at {} cannot be reached (is fella-broker running?): {}",
+                self.socket.display(),
+                e.without_url()
+            )
+        })
     }
 }
