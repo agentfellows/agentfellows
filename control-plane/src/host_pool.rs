@@ -52,6 +52,9 @@ pub struct Config {
     pub server_type: String,
     pub location: String,
     pub image: String,
+    /// The names of SSH keys in the Hetzner project put on each host, for
+    /// an operator to look inside one that does not answer.
+    pub ssh_keys: Vec<String>,
     pub min: usize,
     pub max: usize,
     /// The runs one host takes at once.
@@ -110,6 +113,12 @@ impl Config {
             server_type: var("FELLA_HETZNER_TYPE").unwrap_or_else(|| "cpx31".into()),
             location: var("FELLA_HETZNER_LOCATION").unwrap_or_else(|| "fsn1".into()),
             image: var("FELLA_HETZNER_IMAGE").unwrap_or_else(|| "ubuntu-24.04".into()),
+            ssh_keys: var("FELLA_HETZNER_SSH_KEYS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|k| k.trim().to_string())
+                .filter(|k| !k.is_empty())
+                .collect(),
             min,
             max,
             runs_per_host: number("FELLA_HOST_RUNS", 4)?.max(1),
@@ -432,6 +441,7 @@ write_files:
                         address: address.id,
                         label,
                         user_data: &user_data,
+                        ssh_keys: &self.config.ssh_keys,
                     })
                     .await
             }

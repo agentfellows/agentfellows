@@ -47,6 +47,10 @@ pub struct NewServer<'a> {
     /// The label key and value the pool finds its servers by.
     pub label: (&'a str, &'a str),
     pub user_data: &'a str,
+    /// The names of SSH keys in the project put on the server, for an
+    /// operator to look inside it; none for no way in. With none, Hetzner
+    /// mails the project's owner a root password instead.
+    pub ssh_keys: &'a [String],
 }
 
 /// Hetzner's error body.
@@ -147,6 +151,7 @@ impl Hetzner {
                     "name": s.name, "server_type": s.server_type, "image": s.image,
                     "location": s.location, "labels": { s.label.0: s.label.1 },
                     "user_data": s.user_data, "start_after_create": true,
+                    "ssh_keys": s.ssh_keys,
                     "public_net": { "enable_ipv4": true, "ipv4": s.address, "enable_ipv6": false },
                 })),
             )
