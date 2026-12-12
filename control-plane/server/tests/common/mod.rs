@@ -47,6 +47,8 @@ struct Inner {
 pub struct Fake {
     inner: Arc<Mutex<Inner>>,
     pub url: String,
+    /// Its server, to stop it as a sandbox host that goes away (RFC 0062).
+    serving: Arc<Mutex<Option<tokio::task::AbortHandle>>>,
 }
 
 impl Fake {
@@ -58,11 +60,21 @@ impl Fake {
             .route("/v1/sessions/{id}/events", get(events))
             .route("/v1/sessions/{id}/output", get(output))
             .route("/v1/sessions/{id}/revoke", post(revoke))
+            .route("/v1/health", get(|| async { Json(json!({ "ok": true })) }))
             .with_state(fake.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         fake.url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let serving = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        *fake.serving.lock().unwrap() = Some(serving.abort_handle());
         fake
+    }
+
+    /// Stops answering, as a sandbox host that went away: its address
+    /// refuses every request from now on.
+    pub fn stop(&self) {
+        if let Some(serving) = self.serving.lock().unwrap().take() {
+            serving.abort();
+        }
     }
 
     /// Sessions started, a repeated start with the same key not counted.

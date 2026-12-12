@@ -613,6 +613,7 @@ class Client(SyncBase):
         key_env: str,
         id: str | Omit = OMIT,
         upstream: str | Omit = OMIT,
+        hosts: list[str] | Omit = OMIT,
     ) -> t.Profile:
         """Add a provider profile.
 
@@ -630,6 +631,7 @@ class Client(SyncBase):
                 "service_url": service_url,
                 "key_env": key_env,
                 "upstream": upstream,
+                "hosts": hosts,
             },
         )
 
@@ -2441,7 +2443,7 @@ class Client(SyncBase):
 
         `GET /v1/health/parts`
 
-        Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet.
+        Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it answers, with the runs going on it.
         """
         return self._request("GET", "/v1/health/parts")
 
@@ -3703,6 +3705,7 @@ class AsyncClient(AsyncBase):
         key_env: str,
         id: str | Omit = OMIT,
         upstream: str | Omit = OMIT,
+        hosts: list[str] | Omit = OMIT,
     ) -> t.Profile:
         """Add a provider profile.
 
@@ -3720,6 +3723,7 @@ class AsyncClient(AsyncBase):
                 "service_url": service_url,
                 "key_env": key_env,
                 "upstream": upstream,
+                "hosts": hosts,
             },
         )
 
@@ -5551,7 +5555,7 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/health/parts`
 
-        Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet.
+        Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it answers, with the runs going on it.
         """
         return await self._request("GET", "/v1/health/parts")
 
