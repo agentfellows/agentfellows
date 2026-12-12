@@ -2,14 +2,16 @@ name: release
 
 # A tag builds the packages people install and puts them in a draft release:
 # nothing is public until a person publishes it. By hand it only builds them.
+#
+# Everything runs on CI_RUNNER and CI_RUNNER_ARM (Ubicloud), as CI does:
+# GitHub's own runners are past this organization's usage limit. The Mac
+# package has no runner here: scripts/release-mac.sh builds it on a Mac and
+# adds it, with the Homebrew formula, to the draft release.
 on:
   push:
     tags: ["v*"]
   # By hand: the packages, and with images set, the images too, tagged with
   # fella's version and kept private, for trying a server before a release.
-  # By hand it builds for Linux on x86 alone, on CI_RUNNER as CI does, as
-  # the hosts a server starts on demand are x86 (control-plane RFC 0062);
-  # a tag builds every package on GitHub's own machines.
   workflow_dispatch:
     inputs:
       images:
@@ -29,12 +31,11 @@ jobs:
     strategy:
       matrix:
         # On Ubuntu 22.04, so the programs start on older distributions
-        # too; Ubicloud's runners are 22.04 unless they say otherwise.
-        include: >-
-          ${{ fromJSON(github.event_name == 'push'
-            && '[{"os":"macos-15","target":"aarch64-apple-darwin"},{"os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu"}]'
-            || format('[{{"os":"{0}","target":"x86_64-unknown-linux-gnu"}}]', vars.CI_RUNNER || 'ubuntu-22.04')) }}
-    runs-on: ${{ matrix.os }}
+        # too; Ubicloud's runners are 22.04 unless their label says otherwise.
+        include:
+          - { arch: x86, target: x86_64-unknown-linux-gnu }
+          - { arch: arm, target: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.arch == 'arm' && (vars.CI_RUNNER_ARM || 'ubuntu-22.04-arm') || (vars.CI_RUNNER || 'ubuntu-22.04') }}
     steps:
       - uses: actions/checkout@v4
       - name: Check that the tag is fella's version
@@ -60,10 +61,34 @@ jobs:
           name: ${{ matrix.target }}
           path: dist/
 
+  # The SDKs' package files, attached to the release while they are not on
+  # npm and PyPI (RFC 0001, question 5).
+  sdks:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: astral-sh/setup-uv@v5
+      - name: Pack the TypeScript SDK
+        working-directory: sdk
+        run: pnpm install --frozen-lockfile && pnpm pack --pack-destination ../dist
+      - name: Build the Python SDK
+        working-directory: sdk-python
+        run: uv build --out-dir ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdks
+          path: dist/
+
   draft:
     if: github.event_name == 'push'
-    needs: package
-    runs-on: ubuntu-latest
+    needs: [package, sdks]
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: write
     steps:
@@ -72,6 +97,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # Without the Mac's package until scripts/release-mac.sh adds it and
+      # writes the formula again.
       - name: Write the Homebrew formula
         run: scripts/homebrew-formula.sh "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" > dist/fella.rb
       - name: Make the draft release
@@ -85,10 +112,10 @@ jobs:
   images:
     if: github.event_name == 'push' || inputs.images
     needs: package
-    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     env:
       # The architectures the packages were built for.
-      ARCHES: ${{ github.event_name == 'push' && 'amd64 arm64' || 'amd64' }}
+      ARCHES: amd64 arm64
     permissions:
       contents: read
       packages: write
