@@ -1,6 +1,6 @@
 # On Kubernetes
 
-The Helm chart in `deploy/helm/agentfellows` runs a whole system on Kubernetes 1.29 or later. The server, the credential broker and Agent Workspace share one Pod, beside a Docker of the Pod's own that runs the sandboxes. With `sandbox.apart`, Agent Workspace and its Docker run in a Deployment of their own: see [sandbox hosts](sandbox-hosts.md#on-kubernetes).
+The Helm chart in `deploy/helm/agentfellows` runs a whole system on Kubernetes 1.29 or later. The server, the credential broker and Agent Workspace share one Pod, beside a Docker of the Pod's own that runs the sandboxes. Sandbox hosts apart from the server's Pod wait for Agent Workspace to serve TLS: see [sandbox hosts](sandbox-hosts.md#on-kubernetes).
 
 ## What it needs
 
@@ -33,7 +33,7 @@ The server answers on the Service `af`, port 7080. Serve it at `origin`, with TL
 | `model.prices` | Prices of models Agent Workspace does not know, such as a local model's 0 |
 | `postgres.bundled` | A Postgres in the release, for a trial. For data you keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |
 | `sandbox.pullImages` | Pull the agents' images at start. Without them only talk agents run |
-| `sandbox.apart` | Run Agent Workspace and its Docker in a Deployment of their own, a [sandbox host](sandbox-hosts.md#on-kubernetes), apart from the server's Pod. `sandbox.resources` sets its processors and memory |
+| `sandbox.apart` | Not yet: refused until Agent Workspace serves TLS. See [sandbox hosts](sandbox-hosts.md#on-kubernetes) |
 | `storage.size`, `storage.storageClass` | The volume for the system's data |
 
 The chart makes the database's passwords and Agent Workspace's key once, in a Secret. `helm uninstall` keeps that Secret and the data's volume.
