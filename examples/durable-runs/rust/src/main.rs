@@ -3,7 +3,7 @@
 //! `pnpm start` has made the writer:
 //!
 //! ```sh
-//! AF_KEY=$(cat ~/.config/durable-runs/key) WRITER=<id> \
+//! FELLA_KEY=$(cat ~/.config/durable-runs/key) WRITER=<id> \
 //!     cargo run -p durable-runs-example
 //! ```
 //!
@@ -25,8 +25,8 @@ fn env(name: &str, fallback: Option<&str>) -> String {
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    let url = env("AF_URL", Some("http://127.0.0.1:7080"));
-    let key = env("AF_KEY", None);
+    let url = env("FELLA_URL", Some("http://127.0.0.1:7080"));
+    let key = env("FELLA_KEY", None);
     let writer = env("WRITER", None);
     let writer = writer.as_str();
 

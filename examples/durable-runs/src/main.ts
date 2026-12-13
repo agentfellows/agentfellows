@@ -18,24 +18,24 @@ function env(name: string, fallback?: string): string {
   return value;
 }
 
-/** The project's API key: `AF_KEY`, or the file `AF_KEY_FILE` names. */
+/** The project's API key: `FELLA_KEY`, or the file `FELLA_KEY_FILE` names. */
 async function apiKey(): Promise<string> {
-  const file = process.env.AF_KEY_FILE?.trim();
-  if (!process.env.AF_KEY?.trim() && file) {
+  const file = process.env.FELLA_KEY_FILE?.trim();
+  if (!process.env.FELLA_KEY?.trim() && file) {
     return (await readFile(file.replace(/^~/, process.env.HOME ?? "~"), "utf8")).trim();
   }
-  return env("AF_KEY");
+  return env("FELLA_KEY");
 }
 
-const baseUrl = env("AF_URL", "http://127.0.0.1:7080");
+const baseUrl = env("FELLA_URL", "http://127.0.0.1:7080");
 // #region client
 const af = createClient({ baseUrl, key: await apiKey() });
 // #endregion client
 
 const writer = await setUp(af, {
-  awUrl: env("AF_AW_URL", "http://127.0.0.1:7181"),
-  awKeyEnv: env("AF_AW_KEY_ENV", "AW_DURABLE_RUNS_KEY"),
-  model: env("AF_MODEL", "qwen3.5:9b"),
+  awUrl: env("FELLA_AW_URL", "http://127.0.0.1:7181"),
+  awKeyEnv: env("FELLA_AW_KEY_ENV", "AW_DURABLE_RUNS_KEY"),
+  model: env("FELLA_MODEL", "qwen3.5:9b"),
 });
 console.log(`The writer is ${writer}.`);
 
