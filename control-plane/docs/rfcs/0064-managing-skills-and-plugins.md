@@ -181,6 +181,6 @@ Step 2 is tried against a system made with `fella init`; each console step's pag
 - Anyone signed in answers which agents use a skill, at which version and from where, from one page.
 - No plugin is installed or changed from the console without a person reading the plan that is applied.
 
-## Open questions
+## Decided
 
-1. **A recent sign-in or a passkey confirmation to apply.** This RFC proposes a recent sign-in, as for inviting a person. RFC 0011's confirm ceremony would ask for a passkey with the plan's words each time. A recent sign-in is lighter for an admin installing several plugins in a row.
+1. **A recent sign-in to apply a plan from the console,** as for inviting a person, in place of a passkey confirmation each time: lighter for an admin installing several plugins in a row.
