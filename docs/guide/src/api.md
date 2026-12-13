@@ -6,7 +6,7 @@ The server answers at `/v1`. The pages under this one list every operation, in t
 - **Errors:** `{"error": {"code": "...", "message": "..."}}`. Use `code` in programs and show `message` to people.
 - **Retries:** send the same `Idempotency-Key` with a repeated create, and the server does the work once.
 
-From TypeScript, use the [SDK](sdk.md):
+From TypeScript or Python, use the [SDKs](sdk.md):
 
 ```ts
 import { createClient, orThrow } from "@agentfellows/sdk";
