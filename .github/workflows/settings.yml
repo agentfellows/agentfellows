@@ -1,0 +1,30 @@
+name: settings
+
+# Every FELLA_ variable a program reads is listed on the guide's
+# Configuration page. Runs on any Rust change, since a new variable can
+# appear in any product.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.rs"
+      - docs/guide/src/settings.md
+      - docs/guide/scripts/check-settings.sh
+      - .github/workflows/settings.yml
+  pull_request:
+    paths:
+      - "**.rs"
+      - docs/guide/src/settings.md
+      - docs/guide/scripts/check-settings.sh
+      - .github/workflows/settings.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  listed:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docs/guide/scripts/check-settings.sh
