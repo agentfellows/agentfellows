@@ -47,7 +47,7 @@ Then, in another terminal:
 
 ```sh
 cd examples/durable-runs
-AF_KEY_FILE=~/.config/durable-runs/key pnpm start
+FELLA_KEY_FILE=~/.config/durable-runs/key pnpm start
 ```
 
 It prints each shift as it ends, then what each run answered:
@@ -68,21 +68,21 @@ The signal answers `false` here because it was sent before the wait began, secon
 The Rust and curl versions take the writer's id from the first line:
 
 ```sh
-export AF_KEY=$(cat ~/.config/durable-runs/key) WRITER=<the writer's id>
+export FELLA_KEY=$(cat ~/.config/durable-runs/key) WRITER=<the writer's id>
 cargo run -p durable-runs-example
 examples/durable-runs/curl.sh
 ```
 
-If port 7080 is taken on your machine, copy `fella.toml` to `fella.local.toml` (ignored by git), add `FELLA_LISTEN = "127.0.0.1:7085"` under `[env]` and change the server's `ready` address to match, and set `AF_URL=http://127.0.0.1:7085` for the example.
+If port 7080 is taken on your machine, copy `fella.toml` to `fella.local.toml` (ignored by git), add `FELLA_LISTEN = "127.0.0.1:7085"` under `[env]` and change the server's `ready` address to match, and set `FELLA_URL=http://127.0.0.1:7085` for the example.
 
 A small local model answers in its own words, and now and then not as asked. The calls and the shifts are the same with any model.
 
 ## Settings
 
-- `AF_URL`: where the server answers, `http://127.0.0.1:7080` by default.
-- `AF_KEY`, or `AF_KEY_FILE`, a file holding it: the project's API key.
-- `AF_AW_URL`: the agent-workspace service, `http://127.0.0.1:7181` by default, and `AF_AW_KEY_ENV`, the variable the server reads its key from, `AW_DURABLE_RUNS_KEY` by default.
-- `AF_MODEL`: the model the writer runs on, `qwen3.5:9b` by default.
+- `FELLA_URL`: where the server answers, `http://127.0.0.1:7080` by default.
+- `FELLA_KEY`, or `FELLA_KEY_FILE`, a file holding it: the project's API key.
+- `FELLA_AW_URL`: the agent-workspace service, `http://127.0.0.1:7181` by default, and `FELLA_AW_KEY_ENV`, the variable the server reads its key from, `AW_DURABLE_RUNS_KEY` by default.
+- `FELLA_MODEL`: the model the writer runs on, `qwen3.5:9b` by default.
 
 ## Developing
 
