@@ -5,7 +5,7 @@
 //! made, so a second system on the machine is never touched.
 
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -66,21 +66,107 @@ pub fn run(args: &[String]) -> Result<(), String> {
         aw: free_port(7181)?,
     };
     write(&dir, model, &programs, &ports)?;
-    let shown = dir.display();
-    // As it was typed, so the line can be copied when fella is not on PATH.
+    // As it was typed, so the lines can be copied when fella is not on PATH.
     let fella = std::env::args().next().unwrap_or("fella".into());
-    println!(
-        "Made a new system in {shown}.
-
-Start it, with Docker and Ollama running (ollama pull {model}):
-
-  {fella} up --foreground -c {shown}/fella.toml
-
-The server then answers at http://127.0.0.1:{}. An application reads
-where it is, and its key, from {shown}/app.env.",
-        ports.server
-    );
+    // `IsTerminal` says whether stdout is a terminal or a pipe or file;
+    // colour is only for a person reading a terminal, and NO_COLOR
+    // (no-color.org) turns it off.
+    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    let welcome = Welcome {
+        dir: &shorter(&dir),
+        fella: &fella,
+        model,
+        port: ports.server,
+        foreground: !cfg!(target_os = "macos"),
+    };
+    print!("{}", welcome.text(color));
     Ok(())
+}
+
+/// What `fella init` prints when the system is made.
+struct Welcome<'a> {
+    dir: &'a str,
+    fella: &'a str,
+    model: &'a str,
+    port: u16,
+    /// Start in the foreground: starting at login needs launchd, macOS's.
+    foreground: bool,
+}
+
+// ANSI escape codes: 24-bit colours from the AgentFellows mark, and a reset.
+const LIME: &str = "\x1b[38;2;198;244;50m";
+const PURPLE: &str = "\x1b[38;2;139;92;246m";
+const BADGE: &str = "\x1b[48;2;198;244;50m\x1b[38;2;26;35;0m";
+const DIM: &str = "\x1b[38;2;143;138;166m";
+const BOLD: &str = "\x1b[1m";
+const RESET: &str = "\x1b[0m";
+
+impl Welcome<'_> {
+    /// The welcome, in colour with the mark for a terminal, else plain.
+    fn text(&self, color: bool) -> String {
+        // A closure that wraps text in a colour, or leaves it as it is.
+        let paint = |code: &str, text: &str| {
+            if color {
+                format!("{code}{text}{RESET}")
+            } else {
+                text.to_string()
+            }
+        };
+        let version = env!("CARGO_PKG_VERSION");
+        let title = paint(BOLD, &format!("AgentFellows {version}"));
+        let ready = format!("Your system is ready in {}", self.dir);
+        let mut out = String::from("\n");
+        if color {
+            let (l, p) = (LIME, PURPLE);
+            out += &format!(" {l}▐█████▌{RESET}       {title}\n");
+            out += &format!(" {l}▐█ █ █▌{p}▌{RESET}      {ready}\n");
+            out += &format!(" {l}▐█████▌{p}▌{RESET}\n");
+            out += &format!("  {p}▀▀▀▀▀▀▀{RESET}\n\n");
+        } else {
+            out += &format!(" {title}\n {ready}\n\n");
+        }
+        let up = if self.foreground { " --foreground" } else { "" };
+        let steps = [
+            (
+                "Start it        ",
+                format!("{} up{up} -c {}/fella.toml", self.fella, self.dir),
+            ),
+            (
+                "Open the console",
+                format!("http://127.0.0.1:{}", self.port),
+            ),
+            (
+                "Build your app  ",
+                format!("{}/app.env has the address and key", self.dir),
+            ),
+        ];
+        for (n, (what, how)) in steps.iter().enumerate() {
+            out += &format!(
+                "  {}  {what}  {how}\n",
+                paint(BADGE, &format!(" {} ", n + 1))
+            );
+        }
+        out += &paint(
+            DIM,
+            &format!(
+                "\n  Needs Docker running, and a model: Ollama (ollama pull {}) or an API key.\n  Docs: https://agentfellows.dev/docs",
+                self.model
+            ),
+        );
+        out += "\n\n";
+        out
+    }
+}
+
+/// The folder as a person would type it: the home folder as `~`.
+fn shorter(dir: &Path) -> String {
+    let shown = dir.display().to_string();
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && shown.starts_with(&format!("{home}/")) => {
+            format!("~{}", &shown[home.len()..])
+        }
+        _ => shown,
+    }
 }
 
 /// Writes the system's files. A folder that has a parts file is refused:
@@ -379,6 +465,49 @@ fn create(path: &Path, text: &str, mode: u32) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    fn welcome(foreground: bool) -> Welcome<'static> {
+        Welcome {
+            dir: "~/my-desk",
+            fella: "fella",
+            model: "qwen2.5:7b",
+            port: 7080,
+            foreground,
+        }
+    }
+
+    #[test]
+    fn the_plain_welcome_has_the_steps_and_no_escape_codes() {
+        let text = welcome(false).text(false);
+        assert!(!text.contains('\x1b') && !text.contains('█'), "{text}");
+        assert!(text.contains(&format!("AgentFellows {}", env!("CARGO_PKG_VERSION"))));
+        assert!(text.contains("Your system is ready in ~/my-desk"));
+        assert!(
+            text.contains("1   Start it          fella up -c ~/my-desk/fella.toml"),
+            "{text}"
+        );
+        assert!(text.contains("http://127.0.0.1:7080"));
+        assert!(text.contains("~/my-desk/app.env has the address and key"));
+        assert!(text.contains("ollama pull qwen2.5:7b"));
+    }
+
+    #[test]
+    fn the_welcome_in_a_terminal_has_the_mark_in_colour() {
+        let text = welcome(false).text(true);
+        assert!(text.contains(LIME) && text.contains(PURPLE) && text.contains('█'));
+        // Every colour is reset, so the shell's prompt is left as it was.
+        let last = text.rfind(RESET).unwrap();
+        assert!(!text[last + RESET.len()..].contains('\x1b'), "{text:?}");
+    }
+
+    #[test]
+    fn without_launchd_the_system_starts_in_the_foreground() {
+        let text = welcome(true).text(false);
+        assert!(
+            text.contains("fella up --foreground -c ~/my-desk/fella.toml"),
+            "{text}"
+        );
+    }
 
     #[test]
     fn a_program_is_named_by_its_link_on_the_path() {
