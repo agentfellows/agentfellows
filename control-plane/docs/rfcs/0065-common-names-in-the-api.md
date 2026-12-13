@@ -4,13 +4,12 @@
 
 ## In one paragraph
 
-`/v1` names some things with words of its own: `places` for a concurrency limit, proposals for approval requests, notices for notifications, and run outcomes such as `breaker`, `lost` and `time`. Each has to be learned before a first call, and the SDKs repeat them. This RFC renames those, once, before the repository is public, to the words developers know: `max_concurrent`, approvals, notifications, and outcomes such as `failed` and `timed_out`. Every setting takes the `FELLA_` prefix. Old paths, request fields and settings keep working for the 0.2 releases, marked deprecated, and are removed in 0.3.0. Other words of the API, such as wake, shift, lane and member, stay as they are and are defined in a glossary.
+`/v1` names some things with words of its own: `places` for a concurrency limit, proposals for approval requests, notices for notifications, and run outcomes such as `breaker`, `lost` and `time`. Each has to be learned before a first call, and the SDKs repeat them. This RFC renames those, once, before the repository is public, to the words developers know: `max_concurrent`, approvals, notifications, and outcomes such as `failed` and `timed_out`. Every setting takes the `FELLA_` prefix. The old names stop working in 0.2.0, in one break, while only the project's own applications use `/v1`. Other words of the API, such as wake, shift, lane and member, stay as they are and are defined in a glossary.
 
 ## Words used here
 
 - **Rename:** a path, operation, field, enum value or setting given a new name, with the same behaviour.
-- **Alias:** an old path or request field the server still accepts after a rename.
-- **Deprecated:** marked in the OpenAPI description (`deprecated: true`) and answered with a `Deprecation` header (RFC 9745) and a `Link` to the new name.
+- **Break:** a release after which the old name no longer works.
 
 ## Why
 
@@ -26,7 +25,7 @@
 - **GitHub** marks deprecated REST endpoints in its OpenAPI description and sends a `Deprecation` header before removal.
 - **RFC 9745** standardises the `Deprecation` response header; RFC 8594 the `Sunset` header for the removal date.
 
-Serving old and new names side by side for a stated period, marked in the description and in each response, is common to them.
+Each serves old and new names side by side for a period, because outside applications depend on the old ones. No outside application depends on `/v1` yet.
 
 ## The design
 
@@ -38,7 +37,7 @@ Serving old and new names side by side for a stated period, marked in the descri
 | `FELLA_AGENT_PLACES` | `FELLA_AGENT_MAX_RUNS` | Pairs with `FELLA_MAX_RUNS`. |
 | `/v1/proposals`, `/v1/proposals/{id}`, `/v1/proposals/{id}/decide` and its passkey steps; the `Proposal` record | `/v1/approvals`, `/v1/approvals/{id}`, `/v1/approvals/{id}/decide` and its passkey steps; `Approval` (`listApprovals`, `getApproval`, `decideApproval`) | The feature, its tag, its guide page and the console page are already called Approvals. |
 | `/v1/notices` and its routes; `sendNotice`, `listNotices`, `acknowledgeNotices`, `markNoticeSeen`, `getNoticeSettings`, `setNoticeSettings`, `noticeFeed` | `/v1/notifications` and its routes; `sendNotification`, `listNotifications`, `acknowledgeNotifications`, `markNotificationSeen`, `getNotificationSettings`, `setNotificationSettings`, `notificationFeed` | The guide page is Notifications. |
-| Run outcomes `done`, `error`, `stopped`, `refused`, `breaker`, `budget`, `lost`, `time` | `completed`, `failed`, `cancelled`, `blocked`, `guardrail`, `budget_exceeded`, `interrupted`, `timed_out` | The words of job queues and CI systems. `blocked` is a run the pre-flight checks kept from starting; `guardrail` one a guardrail rule stopped; `interrupted` one whose sandbox session was lost. |
+| Run outcomes `error`, `stopped`, `refused`, `breaker`, `budget`, `lost`, `time` | `failed`, `cancelled`, `blocked`, `guardrail`, `budget_exceeded`, `interrupted`, `timed_out`; `done` stays | The words of job queues and CI systems. `blocked` is a run the pre-flight checks kept from starting; `guardrail` one a guardrail rule stopped; `interrupted` one whose sandbox session was lost. |
 | Compose's `AF_LISTEN`, `AF_ORIGIN`, `AF_PROJECT`, `AF_SERVICES`, `AF_TOOLS_URL`, `AF_UID`, `AF_PG_PORT`, `AF_REGISTRY` | `FELLA_` with the same rest | One prefix for every setting. |
 
 ### 2. Kept, and defined in a glossary
@@ -57,18 +56,15 @@ The guide gains a glossary page that defines each word the API keeps in one line
 | tier | A numbered model slot, 0 to 5, that the project maps to a model. A run's `model` and `profile_id` take its place. |
 | signal, schedule, timer | As in workflow engines. |
 
-### 3. Compatibility through 0.2
+### 3. One break in 0.2.0
 
-- **Old paths** are aliases of the new ones, answering the same, with `Deprecation` and `Link` headers. The OpenAPI description lists them with `deprecated: true`.
-- **The old request field** `places` is accepted beside `max_concurrent`. Giving both is refused with 400.
-- **Responses and enum values** use the new names only. An application that reads `outcome` or a proposal's or notice's record from a response changes when it upgrades.
-- **`FELLA_AGENT_PLACES` and Compose's `AF_` settings** are read when the new name is not set, and the server logs a warning at start.
-- **The SDKs** are generated from the new names only.
-- **0.3.0 removes** the aliases, old fields and old settings. The changelog of 0.2.0 lists every rename with its removal release.
+- **The old paths, the `places` field, the old outcome values and the old settings** stop working in 0.2.0. A call to `/v1/proposals` or `/v1/notices` answers 404; `places` is refused with 400 as an unknown field; the server refuses to start when `FELLA_AGENT_PLACES` is set, and names `FELLA_AGENT_MAX_RUNS`. Compose's files and `deploy/init.sh` read only the `FELLA_` names, and `init.sh` names any `AF_` setting it finds in `.env` with its new name.
+- **The changelog of 0.2.0** lists every rename, old and new, so an application's author changes them in one pass.
+- **The SDKs and the Rust client** are generated or updated to the new names in the same release.
 
 ### 4. What is recorded
 
-New audit records use new kinds, such as `approval.decided` and `notification.sent`. Records already in a project's audit chain keep the kinds they were written with, so the chain verifies as before. The guide's audit page lists both for the 0.2 releases.
+New audit records use new kinds, such as `approval.decided` and `notification.sent`. Records already in a project's audit chain keep the kinds they were written with, so the chain verifies as before. The guide's audit page lists both.
 
 ### 5. Prose in the same release
 
@@ -87,18 +83,18 @@ The same release rewrites the operation summaries that read as prose ("The agent
 
 ## Steps
 
-1. **The server:** new paths, operation ids, fields, enum values and settings; old paths, fields and settings as aliases with `Deprecation` headers. Exit: every route's tests pass under its new name; a call to an old path answers the same with a `Deprecation` header; a request with both `places` and `max_concurrent` is refused.
+1. **The server:** new paths, operation ids, fields, enum values and settings, and runs already ended given their new outcome by a migration. Exit: every route's tests pass under its new name; a call to an old path answers 404; a server with `FELLA_AGENT_PLACES` set refuses to start and names `FELLA_AGENT_MAX_RUNS`.
 2. **The SDKs and the Rust client,** regenerated and updated. Exit: `pnpm generate` and `uv run scripts/generate.py` produce the new names, and each SDK's tests pass against the server.
-3. **The console, `fella init` and Compose files.** Exit: the console works against a server with the aliases turned off in its tests.
+3. **The console, `fella init` and Compose files.** Exit: the console, a system made by `fella init` and the Compose test run on the new names.
 4. **The guide, the glossary, the README, the examples and the landing page.** Exit: no old name outside the changelog and the compatibility note.
-5. **0.3.0:** the aliases, old fields and old settings removed.
 
 ## Exit criteria
 
 - A developer finds `list_approvals` and `send_notification` in either SDK, and reads a run's outcome, without the guide.
-- An application written for 0.1.0 keeps working on 0.2.x, apart from reading the renamed response fields and outcomes, and is told which calls are deprecated.
+- An application written for 0.1.0 is moved to 0.2.0 with the changelog's list alone.
 
-## Open questions
+## Decided
 
-1. **Aliases or a clean break.** Nothing outside the project's own applications depends on `/v1` yet. A clean break in 0.2.0 is less code; aliases through 0.2 are kinder to applications already written. This RFC proposes aliases.
-2. **`done` or `succeeded`.** This RFC proposes `completed`, the word GitHub Actions and most job queues use.
+1. **One break in 0.2.0,** with no aliases: only the project's own applications use `/v1` today, and aliases would be code to write and remove.
+2. **`done` stays** as the outcome of a run that finished well.
+3. **Wake, shift, lane, member, `reviseAgent` and the tags stay** as they are, defined in the glossary.
