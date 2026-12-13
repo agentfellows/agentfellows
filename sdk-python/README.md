@@ -4,9 +4,12 @@ A typed Python client for `fella-server`'s `/v1` API, generated from its OpenAPI
 
 ```python
 import os
+from pathlib import Path
 from agentfellows import Client
 
-af = Client(base_url=os.environ["AF_URL"], key=os.environ["AF_KEY"])
+# app.env, written by `fella init`, names the server and the file holding the key
+key = Path(os.environ["FELLA_KEY_FILE"]).read_text().strip()
+af = Client(base_url=os.environ["FELLA_URL"], key=key)
 
 writer = af.add_member(kind="agent", name="Release notes")
 run = af.request_run(agent_id=writer["id"], task="Announce release v2.4", labels=["release:v2.4"])
@@ -14,7 +17,7 @@ for r in af.list_runs(status="running")["runs"]:
     print(r["task"], r["cost_usd"])
 ```
 
-Not published yet. Install it from a clone: `uv add ../sdk-python`, or `pip install ./sdk-python`. It needs Python 3.11 or later, and its only dependency is `httpx`.
+Install it from the [release](https://github.com/agentfellows/agentfellows/releases/latest): `pip install ./agentfellows-0.1.0-py3-none-any.whl`, or `uv add ./agentfellows-0.1.0-py3-none-any.whl`. Not on PyPI yet. From a clone: `uv add ../sdk-python`. It needs Python 3.11 or later, and its only dependency is `httpx`.
 
 ## The client
 
