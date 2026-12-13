@@ -86,4 +86,4 @@
   - [People & teams](api/people.md)
   - [Your project](api/project.md)
 - [Commands](commands.md)
-- [Settings](settings.md)
+- [Configuration](settings.md)
