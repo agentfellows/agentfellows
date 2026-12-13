@@ -2,12 +2,17 @@
 
 A typed client for [`fella-server`](../control-plane/server/)'s `/v1` API, for applications in TypeScript ([RFC 0003](../control-plane/docs/rfcs/0003-the-typescript-sdk-and-the-demo-app.md)). Its types are generated from the server's OpenAPI description, so they cannot drift from it; a few helpers an application needs beside them are written by hand.
 
-**Status:** built and tested against a running server; not published yet. Node 24 or later, or any browser.
+**Status:** built and tested against a running server. Node 24 or later, or any browser.
+
+**Install** from the [release](https://github.com/agentfellows/agentfellows/releases/latest): `npm install ./agentfellows-sdk-0.1.0.tgz`. Not on npm yet.
 
 ```ts
+import { readFileSync } from "node:fs";
 import { createClient, orThrow } from "@agentfellows/sdk";
 
-const fella = createClient({ baseUrl: "http://127.0.0.1:7080", key: process.env.FELLA_KEY! });
+// app.env, written by `fella init`, names the server and the file holding the key
+const key = readFileSync(process.env.FELLA_KEY_FILE!, "utf8").trim();
+const fella = createClient({ baseUrl: process.env.FELLA_URL!, key });
 const project = await orThrow(fella.GET("/v1/project"));
 const run = await orThrow(
   fella.POST("/v1/runs", { body: { agent_id: agentId, task: "Write a post about Rust 2.0." } }),
