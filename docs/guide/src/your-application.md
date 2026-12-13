@@ -32,6 +32,6 @@ To the server, a run is an agent given a task, with its tool calls, its cost and
 - **Links.** An escalation or a notice the application raises carries a link into the application, such as `/stories/9`. The console shows it beside the escalation.
 - **Webhook tools.** An agent's call to one of the application's tools arrives signed, with the run and, for an approved call, who approved it.
 - **Events.** The [audit trail](audit-log.md) is delivered to the application's endpoint, in order, so it can follow what happened without asking.
-- **The API.** Everything the console shows, the application can read through `/v1` with its key, within the key's scopes. The [SDK](sdk.md) is a TypeScript client of it.
+- **The API.** Everything the console shows, the application can read through `/v1` with its key, within the key's scopes. The [SDKs](sdk.md) are its TypeScript and Python clients.
 
 The `news-desk` example in the repository is one such application: a Node process and one page built on the SDK, with its project operated from the console.

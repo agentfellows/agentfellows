@@ -11,15 +11,17 @@ The SDK is a client for the API, in TypeScript and in Python. Paths, bodies and 
 
 The examples on this page are in both languages. Choose one above any example, and every page shows it.
 
-Until the first release, install it from a checkout:
+Install it from the [release](https://github.com/agentfellows/agentfellows/releases/latest). Neither is on npm or PyPI yet.
 
 ```sh,ts
-pnpm add ../agentfellows/sdk
+npm install ./agentfellows-sdk-0.1.0.tgz
 ```
 
 ```sh,python
-uv add ../agentfellows/sdk-python    # or: pip install ../agentfellows/sdk-python
+pip install ./agentfellows-0.1.0-py3-none-any.whl    # or: uv add ./agentfellows-0.1.0-py3-none-any.whl
 ```
+
+From a clone of the repository, `pnpm add ../agentfellows/sdk` or `uv add ../agentfellows/sdk-python`.
 
 ## Make a client
 
