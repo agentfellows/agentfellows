@@ -4,7 +4,7 @@
 
 ## In one paragraph
 
-`/v1` names some things with words of its own: `places` for a concurrency limit, proposals for approval requests, notices for notifications, and run outcomes such as `breaker`, `lost` and `time`. Each has to be learned before a first call, and the SDKs repeat them. This RFC renames those, once, before the repository is public, to the words developers know: `max_concurrent`, approvals, notifications, and outcomes such as `failed` and `timed_out`. Every setting takes the `FELLA_` prefix. The old names stop working in 0.2.0, in one break, while only the project's own applications use `/v1`. Other words of the API, such as wake, shift, lane and member, stay as they are and are defined in a glossary.
+`/v1` names some things with words of its own: `places` for a concurrency limit, proposals for approval requests, notices for notifications, and run outcomes such as `breaker`, `lost` and `time`. Each has to be learned before a first call, and the SDKs repeat them. This RFC renames those, once, before the repository is public, to the words developers know: `max_concurrent`, approvals, notifications, and outcomes such as `failed` and `timed_out`. Every setting takes the `FELLA_` prefix. The old names stop working in 0.2.0, in one break, while only the project's own applications use `/v1`. The API reference's groups take their pages' titles. Other words of the API, such as wake, shift, lane and member, stay as they are and are defined in a glossary.
 
 ## Words used here
 
@@ -38,6 +38,7 @@ Each serves old and new names side by side for a period, because outside applica
 | `/v1/proposals`, `/v1/proposals/{id}`, `/v1/proposals/{id}/decide` and its passkey steps; the `Proposal` record | `/v1/approvals`, `/v1/approvals/{id}`, `/v1/approvals/{id}/decide` and its passkey steps; `Approval` (`listApprovals`, `getApproval`, `decideApproval`) | The feature, its tag, its guide page and the console page are already called Approvals. |
 | `/v1/notices` and its routes; `sendNotice`, `listNotices`, `acknowledgeNotices`, `markNoticeSeen`, `getNoticeSettings`, `setNoticeSettings`, `noticeFeed` | `/v1/notifications` and its routes; `sendNotification`, `listNotifications`, `acknowledgeNotifications`, `markNotificationSeen`, `getNotificationSettings`, `setNotificationSettings`, `notificationFeed` | The guide page is Notifications. |
 | Run outcomes `error`, `stopped`, `refused`, `breaker`, `budget`, `lost`, `time` | `failed`, `cancelled`, `blocked`, `guardrail`, `budget_exceeded`, `interrupted`, `timed_out`; `done` stays | The words of job queues and CI systems. `blocked` is a run the pre-flight checks kept from starting; `guardrail` one a guardrail rule stopped; `interrupted` one whose sandbox session was lost. |
+| Tags `wakes`, `at-once`, `together`, `telling`, `access`, and the API reference pages named after them (`api/wakes` and the rest) | `durable-runs`, `concurrent-runs`, `rooms-and-briefs`, `notifications`, `access-control` | A tag names a group of operations in the OpenAPI description and the address of its reference page; these match the pages' titles. No operation changes. |
 | Compose's `AF_LISTEN`, `AF_ORIGIN`, `AF_PROJECT`, `AF_SERVICES`, `AF_TOOLS_URL`, `AF_UID`, `AF_PG_PORT`, `AF_REGISTRY` | `FELLA_` with the same rest | One prefix for every setting. |
 
 ### 2. Kept, and defined in a glossary
@@ -97,4 +98,5 @@ The same release rewrites the operation summaries that read as prose ("The agent
 
 1. **One break in 0.2.0,** with no aliases: only the project's own applications use `/v1` today, and aliases would be code to write and remove.
 2. **`done` stays** as the outcome of a run that finished well.
-3. **Wake, shift, lane, member, `reviseAgent` and the tags stay** as they are, defined in the glossary.
+3. **Wake, shift, lane, member and `reviseAgent` stay** as they are, defined in the glossary.
+4. **The tags take their pages' titles,** and the reference pages' addresses with them.
