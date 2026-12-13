@@ -33,6 +33,22 @@ An agent that acts needs your keys, your tools and your data. Each team that giv
 - **Your choice of harness and model.** Claude Code, OpenCode or pi; Anthropic, DeepSeek, Ollama, or any API compatible with Anthropic's Messages API.
 - **Yours to run.** A laptop, your servers, Docker Compose or Kubernetes. Apache 2.0.
 
+## Security
+
+Agents run code they wrote and read pages they found. Each layer assumes the agent may be wrong, and keeps your keys and systems out of its reach.
+
+| | |
+|---|---|
+| **Credential injection** | The agent calls the model with a session token. Its edge adds a secret only it holds, the gateway checks both with the budget and expiry, and only then injects the real key on the way out. A token copied out of a sandbox opens nothing. |
+| **A sandbox per run** | Every run starts in a fresh sandbox. On Linux, each gets a kernel of its own with Kata or gVisor; on a Mac, Apple's containers. |
+| **Network allow-list** | A sandbox reaches only its edge. The edge lets through the hosts you list, and refuses private addresses and the cloud's metadata service. |
+| **Own your key store** | Keys stay where you keep them: a file, the macOS Keychain or Google Cloud Secret Manager. Only the broker reads them. |
+| **One-use grants** | For GitHub, Stripe or your own services, an agent gets a short grant for one tool. The tool redeems it outside the agent, and every use is counted. |
+| **Passkey approvals** | A tool call that needs approval waits as a proposal. A person decides it with a passkey, and policy is checked on every call. |
+| **Verifiable audit log** | Every change, by a key, an agent, a person or the server, in a hash chain anyone can verify. |
+
+On hosts the server starts on demand, the real key never reaches the host machine: the server adds it through its relay. The guide's [security page](docs/guide/src/security.md) has the details, and [SECURITY.md](SECURITY.md) says how to report a vulnerability.
+
 ## Quickstart
 
 You need Docker running, and a model: [Ollama](https://ollama.com) with `ollama pull qwen2.5:7b`, or an API key.
