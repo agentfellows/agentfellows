@@ -10255,6 +10255,15 @@ async fn an_older_session_gives_no_one_a_way_in() {
         .await
         .unwrap();
     assert_eq!(put.status(), StatusCode::FORBIDDEN, "nor changes a key");
+    // Nor applies a plugin's plan, which changes what agents read (RFC 0064):
+    // refused before the plan is looked for.
+    let (status, answer) = ask(
+        "/v1/plugins/plans/no-such-plan/apply",
+        json!({ "fingerprint": "x" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(answer["error"]["code"], "sign_in_again", "{answer}");
     // Everything else goes on.
     let read = http()
         .get(format!("{addr}/v1/passkeys"))
@@ -16457,6 +16466,13 @@ async fn a_skill_in_the_library_is_given_to_runs_by_version() {
         .unwrap();
     assert_eq!(list["skills"][0]["version"], 2, "{list}");
     assert_eq!(list["skills"][0]["files"], 2, "{list}");
+    // The agents naming it, listed and on every version (RFC 0064).
+    assert_eq!(
+        list["skills"][0]["agents"][0]["id"],
+        agent.as_str(),
+        "{list}"
+    );
+    assert_eq!(list["skills"][0]["agents"].as_array().unwrap().len(), 1);
     let get = |q: &str| {
         http()
             .get(format!("{addr}/v1/skills/source-check{q}"))
@@ -16465,6 +16481,7 @@ async fn a_skill_in_the_library_is_given_to_runs_by_version() {
     };
     let v1: Value = get("?version=1").await.unwrap().json().await.unwrap();
     assert_eq!(v1["version"], 1);
+    assert_eq!(v1["agents"][0]["id"], agent.as_str(), "{v1}");
 
     // Removed only once no agent names it; history stays.
     let remove = || {
@@ -16482,6 +16499,8 @@ async fn a_skill_in_the_library_is_given_to_runs_by_version() {
             .contains("change their skills first")
     );
     assert_eq!(settings(json!([])).await, StatusCode::OK);
+    let now: Value = get("").await.unwrap().json().await.unwrap();
+    assert_eq!(now["agents"], json!([]), "no agent names it now");
     assert_eq!(remove().await.unwrap().status(), StatusCode::NO_CONTENT);
     assert_eq!(get("").await.unwrap().status(), StatusCode::NOT_FOUND);
     assert_eq!(get("?version=2").await.unwrap().status(), StatusCode::OK);

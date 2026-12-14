@@ -3785,7 +3785,7 @@ export interface paths {
     put?: never;
     /**
      * Apply a plugin plan
-     * @description Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`.
+     * @description Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`. A key applies without one.
      */
     post: operations["applyPluginPlan"];
     delete?: never;
@@ -5517,6 +5517,8 @@ export interface components {
       created_at: string;
       /** @description True when this save made no version, its files and source being the current version's. */
       unchanged: boolean;
+      /** @description The agents whose current settings name the skill, whatever version was asked for: settings name a skill, not a version. */
+      agents: components["schemas"]["SkillAgent"][];
     };
     SkillListed: {
       name: string;
@@ -5531,6 +5533,8 @@ export interface components {
       description: string | null;
       /** @description The installed plugin it belongs to, when one holds it. */
       plugin: string | null;
+      /** @description The agents whose current settings name the skill. */
+      agents: components["schemas"]["SkillAgent"][];
     };
     /** @description One of archive and git. */
     PluginSource: {
@@ -5789,6 +5793,11 @@ export interface components {
         type: string;
         message: string;
       };
+    };
+    /** @description An agent whose current settings name a skill. */
+    SkillAgent: {
+      id: string;
+      name: string;
     };
   };
   responses: {

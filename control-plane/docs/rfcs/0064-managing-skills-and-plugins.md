@@ -164,7 +164,7 @@ Unchanged from RFC 0061, for people. A key is limited by its scopes; the key `fe
 
 ## Steps
 
-1. **`/v1`:** `agents` on library skills, and a recent sign-in to apply a plan with a person's session. Exit: a skill an agent names lists that agent; a person whose sign-in is older than 10 minutes is refused applying a plan with `sign_in_again`, and a key is not.
+1. **`/v1`** (built 2026-12-14): `agents` on library skills, and a recent sign-in to apply a plan with a person's session. Exit: a skill an agent names lists that agent; a person whose sign-in is older than 10 minutes is refused applying a plan with `sign_in_again`, and a key is not.
 2. **`fella skills` and `fella plugins`.** Exit: on a system made with `fella init`, `fella plugins add` installs a pack from a Git tag after showing its plan and scan and asking; `--yes` without `--fingerprint` is refused; `fella skills add` saves a folder as a new version, and a second save from the older version is refused; every command answers `--json`.
 3. **Reading skills in the console:** the Skills page's library, skills in the project's files, and a skill's page with its versions and files. Exit: a viewer opens a skill, reads its `SKILL.md` and an earlier version, and sees which agents use it.
 4. **Changing skills in the console:** add, change, remove and move to the library. Exit: an admin adds a skill with a folder from their computer; a second admin's change from the older version is refused and shown the newer one; removing a skill an agent names is refused and names the agent.

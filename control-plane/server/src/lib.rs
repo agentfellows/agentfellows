@@ -2532,6 +2532,10 @@ async fn apply_plugin(
 ) -> Answer {
     use runtime::plugins::Applied;
     caller.needs("plugins:write")?;
+    // Applying changes what every agent given those skills reads, so a
+    // person's session needs a recent sign-in, as inviting someone does
+    // (RFC 0064); a key applies as before.
+    caller.fresh("apply a plugin's plan")?;
     let applied = runtime::plugins::apply(
         &api.pool,
         &api.plugins,

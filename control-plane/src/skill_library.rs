@@ -40,6 +40,13 @@ pub struct FileInfo {
     pub sha256: String,
 }
 
+/// An agent whose current settings name a skill (RFC 0064).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Agent {
+    pub id: String,
+    pub name: String,
+}
+
 /// A version of a skill, as the API answers it.
 #[derive(Debug, Clone, Serialize)]
 pub struct Version {
@@ -51,6 +58,9 @@ pub struct Version {
     pub created_at: chrono::DateTime<chrono::Utc>,
     /// Whether this save made no version, being the current one again.
     pub unchanged: bool,
+    /// The agents whose current settings name the skill, whatever the
+    /// version asked for: settings name a skill, not a version (RFC 0064).
+    pub agents: Vec<Agent>,
 }
 
 /// A skill the library holds now, as it is listed.
@@ -67,6 +77,8 @@ pub struct Listed {
     pub description: Option<String>,
     /// The installed plugin it belongs to, when one holds it (RFC 0054).
     pub plugin: Option<String>,
+    /// The agents whose current settings name it (RFC 0064).
+    pub agents: Vec<Agent>,
 }
 
 /// A text file of a skill, as the API answers it (RFC 0054).
@@ -325,7 +337,50 @@ pub async fn get<C: GenericClient>(
         source: row.get(0),
         created_at: row.get(1),
         unchanged: false,
+        agents: naming(c, project_id, Some(name))
+            .await?
+            .into_iter()
+            .map(|(_, a)| a)
+            .collect(),
     })
+}
+
+/// The agents whose current settings name a skill, by agent name, with the
+/// skill each names: those naming `skill`, or every skill named when it is
+/// `None`. An agent's current settings are its latest revision's.
+async fn naming<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    skill: Option<&str>,
+) -> Result<Vec<(String, Agent)>, Error> {
+    // `jsonb_array_elements_text` turns the settings' `skills` array into
+    // one row per name; `LATERAL` lets the subquery read the member's row.
+    let rows = c
+        .query(
+            "SELECT k.skill, m.id::text, m.name FROM agent_runtime.members m
+             JOIN LATERAL (SELECT settings FROM agent_runtime.agent_revisions r
+                           WHERE r.member_id = m.id ORDER BY revision DESC LIMIT 1) s ON true
+             CROSS JOIN LATERAL jsonb_array_elements_text(
+                 CASE WHEN jsonb_typeof(s.settings -> 'skills') = 'array'
+                      THEN s.settings -> 'skills' ELSE '[]'::jsonb END) AS k(skill)
+             WHERE m.project_id::text = $1 AND m.kind = 'agent'
+               AND ($2::text IS NULL OR k.skill = $2)
+             ORDER BY m.name, m.id",
+            &[&project_id, &skill],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            (
+                r.get(0),
+                Agent {
+                    id: r.get(1),
+                    name: r.get(2),
+                },
+            )
+        })
+        .collect())
 }
 
 /// The skills the library holds now, by name.
@@ -351,6 +406,7 @@ pub async fn list<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Liste
             &[&project_id],
         )
         .await?;
+    let named = naming(c, project_id, None).await?;
     Ok(rows
         .iter()
         .map(|r| Listed {
@@ -364,6 +420,11 @@ pub async fn list<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Liste
                 .get::<_, Option<Vec<u8>>>(6)
                 .and_then(|b| crate::skills::description_of(&String::from_utf8_lossy(&b))),
             plugin: r.get(7),
+            agents: named
+                .iter()
+                .filter(|(skill, _)| *skill == r.get::<_, String>(0))
+                .map(|(_, a)| a.clone())
+                .collect(),
         })
         .collect())
 }
@@ -406,24 +467,15 @@ pub async fn remove(
     if now == 0 {
         return Err(Error::NotFound(format!("the skill {name}")));
     }
-    let naming: Vec<String> = tx
-        .query(
-            "SELECT m.name FROM agent_runtime.members m
-             JOIN LATERAL (SELECT settings FROM agent_runtime.agent_revisions r
-                           WHERE r.member_id = m.id ORDER BY revision DESC LIMIT 1) s ON true
-             WHERE m.project_id::text = $1 AND m.kind = 'agent'
-               AND s.settings -> 'skills' ? $2
-             ORDER BY m.name",
-            &[&project_id, &name],
-        )
+    let agents: Vec<String> = naming(tx, project_id, Some(name))
         .await?
-        .iter()
-        .map(|r| r.get(0))
+        .into_iter()
+        .map(|(_, a)| a.name)
         .collect();
-    if !naming.is_empty() {
+    if !agents.is_empty() {
         return Err(Error::Exists(format!(
             "the skill {name} is named by {}: change their skills first",
-            naming.join(", ")
+            agents.join(", ")
         )));
     }
     let version = now + 1;

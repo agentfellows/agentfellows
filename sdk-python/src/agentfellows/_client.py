@@ -3111,7 +3111,7 @@ class Client(SyncBase):
 
         `POST /v1/plugins/plans/{id}/apply`
 
-        Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`.
+        Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`. A key applies without one.
         """
         return self._request(
             "POST", f"/v1/plugins/plans/{segment(id)}/apply", fields={"fingerprint": fingerprint}
@@ -6259,7 +6259,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/plugins/plans/{id}/apply`
 
-        Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`.
+        Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`. A key applies without one.
         """
         return await self._request(
             "POST", f"/v1/plugins/plans/{segment(id)}/apply", fields={"fingerprint": fingerprint}
