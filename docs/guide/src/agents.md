@@ -124,6 +124,38 @@ print(now["status"], now["outcome"], now["answer"], now["cost_usd"], len(events)
 
 `POST /v1/runs/{id}/stop` stops a run.
 
+## Wait for it to end
+
+`GET /v1/runs/{id}/ag-ui` with `wait` holds the request until the run has more events, for up to 30 seconds, so a loop waits without polling hard. Then read the run:
+
+```ts
+let known = 0;
+for (let ended = false; !ended; ) {
+  const page = await orThrow(
+    fella.GET("/v1/runs/{id}/ag-ui", {
+      params: { path: { id: run.id }, query: { known, wait: 30 } },
+    }),
+  );
+  known = page.events.length;
+  ended = page.ended;
+}
+const finished = await orThrow(fella.GET("/v1/runs/{id}", { params: { path: { id: run.id } } }));
+console.log(finished.outcome, finished.answer);
+```
+
+```python
+known = 0
+ended = False
+while not ended:
+    page = fella.run_ag_ui(run["id"], known=known, wait=30)
+    known = len(page["events"])
+    ended = page["ended"]
+finished = fella.get_run(run["id"])
+print(finished["outcome"], finished["answer"])
+```
+
+`answer` is the agent's final reply. A run that waits for a person's decision ends its events with an interrupt: see [Run events](show-runs.md#when-a-person-must-decide).
+
 ## Skills
 
 A skill is a folder of instructions for one kind of task, with a `SKILL.md`. Save it to the project's library, then name it in an agent's `skills`.
