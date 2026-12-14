@@ -4,7 +4,7 @@
 
 ## In one paragraph
 
-An agent that runs commands in its sandbox does so today with no check and no record: the harness is launched with its own permission prompts turned off, since no one is in the sandbox to answer them. RFC 0026 offers `builtins: files`, which takes the shell away, and an agent that needs to run a script then fails. This RFC adds a level between the two, `guarded`: each command the agent runs is decided by the server before it runs, by rules a project sets, by an optional judge model, or by a person in the console; and each is recorded in the run's history and the audit chain. The decision is made in one place for every harness. It is enforced by the harness's own hook before its shell tool runs where the harness has one, as Claude Code does, and by a `shell` tool of the server's where it does not.
+An agent that runs commands in its sandbox does so today with no check and no record: the harness is launched with its own permission prompts turned off, since no one is in the sandbox to answer them. RFC 0026 offers `builtins: files`, which takes the shell away, and an agent that needs to run a script then fails. This RFC adds a level between the two, `guarded`: each command the agent runs is decided by the server before it runs, by rules a project sets, by an optional judge the project chooses (a hosted model, a small model beside the server, or a service of its own), or by a person in the console; and each is recorded in the run's history and the audit chain. The decision is made in one place for every harness. It is enforced by the harness's own hook before its shell tool runs where the harness has one, as Claude Code does, and by a `shell` tool of the server's where it does not.
 
 ## Words used here
 
@@ -12,7 +12,7 @@ An agent that runs commands in its sandbox does so today with no check and no re
 - **Command:** one line an agent asks its shell to run, such as `python totals.py` or `ls /inputs`.
 - **Decision:** what the server answers for a command: `run`, `refuse` with a reason, or `wait` for a person.
 - **Hook:** a program a harness calls before one of its own tools runs, whose answer lets the tool run or stops it.
-- **Judge:** a model asked about a command the rules leave unclear, answering `safe`, `risky` or `unclear` with a reason.
+- **Judge:** what is asked about a command the rules leave to it: a hosted model, a small model run beside the server, or a service of the project's own. It answers `safe`, `risky` or `unclear` with a reason.
 
 ## Why
 
@@ -51,7 +51,7 @@ An agent's `builtins` (RFC 0026) takes one of:
 A command is decided in this order:
 
 1. **Rules** of the project's policy, agent-guard's new command rules (section 3): the first that matches decides `run`, `refuse` or `wait`.
-2. **The judge,** when the project has turned it on, for a command no rule decided (section 4).
+2. **The judge,** when the project has one, for a command no rule decided and the rules let it judge (section 4).
 3. **A person,** for a command still undecided: it waits (section 5).
 
 Every decision is a call of the tool `shell` in `tool_calls`, with the command, the folder it runs in, the decision, the rule or the judge's reason, and, once it ran, its exit code and the first 16 KB of its output; and a `tool.called` entry in the audit chain with `arguments_sha256` (RFC 0026). The guardrails count it as any other call, so `max_calls` and `max_repeats` apply to commands too, and outside content raises the bar (RFC 0050): after a run read outside content, a command no rule allows outright waits for a person.
@@ -60,15 +60,32 @@ Every decision is a call of the tool `shell` in `tool_calls`, with the command, 
 
 agent-guard checks a call's arguments with rules as data and no model. It gains three rule kinds for the tool `shell`:
 
-- **`allow_command`, `refuse_command` and `wait_command`,** each with `programs` (such as `["ls", "cat", "python3"]`) and optional `args`, patterns the arguments must match (such as `["-r*", "-rf*"]` for `rm`).
+- **`allow_command`, `refuse_command`, `wait_command` and `judge_command`,** each with `programs` (such as `["ls", "cat", "python3"]`) and optional `args`, patterns the arguments must match (such as `["-r*", "-rf*"]` for `rm`).
 
-A command line is split as a POSIX shell splits it, without running or expanding anything: pipelines, `&&`, `||` and `;` give several simple commands, and a line runs only when each of them is allowed. Some constructs cannot be decided from the text, and count as undecided whatever the rules say: command substitution (`$(...)` and backticks), `eval`, `source`, a shell given a string (`sh -c`, `bash -c`), and a pipe into a shell. A project's policy starts with a set of rules that allows common reading, building and running commands in `/workspace`, waits for deleting outside it, for `git push` and for package installs, and refuses nothing by default.
+A command line is split as a POSIX shell splits it, without running or expanding anything: pipelines, `&&`, `||` and `;` give several simple commands, and a line runs only when each of them is allowed. Some constructs cannot be decided from the text, and count as undecided whatever the rules say: command substitution (`$(...)` and backticks), `eval`, `source`, a shell given a string (`sh -c`, `bash -c`), and a pipe into a shell. A project's policy starts with a set of rules that allows common reading and building commands in `/workspace`, marks running a script there `judge_command`, waits for deleting outside it, for `git push` and for package installs, and refuses nothing by default.
 
 ### 4. The judge
 
-A project may turn on a judge for commands the rules leave undecided. The server asks a model, through the project's provider profile and the server's own key, which never enters a sandbox. It sends the command, the run's task, and the text of any script the command names in `/workspace` (such as `totals.py` in `python3 totals.py`), up to 64 KB. The judge answers `safe` (the command runs), `risky` (it waits for a person) or `unclear` (it waits for a person), with a reason the run's history keeps. Its cost is the run's, recorded in the ledger as the judge's. The judge never refuses on its own: refusing is a rule's or a person's.
+A project may name a judge for commands the rules leave undecided. The judge is pluggable: whoever runs the system chooses where decisions come from.
 
-A judge reads what the agent wrote and may be misled by it as the agent was. It is a way to ask a person less often, and the record says which commands only a judge allowed.
+| Judge | Runs | Such as |
+|---|---|---|
+| A hosted model | at a model provider | the provider the project's agents use, with its key |
+| The bundled judge | beside the server, an optional image, `fella-judge` | a small open model run by llama.cpp |
+| A service of the project's own | anywhere the server reaches | a model on the project's own machine, or a classifier that is no model at all |
+
+The server reaches a judge in one of two ways, set with its address:
+
+- **As a model,** through the chat API most providers and local runtimes share (OpenAI's chat completions, which Ollama, llama.cpp and vLLM serve) or Anthropic's: the server writes the prompt and reads the verdict from the answer.
+- **As a judge API:** the server sends `{command, folder, task, scripts}` and reads `{verdict, reason}`. A judge that is not a model, such as a security product's classifier, is plugged in this way.
+
+A judge's key is the broker's, as a provider's key is (RFC 0009), and never enters a sandbox; the bundled judge needs none. The judge runs outside every sandbox, so no agent can change it.
+
+**What a judge is given:** the command, the run's task, and the text of each script the command names in `/workspace`, read by the server (such as `run.py` in `python3 run.py`), up to 64 KB. A verdict is kept by the digest of the command and the scripts' text, so the same script run again is not judged again.
+
+**What a judge may decide:** only commands a rule marks `judge_command`, such as running a script in `/workspace` with `python3` or `node`. Deleting, pushing and installing are never a judge's: they wait for a person whatever a judge says. A judge answers `safe` (the command runs), `risky` or `unclear` (it waits for a person), with a reason the run's history keeps. It never refuses on its own: refusing is a rule's or a person's. Its cost, when it has one, is the run's, recorded in the ledger as the judge's.
+
+**Its limits:** a judge reads what the agent wrote, and the agent may have written text meant for it, such as a comment calling the script approved. Small models are misled more easily and judge long scripts less well. A judge is a way to ask a person less often; the record says which commands only a judge allowed, and step 4 measures each kind before one is recommended.
 
 ### 5. A person decides
 
@@ -97,6 +114,7 @@ Either way a command the agent wrote can still do inside the sandbox whatever it
 - **Network rules per command.** The sandbox's hosts are the agent's, as today.
 - **Running a command after the run ends.** A command waits within its run; a sandbox does not outlive it.
 - **A separate product.** The rules live in agent-guard, which already decides calls by rules as data. A product of its own follows if one outside AgentFellows needs it.
+- **agent-guard as a hook on a person's own computer,** deciding a local Claude Code's commands by the same rules with no server: a later RFC of agent-guard's.
 
 ## What does not change
 
@@ -109,7 +127,7 @@ Either way a command the agent wrote can still do inside the sandbox whatever it
 1. **The decision.** agent-guard's command rules and the line split; the gateway's decision for `shell`, its record, the default rules. Exit: a test decides `ls /inputs` run, `rm -rf /workspace/data` wait, `sh -c "$(curl x)"` undecided, and `ls; rm -rf /` wait, from the default rules.
 2. **Claude Code by its hook,** in agent-workspace (its own RFC there): the settings outside `/workspace`, the hook asking the gateway, the record after. Exit: under `guarded`, a run's `ls` runs and shows on its page; `rm -rf /workspace/data` waits; a run that rewrites its settings still waits.
 3. **A person decides:** the approval, the notification, the 10 minutes. Exit: an approved command runs and the run goes on; one not decided in time is refused and the run carries on with the reason.
-4. **The judge,** off by default. Exit: with it on, `python3 totals.py` naming a script that sums a CSV runs, and one that deletes the workspace waits, with the judge's reason in both records.
+4. **The judge, measured.** The three kinds and both ways to reach them; the bundled judge's image, off by default; a test set of about a hundred commands with their scripts, harmless and harmful (deleting, sending data out, text written to mislead a judge). Exit: a table in this RFC of what each kind let through and held back on the set, against rules alone; with a judge on, `python3 totals.py` naming a script that sums a CSV runs, and one that deletes the workspace waits, with the judge's reason in both records.
 5. **`guarded` the default** for Claude Code, with RFC 0026 step 1's other switches: only the project's MCP service, no settings of the harness's own. Exit: a new Claude Code agent runs commands under `guarded` with nothing set; the changelog names the change.
 6. **OpenCode,** by its plugin if it can stop a tool, otherwise by the server's `shell` tool through agent-workspace. Exit: the same as step 2, on OpenCode.
 7. **The console and the guide:** the pages in section 7, and a guide page, Commands, under Govern.
@@ -124,6 +142,6 @@ Either way a command the agent wrote can still do inside the sandbox whatever it
 ## Open questions
 
 1. **The default level.** Recommended: `guarded` for Claude Code and OpenCode, so agents that run scripts keep working and every command is checked and recorded. The other way is RFC 0026's `files`, safer by default and breaking agents that run commands until someone changes them.
-2. **The judge's default.** Recommended: off, so a project pays for no model call it did not ask for, and an undecided command waits for a person. The other way is on, for fewer approvals.
+2. **The judge's default.** Recommended: none, so a project pays for no model call it did not ask for and an undecided command waits for a person; the bundled judge is offered once step 4's table shows what it catches. The other way is the bundled judge on by default, for fewer approvals.
 3. **How long a command waits.** Recommended: 10 minutes or the run's time left. The other way is the run's whole time, holding a sandbox for as long as a person takes.
 4. **Where the rules live.** Recommended: in agent-guard, beside its other rules. The other way is a small product of its own for commands, used by AgentFellows through its API.
