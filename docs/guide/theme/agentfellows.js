@@ -5,7 +5,13 @@
   const $ = (q) => document.querySelector(q);
   document.documentElement.classList.add("af");
 
-  const logo = '<svg viewBox="8 8 48 48" aria-hidden="true"><path class="bk" d="M48 16H56V56H16V48H48Z"/><path class="fr" fill-rule="evenodd" d="M8 8H48V48H8ZM24 22h7v14h-7zM37 22h7v14h-7z"/></svg>';
+  // The mark: a lime figure leaning forward, its purple shadow behind it.
+  const figure = "M17 11H47V28H17ZM22 33H35V53H22ZM39 33H47V41H39Z";
+  const logo =
+    '<svg viewBox="11.2 8.5 50 50" aria-hidden="true"><g transform="translate(6.8 0) skewX(-12)">' +
+    `<path d="${figure}" fill="#8B5CF6" stroke="#8B5CF6" stroke-width="3" stroke-linejoin="round" transform="translate(4 3)"/>` +
+    `<path d="${figure}" fill="#C6F432" stroke="#C6F432" stroke-width="3" stroke-linejoin="round"/>` +
+    '<rect x="31" y="14" width="5" height="10" rx="1" fill="#1A0F4A"/><rect x="39" y="14" width="5" height="10" rx="1" fill="#1A0F4A"/></g></svg>';
   $(".menu-title").innerHTML = `<a href="${path_to_root}index.html">${logo}AgentFellows<small>docs</small></a>`;
 
   // mdBook's own menu of themes stays hidden: its buttons do the work.

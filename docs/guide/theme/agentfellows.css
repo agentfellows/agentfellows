@@ -1,28 +1,32 @@
-/* The landing page's look, in its ultraviolet and lime: square frames,
-   hairlines and dither. The light theme is a paper page between a dark header
-   and menu, with code on dark screens. mdBook's `coal` theme is dark throughout. */
+/* The landing page's look: cream paper and deep ink, one purple and one lime.
+   Figtree for words, JetBrains Mono for labels and code. Square frames, purple
+   offset shadows, and a diamond where a line starts. The light theme is a paper
+   page and menu under a navy header, with code on navy screens. mdBook's `coal`
+   theme is navy throughout. */
 :root {
   --head: 56px;
-  --sans: "Geist", system-ui, sans-serif;
-  --mono-font: "DM Mono", ui-monospace, Menlo, monospace;
-  --content-max-width: 720px;
-  --sidebar-target-width: 256px;
+  --sans: "Figtree", system-ui, sans-serif;
+  --mono-font: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --content-max-width: 760px;
+  --sidebar-target-width: 272px;
   --sidebar-resize-indicator-width: 0px;
   --code-font-size: 0.86em;
-  --violet: #5b21c9;
-  /* Code is a dark screen in both. */
-  --code-bg: #050409; --code-line: #28243a; --code-fg: #f0eef7; --code-dim: #8f8aa6;
-  --code-str: #f2c3a0; --code-key: #c6f432;
+  --violet: #6D28D9; --purple: #8B5CF6; --ink: #1A1140; --lime: #C6F432; --lav: #E9E4F2;
+  /* Code is a navy screen in both, its keywords in lime. */
+  --code-bg: #1A1140; --code-line: #3A2F6B; --code-fg: #F2EFE9; --code-dim: #B9B0DA;
+  --code-str: #E6DCFF; --code-key: #C6F432;
 }
-/* The header, the menu and the first page's panel are dark in both themes. */
-html.coal, html:not(.js), html.light :is(#mdbook-menu-bar, .sidebar, .dots, .flow .app) {
-  --bg: #09080f; --panel: #121019; --line: #28243a; --fg: #f0eef7; --muted: #b8b3cc; --dim: #8f8aa6;
-  --dots: #6b2bd9; --dots-bg: #1a0f4a; --hot: #c6f432; --on-hot: #1a2300; --logo2: #8b5cf6; --color-scheme: dark;
+/* The header, the first page's panel and the diagram's first box are navy in both themes. */
+html.coal, html:not(.js), html.light :is(#mdbook-menu-bar, .dots, .flow .app) {
+  --bg: #1A1140; --panel: #2A2160; --line: #3A2F6B; --fg: #FFFFFF; --muted: #C9C2E6; --dim: #9A92C2;
+  --hot: #C6F432; --on-hot: #1A1140; --color-scheme: dark;
 }
 html.light {
-  --bg: #f2efe9; --panel: #fbfaf7; --line: #d6d1c7; --fg: #111113; --muted: #4a4a50; --dim: #66666c;
-  --dots: #6b2bd9; --dots-bg: #1a0f4a; --hot: #5b21c9; --on-hot: #ffffff; --logo2: #8dbe14; --color-scheme: light;
+  --bg: #F2EFE9; --panel: #F8F6F1; --line: #DCD8E6; --fg: #1A1140; --muted: #5B5670; --dim: #7A7590;
+  --hot: #6D28D9; --on-hot: #FFFFFF; --color-scheme: light;
 }
+/* The menu is the lighter paper, and the page you are on is navy in it. */
+html.light .sidebar { --bg: #F8F6F1; --panel: #EFEAF8; }
 /* mdBook's own names for the same colours. */
 html.coal, html.light, html:not(.js), html.light :is(#mdbook-menu-bar, .sidebar, .dots, .flow .app) {
   --sidebar-bg: var(--bg); --sidebar-fg: var(--muted); --sidebar-non-existant: var(--dim); --sidebar-active: var(--fg);
@@ -33,20 +37,20 @@ html.coal, html.light, html:not(.js), html.light :is(#mdbook-menu-bar, .sidebar,
   --table-border-color: var(--line); --table-header-bg: var(--panel); --table-alternate-bg: transparent;
   --searchbar-border-color: var(--line); --searchbar-bg: var(--panel); --searchbar-fg: var(--fg); --searchbar-shadow-color: transparent;
   --searchresults-header-fg: var(--dim); --searchresults-border-color: var(--line); --searchresults-li-bg: var(--panel);
-  --search-mark-bg: var(--hot); --overlay-bg: rgba(0, 0, 0, 0.4);
+  --search-mark-bg: var(--lime); --overlay-bg: rgba(0, 0, 0, 0.4);
 }
 
 * { border-radius: 0 !important; }
 html { scroll-padding-top: calc(var(--head) + 20px); }
 body { font-family: var(--sans); font-size: 1.55rem; line-height: 1.55; -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
-mark { color: var(--on-hot); }
+mark { color: var(--ink); }
 
 /* The header, over the whole width. mdBook moves its own when the mouse is on
    it, which made this one flicker: `!important` keeps it still. */
 #mdbook-menu-bar {
   position: fixed !important; inset: 0 0 auto 0 !important; z-index: 110; height: var(--head); margin: 0; padding: 0 20px;
-  display: flex; align-items: center; gap: 10px; background: var(--bg); border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 10px; background: var(--bg); border-bottom: 1px solid var(--purple);
 }
 #mdbook-menu-bar-hover-placeholder { display: none; }
 #mdbook-menu-bar .left-buttons { display: contents; }
@@ -54,14 +58,12 @@ mark { color: var(--on-hot); }
 #mdbook-menu-bar .icon-button, .right-buttons a {
   width: 36px; height: 36px; margin: 0; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); color: var(--fg); font-size: 1.5rem;
 }
-#mdbook-menu-bar .icon-button:hover, .right-buttons a:hover { border-color: var(--fg); }
+#mdbook-menu-bar .icon-button:hover, .right-buttons a:hover { border-color: var(--lime); color: var(--lime); }
 #mdbook-sidebar-toggle { order: 0; }
 .menu-title { order: 1; flex: 1; margin: 0 0 0 4px; text-align: left; line-height: 1; opacity: 1 !important; }
 .menu-title a { display: inline-flex; align-items: center; gap: 11px; font: 600 2rem var(--sans); letter-spacing: -0.035em; color: var(--fg); text-decoration: none; }
-.menu-title small { font: 1.3rem var(--mono-font); letter-spacing: 0; color: var(--dim); border-left: 1px solid var(--line); padding-left: 11px; }
-.menu-title svg { height: 30px; width: auto; }
-.menu-title .bk { fill: #8B5CF6; }
-.menu-title .fr { fill: #C6F432; }
+.menu-title small { font: 1.2rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--lime); border-left: 1px solid var(--line); padding-left: 11px; }
+.menu-title svg { height: 32px; width: auto; }
 #mdbook-search-toggle { order: 2; }
 #mdbook-theme-toggle { order: 3; }
 #mdbook-theme-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
@@ -71,21 +73,22 @@ html.coal #mdbook-theme-toggle .sun, html.light #mdbook-theme-toggle .moon { dis
 /* The search box opens under the header. */
 #mdbook-search-wrapper { position: sticky; top: var(--head); z-index: 100; padding: 14px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
 .searchresults-outer { max-height: 60vh; overflow: auto; }
-#mdbook-searchbar { font: 1.6rem var(--sans); padding: 12px 14px; }
+#mdbook-searchbar { font: 1.6rem var(--sans); padding: 12px 14px; border: 1px solid var(--ink); }
 
 /* The menu. */
 .sidebar { background: var(--bg); color: var(--muted); top: var(--head); border-right: 1px solid var(--line); font-size: 1.4rem; }
 .sidebar .sidebar-scrollbox { padding: 16px 0 32px; }
 .sidebar-resize-handle { display: none !important; }
 .chapter { padding: 0; margin: 0; }
-.chapter li.part-title { font: 600 1.4rem var(--sans); color: var(--fg); margin: 16px 0 3px; padding: 0 18px; }
+.chapter li.part-title { display: flex; align-items: center; gap: 8px; font: 500 1.1rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 22px 0 6px; padding: 0 18px; }
+.chapter li.part-title::before { content: ""; width: 6px; height: 6px; border: 1px solid currentColor; transform: rotate(45deg); }
 .chapter li.part-title:first-child { margin-top: 0; }
 .chapter li.chapter-item { line-height: 1.35; margin: 0; }
 .chapter ol.section { padding: 0; }
-.chapter-link-wrapper > :is(a, span) { display: block; flex: 1; padding: 5px 18px; color: var(--muted); }
+.chapter-link-wrapper > :is(a, span) { display: block; flex: 1; padding: 5px 18px; color: var(--fg); font-size: 1.45rem; }
 .chapter ol.section .chapter-link-wrapper > :is(a, span) { padding-left: 30px; }
 .chapter-link-wrapper > a:hover { color: var(--fg); background: var(--panel); text-decoration: none; }
-.sidebar .chapter .chapter-link-wrapper > a.active { color: var(--hot); font-weight: 500; background: var(--panel); }
+.sidebar .chapter .chapter-link-wrapper > a.active { color: var(--lime); font-weight: 500; background: var(--ink); }
 .chapter .chapter-link-wrapper > a.chapter-fold-toggle { flex: none; width: 36px; padding: 5px 0; display: grid; place-items: center; background: none; }
 .chapter-fold-toggle div { font-size: 0; }
 .chapter-fold-toggle div::before { content: "›"; font-size: 1.8rem; line-height: 1; }
@@ -94,21 +97,18 @@ html.coal #mdbook-theme-toggle .sun, html.light #mdbook-theme-toggle .moon { dis
 
 /* The page. */
 .page { position: relative; margin-top: 0; padding-top: var(--head); }
-/* The dithered edge between the dark header and the paper. */
-html.light .page::before {
-  content: ""; position: absolute; inset: var(--head) 0 auto; height: 18px; background: #09080f;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='36' viewBox='0 0 4 12' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1zM0 4h1v1h-1zM1 4h1v1h-1zM2 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM0 6h1v1h-1zM2 6h1v1h-1zM3 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM2 10h1v1h-1z'/%3E%3C/svg%3E") 0 0 / 6px 18px repeat-x; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='36' viewBox='0 0 4 12' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1zM0 4h1v1h-1zM1 4h1v1h-1zM2 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM0 6h1v1h-1zM2 6h1v1h-1zM3 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM2 10h1v1h-1z'/%3E%3C/svg%3E") 0 0 / 6px 18px repeat-x;
-}
 .content { padding: 0 24px 40px; }
-.content main { padding-top: 34px; }
+.content main { padding-top: 48px; }
 .content :is(p, ul, ol) { line-height: 1.6; margin-block: 10px; }
-.content :is(h1, h2, h3, h4) { font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; text-wrap: balance; }
-.content h1 { font-size: 3.2rem; margin: 0 0 8px; }
-.content h2 { font-size: 2.1rem; margin: 30px 0 8px; }
-.content h3 { font-size: 1.75rem; margin: 22px 0 6px; }
-.content main > h1 + p { font-size: 1.7rem; margin-bottom: 14px; }
-.content a:not(.btn, .af-next a) { text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
-.content a:hover { text-decoration-color: var(--fg); }
+.content :is(h1, h2, h3, h4) { font-weight: 500; letter-spacing: -0.03em; line-height: 1.15; text-wrap: balance; }
+.content h1 { font-size: 4.4rem; line-height: 1.04; margin: 0 0 14px; }
+/* A section starts at a line with a diamond on it. */
+.content h2 { position: relative; font-size: 2.6rem; margin: 48px 0 8px; padding-top: 22px; border-top: 1px solid var(--line); }
+.content h2::before { content: ""; position: absolute; top: -5px; left: 0; width: 9px; height: 9px; background: var(--fg); transform: rotate(45deg); }
+.content h3 { font-size: 1.9rem; margin: 26px 0 6px; }
+.content main > h1 + p { font-size: 1.85rem; margin-bottom: 14px; }
+.content a:not(.btn, .af-next a) { color: var(--hot); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--hot) 35%, transparent); text-underline-offset: 3px; }
+.content a:hover { text-decoration-color: var(--hot); }
 .content a.header { text-decoration: none; }
 .content strong { font-weight: 600; }
 .content main > p, .content main > ul, .content main > ol { color: var(--muted); }
@@ -118,7 +118,7 @@ html.light .page::before {
 :not(pre) > code.hljs, :not(pre) > code { padding: 2px 6px; background: var(--panel); border: 1px solid var(--line); color: var(--fg); font-size: 0.85em; }
 
 /* Code, and a table, each in a frame. */
-pre { margin: 12px 0; border: 1px solid var(--code-line); background: var(--code-bg); }
+pre { margin: 14px 0; border: 1px solid var(--code-line); background: var(--code-bg); box-shadow: 5px 5px 0 var(--purple); }
 pre > code, pre > code.hljs { padding: 12px 16px; background: transparent; color: var(--code-fg); line-height: 1.55; }
 .hljs-comment, .hljs-quote { color: var(--code-dim); font-style: normal; }
 .hljs-string, .hljs-attr, .hljs-symbol { color: var(--code-str); }
@@ -126,44 +126,46 @@ pre > code, pre > code.hljs { padding: 12px 16px; background: transparent; color
 .hljs-title, .hljs-section, .hljs-number, .hljs-variable, .hljs-type, .hljs-meta { color: var(--code-fg); }
 pre > .buttons { color: var(--code-dim); }
 pre > .buttons button { background: var(--code-bg); border-color: var(--code-line); color: var(--code-fg); }
-.table-wrapper { border: 1px solid var(--line); margin: 12px 0; }
+.table-wrapper { border: 1px solid var(--fg); margin: 12px 0; background: var(--panel); }
 /* A screenshot, framed like a table, so a light page does not melt into the paper. */
 .content img { display: block; max-width: 100%; height: auto; margin: 16px 0; border: 1px solid var(--line); }
 table { width: 100%; margin: 0; }
 table :is(th, td) { padding: 7px 12px; border: 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 table thead tr { border: 0; }
-table thead th { padding: 7px 12px; font: 600 1.35rem var(--sans); color: var(--dim); }
+table thead th { padding: 8px 12px; font: 500 1.15rem var(--mono-font); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: color-mix(in srgb, var(--violet) 9%, var(--panel)); }
 table tr:last-child td { border-bottom: 0; }
 table td:first-child { color: var(--fg); }
-blockquote { margin: 22px 0; padding: 4px 18px; border: 1px solid var(--line); background: var(--panel); }
+blockquote { margin: 22px 0; padding: 4px 18px; border: 0; border-left: 3px solid var(--purple); background: color-mix(in srgb, var(--violet) 12%, var(--bg)); }
 
-/* The first page: the dotted panel, and the buttons. */
-.dots { border: 1px solid var(--line); padding: 22px; background-color: var(--dots-bg); background-image: radial-gradient(var(--dots) 1px, transparent 1.3px); background-size: 4px 4px; }
-.dots > div { background: var(--bg); border: 1px solid var(--line); padding: 22px 24px; box-shadow: 8px 8px 0 var(--violet); }
-.dots h1 { margin: 0; color: var(--fg); }
+/* The first page: the landing page's hero in small, and the buttons. */
+.dots { margin-bottom: 30px; }
+.dots > div { background: var(--bg); border: 1px solid var(--bg); padding: 40px 40px 36px; box-shadow: 8px 8px 0 var(--purple); }
+.content .dots h1 { margin: 0; font-size: 4.6rem; color: var(--fg); }
 .dots p { margin: 8px 0 0; font-size: 1.65rem; color: var(--muted); }
 .cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-.content .btn { display: inline-flex; align-items: center; min-height: 38px; padding: 0 16px; border: 1px solid var(--fg); font-weight: 600; font-size: 1.5rem; color: var(--fg); text-decoration: none; }
-.content .btn:hover { background: var(--fg); color: var(--bg); text-decoration: none; }
-.content .btn.hot { background: var(--hot); border-color: var(--hot); color: var(--on-hot); }
+.content .btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 18px; border: 1px solid var(--muted); font-weight: 600; font-size: 1.5rem; color: var(--fg); text-decoration: none; }
+.content .btn:hover { border-color: var(--lime); color: var(--lime); text-decoration: none; }
+.content .btn.hot { background: var(--lime); border-color: var(--lime); color: var(--ink); box-shadow: 4px 4px 0 var(--purple); }
+.content .btn.hot:hover { color: var(--ink); }
 /* How a run moves through the parts. The numbers match the steps below the picture. */
 .flow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin: 12px 0; text-align: center; }
 .flow > .app, .flow > .app + span, .flow > section, .flow .wide, .flow strong { grid-column: 1 / -1; }
-.flow div { position: relative; padding: 10px 34px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
-.flow section { display: grid; grid-template-columns: subgrid; gap: 10px; padding: 10px 14px 14px; background: var(--violet); }
-.content .flow strong { color: #fff; font-weight: 600; }
+.flow div { position: relative; padding: 10px 34px; border: 1px solid var(--ink); background: var(--panel); color: var(--fg); }
+.flow > .app { background: var(--bg); }
+.flow section { display: grid; grid-template-columns: subgrid; gap: 10px; padding: 10px 14px 14px; border: 1px solid var(--ink); background: color-mix(in srgb, var(--violet) 12%, var(--bg)); }
+.content .flow strong { font: 500 1.2rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg); }
 .flow b { display: block; font-weight: 600; line-height: 1.3; }
 .flow small { display: block; font-size: 1.3rem; line-height: 1.4; color: var(--muted); }
-.flow i { position: absolute; top: 0; left: 0; width: 24px; font: 600 1.3rem/24px var(--mono-font); background: #c6f432; color: #1a2300; }
-.flow span { line-height: 1.2; color: var(--muted); }
-.flow div.out { padding: 10px 8px; border-color: #8dbe14; background: #dff59a; }
-html.coal .flow div.out { border-color: #c6f432; background: #232f08; }
+.flow i { position: absolute; top: 0; left: 0; width: 24px; font: 600 1.3rem/24px var(--mono-font); background: var(--lime); color: var(--ink); }
+.flow span { line-height: 1.2; color: var(--hot); }
+.flow div.out { padding: 10px 8px; background: var(--lime); color: var(--ink); }
+.flow div.out small { color: #3A3358; }
 /* What you can do: a row for each group. A longer list of pages wraps. */
 .groups { display: grid; gap: 6px; margin: 12px 0; }
-.groups > div { display: grid; grid-template-columns: 190px minmax(0, 1fr); border: 1px solid var(--line); background: var(--panel); }
-.groups > div > div { padding: 10px 12px; background: var(--violet); color: #fff; }
+.groups > div { display: grid; grid-template-columns: 190px minmax(0, 1fr); border: 1px solid var(--ink); background: var(--panel); }
+.groups > div > div { padding: 10px 12px; background: var(--ink); color: #fff; }
 .groups b { display: block; font-weight: 600; line-height: 1.3; }
-.groups small { display: block; margin-top: 2px; font-size: 1.3rem; line-height: 1.4; color: #e4d9fb; }
+.groups small { display: block; margin-top: 2px; font-size: 1.3rem; line-height: 1.4; color: #C9C2E6; }
 .groups nav { display: flex; flex-wrap: wrap; align-content: center; gap: 6px; padding: 10px 12px; }
 .content .groups a { padding: 4px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 1.4rem; font-weight: 500; text-decoration: none !important; }
 .content .groups a:hover { border-color: var(--fg); }
@@ -178,10 +180,12 @@ html.coal .flow div.out { border-color: #c6f432; background: #232f08; }
 /* The pages before and after, and the edit link. */
 html.af :is(.nav-wrapper, .nav-wide-wrapper) { display: none !important; }
 .af-next { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: var(--content-max-width); margin: 36px auto 0; width: 100%; }
-.af-next a { padding: 10px 14px; border: 1px solid var(--line); color: var(--fg); font-weight: 600; text-decoration: none !important; }
-.af-next a:hover { border-color: var(--fg); }
+.af-next a { padding: 10px 14px; border: 1px solid var(--fg); background: var(--panel); color: var(--fg); font-weight: 600; text-decoration: none !important; transition: transform 0.15s, box-shadow 0.15s; }
+.af-next a:hover { transform: translate(-2px, -2px); box-shadow: 5px 5px 0 var(--purple); }
+.af-next a[rel~="next"] { background: var(--lime); color: var(--ink); }
+.af-next a[rel~="next"] small { color: #3A3358; }
 .af-next a[rel~="next"] { grid-column: 2; text-align: right; }
-.af-next small { display: block; font: 1.25rem var(--mono-font); color: var(--dim); margin-bottom: 4px; }
+.af-next small { display: block; font: 500 1.05rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); margin-bottom: 4px; }
 .af-foot { max-width: var(--content-max-width); margin: 22px auto 0; width: 100%; padding-top: 12px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; font: 1.3rem var(--mono-font); color: var(--dim); }
 
 /* The outline, beside the page when there is room. */
@@ -192,7 +196,7 @@ html.af :is(.nav-wrapper, .nav-wide-wrapper) { display: none !important; }
   #mdbook-content > * { grid-column: 1; min-width: 0; }
   #mdbook-content > main { width: 100%; margin: 0; }
   #mdbook-content .af-outline { display: block; grid-column: 2; grid-row: 1 / span 4; align-self: start; position: sticky; top: var(--head); max-height: calc(100vh - var(--head)); overflow: auto; padding: 38px 0 20px; font-size: 1.35rem; line-height: 1.35; }
-  #mdbook-content .af-outline b { display: block; font-weight: 600; margin-bottom: 5px; }
+  #mdbook-content .af-outline b { display: block; font: 500 1.1rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
   #mdbook-content .af-outline a { display: block; padding: 3px 0; color: var(--dim); text-decoration: none; }
   #mdbook-content .af-outline a.sub { padding-left: 12px; }
   #mdbook-content .af-outline a:hover { color: var(--fg); }
@@ -210,7 +214,8 @@ html.af :is(.nav-wrapper, .nav-wide-wrapper) { display: none !important; }
   /* The menu opens over the page, which stays where it is. */
   .page-wrapper { transform: none !important; }
   .sidebar { z-index: 105; }
-  .content h1 { font-size: 2.8rem; }
+  .content h1, .content .dots h1 { font-size: 3rem; }
+  .dots > div { padding: 24px 22px; }
   .menu-title small { display: none; }
   #mdbook-menu-bar { padding: 0 12px; gap: 8px; }
   .right-buttons { display: none; }
@@ -220,24 +225,11 @@ html.af :is(.nav-wrapper, .nav-wide-wrapper) { display: none !important; }
 }
 
 /* An example in two languages: one frame, a switch above the code. */
-.af-langs { margin: 12px 0; border: 1px solid var(--code-line); background: var(--code-bg); }
+.af-langs { margin: 14px 0; border: 1px solid var(--code-line); background: var(--code-bg); box-shadow: 5px 5px 0 var(--purple); }
+.af-langs pre { box-shadow: none; }
 .af-langs pre { margin: 0; border: 0; }
 .af-lang-tabs { display: flex; border-bottom: 1px solid var(--code-line); }
 .af-lang-tabs button { padding: 7px 14px; background: transparent; border: 0; border-right: 1px solid var(--code-line); color: var(--code-dim); font: 12px var(--mono-font); cursor: pointer; }
 .af-lang-tabs button:hover { color: var(--code-fg); }
-.af-lang-tabs button[aria-selected="true"] { color: var(--code-fg); background: #121019; }
+.af-lang-tabs button[aria-selected="true"] { color: var(--code-key); background: #2A2160; }
 .af-lang-tabs button:focus-visible { outline: 2px solid var(--code-key); outline-offset: -2px; }
-/* Shared with the platform guide and its green displays. */
-html.light,html.light :is(#mdbook-menu-bar,.sidebar,.dots,.flow .app){
- --bg:#f6f5ef;--panel:#ebece2;--line:#c2c6b9;--fg:#20261e;--muted:#444e3e;--dim:#596450;--hot:#574075;--on-hot:white;--dots:#c5b7d6;--dots-bg:#e5d9f1;--logo2:#9673bb;--color-scheme:light
-}
-html.light #mdbook-menu-bar{background:#d4c1fb}
-html.light .sidebar{background:#eeefe5}
-html.coal{--bg:#1e241d;--panel:#293027;--line:#444e40;--fg:#f2f3e9;--muted:#c6cebd;--dim:#abba9f;--hot:#d4c1fb;--dots:#665775;--dots-bg:#332e39}
-html{--code-bg:#22291f;--code-line:#46513e;--code-fg:#eef2e6;--code-key:#d6e8ad}
-.af .menu-title .fr{fill:var(--fg)}.af .menu-title .bk{fill:var(--logo2)}
-.af main h1{font-weight:640;letter-spacing:-.055em;line-height:1.05}
-.af main h2{letter-spacing:-.035em}
-.af :is(.dots,.af-code,pre,blockquote,#mdbook-searchbar){border-radius:12px!important}
-.af #mdbook-menu-bar .icon-button,.af .right-buttons a{border-radius:20px!important}
-.af .chapter a.active{background:var(--panel);border-radius:9px!important}
