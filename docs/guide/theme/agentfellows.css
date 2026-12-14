@@ -227,3 +227,17 @@ html.af :is(.nav-wrapper, .nav-wide-wrapper) { display: none !important; }
 .af-lang-tabs button:hover { color: var(--code-fg); }
 .af-lang-tabs button[aria-selected="true"] { color: var(--code-fg); background: #121019; }
 .af-lang-tabs button:focus-visible { outline: 2px solid var(--code-key); outline-offset: -2px; }
+/* Shared with the platform guide and its green displays. */
+html.light,html.light :is(#mdbook-menu-bar,.sidebar,.dots,.flow .app){
+ --bg:#f6f5ef;--panel:#ebece2;--line:#c2c6b9;--fg:#20261e;--muted:#444e3e;--dim:#596450;--hot:#574075;--on-hot:white;--dots:#c5b7d6;--dots-bg:#e5d9f1;--logo2:#9673bb;--color-scheme:light
+}
+html.light #mdbook-menu-bar{background:#d4c1fb}
+html.light .sidebar{background:#eeefe5}
+html.coal{--bg:#1e241d;--panel:#293027;--line:#444e40;--fg:#f2f3e9;--muted:#c6cebd;--dim:#abba9f;--hot:#d4c1fb;--dots:#665775;--dots-bg:#332e39}
+html{--code-bg:#22291f;--code-line:#46513e;--code-fg:#eef2e6;--code-key:#d6e8ad}
+.af .menu-title .fr{fill:var(--fg)}.af .menu-title .bk{fill:var(--logo2)}
+.af main h1{font-weight:640;letter-spacing:-.055em;line-height:1.05}
+.af main h2{letter-spacing:-.035em}
+.af :is(.dots,.af-code,pre,blockquote,#mdbook-searchbar){border-radius:12px!important}
+.af #mdbook-menu-bar .icon-button,.af .right-buttons a{border-radius:20px!important}
+.af .chapter a.active{background:var(--panel);border-radius:9px!important}
