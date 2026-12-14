@@ -44,7 +44,7 @@ An agent's `builtins` (RFC 0026) takes one of:
 | `guarded` | also run commands, each decided by the server first |
 | `shell` | also run any command, recorded but never stopped |
 
-`guarded` is the default for Claude Code and OpenCode, in place of RFC 0026's `files`. pi and Kodelet reach the project's tools through their shell (`aw-tool`) and have no hook; they stay `shell` until step 6 reaches them, and the console says so.
+`guarded` is the default for Claude Code and OpenCode, in place of RFC 0026's `files`. pi reaches the project's tools through its shell (`aw-tool`) and has no hook; it stays `shell`, and the console says so. Kodelet is guarded since step 6, as OpenCode is.
 
 ### 2. One decision, made by the server
 
@@ -158,7 +158,7 @@ Either way a command the agent wrote can still do inside the sandbox whatever it
 
    Planned: The three kinds and both ways to reach them; the bundled judge's image, off by default; a test set of about a hundred commands with their scripts, harmless and harmful (deleting, sending data out, text written to mislead a judge). Exit: a table in this RFC of what each kind let through and held back on the set, against rules alone; with a judge on, `python3 totals.py` naming a script that sums a CSV runs, and one that deletes the workspace waits, with the judge's reason in both records.
 5. **`guarded` the default** for Claude Code, with RFC 0026 step 1's other switches: only the project's MCP service, no settings of the harness's own. Exit: a new Claude Code agent runs commands under `guarded` with nothing set; the changelog names the change.
-6. **OpenCode,** by its plugin if it can stop a tool, otherwise by the server's `shell` tool through agent-workspace. Exit: the same as step 2, on OpenCode.
+6. **OpenCode,** by its plugin if it can stop a tool, otherwise by the server's `shell` tool through agent-workspace. Exit: the same as step 2, on OpenCode. Built 2026-12-14 for OpenCode and Kodelet, with agent-workspace's RFC 0028: their hooks let a tool run when the hook fails to load, so their own shell is turned off and agent-workspace gives a `shell` tool in its place, which asks the same `check_command` and reports with `command_ran`; with it gone there is no shell. `builtins: guarded` takes `claude-code`, `opencode` and `kodelet`; pi stays `shell`. Tried on 2026-12-14 in Docker with OpenCode 1.18.34 and Kodelet 0.8.33-beta, a stand-in model and a checking service: each was offered only that shell, `rm -rf` was refused and the folder kept.
 7. **The console and the guide:** the pages in section 7, and a guide page, Commands, under Govern.
 
 ## Exit criteria

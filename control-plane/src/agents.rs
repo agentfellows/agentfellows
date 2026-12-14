@@ -18,9 +18,11 @@ use crate::audit::{self, Actor, Entry};
 use crate::org::{self, Grade, Member};
 use crate::tiers::HARNESSES;
 
-/// The harnesses whose commands agent-workspace has checked by the gateway
-/// (its RFC 0027): an agent with `builtins: guarded` runs on one of them.
-pub const GUARDED_HARNESSES: &[&str] = &["claude-code"];
+/// The harnesses whose commands agent-workspace has checked by the gateway,
+/// Claude Code by its hooks (agent-workspace's RFC 0027), OpenCode and
+/// Kodelet by a shell of agent-workspace's in place of their own (its RFC
+/// 0028): an agent with `builtins: guarded` runs on one of them.
+pub const GUARDED_HARNESSES: &[&str] = &["claude-code", "opencode", "kodelet"];
 
 /// How hard a model may be asked to think, from the least to the most: the
 /// words of the Messages API's `output_config.effort` (RFC 0030).
@@ -156,7 +158,7 @@ pub async fn check_settings<C: GenericClient>(
         Some("guarded") if GUARDED_HARNESSES.contains(&s.harness.as_str()) => {}
         Some("guarded") => problems.push(format!(
             "guarded built-in tools need the harness {}",
-            GUARDED_HARNESSES.join(" or ")
+            GUARDED_HARNESSES.join(", ")
         )),
         Some(_) => problems.push("built-in tools are shell or guarded".into()),
     }

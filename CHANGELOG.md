@@ -6,6 +6,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ### Added
 
+- **Guarded commands on OpenCode and Kodelet** (RFC 0066 step 6): `builtins: "guarded"` now takes the harnesses `opencode` and `kodelet` as well as `claude-code`. agent-workspace turns their own shell off and gives them a `shell` tool that asks the gateway before each command (agent-workspace's RFC 0028). pi stays `shell`.
 - **The bundled command judge** (RFC 0066): the image `fella-judge`, llama.cpp's server with Qwen3.5 9B, its thinking off, fetched into `/models` the first time and loaded only if its SHA-256 is the one expected; the image holds no model. The compose file runs it with `--profile judge`, at `127.0.0.1:7272`, for a project's `judge` connection.
 - **Which agents use a skill:** `GET /v1/skills` and `GET /v1/skills/{name}` answer `agents`, each agent whose current settings name the skill, as `{id, name}` (RFC 0064).
 - **A tool call's arguments named in the audit chain:** each `tool.called` entry carries `arguments_sha256`, the SHA-256 of the arguments as recorded, so a call in a run's history can be shown to be the one the chain recorded; the arguments stay out of the chain (RFC 0026).
