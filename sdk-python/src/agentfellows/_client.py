@@ -177,7 +177,7 @@ class Client(SyncBase):
 
         `POST /v1/people/{id}/sign-in-link`
 
-        An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
+        An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notifications. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request(
             "POST", f"/v1/people/{segment(id)}/sign-in-link", fields={"remove_old": remove_old}
@@ -912,7 +912,7 @@ class Client(SyncBase):
 
         `POST /v1/holds`
 
-        Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notice.
+        Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notification.
         """
         return self._request(
             "POST", "/v1/holds", fields={"kind": kind, "group_id": group_id, "reason": reason}
@@ -1259,16 +1259,18 @@ class Client(SyncBase):
         """
         return self._request("GET", "/v1/insights", query={"days": days})
 
-    def list_notices(self, *, before: int | Omit = OMIT, limit: int | Omit = OMIT) -> t.NoticeList:
-        """List a person's notices.
+    def list_notifications(
+        self, *, before: int | Omit = OMIT, limit: int | Omit = OMIT
+    ) -> t.NotificationList:
+        """List a person's notifications.
 
-        `GET /v1/notices`
+        `GET /v1/notifications`
 
-        A person's session only: their own notices, newest first, with how many are still unseen. Unseen counts leave out notices suppressed because their key was said again too soon.
+        A person's session only: their own notifications, newest first, with how many are still unseen. Unseen counts leave out notifications suppressed because their key was said again too soon.
         """
-        return self._request("GET", "/v1/notices", query={"before": before, "limit": limit})
+        return self._request("GET", "/v1/notifications", query={"before": before, "limit": limit})
 
-    def send_notice(
+    def send_notification(
         self,
         *,
         kind: str,
@@ -1278,16 +1280,16 @@ class Client(SyncBase):
         link: str | Omit = OMIT,
         key: str | Omit = OMIT,
         people: list[str] | Omit = OMIT,
-    ) -> t.SendNoticeAnswer:
-        """Send a notice to the project's people.
+    ) -> t.SendNotificationAnswer:
+        """Send a notification to the project's people.
 
-        `POST /v1/notices`
+        `POST /v1/notifications`
 
-        Needs the scope `notices:write`. One notice a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notice that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notice.sent` with the kind, severity and how many people, never the words.
+        Needs the scope `notifications:write`. One notification a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notification that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notification.sent` with the kind, severity and how many people, never the words.
         """
         return self._request(
             "POST",
-            "/v1/notices",
+            "/v1/notifications",
             fields={
                 "kind": kind,
                 "severity": severity,
@@ -1299,36 +1301,36 @@ class Client(SyncBase):
             },
         )
 
-    def acknowledge_notices(self, *, key: str) -> t.AcknowledgeNoticesAnswer:
-        """Mark a key's notices seen.
+    def acknowledge_notifications(self, *, key: str) -> t.AcknowledgeNotificationsAnswer:
+        """Mark a key's notifications seen.
 
-        `POST /v1/notices/acknowledge`
+        `POST /v1/notifications/acknowledge`
 
-        Needs the scope `notices:write`. Marks every notice of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notice.acknowledged` with the key and how many.
+        Needs the scope `notifications:write`. Marks every notification of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notification.acknowledged` with the key and how many.
         """
-        return self._request("POST", "/v1/notices/acknowledge", fields={"key": key})
+        return self._request("POST", "/v1/notifications/acknowledge", fields={"key": key})
 
-    def get_notice_settings(self) -> t.NoticeSettings:
-        """Get a person's notice settings.
+    def get_notification_settings(self) -> t.NotificationSettings:
+        """Get a person's notification settings.
 
-        `GET /v1/notices/settings`
+        `GET /v1/notifications/settings`
 
         A person's session only. A person who never set any has UTC, no quiet hours and the digest at 08:00.
         """
-        return self._request("GET", "/v1/notices/settings")
+        return self._request("GET", "/v1/notifications/settings")
 
-    def set_notice_settings(
+    def set_notification_settings(
         self, *, time_zone: str, quiet_from: str | None, quiet_to: str | None, digest_at: str
-    ) -> t.NoticeSettings:
-        """Set a person's notice settings.
+    ) -> t.NotificationSettings:
+        """Set a person's notification settings.
 
-        `PUT /v1/notices/settings`
+        `PUT /v1/notifications/settings`
 
-        A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notices.settings_set`.
+        A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notifications.settings_set`.
         """
         return self._request(
             "PUT",
-            "/v1/notices/settings",
+            "/v1/notifications/settings",
             fields={
                 "time_zone": time_zone,
                 "quiet_from": quiet_from,
@@ -1337,27 +1339,27 @@ class Client(SyncBase):
             },
         )
 
-    def notice_feed(
+    def notification_feed(
         self, *, after: int | Omit = OMIT, wait: int | Omit = OMIT
-    ) -> t.NoticeFeedAnswer:
+    ) -> t.NotificationFeedAnswer:
         """Get a person's feed.
 
-        `GET /v1/notices/feed`
+        `GET /v1/notifications/feed`
 
-        A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
+        A person's session only: their own feed, never another's, and never with an API key. Urgent notifications are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
         """
         return self._request(
-            "GET", "/v1/notices/feed", query={"after": after, "wait": wait}, wait=wait
+            "GET", "/v1/notifications/feed", query={"after": after, "wait": wait}, wait=wait
         )
 
-    def mark_notice_seen(self, id: int) -> t.MarkNoticeSeenAnswer:
-        """Mark a notice seen.
+    def mark_notification_seen(self, id: int) -> t.MarkNotificationSeenAnswer:
+        """Mark a notification seen.
 
-        `POST /v1/notices/{id}/seen`
+        `POST /v1/notifications/{id}/seen`
 
-        A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent; every other notice of theirs with the same key is marked with it, and when the notice is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.
+        A person's session only, for their own notification. A notification seen is not sent again, and one not yet sent is not sent; every other notification of theirs with the same key is marked with it, and when the notification is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.
         """
-        return self._request("POST", f"/v1/notices/{segment(id)}/seen")
+        return self._request("POST", f"/v1/notifications/{segment(id)}/seen")
 
     def list_wakes(
         self, *, agent_id: str | Omit = OMIT, limit: int | Omit = OMIT
@@ -1752,7 +1754,7 @@ class Client(SyncBase):
 
         `POST /v1/escalations/{id}/end`
 
-        Needs the scope `escalations:write`, or a person's session. Its notices are cleared. Recorded as `escalation.ended` with why.
+        Needs the scope `escalations:write`, or a person's session. Its notifications are cleared. Recorded as `escalation.ended` with why.
         """
         return self._request("POST", f"/v1/escalations/{segment(id)}/end", fields={"why": why})
 
@@ -1772,7 +1774,7 @@ class Client(SyncBase):
 
         `POST /v1/escalations/{id}/seen`
 
-        A person's session only. It ends, and its notices are cleared.
+        A person's session only. It ends, and its notifications are cleared.
         """
         return self._request("POST", f"/v1/escalations/{segment(id)}/seen")
 
@@ -2457,7 +2459,7 @@ class Client(SyncBase):
 
         `GET /v1/health/parts`
 
-        Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
+        Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notifications' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
         """
         return self._request("GET", "/v1/health/parts")
 
@@ -3281,7 +3283,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/people/{id}/sign-in-link`
 
-        An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
+        An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notifications. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request(
             "POST", f"/v1/people/{segment(id)}/sign-in-link", fields={"remove_old": remove_old}
@@ -4018,7 +4020,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/holds`
 
-        Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notice.
+        Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notification.
         """
         return await self._request(
             "POST", "/v1/holds", fields={"kind": kind, "group_id": group_id, "reason": reason}
@@ -4375,18 +4377,20 @@ class AsyncClient(AsyncBase):
         """
         return await self._request("GET", "/v1/insights", query={"days": days})
 
-    async def list_notices(
+    async def list_notifications(
         self, *, before: int | Omit = OMIT, limit: int | Omit = OMIT
-    ) -> t.NoticeList:
-        """List a person's notices.
+    ) -> t.NotificationList:
+        """List a person's notifications.
 
-        `GET /v1/notices`
+        `GET /v1/notifications`
 
-        A person's session only: their own notices, newest first, with how many are still unseen. Unseen counts leave out notices suppressed because their key was said again too soon.
+        A person's session only: their own notifications, newest first, with how many are still unseen. Unseen counts leave out notifications suppressed because their key was said again too soon.
         """
-        return await self._request("GET", "/v1/notices", query={"before": before, "limit": limit})
+        return await self._request(
+            "GET", "/v1/notifications", query={"before": before, "limit": limit}
+        )
 
-    async def send_notice(
+    async def send_notification(
         self,
         *,
         kind: str,
@@ -4396,16 +4400,16 @@ class AsyncClient(AsyncBase):
         link: str | Omit = OMIT,
         key: str | Omit = OMIT,
         people: list[str] | Omit = OMIT,
-    ) -> t.SendNoticeAnswer:
-        """Send a notice to the project's people.
+    ) -> t.SendNotificationAnswer:
+        """Send a notification to the project's people.
 
-        `POST /v1/notices`
+        `POST /v1/notifications`
 
-        Needs the scope `notices:write`. One notice a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notice that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notice.sent` with the kind, severity and how many people, never the words.
+        Needs the scope `notifications:write`. One notification a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notification that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notification.sent` with the kind, severity and how many people, never the words.
         """
         return await self._request(
             "POST",
-            "/v1/notices",
+            "/v1/notifications",
             fields={
                 "kind": kind,
                 "severity": severity,
@@ -4417,36 +4421,36 @@ class AsyncClient(AsyncBase):
             },
         )
 
-    async def acknowledge_notices(self, *, key: str) -> t.AcknowledgeNoticesAnswer:
-        """Mark a key's notices seen.
+    async def acknowledge_notifications(self, *, key: str) -> t.AcknowledgeNotificationsAnswer:
+        """Mark a key's notifications seen.
 
-        `POST /v1/notices/acknowledge`
+        `POST /v1/notifications/acknowledge`
 
-        Needs the scope `notices:write`. Marks every notice of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notice.acknowledged` with the key and how many.
+        Needs the scope `notifications:write`. Marks every notification of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notification.acknowledged` with the key and how many.
         """
-        return await self._request("POST", "/v1/notices/acknowledge", fields={"key": key})
+        return await self._request("POST", "/v1/notifications/acknowledge", fields={"key": key})
 
-    async def get_notice_settings(self) -> t.NoticeSettings:
-        """Get a person's notice settings.
+    async def get_notification_settings(self) -> t.NotificationSettings:
+        """Get a person's notification settings.
 
-        `GET /v1/notices/settings`
+        `GET /v1/notifications/settings`
 
         A person's session only. A person who never set any has UTC, no quiet hours and the digest at 08:00.
         """
-        return await self._request("GET", "/v1/notices/settings")
+        return await self._request("GET", "/v1/notifications/settings")
 
-    async def set_notice_settings(
+    async def set_notification_settings(
         self, *, time_zone: str, quiet_from: str | None, quiet_to: str | None, digest_at: str
-    ) -> t.NoticeSettings:
-        """Set a person's notice settings.
+    ) -> t.NotificationSettings:
+        """Set a person's notification settings.
 
-        `PUT /v1/notices/settings`
+        `PUT /v1/notifications/settings`
 
-        A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notices.settings_set`.
+        A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notifications.settings_set`.
         """
         return await self._request(
             "PUT",
-            "/v1/notices/settings",
+            "/v1/notifications/settings",
             fields={
                 "time_zone": time_zone,
                 "quiet_from": quiet_from,
@@ -4455,27 +4459,27 @@ class AsyncClient(AsyncBase):
             },
         )
 
-    async def notice_feed(
+    async def notification_feed(
         self, *, after: int | Omit = OMIT, wait: int | Omit = OMIT
-    ) -> t.NoticeFeedAnswer:
+    ) -> t.NotificationFeedAnswer:
         """Get a person's feed.
 
-        `GET /v1/notices/feed`
+        `GET /v1/notifications/feed`
 
-        A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
+        A person's session only: their own feed, never another's, and never with an API key. Urgent notifications are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
         """
         return await self._request(
-            "GET", "/v1/notices/feed", query={"after": after, "wait": wait}, wait=wait
+            "GET", "/v1/notifications/feed", query={"after": after, "wait": wait}, wait=wait
         )
 
-    async def mark_notice_seen(self, id: int) -> t.MarkNoticeSeenAnswer:
-        """Mark a notice seen.
+    async def mark_notification_seen(self, id: int) -> t.MarkNotificationSeenAnswer:
+        """Mark a notification seen.
 
-        `POST /v1/notices/{id}/seen`
+        `POST /v1/notifications/{id}/seen`
 
-        A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent; every other notice of theirs with the same key is marked with it, and when the notice is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.
+        A person's session only, for their own notification. A notification seen is not sent again, and one not yet sent is not sent; every other notification of theirs with the same key is marked with it, and when the notification is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.
         """
-        return await self._request("POST", f"/v1/notices/{segment(id)}/seen")
+        return await self._request("POST", f"/v1/notifications/{segment(id)}/seen")
 
     async def list_wakes(
         self, *, agent_id: str | Omit = OMIT, limit: int | Omit = OMIT
@@ -4870,7 +4874,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/escalations/{id}/end`
 
-        Needs the scope `escalations:write`, or a person's session. Its notices are cleared. Recorded as `escalation.ended` with why.
+        Needs the scope `escalations:write`, or a person's session. Its notifications are cleared. Recorded as `escalation.ended` with why.
         """
         return await self._request(
             "POST", f"/v1/escalations/{segment(id)}/end", fields={"why": why}
@@ -4892,7 +4896,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/escalations/{id}/seen`
 
-        A person's session only. It ends, and its notices are cleared.
+        A person's session only. It ends, and its notifications are cleared.
         """
         return await self._request("POST", f"/v1/escalations/{segment(id)}/seen")
 
@@ -5583,7 +5587,7 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/health/parts`
 
-        Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
+        Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notifications' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
         """
         return await self._request("GET", "/v1/health/parts")
 

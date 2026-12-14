@@ -21,7 +21,7 @@ import { health } from "./health.js";
 import { keys } from "./keys.js";
 import { models } from "./models.js";
 import { scheduled } from "./scheduled.js";
-import { notices } from "./notices.js";
+import { notifications } from "./notifications.js";
 import { yourSignIn } from "./sign-in.js";
 import { people } from "./people.js";
 import { run, runs } from "./runs.js";
@@ -47,7 +47,7 @@ const roleNote = /** @type {HTMLElement} */ (document.querySelector(".content .r
 const waiting = h("span", { class: "count-badge" });
 /** The count of open escalations, by Escalations in the sidebar. */
 const stuck = h("span", { class: "count-badge" });
-// The person's unseen notices, red when one is urgent.
+// The person's unseen notifications, red when one is urgent.
 const unseen = h("span", { class: "count-badge" });
 
 /**
@@ -73,7 +73,7 @@ const PAGES = [
   { path: /^\/escalations$/, label: "Escalations", href: "/escalations", group: "Operate", icon: "alert", needs: "escalations:read", draw: escalations },
   { path: /^\/escalations\/([0-9a-f-]+)$/, needs: "escalations:read", draw: escalation },
   { path: /^\/scheduled$/, label: "Scheduled work", href: "/scheduled", group: "Operate", icon: "clock", needs: "wakes:read", draw: scheduled },
-  { path: /^\/notices$/, label: "Notices", href: "/notices", group: "Operate", icon: "bell", draw: notices },
+  { path: /^\/notifications$/, label: "Notifications", href: "/notifications", group: "Operate", icon: "bell", draw: notifications },
   { path: /^\/agents$/, label: "Agents", href: "/agents", group: "Maintain", icon: "agents", draw: agents },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
   { path: /^\/agents\/([0-9a-f-]+)\/settings$/, needs: "agents:write", draw: agentSettings },
@@ -205,7 +205,7 @@ function header(signedIn) {
       { href, ...(here(href) ? { "aria-current": "page" } : {}) },
       icon(p.icon ?? ""),
       h("span", { class: "label" }, /** @type {string} */ (p.label)),
-      href === "/approvals" ? waiting : href === "/escalations" ? stuck : href === "/notices" ? unseen : null,
+      href === "/approvals" ? waiting : href === "/escalations" ? stuck : href === "/notifications" ? unseen : null,
     );
   };
   const listed = PAGES.filter((p) => p.label && p.href && (!p.needs || access.can(p.needs)));
@@ -233,7 +233,7 @@ function header(signedIn) {
       })
       .catch(() => {});
   }
-  api("GET", "/v1/notices?limit=1")
+  api("GET", "/v1/notifications?limit=1")
     .then((answer) => {
       const n = answer.unacknowledged;
       unseen.textContent = n > 0 ? String(n) : "";

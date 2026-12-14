@@ -17,12 +17,12 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 62;
+pub const SCHEMA_VERSION: i32 = 63;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
 /// older release uses (ADR 0001).
-pub const OLDEST_READER: i32 = 62;
+pub const OLDEST_READER: i32 = 63;
 
 /// The `search_path` a program using these tables connects with, so the
 /// modules that name their tables without a schema find these.
@@ -33,7 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
     V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
-    V60, V61, V62,
+    V60, V61, V62, V63,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -877,6 +877,34 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
 
 /// Version 57: the last warning an API key gave of its expiry, in days
 /// (14, then 1), so admins are told once each (RFC 0061). Only adds.
+/// Version 63: notices are notifications in `/v1` (RFC 0065): keys holding
+/// `notices:write` hold `notifications:write`, and `OLDEST_READER` rises
+/// to 63. An event endpoint's action prefixes gain the new name of each
+/// old one, after it, for the renames of RFC 0065 (`proposal` is
+/// `approval`, `notice` is `notification`, and the run outcomes): it then
+/// gets new events, and events recorded before still match the old name.
+const V63: &str = r#"
+UPDATE agent_runtime.api_keys
+    SET scopes = array_replace(scopes, 'notices:write', 'notifications:write')
+    WHERE 'notices:write' = ANY (scopes);
+UPDATE agent_runtime.event_endpoints e SET actions = e.actions || ARRAY(
+    SELECT renamed FROM (
+        SELECT CASE
+                   WHEN p LIKE 'proposal%' THEN 'approval' || substr(p, 9)
+                   WHEN p LIKE 'notice%' THEN 'notification' || substr(p, 7)
+                   WHEN p = 'run.error' THEN 'run.failed'
+                   WHEN p = 'run.stopped' THEN 'run.cancelled'
+                   WHEN p = 'run.refused' THEN 'run.blocked'
+                   WHEN p = 'run.breaker' THEN 'run.guardrail'
+                   WHEN p = 'run.budget' THEN 'run.budget_exceeded'
+                   WHEN p = 'run.lost' THEN 'run.interrupted'
+                   WHEN p = 'run.time' THEN 'run.timed_out'
+               END AS renamed, n
+        FROM unnest(e.actions) WITH ORDINALITY AS t (p, n)) r
+    WHERE renamed IS NOT NULL AND NOT renamed = ANY (e.actions)
+    ORDER BY n);
+"#;
+
 /// Version 62: proposals are approvals in `/v1` (RFC 0065): keys holding
 /// `proposals:read` hold `approvals:read`, and the escalation kind and
 /// subject `proposal` become `approval`, in open and ended escalations and

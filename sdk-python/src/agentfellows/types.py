@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
 
-Scope: TypeAlias = 'Literal["project:read", "keys:read", "keys:write", "audit:read", "people:read", "people:write", "org:read", "org:write", "agents:read", "agents:write", "runs:read", "runs:start", "files:read", "files:write", "runs:stop", "holds:read", "holds:write", "policy:read", "policy:write", "approvals:read", "connectors:read", "escalations:read", "escalations:write", "connectors:write", "connectors:call", "memory:read", "memory:write", "events:read", "events:write", "runs:import", "memory:import", "wakes:read", "wakes:write", "signals:send", "notices:write", "audit:write", "settings:read", "briefs:read", "briefs:write", "connection_events:read", "connection_events:write", "*"]'
+Scope: TypeAlias = 'Literal["project:read", "keys:read", "keys:write", "audit:read", "people:read", "people:write", "org:read", "org:write", "agents:read", "agents:write", "runs:read", "runs:start", "files:read", "files:write", "runs:stop", "holds:read", "holds:write", "policy:read", "policy:write", "approvals:read", "connectors:read", "escalations:read", "escalations:write", "connectors:write", "connectors:call", "memory:read", "memory:write", "events:read", "events:write", "runs:import", "memory:import", "wakes:read", "wakes:write", "signals:send", "notifications:write", "audit:write", "settings:read", "briefs:read", "briefs:write", "connection_events:read", "connection_events:write", "*"]'
 FileRole: TypeAlias = 'Literal["read", "add", "change", "manage"]'
 FileMember: TypeAlias = "FileMember1 | FileMember2 | FileMember3"
 PersonRole: TypeAlias = 'Literal["admin", "operator", "viewer"]'
@@ -450,7 +450,7 @@ class FeedMessage(TypedDict):
     title: str
     body: str
     link: str | None
-    notices: list[int]
+    notifications: list[int]
     sent_at: str
 
 
@@ -740,7 +740,7 @@ class ShiftHook(TypedDict):
     url: str
 
 
-class NewNotice(TypedDict):
+class NewNotification(TypedDict):
     kind: str
     severity: Literal["info", "action", "urgent"]
     title: str
@@ -750,7 +750,7 @@ class NewNotice(TypedDict):
     people: NotRequired[list[str]]
 
 
-class NoticeItem(TypedDict):
+class Notification(TypedDict):
     id: int
     kind: str
     severity: Literal["info", "action", "urgent"]
@@ -762,13 +762,13 @@ class NoticeItem(TypedDict):
     acknowledged_at: str | None
 
 
-class NoticeList(TypedDict):
-    notices: list[NoticeItem]
+class NotificationList(TypedDict):
+    notifications: list[Notification]
     unacknowledged: int
     urgent: int
 
 
-class NoticeSettings(TypedDict):
+class NotificationSettings(TypedDict):
     time_zone: str
     quiet_from: str | None
     quiet_to: str | None
@@ -1630,20 +1630,20 @@ class ListBudgetsAnswer(TypedDict):
     budgets: list[Budget]
 
 
-class SendNoticeAnswer(TypedDict):
-    notices: list[int]
+class SendNotificationAnswer(TypedDict):
+    notifications: list[int]
 
 
-class AcknowledgeNoticesAnswer(TypedDict):
+class AcknowledgeNotificationsAnswer(TypedDict):
     acknowledged: int
 
 
-class NoticeFeedAnswer(TypedDict):
+class NotificationFeedAnswer(TypedDict):
     messages: list[FeedMessage]
     cursor: int
 
 
-class MarkNoticeSeenAnswer(TypedDict):
+class MarkNotificationSeenAnswer(TypedDict):
     seen: bool
     was_new: bool
 

@@ -503,6 +503,79 @@ async fn migrating_renames_proposals_to_approvals() {
     );
 }
 
+/// RFC 0065: version 63 gives keys holding `notices:write` the scope
+/// `notifications:write`, and an event endpoint the new name of each
+/// renamed action prefix, after the old one.
+#[tokio::test]
+async fn migrating_renames_notices_and_the_prefixes_of_an_event_endpoint() {
+    let url = fresh_runtime_db().await;
+    let mut c = connect(&url).await;
+    let owner = Actor::owner();
+    let tx = c.transaction().await.unwrap();
+    let project = keys::create_project(&tx, &owner, "Desk").await.unwrap();
+    let made = keys::create_key(
+        &tx,
+        &owner,
+        &project.id,
+        "teller",
+        &scopes(&["notifications:write"]),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // The database as version 62 left it, with the old words.
+    let base = url.split('?').next().unwrap().to_string();
+    let mut db = connect(&base).await;
+    db.batch_execute("DELETE FROM agent_runtime.schema_version WHERE version > 62;")
+        .await
+        .unwrap();
+    db.execute(
+        "UPDATE agent_runtime.api_keys SET scopes = ARRAY['notices:write']
+         WHERE id = $1::text::uuid",
+        &[&made.key.id],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "INSERT INTO agent_runtime.event_endpoints (project_id, url, actions)
+         VALUES ($1::text::uuid, 'https://app.example/events',
+                 ARRAY['agent.', 'run.error', 'proposal.', 'notice.sent', 'run.failed'])",
+        &[&project.id],
+    )
+    .await
+    .unwrap();
+
+    schema::migrate(&mut db).await.unwrap();
+    let key: Vec<String> = db
+        .query_one(
+            "SELECT scopes FROM agent_runtime.api_keys WHERE id = $1::text::uuid",
+            &[&made.key.id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(key, scopes(&["notifications:write"]));
+    let actions: Vec<String> = db
+        .query_one("SELECT actions FROM agent_runtime.event_endpoints", &[])
+        .await
+        .unwrap()
+        .get(0);
+    // `run.failed` was there already, so it is not added twice.
+    assert_eq!(
+        actions,
+        scopes(&[
+            "agent.",
+            "run.error",
+            "proposal.",
+            "notice.sent",
+            "run.failed",
+            "approval.",
+            "notification.sent",
+        ])
+    );
+}
+
 /// SHA-256 of each released migration, version 1 first. A database past a
 /// version never runs it again, so a change to one reaches only new
 /// databases; a change belongs in a new version, with its hash added here.
@@ -569,6 +642,7 @@ const RELEASED: &[&str] = &[
     "37f8f19451d546a1be030051dbb33d5f304d1337eabdc4561089775cabbf313c",
     "31fdf50f3c7cbf672b611488fb746c1e3a9ac8f9d079a864fe00ef6548cf56b9",
     "4ee5c6d410a6296ccde8a073c675bb21df68b6d45e7fbcfb97506485e1d6ef39",
+    "9e81ca6e7b24d739c474f35efe79e5ceeb086ea5a57e7bf7e026ea887932a137",
 ];
 
 #[test]

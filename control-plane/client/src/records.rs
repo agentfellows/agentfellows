@@ -125,7 +125,7 @@ words! {
 }
 
 words! {
-    /// How much a notice matters, which decides when its person hears of it.
+    /// How much a notification matters, which decides when its person hears of it.
     Severity {
         /// Good to know: in the person's daily digest.
         Info,
@@ -137,8 +137,8 @@ words! {
 }
 
 words! {
-    /// Where a notice is on its way to its person.
-    NoticeStatus {
+    /// Where a notification is on its way to its person.
+    NotificationStatus {
         /// Not yet routed by the server's rules.
         New,
         Routed,
@@ -1726,7 +1726,7 @@ pub struct DayRefusedCalls {
     pub count: u64,
 }
 
-/// One message on a person's feed: a notice, or a digest of several.
+/// One message on a person's feed: a notification, or a digest of several.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct FeedMessage {
     /// The cursor: pass the last one read as `after`.
@@ -1736,8 +1736,8 @@ pub struct FeedMessage {
     pub title: String,
     pub body: String,
     pub link: Option<String>,
-    /// The notices it carries, to mark seen.
-    pub notices: Vec<i64>,
+    /// The notifications it carries, to mark seen.
+    pub notifications: Vec<i64>,
     pub sent_at: DateTime<Utc>,
 }
 
@@ -1841,7 +1841,7 @@ pub struct EscalationLimits {
 
 /// Something to tell the project's people, from the application.
 #[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct NewNotice {
+pub struct NewNotification {
     /// Lowercase words with dots and underscores, such as `budget.near`.
     pub kind: String,
     pub severity: Severity,
@@ -1850,7 +1850,7 @@ pub struct NewNotice {
     pub body: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
-    /// Acknowledging the key clears every notice that carries it.
+    /// Acknowledging the key clears every notification that carries it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// Whom to tell: people of the project. Everyone when `None`.
@@ -1858,9 +1858,9 @@ pub struct NewNotice {
     pub people: Option<Vec<String>>,
 }
 
-impl NewNotice {
-    pub fn new(kind: &str, severity: Severity, title: &str) -> NewNotice {
-        NewNotice {
+impl NewNotification {
+    pub fn new(kind: &str, severity: Severity, title: &str) -> NewNotification {
+        NewNotification {
             kind: kind.to_string(),
             severity,
             title: title.to_string(),
@@ -1871,24 +1871,24 @@ impl NewNotice {
         }
     }
 
-    pub fn body(mut self, body: &str) -> NewNotice {
+    pub fn body(mut self, body: &str) -> NewNotification {
         self.body = body.to_string();
         self
     }
 
-    pub fn link(mut self, link: &str) -> NewNotice {
+    pub fn link(mut self, link: &str) -> NewNotification {
         self.link = Some(link.to_string());
         self
     }
 
-    pub fn key(mut self, key: &str) -> NewNotice {
+    pub fn key(mut self, key: &str) -> NewNotification {
         self.key = Some(key.to_string());
         self
     }
 
     /// Tells only this person, a person of the project; call again to add
     /// more.
-    pub fn to(mut self, person_id: &str) -> NewNotice {
+    pub fn to(mut self, person_id: &str) -> NewNotification {
         self.people
             .get_or_insert_with(Vec::new)
             .push(person_id.to_string());
@@ -1896,25 +1896,25 @@ impl NewNotice {
     }
 }
 
-/// One of a person's notices.
+/// One of a person's notifications.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct Notice {
+pub struct Notification {
     pub id: i64,
     pub kind: String,
     pub severity: Severity,
     pub title: String,
     pub body: String,
     pub link: Option<String>,
-    pub status: NoticeStatus,
+    pub status: NotificationStatus,
     pub created_at: DateTime<Utc>,
     /// When it was seen, if it was.
     pub acknowledged_at: Option<DateTime<Utc>>,
 }
 
-/// A page of a person's notices, newest first, and what is still unseen.
+/// A page of a person's notifications, newest first, and what is still unseen.
 #[derive(Clone, Debug, Deserialize)]
-pub struct NoticeList {
-    pub notices: Vec<Notice>,
+pub struct NotificationList {
+    pub notifications: Vec<Notification>,
     /// Not yet seen, suppressed ones left out.
     pub unacknowledged: i64,
     /// Of those, the urgent ones.
@@ -1923,7 +1923,7 @@ pub struct NoticeList {
 
 /// When a person is told: their time zone, quiet hours and digest time.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct NoticeSettings {
+pub struct NotificationSettings {
     /// An IANA time zone, such as Europe/London.
     pub time_zone: String,
     /// Local `HH:MM` times, both or neither.

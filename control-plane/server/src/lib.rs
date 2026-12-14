@@ -419,13 +419,13 @@ pub fn router(api: Api) -> Router {
             "/v1/agents/{id}/memory/{record}/promote",
             post(promote_agent_memory),
         )
-        .route("/v1/notices", get(list_notices).post(send_notice))
-        .route("/v1/notices/acknowledge", post(acknowledge_notices))
+        .route("/v1/notifications", get(list_notices).post(send_notice))
+        .route("/v1/notifications/acknowledge", post(acknowledge_notices))
         .route(
-            "/v1/notices/settings",
+            "/v1/notifications/settings",
             get(get_notice_settings).put(set_notice_settings),
         )
-        .route("/v1/notices/feed", get(notice_feed))
+        .route("/v1/notifications/feed", get(notice_feed))
         .route("/v1/rooms", get(list_rooms).post(open_room))
         .route("/v1/rooms/{id}", get(get_room))
         .route("/v1/rooms/{id}/lead", put(set_room_lead))
@@ -440,7 +440,7 @@ pub fn router(api: Api) -> Router {
         )
         .route("/v1/briefs/{id}/decide", post(decide_brief))
         .route("/v1/briefs/{id}/stop", post(stop_brief))
-        .route("/v1/notices/{id}/seen", post(notice_seen))
+        .route("/v1/notifications/{id}/seen", post(notice_seen))
         .route("/v1/policy", get(get_policy).put(set_policy))
         .route("/v1/settings", get(get_settings).put(check_settings))
         .route("/v1/settings/start", post(start_settings))
@@ -5743,12 +5743,12 @@ async fn send_notice(
     caller: Caller,
     Json(req): Json<runtime::notices::NewNotice>,
 ) -> Answer {
-    caller.needs("notices:write")?;
+    caller.needs("notifications:write")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let ids = runtime::notices::send(&tx, &caller.actor(), caller.project_id(), &req).await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok((StatusCode::CREATED, Json(json!({ "notices": ids }))).into_response())
+    Ok((StatusCode::CREATED, Json(json!({ "notifications": ids }))).into_response())
 }
 
 #[derive(Deserialize)]
@@ -5762,7 +5762,7 @@ async fn acknowledge_notices(
     caller: Caller,
     Json(req): Json<AcknowledgeNotices>,
 ) -> Answer {
-    caller.needs("notices:write")?;
+    caller.needs("notifications:write")?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     let count =

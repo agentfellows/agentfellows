@@ -4,7 +4,7 @@ The server has pages for your project's people at its own address, such as `http
 
 ![The Overview: what waits for a person, sentences for what stands out, charts of spend, runs, decisions and run time, then recent runs, budgets and the server's parts](images/console-overview.webp)
 
-The menu groups the pages under four headings: **Operate**, for running the system day to day (Overview, Approvals, Runs, Escalations, Scheduled work, Notices); **Maintain**, for what it is made of (Agents, Memory, Files, Tools, Connections, Models, Budgets); **Govern**, for who may act (People, API keys, Audit log, Events out); and **Server**, for the server itself (Health). A heading shows when your access opens one of its pages.
+The menu groups the pages under four headings: **Operate**, for running the system day to day (Overview, Approvals, Runs, Escalations, Scheduled work, Notifications); **Maintain**, for what it is made of (Agents, Memory, Files, Tools, Connections, Models, Budgets); **Govern**, for who may act (People, API keys, Audit log, Events out); and **Server**, for the server itself (Health). A heading shows when your access opens one of its pages.
 
 | Page | What it shows |
 |---|---|
@@ -14,7 +14,7 @@ The menu groups the pages under four headings: **Operate**, for running the syst
 | Approvals | What waits for a person's decision, with the tool's arguments in full and a warning when the run had read outside content. Each is approved or declined with a passkey, or with the session when the tool allows it |
 | Escalations | Stuck work, open ones first, with their count by Escalations in the menu: what is stuck and why, whose work it is, and where it stands in its policy. One opens on the steps it took, who was woken or told and who was passed over. An operator answers it, ends it with why, or marks it seen; each ends it. Below the list, the policies and the limits on the server's own kinds, which an admin changes |
 | Scheduled work | What wakes agents later: schedules with their next time and time zone, timers soonest first, and waits with how each stands, then the latest wakes and how their shifts ended. A role that may change wakes sets or removes a schedule or timer and removes a wait; one that may send signals sends a wait's signal. A viewer reads them without their tasks |
-| Notices | What the server and your application told you, newest first, the unseen ones marked, with their count by Notices in the menu, red when one is urgent. **Open** marks one seen and goes where it links, such as the audit log at an event; **Mark all seen** clears the count. An escalation's notice stays unseen until you mark it seen, which ends the escalation, so **Open** and **Mark all seen** leave it |
+| Notifications | What the server and your application told you, newest first, the unseen ones marked, with their count by Notifications in the menu, red when one is urgent. **Open** marks one seen and goes where it links, such as the audit log at an event; **Mark all seen** clears the count. An escalation's notification stays unseen until you mark it seen, which ends the escalation, so **Open** and **Mark all seen** leave it |
 | Agents | Each agent's settings, instructions, runs and revisions. Pause or resume it, or give it a task to start a run |
 | Tools | The tool catalog, and how each tool's calls are approved. Add a webhook tool, or change one; let any signed-in person decide a tool's calls, which asks for your passkey. Add an MCP server at an address and sign in to it, or a program on this machine, then switch its tools on or off |
 | Connections | Each service the project reaches: give or check its keys, or sign in on the service's own page; switch its actions on for agents; set its settings, how many calls a run and a day may make, and which actions your applications may call. Add a second account of the same service under a name of its own |
@@ -64,7 +64,7 @@ An admin invites others on the People page, each with their access. The page sho
 
 A person who still has a recovery code signs in with it, under **Lost your passkey?**, then adds a passkey on **Your sign-in**.
 
-Otherwise an admin sends them a new sign-in link: **Sign-in link** on their row of the People page. They make a passkey with it and stay the same person, with their history, access and notices. The admin chooses what happens to their old passkeys:
+Otherwise an admin sends them a new sign-in link: **Sign-in link** on their row of the People page. They make a passkey with it and stay the same person, with their history, access and notifications. The admin chooses what happens to their old passkeys:
 
 - **Remove them,** when a device was lost or stolen: their passkeys, recovery codes and sessions stop working at once. They get new recovery codes with the new passkey.
 - **Keep them,** when the console moved to a new address: their passkeys still work where they were made.
@@ -75,7 +75,7 @@ The link works once, within 24 hours, and opens at `FELLA_ORIGIN` whatever addre
 fella-server sign-in-link "Your name" --remove
 ```
 
-Every admin is told at once, on the Notices page, of a sign-in link, a change of access, a removed person and a key that can change who may act; see [changes to access](notices.md#changes-to-access).
+Every admin is told at once, on the Notifications page, of a sign-in link, a change of access, a removed person and a key that can change who may act; see [changes to access](notifications.md#changes-to-access).
 
 ## Choosing the console's address
 

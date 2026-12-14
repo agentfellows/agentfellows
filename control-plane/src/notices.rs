@@ -204,7 +204,7 @@ fn application_key(project_id: &str, key: &str) -> String {
 }
 
 /// Tells the project's people, or the listed ones, of something, in the
-/// caller's transaction, recorded as `notice.sent` with its kind, severity
+/// caller's transaction, recorded as `notification.sent` with its kind, severity
 /// and how many people, never its words. Answers the notices' ids.
 pub async fn send(
     tx: &Transaction<'_>,
@@ -290,8 +290,8 @@ pub async fn send(
         tx,
         actor,
         project_id,
-        "notice.sent",
-        "notice",
+        "notification.sent",
+        "notification",
         &n.kind,
         json!({ "kind": n.kind, "severity": severity.as_str(), "people": people.len() }),
     )
@@ -300,7 +300,7 @@ pub async fn send(
 }
 
 /// Marks every notice of the project with the application's `key` seen,
-/// recorded as `notice.acknowledged`. Answers how many.
+/// recorded as `notification.acknowledged`. Answers how many.
 pub async fn acknowledge_key(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -312,8 +312,8 @@ pub async fn acknowledge_key(
         tx,
         actor,
         project_id,
-        "notice.acknowledged",
-        "notice",
+        "notification.acknowledged",
+        "notification",
         key,
         json!({ "key": key, "count": count }),
     )
@@ -365,7 +365,7 @@ pub struct NoticeItem {
 /// A page of a person's notices, and what is still unseen.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct NoticeList {
-    pub notices: Vec<NoticeItem>,
+    pub notifications: Vec<NoticeItem>,
     /// Not yet seen, and not suppressed.
     pub unacknowledged: i64,
     /// Of those, the urgent ones.
@@ -415,7 +415,7 @@ pub async fn list<C: GenericClient>(
         )
         .await?;
     Ok(NoticeList {
-        notices,
+        notifications: notices,
         unacknowledged: row.get(0),
         urgent: row.get(1),
     })
@@ -480,7 +480,7 @@ pub async fn settings<C: GenericClient>(c: &C, person_id: &str) -> Result<Settin
     })
 }
 
-/// Sets a person's settings, recorded as `notices.settings_set` by them.
+/// Sets a person's settings, recorded as `notifications.settings_set` by them.
 pub async fn set_settings(
     tx: &Transaction<'_>,
     person: &Person,
@@ -511,7 +511,7 @@ pub async fn set_settings(
         tx,
         &person.actor(),
         &person.project_id,
-        "notices.settings_set",
+        "notifications.settings_set",
         "person",
         &person.id,
         json!(saved),
@@ -531,8 +531,8 @@ pub struct FeedItem {
     pub title: String,
     pub body: String,
     pub link: Option<String>,
-    /// The notices it carries, to mark seen.
-    pub notices: Vec<i64>,
+    /// The notifications it carries, to mark seen.
+    pub notifications: Vec<i64>,
     #[serde(serialize_with = "crate::time::serialize")]
     pub sent_at: DateTime<Utc>,
 }
@@ -580,7 +580,7 @@ pub async fn feed(
                     title: m.title,
                     body: m.body,
                     link: m.link,
-                    notices: m.notices,
+                    notifications: m.notices,
                     sent_at: m.sent_at.into(),
                 })
                 .collect();

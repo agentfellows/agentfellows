@@ -261,7 +261,7 @@ export interface paths {
     put?: never;
     /**
      * Create a sign-in link for a person
-     * @description An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
+     * @description An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notifications. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     post: operations["makeSignInLink"];
     delete?: never;
@@ -945,7 +945,7 @@ export interface paths {
     put?: never;
     /**
      * Set a hold
-     * @description Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notice.
+     * @description Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notification.
      */
     post: operations["setHold"];
     delete?: never;
@@ -1438,7 +1438,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/notices": {
+  "/v1/notifications": {
     parameters: {
       query?: never;
       header?: never;
@@ -1446,23 +1446,23 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List a person's notices
-     * @description A person's session only: their own notices, newest first, with how many are still unseen. Unseen counts leave out notices suppressed because their key was said again too soon.
+     * List a person's notifications
+     * @description A person's session only: their own notifications, newest first, with how many are still unseen. Unseen counts leave out notifications suppressed because their key was said again too soon.
      */
-    get: operations["listNotices"];
+    get: operations["listNotifications"];
     put?: never;
     /**
-     * Send a notice to the project's people
-     * @description Needs the scope `notices:write`. One notice a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notice that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notice.sent` with the kind, severity and how many people, never the words.
+     * Send a notification to the project's people
+     * @description Needs the scope `notifications:write`. One notification a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notification that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notification.sent` with the kind, severity and how many people, never the words.
      */
-    post: operations["sendNotice"];
+    post: operations["sendNotification"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  "/v1/notices/acknowledge": {
+  "/v1/notifications/acknowledge": {
     parameters: {
       query?: never;
       header?: never;
@@ -1472,17 +1472,17 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Mark a key's notices seen
-     * @description Needs the scope `notices:write`. Marks every notice of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notice.acknowledged` with the key and how many.
+     * Mark a key's notifications seen
+     * @description Needs the scope `notifications:write`. Marks every notification of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notification.acknowledged` with the key and how many.
      */
-    post: operations["acknowledgeNotices"];
+    post: operations["acknowledgeNotifications"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  "/v1/notices/settings": {
+  "/v1/notifications/settings": {
     parameters: {
       query?: never;
       header?: never;
@@ -1490,15 +1490,15 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Get a person's notice settings
+     * Get a person's notification settings
      * @description A person's session only. A person who never set any has UTC, no quiet hours and the digest at 08:00.
      */
-    get: operations["getNoticeSettings"];
+    get: operations["getNotificationSettings"];
     /**
-     * Set a person's notice settings
-     * @description A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notices.settings_set`.
+     * Set a person's notification settings
+     * @description A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notifications.settings_set`.
      */
-    put: operations["setNoticeSettings"];
+    put: operations["setNotificationSettings"];
     post?: never;
     delete?: never;
     options?: never;
@@ -1506,7 +1506,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/notices/feed": {
+  "/v1/notifications/feed": {
     parameters: {
       query?: never;
       header?: never;
@@ -1515,9 +1515,9 @@ export interface paths {
     };
     /**
      * Get a person's feed
-     * @description A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
+     * @description A person's session only: their own feed, never another's, and never with an API key. Urgent notifications are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
      */
-    get: operations["noticeFeed"];
+    get: operations["notificationFeed"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1526,7 +1526,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/notices/{id}/seen": {
+  "/v1/notifications/{id}/seen": {
     parameters: {
       query?: never;
       header?: never;
@@ -1536,10 +1536,10 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Mark a notice seen
-     * @description A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent; every other notice of theirs with the same key is marked with it, and when the notice is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.
+     * Mark a notification seen
+     * @description A person's session only, for their own notification. A notification seen is not sent again, and one not yet sent is not sent; every other notification of theirs with the same key is marked with it, and when the notification is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.
      */
-    post: operations["markNoticeSeen"];
+    post: operations["markNotificationSeen"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1885,7 +1885,7 @@ export interface paths {
     put?: never;
     /**
      * End an escalation
-     * @description Needs the scope `escalations:write`, or a person's session. Its notices are cleared. Recorded as `escalation.ended` with why.
+     * @description Needs the scope `escalations:write`, or a person's session. Its notifications are cleared. Recorded as `escalation.ended` with why.
      */
     post: operations["endEscalation"];
     delete?: never;
@@ -1925,7 +1925,7 @@ export interface paths {
     put?: never;
     /**
      * Mark an escalation seen
-     * @description A person's session only. It ends, and its notices are cleared.
+     * @description A person's session only. It ends, and its notifications are cleared.
      */
     post: operations["markEscalationSeen"];
     delete?: never;
@@ -2799,7 +2799,7 @@ export interface paths {
     };
     /**
      * Check each part of the server
-     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
+     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notifications' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
      */
     get: operations["healthParts"];
     put?: never;
@@ -3893,7 +3893,7 @@ export interface components {
       | "wakes:read"
       | "wakes:write"
       | "signals:send"
-      | "notices:write"
+      | "notifications:write"
       | "audit:write"
       | "settings:read"
       | "briefs:read"
@@ -4471,15 +4471,15 @@ export interface components {
     FeedMessage: {
       /** @description The cursor: pass the last one read as `after`. */
       id: number;
-      /** @description A digest of several notices, sent at the person's digest time. */
+      /** @description A digest of several notifications, sent at the person's digest time. */
       digest: boolean;
       /** @enum {string} */
       severity: "info" | "action" | "urgent";
       title: string;
       body: string;
       link: string | null;
-      /** @description The notices it carries, to mark seen. */
-      notices: number[];
+      /** @description The notifications it carries, to mark seen. */
+      notifications: number[];
       /** Format: date-time */
       sent_at: string;
     };
@@ -4884,7 +4884,7 @@ export interface components {
       /** @description An http or https address, posted each shift that prepares, signed with `Fella-Signature`. */
       url: string;
     };
-    NewNotice: {
+    NewNotification: {
       /** @description Lowercase words with dots and underscores, such as `budget.near`. Not starting with `escalation`. */
       kind: string;
       /** @enum {string} */
@@ -4892,12 +4892,12 @@ export interface components {
       title: string;
       body?: string;
       link?: string;
-      /** @description The application's key: acknowledging it clears every notice that carries it. */
+      /** @description The application's key: acknowledging it clears every notification that carries it. */
       key?: string;
       /** @description Whom to tell, people of the project; all of them when left out. */
       people?: string[];
     };
-    NoticeItem: {
+    Notification: {
       id: number;
       kind: string;
       /** @enum {string} */
@@ -4915,14 +4915,14 @@ export interface components {
       /** Format: date-time */
       acknowledged_at: string | null;
     };
-    NoticeList: {
-      notices: components["schemas"]["NoticeItem"][];
-      /** @description All the person's notices not yet seen, suppressed ones left out. */
+    NotificationList: {
+      notifications: components["schemas"]["Notification"][];
+      /** @description All the person's notifications not yet seen, suppressed ones left out. */
       unacknowledged: number;
       /** @description Of those, the urgent ones. */
       urgent: number;
     };
-    NoticeSettings: {
+    NotificationSettings: {
       /** @description An IANA time zone, such as Europe/London. */
       time_zone: string;
       /** @description Local `HH:MM`; with `quiet_to`, or neither. */
@@ -8505,12 +8505,12 @@ export interface operations {
       403: components["responses"]["Forbidden"];
     };
   };
-  listNotices: {
+  listNotifications: {
     parameters: {
       query?: {
-        /** @description Only notices before this id, to read on. */
+        /** @description Only notifications before this id, to read on. */
         before?: number;
-        /** @description The most notices to return. */
+        /** @description The most notifications to return. */
         limit?: number;
       };
       header?: never;
@@ -8519,20 +8519,20 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The notices and the counts. */
+      /** @description The notifications and the counts. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["NoticeList"];
+          "application/json": components["schemas"]["NotificationList"];
         };
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
     };
   };
-  sendNotice: {
+  sendNotification: {
     parameters: {
       query?: never;
       header?: never;
@@ -8541,7 +8541,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["NewNotice"];
+        "application/json": components["schemas"]["NewNotification"];
       };
     };
     responses: {
@@ -8552,8 +8552,8 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description The notices' ids, one a person. */
-            notices: number[];
+            /** @description The notifications' ids, one a person. */
+            notifications: number[];
           };
         };
       };
@@ -8562,7 +8562,7 @@ export interface operations {
       403: components["responses"]["Forbidden"];
     };
   };
-  acknowledgeNotices: {
+  acknowledgeNotifications: {
     parameters: {
       query?: never;
       header?: never;
@@ -8584,7 +8584,7 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description How many notices were marked. */
+            /** @description How many notifications were marked. */
             acknowledged: number;
           };
         };
@@ -8594,7 +8594,7 @@ export interface operations {
       403: components["responses"]["Forbidden"];
     };
   };
-  getNoticeSettings: {
+  getNotificationSettings: {
     parameters: {
       query?: never;
       header?: never;
@@ -8609,14 +8609,14 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["NoticeSettings"];
+          "application/json": components["schemas"]["NotificationSettings"];
         };
       };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
     };
   };
-  setNoticeSettings: {
+  setNotificationSettings: {
     parameters: {
       query?: never;
       header?: never;
@@ -8625,7 +8625,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["NoticeSettings"];
+        "application/json": components["schemas"]["NotificationSettings"];
       };
     };
     responses: {
@@ -8635,7 +8635,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["NoticeSettings"];
+          "application/json": components["schemas"]["NotificationSettings"];
         };
       };
       400: components["responses"]["Invalid"];
@@ -8643,7 +8643,7 @@ export interface operations {
       403: components["responses"]["Forbidden"];
     };
   };
-  noticeFeed: {
+  notificationFeed: {
     parameters: {
       query?: {
         /** @description The last message read. */
@@ -8673,7 +8673,7 @@ export interface operations {
       403: components["responses"]["Forbidden"];
     };
   };
-  markNoticeSeen: {
+  markNotificationSeen: {
     parameters: {
       query?: never;
       header?: never;

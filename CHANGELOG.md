@@ -23,8 +23,14 @@ Old names stop working in this release, with no grace period. Rename each one be
 | `proposal_hours` in the escalation limits; the escalation kind `proposal` | `approval_hours`; `approval`, renamed in open escalations and in the rules that choose a policy |
 | AG-UI `CUSTOM` event `proposal`; audit kinds `proposal.made` and the rest, for new records | `approval`; `approval.made` and the rest. Records already in the chain keep theirs |
 | Rust client `proposals`, `proposal`, `propose_connection`, `dry_run_proposal`, `Proposal`, `ProposalStatus` | `approvals`, `approval`, `request_connection_approval`, `dry_run_approval_request`, `Approval`, `ApprovalStatus` |
+| `/v1/notices` and its operations (`listNotices`, `sendNotice`, `noticeFeed` and the rest); `NoticeItem`, `NoticeList`, `NoticeSettings`, `NewNotice` | `/v1/notifications`, `listNotifications`, `sendNotification`, `notificationFeed` and the rest; `Notification`, `NotificationList`, `NotificationSettings`, `NewNotification`; lists and feed messages answer `notifications` |
+| The scope `notices:write` | `notifications:write`. Keys that hold it are given the new name when the database is migrated |
+| Audit kinds `notice.sent`, `notice.acknowledged`, `notices.settings_set`, for new records | `notification.sent`, `notification.acknowledged`, `notifications.settings_set` |
+| An event endpoint's action prefixes naming an old word, such as `proposal.` or `run.error` | Kept, with the new name added after each when the database is migrated, so new events still reach it |
+| The console's Notices page, `/notices`; the guide's `notices.html` | Notifications, `/notifications`; `notifications.html`, which the old address redirects to |
+| Rust client `notices`, `send_notice`, `acknowledge_notices`, `notice_feed`, `Notice` and the rest | `notifications`, `send_notification`, `acknowledge_notifications`, `notification_feed`, `Notification` and the rest |
 
-**Going back:** this release migrates the database to schema version 62, which renames the stored outcomes, scopes and escalation kinds. A release before it cannot run on that database, so `fella update` cannot roll back past it.
+**Going back:** this release migrates the database to schema version 63, which renames the stored outcomes, scopes and escalation kinds. A release before it cannot run on that database, so `fella update` cannot roll back past it.
 
 ## 0.1.0
 

@@ -54,7 +54,7 @@ pub const SCOPES: &[&str] = &[
     "wakes:read",
     "wakes:write",
     "signals:send",
-    "notices:write",
+    "notifications:write",
     "audit:write",
     "settings:read",
     "briefs:read",
