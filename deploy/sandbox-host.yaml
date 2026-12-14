@@ -3,22 +3,22 @@
 #
 #   docker compose -f deploy/sandbox-host.yaml up -d
 #
-# Its .env needs AF_VERSION, AF_DATA, AF_UID and DOCKER_GID (deploy/init.sh
-# writes them), AF_MODEL_URL and AF_MODEL_KEY for the model provider, and
+# Its .env needs FELLA_VERSION, FELLA_DATA, FELLA_UID and DOCKER_GID (deploy/init.sh
+# writes them), FELLA_MODEL_URL and FELLA_MODEL_KEY for the model provider, and
 # AW_API_KEY, the key the control plane's server sends it: copy it from the
 # control plane's .env.
 #
 # agent-workspace listens on loopback only, until it has TLS of its own: it
 # refuses any other address. On a host of its own, put a proxy with TLS on
 # the host's address in front of it, which the control plane reaches by
-# https://, and take requests from the control plane alone. AF_AW_LISTEN is
+# https://, and take requests from the control plane alone. FELLA_AW_LISTEN is
 # its loopback address, 127.0.0.1:7171 unless another port is wanted.
 #
 # Every part uses the host's network: agent-workspace listens for each
 # sandbox's edge on the Docker bridge, which only exists on the host.
 name: agentfellows-sandboxes
 
-x-aw-image: &aw-image ${AF_REGISTRY:-ghcr.io/agentfellows}/aw:${AF_VERSION:?set AF_VERSION in .env}
+x-aw-image: &aw-image ${FELLA_REGISTRY:-ghcr.io/agentfellows}/aw:${FELLA_VERSION:?set FELLA_VERSION in .env}
 
 services:
   # The agents' images under the names agent-workspace looks for, pulled
@@ -29,8 +29,8 @@ services:
     group_add: ["${DOCKER_GID:?run deploy/init.sh}"]
     environment:
       HOME: /tmp
-      FROM: ${AF_REGISTRY:-ghcr.io/agentfellows}
-      VERSION: ${AF_VERSION}
+      FROM: ${FELLA_REGISTRY:-ghcr.io/agentfellows}
+      VERSION: ${FELLA_VERSION}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     entrypoint:
@@ -48,25 +48,25 @@ services:
   # Runs each agent in a sandbox of its own. The socket gives it the host's
   # Docker, and nothing else here gets it. Its data has the same path inside
   # and on the host, since each session's folder is mounted into a sandbox
-  # by its path on the host. It runs as AF_UID, which owns that folder, so
+  # by its path on the host. It runs as FELLA_UID, which owns that folder, so
   # the sandbox runs as the same user and can write the workspace.
   agent-workspace:
     image: *aw-image
     network_mode: host
-    user: "${AF_UID:-1000}"
+    user: "${FELLA_UID:-1000}"
     group_add: ["${DOCKER_GID}"]
-    command: ["serve", "--addr", "127.0.0.1:${AF_AW_PORT:-7171}", "--upstream", "${AF_MODEL_URL:?set AF_MODEL_URL in .env}"]
+    command: ["serve", "--addr", "127.0.0.1:${FELLA_AW_PORT:-7171}", "--upstream", "${FELLA_MODEL_URL:?set FELLA_MODEL_URL in .env}"]
     environment:
       HOME: /tmp
-      AW_HOME: ${AF_DATA:?run deploy/init.sh}/aw
+      AW_HOME: ${FELLA_DATA:?run deploy/init.sh}/aw
       AW_API_KEY: ${AW_API_KEY:?run deploy/init.sh}
-      AW_UPSTREAM_API_KEY: ${AF_MODEL_KEY:?set AF_MODEL_KEY in .env}
-      AW_EDGE_IMAGE: ${AF_REGISTRY:-ghcr.io/agentfellows}/sandbox-edge:${AF_VERSION}
+      AW_UPSTREAM_API_KEY: ${FELLA_MODEL_KEY:?set FELLA_MODEL_KEY in .env}
+      AW_EDGE_IMAGE: ${FELLA_REGISTRY:-ghcr.io/agentfellows}/sandbox-edge:${FELLA_VERSION}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${AF_DATA}/aw:${AF_DATA}/aw
+      - ${FELLA_DATA}/aw:${FELLA_DATA}/aw
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${AF_AW_PORT:-7171}/v1/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${FELLA_AW_PORT:-7171}/v1/health"]
       interval: 2s
       retries: 30
     depends_on:

@@ -27,29 +27,29 @@ scripts/sandbox-images.sh ../agent-workspace local
 
 ```sh
 deploy/init.sh                                 # writes deploy/.env, once
-$EDITOR deploy/.env                            # AF_ORIGIN, AF_MODEL_URL, AF_MODEL_KEY
+$EDITOR deploy/.env                            # FELLA_ORIGIN, FELLA_MODEL_URL, FELLA_MODEL_KEY
 docker compose -f deploy/compose.yaml up -d
 docker compose -f deploy/compose.yaml exec -T server cat /data/key   # the project's API key
 ```
 
-The server listens at `127.0.0.1:7080`. Put a proxy with TLS in front of it, at the address `AF_ORIGIN` names: people's passkeys belong to that address.
+The server listens at `127.0.0.1:7080`. Put a proxy with TLS in front of it, at the address `FELLA_ORIGIN` names: people's passkeys belong to that address.
 
 | Setting in `.env` | What it is |
 |---|---|
-| `AF_ORIGIN` | The address people open |
-| `AF_MODEL_URL`, `AF_MODEL_KEY` | The model provider agent-workspace calls, and its key |
-| `AF_DATA` | Where agent-workspace keeps sessions, on the host |
-| `AF_VERSION` | The release to run |
-| `AF_SERVICES`, `AF_TOOLS_URL` | With sandbox hosts apart: the hosts the server may send its key to, and where their sessions reach the server |
-| `AF_AW_LISTEN` | Where agent-workspace answers, on loopback only: `127.0.0.1:7171` by default. A sandbox host elsewhere puts a proxy with TLS in front of it |
+| `FELLA_ORIGIN` | The address people open |
+| `FELLA_MODEL_URL`, `FELLA_MODEL_KEY` | The model provider agent-workspace calls, and its key |
+| `FELLA_DATA` | Where agent-workspace keeps sessions, on the host |
+| `FELLA_VERSION` | The release to run |
+| `FELLA_SERVICES`, `FELLA_TOOLS_URL` | With sandbox hosts apart: the hosts the server may send its key to, and where their sessions reach the server |
+| `FELLA_AW_LISTEN` | Where agent-workspace answers, on loopback only: `127.0.0.1:7171` by default. A sandbox host elsewhere puts a proxy with TLS in front of it |
 
-For a local model, start with `--profile ollama`, set `AF_MODEL_URL=http://127.0.0.1:11434` and `AF_MODEL_KEY=ollama`, then `docker compose -f deploy/compose.yaml exec ollama ollama pull MODEL`. Add the model's price, 0, to `$AF_DATA/aw/prices.toml` as `fella init` does.
+For a local model, start with `--profile ollama`, set `FELLA_MODEL_URL=http://127.0.0.1:11434` and `FELLA_MODEL_KEY=ollama`, then `docker compose -f deploy/compose.yaml exec ollama ollama pull MODEL`. Add the model's price, 0, to `$FELLA_DATA/aw/prices.toml` as `fella init` does.
 
 ### What it needs, and why
 
 - **Linux.** Every part uses the host's network: agent-workspace listens for each sandbox's edge on the Docker bridge, which only exists on the host.
 - **The Docker socket, given to agent-workspace alone.** It starts and stops sandboxes with it. Whoever controls that container controls the host's Docker.
-- **`AF_DATA` at the same path inside and outside.** Each session's folder is mounted into its sandbox by its path on the host. agent-workspace runs as `AF_UID`, which owns it, so the sandbox can write the workspace.
+- **`FELLA_DATA` at the same path inside and outside.** Each session's folder is mounted into its sandbox by its path on the host. agent-workspace runs as `FELLA_UID`, which owns it, so the sandbox can write the workspace.
 
 ## Helm
 

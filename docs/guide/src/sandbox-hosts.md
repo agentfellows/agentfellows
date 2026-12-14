@@ -14,7 +14,7 @@ Run them apart when:
 |---|---|---|---|
 | The server | Each sandbox host | Starting, following and stopping sessions, with the host's key | `FELLA_SERVICES` on the server, and a provider profile's `service_url` |
 | Each session on a host | The server | Its tools, its inputs and its skills, with its run's own token | `FELLA_TOOLS_URL` on the server |
-| Each sandbox host | The model provider | The model's replies | `AF_MODEL_URL` on the host |
+| Each sandbox host | The model provider | The model's replies | `FELLA_MODEL_URL` on the host |
 
 A session's key never enters its sandbox, wherever the host is: the gateway and the edge hold it.
 
@@ -40,8 +40,8 @@ On the control plane's machine:
 2. Add the host and the server's own address to `.env`:
 
    ```sh
-   AF_SERVICES=FELLA_AW_KEY=https://sandbox-1.example.com
-   AF_TOOLS_URL=https://agents.example.com/v1/tools
+   FELLA_SERVICES=FELLA_AW_KEY=https://sandbox-1.example.com
+   FELLA_TOOLS_URL=https://agents.example.com/v1/tools
    ```
 
 3. Start it:
@@ -57,8 +57,8 @@ On each sandbox host:
 
    ```sh
    AW_API_KEY=the control plane's AW_API_KEY
-   AF_MODEL_URL=https://api.anthropic.com
-   AF_MODEL_KEY=your model key
+   FELLA_MODEL_URL=https://api.anthropic.com
+   FELLA_MODEL_KEY=your model key
    ```
 
 3. Start it:
@@ -67,7 +67,7 @@ On each sandbox host:
    docker compose -f deploy/sandbox-host.yaml up -d
    ```
 
-4. Put a proxy with TLS on the host, at the address `AF_SERVICES` names. In this compose file Agent Workspace listens on `127.0.0.1:7171`, so the proxy is how the control plane reaches it. With [Caddy](https://caddyserver.com), which gets the certificate itself:
+4. Put a proxy with TLS on the host, at the address `FELLA_SERVICES` names. In this compose file Agent Workspace listens on `127.0.0.1:7171`, so the proxy is how the control plane reaches it. With [Caddy](https://caddyserver.com), which gets the certificate itself:
 
    ```text
    sandbox-1.example.com {
@@ -75,7 +75,7 @@ On each sandbox host:
    }
    ```
 
-Put the server behind a proxy with TLS too, at `AF_TOOLS_URL`'s address.
+Put the server behind a proxy with TLS too, at `FELLA_TOOLS_URL`'s address.
 
 Then give the project a provider profile for the host. Runs on agents with that profile, or on a tier that names it, go to the host:
 
@@ -101,10 +101,10 @@ fella.create_profile(
 )
 ```
 
-One profile can name several hosts, with `hosts`. Each new run goes to the one answering with the fewest of the server's runs going, and stays on it to the end. List each in `AF_SERVICES` with the same key, separated by commas:
+One profile can name several hosts, with `hosts`. Each new run goes to the one answering with the fewest of the server's runs going, and stays on it to the end. List each in `FELLA_SERVICES` with the same key, separated by commas:
 
 ```sh
-AF_SERVICES=FELLA_AW_KEY=https://sandbox-1.example.com,FELLA_AW_KEY=https://sandbox-2.example.com
+FELLA_SERVICES=FELLA_AW_KEY=https://sandbox-1.example.com,FELLA_AW_KEY=https://sandbox-2.example.com
 ```
 
 ```ts
