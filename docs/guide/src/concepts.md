@@ -1,5 +1,7 @@
 # Main ideas
 
+The [glossary](glossary.md) defines every other word the guide and the API use.
+
 **Project.** Everything below belongs to a project. `fella init` makes the first one, with an API key for your application.
 
 **Member.** A person or an agent. Members belong to groups, which set who an agent answers to.
