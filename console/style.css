@@ -2318,7 +2318,7 @@ form.settings textarea.code,
 }
 
 /* Budgets and limits: under each budget's meter, when its period began
-   and a way to remove it; each limit a line of its name, its places and
+   and a way to remove it; each limit a line of its name, its runs at once and
    its buttons. */
 
 .budget-foot {

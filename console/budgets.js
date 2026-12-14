@@ -226,15 +226,15 @@ function budgetForm(members, groups, redraw) {
  */
 function limitList(limits, keyName, redraw) {
   if (limits.length === 0) {
-    return h("p", { class: "empty" }, "No limits set. Runs go as places on this machine allow; an agent may have one the server gives it.");
+    return h("p", { class: "empty" }, "No limits set. Runs go as this machine allows; an agent may have one the server gives it.");
   }
   return h(
     "ul",
     { class: "limits" },
     ...limits.map((l) => {
       const said = h("div");
-      const places = /** @type {HTMLInputElement} */ (
-        h("input", { type: "number", min: "1", step: "1", required: "", value: String(l.places), "aria-label": `Places for ${keyName(l.key)}` })
+      const max = /** @type {HTMLInputElement} */ (
+        h("input", { type: "number", min: "1", step: "1", required: "", value: String(l.max_concurrent), "aria-label": `Runs at once for ${keyName(l.key)}` })
       );
       const save = h("button", { type: "submit", class: "small secondary" }, "Save");
       const remove = h("button", { type: "button", class: "small secondary" }, "Remove");
@@ -251,7 +251,7 @@ function limitList(limits, keyName, redraw) {
           "form",
           { class: "limit-line" },
           h("span", { class: "limit-name" }, keyName(l.key), h("span", { class: "help" }, `${l.running} running now`)),
-          places,
+          max,
           save,
           remove,
         )
@@ -260,7 +260,7 @@ function limitList(limits, keyName, redraw) {
         e.preventDefault();
         said.replaceChildren();
         try {
-          await fresh(() => api("PUT", `/v1/limits/${encodeURIComponent(l.key)}`, { places: Number(places.value) }));
+          await fresh(() => api("PUT", `/v1/limits/${encodeURIComponent(l.key)}`, { max_concurrent: Number(max.value) }));
           redraw();
         } catch (err) {
           said.replaceChildren(notDone("Not saved", err));
@@ -287,7 +287,7 @@ function limitForm(project, members, profiles, redraw) {
     ...agents.map((a) => [`agent:${a.id}`, a.name]),
     ...profiles.map((p) => [`profile:${p.id}`, `Profile ${p.name}`]),
   ]);
-  const places = /** @type {HTMLInputElement} */ (h("input", { id: "limit-places", name: "places", type: "number", min: "1", step: "1", value: "1", required: "" }));
+  const max = /** @type {HTMLInputElement} */ (h("input", { id: "limit-max", name: "max_concurrent", type: "number", min: "1", step: "1", value: "1", required: "" }));
   const problems = h("div");
   const save = h("button", { type: "submit" }, "Set it");
   const form = /** @type {HTMLFormElement} */ (
@@ -296,7 +296,7 @@ function limitForm(project, members, profiles, redraw) {
       { class: "fields" },
       problems,
       field("limit-key", "For", key, "A profile's limit holds every agent on it, such as a model on this machine that takes one request at a time."),
-      field("limit-places", "Runs at once", places, "Runs going carry on; one that finds no place waits, naming the limit."),
+      field("limit-max", "Runs at once", max, "Runs going carry on; one that does not fit waits, naming the limit."),
       h("div", { class: "decide" }, save),
     )
   );
@@ -304,7 +304,7 @@ function limitForm(project, members, profiles, redraw) {
     e.preventDefault();
     problems.replaceChildren();
     try {
-      await fresh(() => api("PUT", `/v1/limits/${encodeURIComponent(key.value)}`, { places: Number(places.value) }));
+      await fresh(() => api("PUT", `/v1/limits/${encodeURIComponent(key.value)}`, { max_concurrent: Number(max.value) }));
       redraw();
     } catch (err) {
       problems.replaceChildren(notDone("Not set", err));

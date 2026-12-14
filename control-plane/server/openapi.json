@@ -2964,7 +2964,7 @@
                     "type": "integer",
                     "minimum": -32768,
                     "maximum": 32767,
-                    "description": "How urgent its lane is when places are short: a higher number starts first."
+                    "description": "How urgent its lane is when its limits are full: a higher number starts first."
                   },
                   "inputs": {
                     "type": "array",
@@ -5338,7 +5338,7 @@
         ],
         "operationId": "listLimits",
         "summary": "List concurrency limits",
-        "description": "Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many hold a place now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.",
+        "description": "Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many are going now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.",
         "responses": {
           "200": {
             "description": "The limits.",
@@ -5387,7 +5387,7 @@
         ],
         "operationId": "setLimit",
         "summary": "Set a concurrency limit",
-        "description": "Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.",
+        "description": "Needs the scope `wakes:write`, or a person's session. At most `max_concurrent` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.",
         "parameters": [
           {
             "name": "key",
@@ -5407,10 +5407,10 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "places"
+                  "max_concurrent"
                 ],
                 "properties": {
-                  "places": {
+                  "max_concurrent": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 100
@@ -14635,7 +14635,7 @@
               "string",
               "null"
             ],
-            "description": "Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. Or, for a run started on the sandbox host pool, `waiting for a sandbox host to start` while the pool starts one."
+            "description": "Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many runs are going under it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. Or, for a run started on the sandbox host pool, `waiting for a sandbox host to start` while the pool starts one."
           },
           "run_minutes": {
             "type": [
@@ -15317,7 +15317,7 @@
             "type": "integer",
             "minimum": -32768,
             "maximum": 32767,
-            "description": "How urgent its lane is when places are short: a higher number starts first. A wake with `present` is at least 3."
+            "description": "How urgent its lane is when its limits are full: a higher number starts first. A wake with `present` is at least 3."
           }
         }
       },
@@ -17738,7 +17738,7 @@
         "type": "object",
         "required": [
           "key",
-          "places",
+          "max_concurrent",
           "running"
         ],
         "properties": {
@@ -17746,7 +17746,7 @@
             "type": "string",
             "description": "Such as `profile:<id>`."
           },
-          "places": {
+          "max_concurrent": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100
@@ -17754,7 +17754,7 @@
           "running": {
             "type": "integer",
             "minimum": 0,
-            "description": "How many runs hold a place in it now."
+            "description": "How many runs are going under it now."
           }
         }
       },

@@ -900,12 +900,12 @@ pub fn profile_key(profile_id: &str) -> String {
     format!("profile:{profile_id}")
 }
 
-/// A limit the project has set: at most `places` of its runs at once under
-/// `key`, `running` of them holding a place now.
+/// A limit the project has set: at most `max_concurrent` of its runs at
+/// once under `key`, `running` of them going now.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Limit {
     pub key: String,
-    pub places: i32,
+    pub max_concurrent: i32,
     pub running: i64,
 }
 

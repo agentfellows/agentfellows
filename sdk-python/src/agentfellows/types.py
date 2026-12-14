@@ -1019,7 +1019,7 @@ class ProjectNotes(TypedDict):
 
 class Limit(TypedDict):
     key: str
-    places: int
+    max_concurrent: int
     running: int
 
 

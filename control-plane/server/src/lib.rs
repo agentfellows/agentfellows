@@ -6207,7 +6207,7 @@ async fn list_limits(State(api): State<Api>, caller: Caller) -> Answer {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SetLimit {
-    places: i32,
+    max_concurrent: i32,
 }
 
 /// Sets one of the project's limits.
@@ -6229,7 +6229,7 @@ async fn set_limit(
         &caller.actor(),
         caller.project_id(),
         &key,
-        req.places,
+        req.max_concurrent,
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;

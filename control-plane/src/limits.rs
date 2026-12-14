@@ -42,11 +42,13 @@ pub fn profile_key(profile_id: &str) -> String {
     format!("profile:{profile_id}")
 }
 
-/// A limit a project has set, with how many runs hold a place in it now.
+/// A limit a project has set, with how many runs are going under it now.
+/// agent-shift calls a limit's size its places; `/v1` calls it
+/// `max_concurrent` (RFC 0065).
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Limit {
     pub key: String,
-    pub places: i32,
+    pub max_concurrent: i32,
     pub running: i64,
 }
 
@@ -90,7 +92,7 @@ pub async fn list<C: GenericClient>(
         if owned(c, project_id, &l.key).await? {
             out.push(Limit {
                 key: l.key,
-                places: l.places,
+                max_concurrent: l.places,
                 running: l.running,
             });
         }
@@ -109,11 +111,11 @@ pub async fn set(
     actor: &Actor,
     project_id: &str,
     key: &str,
-    places: i32,
+    max_concurrent: i32,
 ) -> Result<Limit, Error> {
-    if !(1..=MAX_PLACES).contains(&places) {
+    if !(1..=MAX_PLACES).contains(&max_concurrent) {
         return Err(Error::Invalid(format!(
-            "a limit has 1 to {MAX_PLACES} places"
+            "max_concurrent is 1 to {MAX_PLACES}"
         )));
     }
     if !owned(tx, project_id, key).await? {
@@ -127,11 +129,11 @@ pub async fn set(
             action: "limit.set".into(),
             target_kind: "limit".into(),
             target_id: key.to_string(),
-            data: audit::data(&serde_json::json!({ "places": places })),
+            data: audit::data(&serde_json::json!({ "max_concurrent": max_concurrent })),
         },
     )
     .await?;
-    runtime.set_limit(key, places).await?;
+    runtime.set_limit(key, max_concurrent).await?;
     let running = runtime
         .limits()
         .await?
@@ -140,7 +142,7 @@ pub async fn set(
         .map_or(0, |l| l.running);
     Ok(Limit {
         key: key.to_string(),
-        places,
+        max_concurrent,
         running,
     })
 }

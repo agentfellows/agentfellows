@@ -22,22 +22,24 @@ fella.request_run(
 )
 ```
 
-A run without a lane gets its own. When places are short, the highest `priority` starts first.
+A run without a lane gets its own. When limits are full, the highest `priority` starts first.
 
 ## Limits
+
+A limit holds the runs under one key to `max_concurrent` at once.
 
 ```ts
 await orThrow(
   fella.PUT("/v1/limits/{key}", {
     params: { path: { key: `agent:${agentId}` } },
-    body: { places: 3 },
+    body: { max_concurrent: 3 },
   }),
 );
 const { limits } = await orThrow(fella.GET("/v1/limits"));
 ```
 
 ```python
-fella.set_limit(f"agent:{agent_id}", places=3)
+fella.set_limit(f"agent:{agent_id}", max_concurrent=3)
 limits = fella.list_limits()["limits"]
 ```
 
@@ -46,7 +48,7 @@ limits = fella.list_limits()["limits"]
 | `agent:ID` | One agent |
 | `profile:ID` | One provider profile. Set it to 1 for a local model that takes one request at a time |
 
-`FELLA_MAX_RUNS` limits the whole server, to 16 runs by default. The server also starts no new run when the machine is short of memory.
+`FELLA_MAX_RUNS` limits the whole server, to 16 runs by default, and `FELLA_AGENT_MAX_RUNS` every agent that has no limit of its own. The server also starts no new run when the machine is short of memory.
 
 A queued run says why it waits in `waiting_for`, such as `agent:ID 3 of 3`.
 

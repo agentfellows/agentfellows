@@ -1579,7 +1579,7 @@ export interface paths {
     };
     /**
      * List concurrency limits
-     * @description Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many hold a place now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
+     * @description Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many are going now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
      */
     get: operations["listLimits"];
     put?: never;
@@ -1600,7 +1600,7 @@ export interface paths {
     get?: never;
     /**
      * Set a concurrency limit
-     * @description Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.
+     * @description Needs the scope `wakes:write`, or a person's session. At most `max_concurrent` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.
      */
     put: operations["setLimit"];
     post?: never;
@@ -4277,7 +4277,7 @@ export interface components {
       labels: string[];
       /** @description The lane it was queued on; null for a run a shift asked for. */
       lane?: string | null;
-      /** @description Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. Or, for a run started on the sandbox host pool, `waiting for a sandbox host to start` while the pool starts one. */
+      /** @description Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many runs are going under it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. Or, for a run started on the sandbox host pool, `waiting for a sandbox host to start` while the pool starts one. */
       waiting_for?: string | null;
       /** @description Its own time limit in minutes, when it was asked for with one; null when its agent's applied. */
       run_minutes?: number | null;
@@ -4500,7 +4500,7 @@ export interface components {
       present?: boolean;
       /** @description The piece of the agent's work it belongs to, such as `chat:42`: runs on one lane run one at a time, an agent's lanes side by side. Without one, the agent's own lane. */
       lane?: string;
-      /** @description How urgent its lane is when places are short: a higher number starts first. A wake with `present` is at least 3. */
+      /** @description How urgent its lane is when its limits are full: a higher number starts first. A wake with `present` is at least 3. */
       priority?: number;
     };
     EscalationPolicies: {
@@ -5246,8 +5246,8 @@ export interface components {
     Limit: {
       /** @description Such as `profile:<id>`. */
       key: string;
-      places: number;
-      /** @description How many runs hold a place in it now. */
+      max_concurrent: number;
+      /** @description How many runs are going under it now. */
       running: number;
     };
     /** @description An agent's core notes. */
@@ -7414,7 +7414,7 @@ export interface operations {
           budget_usd?: number;
           /** @description The piece of the agent's work it belongs to, such as `chat:42`: runs on one lane run one at a time, an agent's lanes side by side. Without one, the run has a lane of its own. */
           lane?: string;
-          /** @description How urgent its lane is when places are short: a higher number starts first. */
+          /** @description How urgent its lane is when its limits are full: a higher number starts first. */
           priority?: number;
           /** @description Files given with the task, in order; the run's session fetches each before its sandbox starts. */
           inputs?: {
@@ -8810,7 +8810,7 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          places: number;
+          max_concurrent: number;
         };
       };
     };

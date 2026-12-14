@@ -64,7 +64,8 @@ The examples also accept `FELLA_KEY`, the key itself, in place of `FELLA_KEY_FIL
 | `FELLA_SERVICES_CA` | A file holding the certificate of an authority of your own that signs [sandbox hosts'](sandbox-hosts.md) certificates, trusted beside the public ones | None |
 | `FELLA_TOOLS_URL` | Where a run's session calls the server back, for its tools, inputs and skills. On [sandbox hosts](sandbox-hosts.md) apart from the server, an `https://` address they reach | `http://` and `FELLA_LISTEN`, then `/v1/tools` |
 | `FELLA_MAX_RUNS` | Concurrent runs on the server | 16 |
-| `FELLA_AGENT_PLACES` | Concurrent runs for one agent | No limit |
+| `FELLA_AGENT_MAX_RUNS` | Concurrent runs for one agent | No limit |
+| `FELLA_AGENT_PLACES` | Its name before 0.2.0. The server refuses to start while it is set, and names `FELLA_AGENT_MAX_RUNS` | None |
 | `FELLA_MIN_FREE_MEMORY` | The percentage of memory that must be free to start a run. 0 turns this off | 10 |
 | `FELLA_PLUGINS_DIR` | Where plugins are kept | `~/.fella/plugins` |
 | `FELLA_OSV_URL` | The [OSV](https://osv.dev) server a plugin's scan looks its libraries up at. `off` looks nothing up | OSV's own server |

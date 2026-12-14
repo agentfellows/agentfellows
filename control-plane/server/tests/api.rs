@@ -2068,11 +2068,20 @@ async fn a_profile_held_to_one_queues_its_runs_while_another_runs_beside() {
     let set = http()
         .put(format!("{addr}/v1/limits/profile:{profile}"))
         .bearer_auth(&key)
-        .json(&json!({ "places": 1 }))
+        .json(&json!({ "max_concurrent": 1 }))
         .send()
         .await
         .unwrap();
     assert_eq!(set.status(), StatusCode::OK);
+    // The field's name before 0.2.0 is an unknown field (RFC 0065).
+    let old = http()
+        .put(format!("{addr}/v1/limits/profile:{profile}"))
+        .bearer_auth(&key)
+        .json(&json!({ "places": 1 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(old.status(), StatusCode::BAD_REQUEST);
     // Not a key of the project's.
     for other in [
         "profile:00000000-0000-0000-0000-000000000000",
@@ -2082,7 +2091,7 @@ async fn a_profile_held_to_one_queues_its_runs_while_another_runs_beside() {
         let refused = http()
             .put(format!("{addr}/v1/limits/{other}"))
             .bearer_auth(&key)
-            .json(&json!({ "places": 1 }))
+            .json(&json!({ "max_concurrent": 1 }))
             .send()
             .await
             .unwrap();
@@ -2128,7 +2137,7 @@ async fn a_profile_held_to_one_queues_its_runs_while_another_runs_beside() {
     let limits = get(format!("{addr}/v1/limits")).await;
     assert_eq!(
         limits["limits"],
-        json!([{ "key": format!("profile:{profile}"), "places": 1, "running": 1 }]),
+        json!([{ "key": format!("profile:{profile}"), "max_concurrent": 1, "running": 1 }]),
         "{limits}"
     );
 
@@ -18756,6 +18765,20 @@ async fn discover(
         .send()
         .await
         .unwrap()
+}
+
+/// RFC 0065: a server still given `FELLA_AGENT_PLACES` refuses to start,
+/// and names the setting's new name.
+#[test]
+fn the_server_refuses_the_old_agent_places_setting() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_fella-server"))
+        .arg("serve")
+        .env("FELLA_AGENT_PLACES", "2")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("FELLA_AGENT_MAX_RUNS"), "{said}");
 }
 
 /// RFC 0060: `fella-server invite NAME` invites a person by whoever runs

@@ -459,6 +459,11 @@ fn write_key(path: &Path, key: &str) -> Result<(), String> {
 }
 
 async fn serve() -> Result<(), String> {
+    // A setting renamed in 0.2.0 is refused, so a system that still sets
+    // the old name learns the new one at once (RFC 0065).
+    if var("FELLA_AGENT_PLACES").is_some() {
+        return Err("FELLA_AGENT_PLACES is now FELLA_AGENT_MAX_RUNS: rename it".into());
+    }
     // Warned, and still started: tests and tunnels run at such addresses
     // (RFC 0061).
     if let Some(warning) = origin_warning(&origin()) {
@@ -544,10 +549,10 @@ async fn serve() -> Result<(), String> {
     // Agents' wakes become shifts, each a run, beside the API; a room
     // run's answer is said in its room. Every run is admitted there
     // (RFC 0035): FELLA_MAX_RUNS at once across the server, and
-    // FELLA_AGENT_PLACES at once for one agent when set.
+    // FELLA_AGENT_MAX_RUNS at once for one agent when set.
     let places = runtime::wakes::Places {
         max_runs: number("FELLA_MAX_RUNS")?.unwrap_or(runtime::wakes::MAX_SHIFTS),
-        per_agent: number("FELLA_AGENT_PLACES")?,
+        per_agent: number("FELLA_AGENT_MAX_RUNS")?,
     };
     let wakes = runtime::wakes::start_with(
         &database_url()?,
