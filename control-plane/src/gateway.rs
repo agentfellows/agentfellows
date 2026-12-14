@@ -550,6 +550,9 @@ pub struct CommandAnswer {
     /// follows; none when no person was asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval_id: Option<String>,
+    /// What the project's judge answered, when it was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub judge: Option<crate::judge::Verdict>,
 }
 
 /// The longest a command is held for a person (RFC 0066): ten minutes, or
@@ -583,11 +586,22 @@ fn with_default_commands(policy: &Value) -> Result<Policy, Error> {
 /// are later steps, so for now waiting is the answer.
 pub async fn decide_command(
     pool: &Pool,
+    broker: &broker::Client,
     run: &Run,
     command: &str,
     folder: &str,
+    scripts: Vec<crate::judge::Script>,
 ) -> Result<CommandAnswer, Error> {
-    let arguments = json!({ "command": command, "folder": folder });
+    let scripts = crate::judge::bounded(scripts);
+    let mut arguments = json!({ "command": command, "folder": folder });
+    // The scripts' digests, so the record says what the judge was shown
+    // without holding the text.
+    if !scripts.is_empty() {
+        arguments["scripts"] = scripts
+            .iter()
+            .map(|s| json!({ "path": s.path, "sha256": sha256_hex(&s.text) }))
+            .collect();
+    }
     let (given, history, policy) = {
         let conn = pool.get().await?;
         (
@@ -604,7 +618,24 @@ pub async fn decide_command(
             reason: Some(reason),
             stopped,
             approval_id: None,
+            judge: None,
         };
+    // A command a rule left to a judge is put to the project's judge, when
+    // it has one and the run read nothing from outside: what a stranger
+    // wrote may be written to mislead a judge too.
+    let verdict = policy.decide_command(SHELL_TOOL, command);
+    let judged = match &verdict {
+        CommandVerdict::Judge { .. } if !read_outside(&history, &given) => {
+            let case = crate::judge::Case {
+                command: command.to_string(),
+                folder: folder.to_string(),
+                task: run.task.clone(),
+                scripts,
+            };
+            judge(pool, broker, &run.project_id, &case).await?
+        }
+        _ => None,
+    };
     let decided = match policy.check(&history, SHELL_TOOL, &arguments) {
         Verdict::Deny { rule, reason, stop } => {
             let reason = if stop {
@@ -614,7 +645,7 @@ pub async fn decide_command(
             };
             answer("refuse", &rule, reason, stop)
         }
-        Verdict::Allow { .. } => match policy.decide_command(SHELL_TOOL, command) {
+        Verdict::Allow { .. } => match verdict {
             CommandVerdict::Refuse { rule, reason } => answer("refuse", &rule, reason, false),
             CommandVerdict::Wait { rule, reason } => answer("wait", &rule, reason, false),
             CommandVerdict::Undecided { reason } => {
@@ -632,22 +663,55 @@ pub async fn decide_command(
                     false,
                 )
             }
-            // No judge yet (RFC 0066 step 4): a person decides.
-            CommandVerdict::Judge { rule, command } => answer(
-                "wait",
-                &rule,
-                format!("{command} is left to a judge; this project has none, so a person decides"),
-                false,
-            ),
+            CommandVerdict::Judge { rule, command } => match judged {
+                Some(Ok(v)) if v.is_safe() => CommandAnswer {
+                    decision: "run",
+                    rule: None,
+                    reason: None,
+                    stopped: false,
+                    approval_id: None,
+                    judge: Some(v),
+                },
+                Some(Ok(v)) => CommandAnswer {
+                    reason: Some(format!(
+                        "the judge answered {} for {command}: {}; a person decides",
+                        v.verdict, v.reason
+                    )),
+                    judge: Some(v),
+                    ..answer("wait", &rule, String::new(), false)
+                },
+                Some(Err(why)) => answer(
+                    "wait",
+                    &rule,
+                    format!(
+                        "{command} is left to a judge, which could not decide ({why}); a person decides"
+                    ),
+                    false,
+                ),
+                None => answer(
+                    "wait",
+                    &rule,
+                    format!(
+                        "{command} is left to a judge; this project has none, so a person decides"
+                    ),
+                    false,
+                ),
+            },
             CommandVerdict::Run => CommandAnswer {
                 decision: "run",
                 rule: None,
                 reason: None,
                 stopped: false,
                 approval_id: None,
+                judge: None,
             },
         },
     };
+    // The judge's answer is kept with the command, and shown with its
+    // approval when it waits.
+    if let Some(v) = &decided.judge {
+        arguments["judge"] = json!(v);
+    }
     // A command that waits is put to a person for as long as the run has
     // left, at most COMMAND_WAIT; with no time left, it is refused.
     let mut decided = decided;
@@ -700,6 +764,70 @@ async fn ended_as(pool: &Pool, run: &Run, approval_id: &str, status: &str) -> Re
     )
     .await?;
     Ok(())
+}
+
+/// A text's SHA-256, in hex.
+fn sha256_hex(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Asks the project's judge about `case` (RFC 0066 section 4): `None` when
+/// the project has none. A verdict is kept by the digest of the judge's
+/// settings, the command, its folder and the scripts' text, so the same
+/// command and scripts are not judged again until one of them changes. A
+/// judge that could not decide is not kept: it is asked again next time.
+async fn judge(
+    pool: &Pool,
+    broker: &broker::Client,
+    project_id: &str,
+    case: &crate::judge::Case,
+) -> Result<Option<Result<crate::judge::Verdict, String>>, Error> {
+    let conn = pool.get().await?;
+    let settings: Option<Value> = conn
+        .query_opt(
+            "SELECT settings FROM agent_runtime.connector_settings
+             WHERE project_id::text = $1 AND connector = $2 AND settings->>'url' <> ''",
+            &[&project_id, &connectors::JUDGE],
+        )
+        .await?
+        .map(|r| r.get(0));
+    let Some(settings) = settings else {
+        return Ok(None);
+    };
+    let digest = sha256_hex(
+        &json!({ "judge": settings, "command": case.command, "folder": case.folder,
+                 "scripts": case.scripts })
+        .to_string(),
+    );
+    let kept = conn
+        .query_opt(
+            "SELECT verdict, reason FROM agent_runtime.judged
+             WHERE project_id::text = $1 AND digest = $2",
+            &[&project_id, &digest],
+        )
+        .await?;
+    if let Some(r) = kept {
+        return Ok(Some(Ok(crate::judge::Verdict {
+            verdict: r.get(0),
+            reason: r.get(1),
+        })));
+    }
+    drop(conn);
+    let asked = broker.judge(project_id, case).await;
+    if let Ok(v) = &asked {
+        let conn = pool.get().await?;
+        conn.execute(
+            "INSERT INTO agent_runtime.judged (project_id, digest, verdict, reason)
+             VALUES ($1::text::uuid, $2, $3, $4) ON CONFLICT DO NOTHING",
+            &[&project_id, &digest, &v.verdict, &v.reason],
+        )
+        .await?;
+    }
+    Ok(Some(asked))
 }
 
 /// The seconds a run has left before its time limit: its own, or else its
@@ -821,7 +949,7 @@ pub async fn command_ran(
     let result = json!({ "decision": "run", "output": &output[..end], "failed": failed });
     let conn = pool.get().await?;
     conn.execute(
-        "UPDATE agent_runtime.tool_calls SET result = $3
+        "UPDATE agent_runtime.tool_calls SET result = coalesce(result, '{}'::jsonb) || $3
          WHERE id = (SELECT id FROM agent_runtime.tool_calls
                      WHERE run_id::text = $1 AND tool = 'shell' AND refused_by IS NULL
                        AND arguments->>'command' = $2 AND result->>'output' IS NULL

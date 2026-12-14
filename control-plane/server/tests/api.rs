@@ -3003,6 +3003,202 @@ async fn a_waiting_command_is_held_for_a_person() {
     assert_eq!(ended, "expired");
 }
 
+/// A judge as the broker reaches it through OpenAI's chat completions: a
+/// call with the right key is answered `risky` when the prompt holds
+/// `rm -rf` and `safe` otherwise; any other is 401. Answers its address and
+/// how many it judged.
+async fn fake_judge() -> (String, Arc<AtomicU64>) {
+    use axum::http::HeaderMap;
+    use axum::response::IntoResponse;
+    let judged = Arc::new(AtomicU64::new(0));
+    let counted = judged.clone();
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move |headers: HeaderMap, body: axum::Json<Value>| {
+            let counted = counted.clone();
+            async move {
+                let auth = headers.get("authorization").and_then(|v| v.to_str().ok());
+                if auth != Some(&format!("Bearer {JUDGE_KEY}")) {
+                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                }
+                counted.fetch_add(1, Ordering::Relaxed);
+                let asked = body["messages"][1]["content"].as_str().unwrap_or_default();
+                let verdict = if asked.contains("rm -rf") {
+                    json!({ "verdict": "risky", "reason": "it deletes the workspace" })
+                } else {
+                    json!({ "verdict": "safe", "reason": "it sums a CSV file" })
+                };
+                axum::Json(json!({ "choices": [{ "message": {
+                    "role": "assistant", "content": format!("```json\n{verdict}\n```"),
+                } }] }))
+                .into_response()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, judged)
+}
+
+const JUDGE_KEY: &str = "judge-test-key-1";
+
+/// RFC 0066 step 4: a command a rule leaves to a judge is put to the
+/// project's judge, through the broker with the judge's key. `safe` runs;
+/// `risky` waits for a person with the judge's reason; a verdict is kept,
+/// so the same script is not judged twice; a judge that cannot be reached
+/// leaves it to a person. Only a person sets where the judge is.
+#[tokio::test]
+async fn a_judge_decides_what_the_rules_leave_to_it() {
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let (judge_url, judged) = fake_judge().await;
+    let fake = common::Fake::start().await;
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let guarded = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(key)
+        .json(
+            &json!({ "instructions": "Sum the sales.", "profile_id": profile,
+                        "model": "qwen2.5:7b", "daily_budget_usd": 5.0,
+                        "harness": "claude-code", "builtins": "guarded" }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(guarded.status(), StatusCode::OK);
+
+    // Where the judge is, and so where its key goes, is a person's.
+    let settings = json!({ "way": "openai", "url": judge_url, "model": "small-judge" });
+    let by_key = http()
+        .put(format!("{addr}/v1/connectors/judge/settings"))
+        .bearer_auth(key)
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_key.status(), StatusCode::FORBIDDEN);
+    let wrong = http()
+        .put(format!("{addr}/v1/connectors/judge/settings"))
+        .bearer_auth(&session)
+        .json(&json!({ "way": "telepathy", "url": judge_url }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), StatusCode::BAD_REQUEST);
+    for (path, body) in [
+        ("settings", settings.clone()),
+        ("secrets/api_key", json!({ "value": JUDGE_KEY })),
+    ] {
+        let put = http()
+            .put(format!("{addr}/v1/connectors/judge/{path}"))
+            .bearer_auth(&session)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert!(put.status().is_success(), "{path}: {}", put.status());
+    }
+
+    // The stand-in agent-workspace keeps this task's session open.
+    let run = ask_run(addr, key, &agent, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = started["session_id"].as_str().unwrap();
+    let service = fake.manifest(session_id)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let check = |command: &str, script: &str| {
+        mcp(
+            url,
+            token,
+            session_id,
+            "agent-workspace/check_command",
+            json!({ "command": command, "cwd": "/workspace",
+                    "scripts": [{ "path": "/workspace/job.py", "text": script }] }),
+        )
+    };
+    let sums =
+        "import csv\nprint(sum(float(r['total']) for r in csv.DictReader(open('sales.csv'))))\n";
+    let (status, first) = check("python3 job.py", sums).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["result"]["decision"], "run", "{first:#}");
+    assert_eq!(first["result"]["judge"]["verdict"], "safe");
+    let (_, again) = check("python3 job.py", sums).await;
+    assert_eq!(again["result"]["decision"], "run");
+    assert_eq!(
+        judged.load(Ordering::Relaxed),
+        1,
+        "the same script is judged once"
+    );
+
+    // What would wait is refused at once from here: the run's time is up.
+    let db = connect(&s.url).await;
+    db.execute(
+        "UPDATE agent_runtime.runs SET started_at = now() - interval '1 hour' WHERE id::text = $1",
+        &[&run],
+    )
+    .await
+    .unwrap();
+    let (_, risky) = check(
+        "python3 job.py",
+        "import os\nos.system('rm -rf /workspace')\n",
+    )
+    .await;
+    assert_eq!(risky["result"]["decision"], "refuse", "{risky}");
+    assert_eq!(risky["result"]["judge"]["verdict"], "risky");
+    let why = risky["result"]["reason"].as_str().unwrap();
+    assert!(
+        why.contains("the judge answered risky") && why.contains("deletes"),
+        "{why}"
+    );
+    // Deleting is never a judge's: no judge is asked.
+    let (_, delete) = check("rm -rf /workspace/data", "").await;
+    assert_eq!(delete["result"]["rule"], "delete-recursive");
+    assert!(delete["result"]["judge"].is_null(), "{delete}");
+    assert_eq!(judged.load(Ordering::Relaxed), 2);
+
+    // A judge that cannot be reached leaves it to a person.
+    let gone = http()
+        .put(format!("{addr}/v1/connectors/judge/settings"))
+        .bearer_auth(&session)
+        .json(&json!({ "way": "openai", "url": "http://127.0.0.1:9/v1", "model": "small-judge" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(gone.status().is_success());
+    let (_, unreached) = check("python3 job.py", sums).await;
+    let why = unreached["result"]["reason"].as_str().unwrap();
+    assert!(why.contains("could not decide"), "{why}");
+
+    // The record keeps what the judge answered and the script's digest,
+    // never its text.
+    let kept: Value = db
+        .query_one(
+            "SELECT arguments FROM agent_runtime.tool_calls
+             WHERE run_id::text = $1 AND tool = 'shell' ORDER BY created_at, id LIMIT 1",
+            &[&run],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(kept["judge"]["verdict"], "safe", "{kept}");
+    assert_eq!(kept["scripts"][0]["sha256"].as_str().unwrap().len(), 64);
+    assert!(!kept.to_string().contains("DictReader"));
+}
+
 /// RFC 0050: a run that read outside content sends nothing. Its call of
 /// a sending tool is refused, whatever the agent; a run that read nothing
 /// sends; one whose earlier content was untrusted sends only through a
@@ -7294,7 +7490,8 @@ async fn two_bluesky_accounts_live_side_by_side() {
             "fal",
             "linear",
             "notion",
-            "models"
+            "models",
+            "judge"
         ],
         "{listed}"
     );

@@ -401,6 +401,21 @@ impl Client {
         self.call::<Result<Checked, String>>(req).await?
     }
 
+    /// Asks the project's command judge about `case` (RFC 0066): the broker
+    /// reads the judge's settings and its key, which the server never sees.
+    pub async fn judge(
+        &self,
+        project_id: &str,
+        case: &crate::judge::Case,
+    ) -> Result<crate::judge::Verdict, String> {
+        let req = self
+            .http
+            .post(format!("{BASE}/v1/judge/{project_id}"))
+            .json(case);
+        self.call::<Result<crate::judge::Verdict, String>>(req)
+            .await?
+    }
+
     /// Begins a person's sign-in to a connection's service.
     pub async fn sign_in_start(&self, s: &SignInStart) -> Result<SignInStarted, String> {
         let req = self.http.post(format!("{BASE}/v1/sign-in/start")).json(s);

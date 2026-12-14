@@ -84,6 +84,21 @@ Add rules of your own to the project's guardrail policy, before the defaults. A 
 ] }
 ```
 
+#### A judge for scripts
+
+A rule may leave a command to a judge, as the default rule does for running a script with `python3`, `node` or `bash`. With no judge, a person decides it. Set a judge as the project's `judge` connection, as a person signed in; each setting says where commands and a key go:
+
+| Setting | What it is |
+|---|---|
+| `way` | `openai` for a model behind chat completions, as Ollama, llama.cpp and vLLM serve; `anthropic`; or `api`, a judge service of your own, sent `{command, folder, task, scripts}` and answering `{verdict, reason}` |
+| `url` | Its address, such as `http://127.0.0.1:11434/v1` for Ollama |
+| `model` | The model, for `openai` and `anthropic` |
+| `provider_key` | To use a model provider's key your project has, such as `anthropic_api_key`, in place of the connection's own `api_key` |
+
+The judge reads the command, the run's task and the scripts the command names, up to 64 KB. It answers `safe`, and the command runs, or `risky` or `unclear`, and a person decides. It never refuses. Deleting, pushing and installing are never a judge's. A run that read outside content asks no judge. The same command and scripts are judged once. The judge's answer is kept with the command.
+
+A judge reads what the agent wrote, which may be written to mislead it. Small models are misled more easily.
+
 `builtins` is `shell` when absent: every command runs. Guarded commands need an agent-workspace that checks commands, from its RFC 0027.
 
 ## Ask for a run

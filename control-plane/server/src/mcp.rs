@@ -154,9 +154,14 @@ async fn dispatch(
                 return Err((INVALID_PARAMS, "a command is required".into()));
             };
             let folder = params["cwd"].as_str().unwrap_or("/workspace");
-            let answer = gateway::decide_command(&api.pool, run, command, folder)
-                .await
-                .map_err(internal)?;
+            // The scripts the command names, as the hook found them in the
+            // sandbox, for the project's judge (RFC 0066 section 4).
+            let scripts: Vec<runtime::judge::Script> =
+                serde_json::from_value(params["scripts"].clone()).unwrap_or_default();
+            let answer =
+                gateway::decide_command(&api.pool, &api.broker, run, command, folder, scripts)
+                    .await
+                    .map_err(internal)?;
             // A command that waits is held here for a person's decision:
             // the hook waits on this answer, up to ten minutes.
             let answer = gateway::hold_command(&api.pool, run, answer)

@@ -132,6 +132,7 @@ pub fn all() -> Vec<Connector> {
         .map(|e| from_catalog(e.manifest.connector.name.as_str()))
         .collect();
     all.push(models());
+    all.push(judge());
     all
 }
 
@@ -232,6 +233,64 @@ fn models() -> Connector {
         // A project uses the providers it has; no one is needed.
         one_key: true,
         settings: Vec::new(),
+        hosts: Vec::new(),
+        actions: Vec::new(),
+        limits: Limits {
+            per_minute: 0,
+            per_day: 0,
+        },
+    }
+}
+
+/// The name of the connector (and its connection) that says where the
+/// project's command judge is (RFC 0066).
+pub const JUDGE: &str = "judge";
+
+/// The keys of the model providers a judge may use in place of a key of its
+/// own: a model the project's agents already use.
+pub const JUDGE_PROVIDER_KEYS: &[&str] =
+    &["anthropic_api_key", "openai_api_key", "deepseek_api_key"];
+
+/// The command judge (RFC 0066, section 4): where the broker asks about a
+/// command the project's rules leave to a judge, with its key when it has
+/// one. It has no actions: no agent may be given it as a tool; the server
+/// asks it through the broker. A project has a judge once a person sets
+/// its `url`; every setting is a person's, since each says where a key or a
+/// command goes.
+fn judge() -> Connector {
+    let setting = |name, description, required| Setting {
+        name,
+        description,
+        required,
+        default: None,
+        sends_key: true,
+        guards: false,
+    };
+    Connector {
+        name: JUDGE,
+        title: "Command judge",
+        category: "judge",
+        secrets: vec!["api_key"],
+        // A judge on the project's own machine needs no key.
+        one_key: true,
+        settings: vec![
+            setting(
+                "way",
+                "How it is reached: openai (chat completions, as Ollama, llama.cpp and vLLM serve), anthropic, or api (a judge API of the project's own).",
+                true,
+            ),
+            setting(
+                "url",
+                "Its address, such as http://127.0.0.1:11434/v1 for Ollama.",
+                true,
+            ),
+            setting("model", "The model, for openai and anthropic.", false),
+            setting(
+                "provider_key",
+                "A model provider's key of the project to use in place of a key of its own: anthropic_api_key, openai_api_key or deepseek_api_key.",
+                false,
+            ),
+        ],
         hosts: Vec::new(),
         actions: Vec::new(),
         limits: Limits {
@@ -721,6 +780,9 @@ pub async fn set_settings(
     {
         problems.push("repo is owner/name, such as agentfellows/desk".to_string());
     }
+    if connector.name == JUDGE {
+        problems.extend(judge_problems(settings));
+    }
     for s in connector.settings.iter().filter(|s| s.required) {
         if !settings.contains_key(s.name) {
             problems.push(format!(
@@ -755,6 +817,32 @@ pub async fn set_settings(
     )
     .await?;
     settings_of(tx, project_id, connection, connector).await
+}
+
+/// What is wrong with a judge's settings: its way, its address, a model
+/// for a model, and the provider key it names.
+fn judge_problems(settings: &Map<String, Value>) -> Vec<String> {
+    let text = |name: &str| settings.get(name).and_then(Value::as_str).unwrap_or("");
+    let mut problems = Vec::new();
+    let way = text("way");
+    if !crate::judge::WAYS.contains(&way) {
+        problems.push("way is openai, anthropic or api".to_string());
+    }
+    let url = text("url");
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        problems.push("url is an address starting with https:// or http://".to_string());
+    }
+    if way != "api" && text("model").is_empty() {
+        problems.push(format!("a judge reached as {way} needs a model"));
+    }
+    let key = text("provider_key");
+    if !key.is_empty() && !JUDGE_PROVIDER_KEYS.contains(&key) {
+        problems.push(format!(
+            "provider_key is one of {}",
+            JUDGE_PROVIDER_KEYS.join(", ")
+        ));
+    }
+    problems
 }
 
 /// A repository's owner and name from `owner/name`: letters, digits, `.`,
@@ -1473,7 +1561,12 @@ mod tests {
                 ("bluesky", "pds"),
                 ("github", "api"),
                 ("linear", "api"),
-                ("notion", "api")
+                ("notion", "api"),
+                // Each says where commands, or a key, go.
+                ("judge", "way"),
+                ("judge", "url"),
+                ("judge", "model"),
+                ("judge", "provider_key")
             ]
         );
     }

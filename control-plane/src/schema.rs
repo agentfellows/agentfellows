@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 63;
+pub const SCHEMA_VERSION: i32 = 64;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -33,7 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
     V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
-    V60, V61, V62, V63,
+    V60, V61, V62, V63, V64,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -883,6 +883,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
 /// old one, after it, for the renames of RFC 0065 (`proposal` is
 /// `approval`, `notice` is `notification`, and the run outcomes): it then
 /// gets new events, and events recorded before still match the old name.
+/// Version 64: the command judge's verdicts (RFC 0066), kept by the digest
+/// of the judge, the command and the scripts it names, so the same script
+/// run again is not judged again. It only adds.
+const V64: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.judged (
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    digest     text NOT NULL,
+    verdict    text NOT NULL CHECK (verdict IN ('safe', 'risky', 'unclear')),
+    reason     text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, digest)
+);
+"#;
+
 const V63: &str = r#"
 UPDATE agent_runtime.api_keys
     SET scopes = array_replace(scopes, 'notices:write', 'notifications:write')
@@ -1587,6 +1601,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, UPDATE ON agent_runtime.policies, agent_runtime.webhook_secrets TO {role};
          GRANT INSERT ON agent_runtime.tool_calls, agent_runtime.proposals TO {role};
          GRANT UPDATE (result, refused_by) ON agent_runtime.tool_calls TO {role};
+         GRANT INSERT ON agent_runtime.judged TO {role};
          GRANT UPDATE (status, decided_by_kind, decided_by_id, decided_at, result, failure, done_at)
              ON agent_runtime.proposals TO {role};
          GRANT UPDATE (name) ON agent_runtime.projects TO {role};
