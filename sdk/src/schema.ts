@@ -4233,10 +4233,10 @@ export interface components {
        */
       harness?: "pi" | "opencode" | "claude-code" | "kodelet" | "talk";
       /**
-       * @description What the harness's own tools may do: `shell`, any command, or `guarded`, each command decided by the gateway before it runs, by the project's command rules (RFC 0066). Absent is `shell`. `guarded` needs the harness `claude-code`, `opencode` or `kodelet`.
+       * @description What the harness's own tools may do (RFC 0066): `none`, the project's tools only; `files`, also read and write files in its workspace; `guarded`, also run commands, each decided by the gateway before it runs, by the project's command rules; `shell`, any command. Absent is `guarded` on `claude-code`, `opencode` and `kodelet`, and `shell` on pi, the only level pi takes. Any level but `shell` needs one of those three harnesses.
        * @enum {string}
        */
-      builtins?: "shell" | "guarded";
+      builtins?: "none" | "files" | "guarded" | "shell";
       /**
        * @description How hard its model thinks, as the Messages API's output_config.effort. Given only to a model that takes it; null leaves it to the harness.
        * @enum {string|null}

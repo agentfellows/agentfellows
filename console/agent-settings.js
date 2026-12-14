@@ -14,8 +14,10 @@ const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "talk"];
 
 // What the harness's own tools may do (RFC 0066), each with a line on it.
 const LEVELS = [
+  ["none", "Only the project's tools", "It calls the project's tools and nothing of its harness's own: no files, no commands."],
+  ["files", "Files, no commands", "It also reads and writes files in its sandbox's workspace. It runs no command."],
+  ["guarded", "Each command decided first", "It also runs commands. Each is decided before it runs: by the command rules, the project's judge, or a person."],
   ["shell", "Any command", "It runs any command in its sandbox. Each is recorded, none is stopped."],
-  ["guarded", "Each command decided first", "Each command is decided before it runs: by the command rules, the project's judge, or a person."],
 ];
 
 // The harnesses whose commands can be decided first.
@@ -169,16 +171,17 @@ export async function agentSettings(main, { signal, go, params }) {
   const builtins = select(
     "builtins",
     LEVELS.map(([value, label]) => [value, label]),
-    s.builtins ?? "shell",
+    // Absent, the server gives `guarded` where it can (RFC 0066 step 5).
+    s.builtins ?? (GUARDED_HARNESSES.includes(s.harness ?? "pi") ? "guarded" : "shell"),
   );
   const levelHelp = h("p", { class: "help" });
   const showLevel = () => {
     const line = LEVELS.find(([value]) => value === builtins.value)?.[2] ?? "";
-    const unguardable = builtins.value === "guarded" && !GUARDED_HARNESSES.includes(harness.value);
+    const unguardable = builtins.value !== "shell" && !GUARDED_HARNESSES.includes(harness.value);
     levelHelp.replaceChildren(
       line,
       builtins.value === "guarded" ? h("span", {}, " ", h("a", { href: "/commands" }, "The rules and the judge"), ".") : "",
-      unguardable ? h("b", {}, ` Not on ${harness.value}: choose ${GUARDED_HARNESSES.join(", ")}.`) : "",
+      unguardable ? h("b", {}, ` Not on ${harness.value}, which has only Any command: choose ${GUARDED_HARNESSES.join(", ")}.`) : "",
     );
   };
   builtins.addEventListener("change", showLevel);

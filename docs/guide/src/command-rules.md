@@ -1,6 +1,6 @@
 # Command rules
 
-An agent with `builtins: "guarded"` in its settings runs commands in its sandbox, and each command is decided before it runs: by the project's command rules, by its judge, or by a person. [Agents](agents.md#check-the-commands-it-runs) gives the settings. This page is where they are seen and changed.
+An agent with `builtins: "guarded"`, the default on Claude Code, OpenCode and Kodelet, runs commands in its sandbox, and each command is decided before it runs: by the project's command rules, by its judge, or by a person. [Agents](agents.md#check-the-commands-it-runs) gives the settings. This page is where they are seen and changed.
 
 ## In the console
 

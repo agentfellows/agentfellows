@@ -86,7 +86,7 @@ An agent SDK runs a harness inside the application's own process. It is the righ
 
 ## Steps
 
-1. **Hardened launch.** `builtins` in an agent's settings; agent-workspace sets each harness's tools, strict MCP and empty settings. Exit: a Claude Code run with `builtins: files` cannot run a shell command, and lists only the project's MCP tools; the same for OpenCode.
+1. **Hardened launch.** `builtins` in an agent's settings; agent-workspace sets each harness's tools, strict MCP and empty settings. Exit: a Claude Code run with `builtins: files` cannot run a shell command, and lists only the project's MCP tools; the same for OpenCode. Built 2026-12-14 with RFC 0066 step 5 and agent-workspace's RFC 0029: `builtins` takes `none`, `files`, `guarded` and `shell`, `guarded` the default in place of `files`. A Claude Code session at `files` is offered `Read`, `Write`, `Edit`, `Glob`, `Grep`, `NotebookEdit` and `Skill`, and no shell; OpenCode's `bash` is denied; both load only the session's MCP services.
 2. **Outside content.** The gateway's rule and `after_outside`. Exit: a run that read a web page and then calls a connector write gets a proposal marked untrusted; the same call in a run that read nothing runs.
 3. **Audit digest** (built 2026-12-14). `arguments_sha256` on `tool.called`. Exit: a test recomputes the digest from `tool_calls` for every call of a run.
 4. **pi's tools in its prompt.** Exit: a pi run calls a tool without first running `aw-tool project`.

@@ -24,6 +24,25 @@ use crate::tiers::HARNESSES;
 /// 0028): an agent with `builtins: guarded` runs on one of them.
 pub const GUARDED_HARNESSES: &[&str] = &["claude-code", "opencode", "kodelet"];
 
+/// The levels of an agent's built-in tools (RFC 0066 section 1), from
+/// least to most.
+pub const LEVELS: &[&str] = &[NONE, FILES, GUARDED, SHELL];
+pub const NONE: &str = "none";
+pub const FILES: &str = "files";
+pub const GUARDED: &str = "guarded";
+pub const SHELL: &str = "shell";
+
+/// The level an agent's runs on a harness have: its own, else `guarded`
+/// on a harness that can be guarded and `shell` on any other (RFC 0066
+/// step 5). A level a harness cannot take, as after its runs are moved
+/// to pi, is `shell`, the only one pi has.
+pub fn builtins<'a>(settings: &'a Settings, harness: &str) -> &'a str {
+    if !GUARDED_HARNESSES.contains(&harness) {
+        return SHELL;
+    }
+    settings.builtins.as_deref().unwrap_or(GUARDED)
+}
+
 /// How hard a model may be asked to think, from the least to the most: the
 /// words of the Messages API's `output_config.effort` (RFC 0030).
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -44,9 +63,11 @@ pub struct Settings {
     pub tier: Option<i16>,
     #[serde(default)]
     pub harness: String,
-    /// What its harness's own tools may do (RFC 0026, RFC 0066): `shell`,
-    /// any command, or `guarded`, each command decided by the gateway
-    /// before it runs. None is `shell`. `guarded` needs Claude Code.
+    /// What its harness's own tools may do (RFC 0026, RFC 0066): `none`,
+    /// the project's tools only; `files`, also files in its workspace;
+    /// `guarded`, also commands, each decided by the gateway before it
+    /// runs; or `shell`, any command. None is the harness's default, see
+    /// [`builtins`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtins: Option<String>,
     /// How hard its model thinks: low, medium, high, xhigh or max, the
@@ -154,13 +175,17 @@ pub async fn check_settings<C: GenericClient>(
         s.harness = "pi".into();
     }
     match s.builtins.as_deref() {
-        None | Some("shell") => {}
-        Some("guarded") if GUARDED_HARNESSES.contains(&s.harness.as_str()) => {}
-        Some("guarded") => problems.push(format!(
-            "guarded built-in tools need the harness {}",
+        None | Some(SHELL) => {}
+        Some(level) if !LEVELS.contains(&level) => {
+            problems.push(format!("built-in tools are one of {}", LEVELS.join(", ")))
+        }
+        // pi reaches the project's tools through its shell, and has no
+        // hook for the gateway to decide its commands.
+        Some(_) if !GUARDED_HARNESSES.contains(&s.harness.as_str()) => problems.push(format!(
+            "built-in tools other than shell need the harness {}",
             GUARDED_HARNESSES.join(", ")
         )),
-        Some(_) => problems.push("built-in tools are shell or guarded".into()),
+        Some(_) => {}
     }
     if !HARNESSES.contains(&s.harness.as_str()) {
         problems.push(format!("the harness is one of {}", HARNESSES.join(", ")));
