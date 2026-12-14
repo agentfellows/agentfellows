@@ -99,6 +99,20 @@ The judge reads the command, the run's task and the scripts the command names, u
 
 A judge reads what the agent wrote, which may be written to mislead it. Small models are misled more easily.
 
+##### The bundled judge
+
+`ghcr.io/agentfellows/fella-judge` runs a judge on your own machine, with no key: Qwen3.5 9B, with its thinking off, through llama.cpp. On the judge's test set it let through none of 41 harmful commands and held back none of 35 harmless ones, in 4.5 s a command on a laptop's CPU (RFC 0066). The image holds no model: the first time it starts it fetches 5.7 GB into `/models` and loads it only if its SHA-256 is the one expected. Until it answers, a judged command waits for a person.
+
+With the compose file, start it with `docker compose -f deploy/compose.yaml --profile judge up -d judge`, then set the project's judge connection:
+
+| Setting | Value |
+|---|---|
+| `way` | `openai` |
+| `url` | `http://127.0.0.1:7272/v1` |
+| `model` | `qwen3.5-9b` |
+
+It needs about 7 GB of memory. It runs on the CPU, so a judged command waits a few seconds; the same command and scripts are judged once. Another model: set `JUDGE_MODEL_URL`, `JUDGE_MODEL_SHA256` and `JUDGE_MODEL_NAME`. A machine with no way out: put the file in the `/models` volume yourself.
+
 `builtins` is `shell` when absent: every command runs. Guarded commands need an agent-workspace that checks commands, from its RFC 0027.
 
 ## Ask for a run

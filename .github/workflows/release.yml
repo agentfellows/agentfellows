@@ -149,7 +149,7 @@ jobs:
           # Started by hand: fella's version, as the packages are named.
           [ "$GITHUB_REF_TYPE" = tag ] || v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
           platforms=$(for arch in $ARCHES; do printf 'linux/%s,' "$arch"; done)
-          for image in agentfellows aw; do
+          for image in agentfellows aw fella-judge; do
             docker buildx build --push --platform "${platforms%,}" \
               -f "deploy/images/$image.Dockerfile" --build-context dist=context \
               -t "ghcr.io/agentfellows/$image:$v" .
