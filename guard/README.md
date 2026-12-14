@@ -46,6 +46,32 @@ Any rule may take `stop_after`: its nth refusal in a run comes with `stop: true`
 
 The application keeps each run's calls and results and passes them in. agent-guard keeps no state and knows nothing of what a run, an agent or a tool is beyond its name.
 
+## Commands
+
+An agent's shell tool gets one argument holding a command line. Four rule kinds decide it, each matching commands by `programs`, and optionally the `subcommands` and `args` they are given, where `*` in a pattern stands for any text:
+
+| Rule | A matching command |
+|---|---|
+| `allow_command` | runs |
+| `judge_command` | is left to a judge the application asks, such as a model reading the script it runs |
+| `wait_command` | waits for a person |
+| `refuse_command` | may not run |
+
+```rust
+use agent_guard::{CommandVerdict, Policy};
+
+let policy = Policy::new(Policy::default_command_rules())?;
+match policy.decide_command("shell", "ls /inputs && python3 totals.py") {
+    CommandVerdict::Run => { /* run it */ }
+    CommandVerdict::Judge { rule, command } => { /* ask a judge about `command` */ }
+    CommandVerdict::Undecided { reason } | CommandVerdict::Wait { reason, .. } => { /* ask a person */ }
+    CommandVerdict::Refuse { reason, .. } => { /* give `reason` to the agent */ }
+}
+# Ok::<(), agent_guard::Error>(())
+```
+
+The line is split as a shell splits it, without running or expanding anything: each simple command is decided by the first rule that matches it, and the line takes the strictest decision. A line whose text does not say what runs, such as `sh -c "$(curl x)"` or `rm -rf $DIR`, and a command no rule matches, are `Undecided`. The default rules, in `src/default-commands.json`, let reading and building run, leave scripts to a judge, and make deleting recursively or outside the folder, `git push`, installing packages and sending data with `curl` wait. A rule reads a command's text, never what the script it runs does: the sandbox the command runs in is what limits that.
+
 ## Status
 
 Early. The API may change before v0.1.0. Apache 2.0.

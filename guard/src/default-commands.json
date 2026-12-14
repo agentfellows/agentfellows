@@ -1,0 +1,16 @@
+{"rules": [
+  {"kind": "wait_command", "id": "delete-recursive", "tool": "shell", "programs": ["rm"], "args": ["-*r*", "-*R*"]},
+  {"kind": "wait_command", "id": "delete-outside", "tool": "shell", "programs": ["rm", "rmdir", "shred", "truncate"], "args": ["/*", "..", "../*", "~*"]},
+  {"kind": "wait_command", "id": "find-runs-or-deletes", "tool": "shell", "programs": ["find"], "args": ["-delete", "-exec*", "-ok*"]},
+  {"kind": "wait_command", "id": "disk", "tool": "shell", "programs": ["dd", "mkfs*", "shred", "fdisk", "mount", "umount"]},
+  {"kind": "wait_command", "id": "git-push", "tool": "shell", "programs": ["git"], "subcommands": ["push"]},
+  {"kind": "wait_command", "id": "install", "tool": "shell", "programs": ["pip", "pip3", "uv", "npm", "pnpm", "yarn", "bun", "cargo", "gem", "go"], "subcommands": ["install", "i", "add", "ci", "uninstall", "remove"]},
+  {"kind": "wait_command", "id": "system-packages", "tool": "shell", "programs": ["apt", "apt-get", "apk", "dnf", "yum", "brew"]},
+  {"kind": "wait_command", "id": "send-data", "tool": "shell", "programs": ["curl"], "args": ["-d*", "--data*", "-F*", "--form*", "-T*", "--upload-file*", "-X*", "--request*"]},
+  {"kind": "wait_command", "id": "send-data-wget", "tool": "shell", "programs": ["wget"], "args": ["--post*", "--method*", "--body*"]},
+  {"kind": "judge_command", "id": "run-script", "tool": "shell", "programs": ["python", "python3", "node", "deno", "bun", "ruby", "perl", "php", "bash", "sh", "zsh", "*.py", "*.sh", "*.js", "*.mjs", "*.ts", "*.rb", "*.pl"]},
+  {"kind": "allow_command", "id": "read", "tool": "shell", "programs": ["ls", "cat", "head", "tail", "less", "wc", "grep", "egrep", "rg", "find", "sort", "uniq", "cut", "tr", "awk", "sed", "jq", "diff", "cmp", "file", "stat", "du", "df", "pwd", "echo", "printf", "date", "which", "basename", "dirname", "realpath", "readlink", "tree", "md5sum", "sha256sum", "true", "false", "test", "["]},
+  {"kind": "allow_command", "id": "files", "tool": "shell", "programs": ["cd", "mkdir", "touch", "cp", "mv", "rm", "rmdir", "ln", "chmod", "tee", "tar", "gzip", "gunzip", "zip", "unzip", "xz"]},
+  {"kind": "allow_command", "id": "fetch", "tool": "shell", "programs": ["curl", "wget"]},
+  {"kind": "allow_command", "id": "build", "tool": "shell", "programs": ["git", "make", "cargo", "go", "npm", "pnpm", "yarn", "npx", "pip", "pip3", "uv", "pytest", "ruff", "tsc", "rustc", "gcc", "cc"]}
+]}

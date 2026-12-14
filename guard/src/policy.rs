@@ -6,7 +6,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Error, numbers, path};
+use crate::{Error, command, numbers, path};
 
 /// One rule. Each has an `id` the application records when the rule denies
 /// a call, the `tool` it applies to, and, where it reads one, the call's
@@ -102,9 +102,94 @@ pub enum Rule {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stop_after: Option<usize>,
     },
+    /// A command it matches runs (ADR 0004).
+    AllowCommand(CommandRule),
+    /// A command it matches is refused.
+    RefuseCommand(CommandRule),
+    /// A command it matches waits for a person.
+    WaitCommand(CommandRule),
+    /// A command it matches is left to a judge the application asks.
+    JudgeCommand(CommandRule),
+}
+
+/// What a command rule matches, in a command line given to the shell tool
+/// `tool` (ADR 0004). A rule matches a simple command when its program is
+/// one of `programs`, patterns where `*` stands for any text such as `*.py`;
+/// when `subcommands` is given, its first argument that is not a flag is one
+/// of them, as `push` in `git push`; and when `args` is given, one of its
+/// arguments matches one of those patterns, as `-rf` matches `-*r*`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandRule {
+    pub id: String,
+    pub tool: String,
+    pub programs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subcommands: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub message: String,
+}
+
+impl CommandRule {
+    fn matches(&self, simple: &command::Simple) -> bool {
+        let program = simple.program();
+        self.programs.iter().any(|p| command::glob(p, program))
+            && (self.subcommands.is_empty()
+                || simple
+                    .subcommand()
+                    .is_some_and(|sub| self.subcommands.iter().any(|s| s == sub)))
+            && (self.args.is_empty()
+                || simple
+                    .args()
+                    .iter()
+                    .any(|a| self.args.iter().any(|p| command::glob(p, a))))
+    }
+}
+
+/// What may happen to a command line (ADR 0004). From the least strict to
+/// the most: run, judge, undecided, wait, refuse.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "decision", rename_all = "snake_case")]
+pub enum CommandVerdict {
+    /// Every command in the line is allowed.
+    Run,
+    /// The rule `rule` leaves `command` to a judge; nothing stricter matched.
+    Judge { rule: String, command: String },
+    /// No rule decides, or the text does not say what runs: a person decides.
+    Undecided { reason: String },
+    /// The rule `rule` makes the line wait for a person.
+    Wait { rule: String, reason: String },
+    /// The rule `rule` refuses the line; `reason` is for the agent.
+    Refuse { rule: String, reason: String },
+}
+
+impl CommandVerdict {
+    /// How strict it is, for keeping the strictest of a line's commands.
+    fn strictness(&self) -> u8 {
+        match self {
+            CommandVerdict::Run => 0,
+            CommandVerdict::Judge { .. } => 1,
+            CommandVerdict::Undecided { .. } => 2,
+            CommandVerdict::Wait { .. } => 3,
+            CommandVerdict::Refuse { .. } => 4,
+        }
+    }
 }
 
 impl Rule {
+    /// The command rule inside, for the four command kinds.
+    fn command(&self) -> Option<&CommandRule> {
+        match self {
+            Rule::AllowCommand(c)
+            | Rule::RefuseCommand(c)
+            | Rule::WaitCommand(c)
+            | Rule::JudgeCommand(c) => Some(c),
+            _ => None,
+        }
+    }
+
     pub fn id(&self) -> &str {
         match self {
             Rule::DenyPattern { id, .. }
@@ -113,6 +198,10 @@ impl Rule {
             | Rule::MaxRepeats { id, .. }
             | Rule::RequireSource { id, .. }
             | Rule::NumbersFromSource { id, .. } => id,
+            Rule::AllowCommand(c)
+            | Rule::RefuseCommand(c)
+            | Rule::WaitCommand(c)
+            | Rule::JudgeCommand(c) => &c.id,
         }
     }
 
@@ -124,6 +213,10 @@ impl Rule {
             | Rule::MaxRepeats { tool, .. }
             | Rule::RequireSource { tool, .. }
             | Rule::NumbersFromSource { tool, .. } => tool,
+            Rule::AllowCommand(c)
+            | Rule::RefuseCommand(c)
+            | Rule::WaitCommand(c)
+            | Rule::JudgeCommand(c) => &c.tool,
         }
     }
 
@@ -135,6 +228,10 @@ impl Rule {
             | Rule::MaxRepeats { message, .. }
             | Rule::RequireSource { message, .. }
             | Rule::NumbersFromSource { message, .. } => message,
+            Rule::AllowCommand(c)
+            | Rule::RefuseCommand(c)
+            | Rule::WaitCommand(c)
+            | Rule::JudgeCommand(c) => &c.message,
         }
     }
 
@@ -147,6 +244,12 @@ impl Rule {
             | Rule::MaxRepeats { stop_after, .. }
             | Rule::RequireSource { stop_after, .. }
             | Rule::NumbersFromSource { stop_after, .. } => *stop_after,
+            // A command rule decides a command line, not a call: see
+            // `Policy::decide_command`.
+            Rule::AllowCommand(_)
+            | Rule::RefuseCommand(_)
+            | Rule::WaitCommand(_)
+            | Rule::JudgeCommand(_) => None,
         }
     }
 
@@ -280,6 +383,18 @@ impl Policy {
                         )));
                     }
                 }
+                Rule::AllowCommand(c)
+                | Rule::RefuseCommand(c)
+                | Rule::WaitCommand(c)
+                | Rule::JudgeCommand(c) => {
+                    let patterns = c.programs.iter().chain(&c.subcommands).chain(&c.args);
+                    if c.programs.is_empty() || patterns.clone().any(|p| p.is_empty()) {
+                        return Err(Error::Invalid(format!(
+                            "{}: name the programs it matches, and no empty pattern",
+                            c.id
+                        )));
+                    }
+                }
                 Rule::MaxCalls { id, per_run, .. } if *per_run == 0 => {
                     return Err(Error::Invalid(format!(
                         "{id}: per_run of 0 would forbid the tool; leave the tool out instead"
@@ -331,6 +446,20 @@ impl Policy {
         Ok(Policy { rules, patterns })
     }
 
+    /// The command rules agent-guard suggests for a shell tool named
+    /// `shell` (ADR 0004), in `default-commands.json`: reading and building
+    /// in the working folder run; running a script is left to a judge;
+    /// deleting recursively or outside the working folder, pushing,
+    /// installing and sending data with `curl` or `wget` wait for a person.
+    /// An application puts them after its own rules, which then come first.
+    pub fn default_command_rules() -> Vec<Rule> {
+        // `include_str!` reads the file into the program when it is built.
+        let text = include_str!("default-commands.json");
+        Policy::from_json(text)
+            .expect("the default command rules are a valid policy")
+            .rules
+    }
+
     pub fn rules(&self) -> &[Rule] {
         &self.rules
     }
@@ -345,12 +474,12 @@ impl Policy {
         let ordered = self
             .rules
             .iter()
-            .filter(|r| r.covers(tool))
+            .filter(|r| r.covers(tool) && r.command().is_none())
             .filter(|r| matches!(r, Rule::RequireSource { .. }))
             .chain(
                 self.rules
                     .iter()
-                    .filter(|r| r.covers(tool))
+                    .filter(|r| r.covers(tool) && r.command().is_none())
                     .filter(|r| !matches!(r, Rule::RequireSource { .. })),
             );
         for rule in ordered {
@@ -373,6 +502,72 @@ impl Policy {
             }
         }
         Verdict::Allow { sources }
+    }
+
+    /// Decides a command line given to the shell tool `tool`, by the
+    /// command rules on it (ADR 0004). Each simple command in the line is
+    /// decided by the first rule that matches it, in the policy's order, and
+    /// is undecided when none does; the line takes the strictest of its
+    /// commands' decisions. A line whose text does not say what runs, such
+    /// as one that expands a value or gives a shell a string, is undecided.
+    /// `check` still applies the call rules, such as `max_calls`, to the
+    /// same call.
+    pub fn decide_command(&self, tool: &str, line: &str) -> CommandVerdict {
+        let commands = match command::split(line) {
+            Ok(commands) => commands,
+            Err(why) => {
+                return CommandVerdict::Undecided {
+                    reason: format!("{why}, so a person decides"),
+                };
+            }
+        };
+        let rules: Vec<&Rule> = self
+            .rules
+            .iter()
+            .filter(|r| r.command().is_some_and(|c| c.tool == tool))
+            .collect();
+        let mut verdict = CommandVerdict::Run;
+        for simple in &commands {
+            let text = simple.text();
+            let matched = rules
+                .iter()
+                .find(|r| r.command().is_some_and(|c| c.matches(simple)));
+            let this = match matched {
+                None => CommandVerdict::Undecided {
+                    reason: format!("no rule decides {text}, so a person decides"),
+                },
+                Some(rule) => {
+                    let id = rule.id().to_string();
+                    let said = |own: String| {
+                        if rule.message().is_empty() {
+                            own
+                        } else {
+                            rule.message().to_string()
+                        }
+                    };
+                    match rule {
+                        Rule::AllowCommand(_) => CommandVerdict::Run,
+                        Rule::JudgeCommand(_) => CommandVerdict::Judge {
+                            rule: id,
+                            command: text,
+                        },
+                        Rule::WaitCommand(_) => CommandVerdict::Wait {
+                            reason: said(format!("{text} waits for a person ({id})")),
+                            rule: id,
+                        },
+                        Rule::RefuseCommand(_) => CommandVerdict::Refuse {
+                            reason: said(format!("{text} may not run ({id})")),
+                            rule: id,
+                        },
+                        _ => unreachable!("only command rules are matched"),
+                    }
+                }
+            };
+            if this.strictness() > verdict.strictness() {
+                verdict = this;
+            }
+        }
+        verdict
     }
 
     fn one(
@@ -472,6 +667,11 @@ impl Policy {
                     )),
                 }
             }
+            // Command rules are left out of `check` before this.
+            Rule::AllowCommand(_)
+            | Rule::RefuseCommand(_)
+            | Rule::WaitCommand(_)
+            | Rule::JudgeCommand(_) => Ok(()),
             Rule::NumbersFromSource {
                 argument,
                 source,
