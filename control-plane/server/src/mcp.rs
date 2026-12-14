@@ -21,6 +21,9 @@ use crate::Api;
 /// The most one MCP request may be, arguments included.
 pub const MAX_REQUEST_BYTES: usize = 1 << 20;
 
+/// The method a harness's hook calls to have a command decided (RFC 0066).
+pub const DECIDE_COMMAND: &str = "agentfellows/decide_command";
+
 /// MCP versions this server speaks, newest first. A client asking for one
 /// of them gets it; any other gets the newest, and decides for itself.
 const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -137,6 +140,19 @@ async fn dispatch(
                     json!({ "content": [{ "type": "text", "text": why }], "isError": true })
                 }
             })
+        }
+        // Not a tool: the harness's own hook asks it before the harness's
+        // shell runs a command (RFC 0066), so it is not in `tools/list` and
+        // the agent is never offered it.
+        DECIDE_COMMAND => {
+            let Some(command) = params["command"].as_str() else {
+                return Err((INVALID_PARAMS, "a command is required".into()));
+            };
+            let folder = params["folder"].as_str().unwrap_or("/workspace");
+            let answer = gateway::decide_command(&api.pool, run, command, folder)
+                .await
+                .map_err(internal)?;
+            Ok(json!(answer))
         }
         other => Err((METHOD_NOT_FOUND, format!("method not found: {other}"))),
     }

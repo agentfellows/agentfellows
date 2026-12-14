@@ -27,7 +27,7 @@
 
 use std::time::Duration;
 
-use agent_guard::{Call, Policy, Verdict};
+use agent_guard::{Call, CommandVerdict, Policy, Rule, Verdict};
 use deadpool_postgres::Pool;
 use hmac::{Hmac, Mac};
 use serde::Serialize;
@@ -71,6 +71,17 @@ pub const SEND_AFTER_OUTSIDE_RULE: &str = "no-send-after-outside";
 
 /// What a call refused by its connector's limits is kept as refused by.
 pub const LIMITS_RULE: &str = "connector-limits";
+
+/// The tool a command an agent runs is recorded as (RFC 0066), and the one
+/// the command rules of the project's policy name.
+pub const SHELL_TOOL: &str = "shell";
+
+/// What makes a command wait that would otherwise run or be judged: the
+/// run read outside content first (RFC 0066 section 2).
+pub const COMMAND_AFTER_OUTSIDE_RULE: &str = "command-after-outside";
+
+/// What makes a command wait that no rule decided (RFC 0066 section 3).
+pub const COMMAND_UNDECIDED_RULE: &str = "command-undecided";
 
 /// HMAC over SHA-256, the signature's algorithm.
 type HmacSha256 = Hmac<Sha256>;
@@ -304,7 +315,7 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 /// What the gateway answers a call.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Answer {
-    /// `allowed` or `denied`.
+    /// `allowed` or `denied`; a command may also be `waiting` (RFC 0066).
     pub decision: &'static str,
     /// The guardrail rule that refused it, if one did.
     pub rule: Option<String>,
@@ -521,6 +532,124 @@ pub async fn call(
         }
     };
     record(pool, run, name, &arguments, answer, None).await
+}
+
+/// What the gateway decides about a command an agent is about to run
+/// (RFC 0066).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct CommandAnswer {
+    /// `run`, `refuse`, or `wait` for a person.
+    pub decision: &'static str,
+    /// The rule that decided, when one did.
+    pub rule: Option<String>,
+    /// Why, for the agent, when it does not run.
+    pub reason: Option<String>,
+    /// The refusal stopped the run: a guardrail's circuit breaker.
+    pub stopped: bool,
+}
+
+/// The project's guardrail policy with agent-guard's default command rules
+/// after its own (RFC 0066). A project replaces a default by giving one of
+/// its own rules the default's id.
+fn with_default_commands(policy: &Value) -> Result<Policy, Error> {
+    let own = Policy::from_json(&policy.to_string())
+        .map_err(|e| Error::Invalid(format!("the project's policy: {e}")))?;
+    let mut rules: Vec<Rule> = own.rules().to_vec();
+    let defaults: Vec<Rule> = Policy::default_command_rules()
+        .into_iter()
+        .filter(|d| !rules.iter().any(|r| r.id() == d.id()))
+        .collect();
+    rules.extend(defaults);
+    Policy::new(rules).map_err(|e| Error::Invalid(format!("the project's policy: {e}")))
+}
+
+/// Decides a command a run's agent is about to run in `folder`, and records
+/// it as a call of [`SHELL_TOOL`] in the run's history and the audit chain
+/// (RFC 0066). The call rules of the project's policy come first, such as
+/// `max_calls`; then its command rules and agent-guard's defaults. A
+/// command no rule decided, one left to a judge, and after outside content
+/// one that would run, wait for a person: a judge and a person's decision
+/// are later steps, so for now waiting is the answer.
+pub async fn decide_command(
+    pool: &Pool,
+    run: &Run,
+    command: &str,
+    folder: &str,
+) -> Result<CommandAnswer, Error> {
+    let arguments = json!({ "command": command, "folder": folder });
+    let (given, history, policy) = {
+        let conn = pool.get().await?;
+        (
+            tools_of(&**conn, run).await?,
+            history(&**conn, &run.id).await?,
+            policy(&**conn, &run.project_id).await?,
+        )
+    };
+    let policy = with_default_commands(&policy)?;
+    let answer =
+        |decision: &'static str, rule: &str, reason: String, stopped: bool| CommandAnswer {
+            decision,
+            rule: Some(rule.to_string()),
+            reason: Some(reason),
+            stopped,
+        };
+    let decided = match policy.check(&history, SHELL_TOOL, &arguments) {
+        Verdict::Deny { rule, reason, stop } => {
+            let reason = if stop {
+                format!("{reason}. This run is now stopped.")
+            } else {
+                reason
+            };
+            answer("refuse", &rule, reason, stop)
+        }
+        Verdict::Allow { .. } => match policy.decide_command(SHELL_TOOL, command) {
+            CommandVerdict::Refuse { rule, reason } => answer("refuse", &rule, reason, false),
+            CommandVerdict::Wait { rule, reason } => answer("wait", &rule, reason, false),
+            CommandVerdict::Undecided { reason } => {
+                answer("wait", COMMAND_UNDECIDED_RULE, reason, false)
+            }
+            // What a script does may have been written by whoever wrote
+            // what the run read; so may a command that would simply run.
+            CommandVerdict::Run | CommandVerdict::Judge { .. }
+                if read_outside(&history, &given) =>
+            {
+                answer(
+                    "wait",
+                    COMMAND_AFTER_OUTSIDE_RULE,
+                    format!("this run read outside content, so {command} waits for a person"),
+                    false,
+                )
+            }
+            // No judge yet (RFC 0066 step 4): a person decides.
+            CommandVerdict::Judge { rule, command } => answer(
+                "wait",
+                &rule,
+                format!("{command} is left to a judge; this project has none, so a person decides"),
+                false,
+            ),
+            CommandVerdict::Run => CommandAnswer {
+                decision: "run",
+                rule: None,
+                reason: None,
+                stopped: false,
+            },
+        },
+    };
+    let recorded = Answer {
+        decision: match decided.decision {
+            "run" => "allowed",
+            "refuse" => "denied",
+            _ => "waiting",
+        },
+        rule: decided.rule.clone(),
+        result: match &decided.reason {
+            None => Ok(json!({ "decision": "run" })),
+            Some(why) => Err(why.clone()),
+        },
+        stopped: decided.stopped,
+    };
+    record(pool, run, SHELL_TOOL, &arguments, recorded, None).await?;
+    Ok(decided)
 }
 
 /// Whether a library tool's answer holds text it does not mark as trusted.

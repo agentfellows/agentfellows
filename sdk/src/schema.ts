@@ -1093,7 +1093,7 @@ export interface paths {
     put?: never;
     /**
      * MCP endpoint for agents' tool calls
-     * @description A stateless MCP server: one JSON-RPC message a request (`initialize`, `ping`, `tools/list`, `tools/call`), one JSON response. Only a running run's calls are taken: its gateway token as `Authorization: Bearer ft_...` and its session in `X-Agent-Workspace-Session`, both added by agent-workspace outside the sandbox. Every call is checked (the agent's tools, the arguments' schema, the guardrail policy) and recorded as `tool.called` by the agent. An error or a tool's failure is a response with `isError`.
+     * @description A stateless MCP server: one JSON-RPC message a request (`initialize`, `ping`, `tools/list`, `tools/call`), one JSON response. `agentfellows/decide_command`, with `command` and `folder`, is not a tool: a harness's hook asks it before the harness's shell runs a command, and it answers `decision` (`run`, `refuse` or `wait`), `rule`, `reason` and `stopped`, recording the command as a call of `shell` (RFC 0066). Only a running run's calls are taken: its gateway token as `Authorization: Bearer ft_...` and its session in `X-Agent-Workspace-Session`, both added by agent-workspace outside the sandbox. Every call is checked (the agent's tools, the arguments' schema, the guardrail policy) and recorded as `tool.called` by the agent. An error or a tool's failure is a response with `isError`.
      */
     post: operations["toolsMcp"];
     delete?: never;
