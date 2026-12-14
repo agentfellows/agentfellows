@@ -812,7 +812,7 @@ async fn record(
     if let Some((tool, untrusted)) = proposal {
         let p = proposals::create(&tx, run, tool, arguments, untrusted).await?;
         answer.result = Ok(json!({
-            "proposal_id": p.id,
+            "approval_id": p.id,
             "status": p.status,
             "expires_at": crate::gojson::time(&p.expires_at),
             "message": "This waits for a person's approval; it is done only if they approve it.",

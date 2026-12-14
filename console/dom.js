@@ -94,7 +94,7 @@ export function pill(run) {
 }
 
 /**
- * A state as a word with a colored dot: runs', agents' and proposals'.
+ * A state as a word with a colored dot: runs', agents' and approvals'.
  * @param {string} state
  */
 export function badge(state) {

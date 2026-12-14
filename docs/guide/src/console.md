@@ -8,9 +8,9 @@ The menu groups the pages under four headings: **Operate**, for running the syst
 
 | Page | What it shows |
 |---|---|
-| Overview | What needs a person now: runs going, proposals waiting and open escalations. Then how it is going over the last 7 or 30 days: spend by agent, runs by outcome, decisions and how long they waited, and run time by agent, with a sentence for what stands out, such as an agent, a connection or a tool failing more than the week before, a budget nearly spent or approvals left waiting, decided only after a day or expiring undecided, or calls refused by a guardrail or a connection's limits more than before. Then recent runs, budgets and the server's parts |
+| Overview | What needs a person now: runs going, approvals waiting and open escalations. Then how it is going over the last 7 or 30 days: spend by agent, runs by outcome, decisions and how long they waited, and run time by agent, with a sentence for what stands out, such as an agent, a connection or a tool failing more than the week before, a budget nearly spent or approvals left waiting, decided only after a day or expiring undecided, or calls refused by a guardrail or a connection's limits more than before. Then recent runs, budgets and the server's parts |
 | Runs | The runs, newest first, by state |
-| A run | What the agent does as it happens: its text, its tool calls with their results, and its proposals. Its cost, its answer, and a button to stop it |
+| A run | What the agent does as it happens: its text, its tool calls with their results, and its approvals. Its cost, its answer, and a button to stop it |
 | Approvals | What waits for a person's decision, with the tool's arguments in full and a warning when the run had read outside content. Each is approved or declined with a passkey, or with the session when the tool allows it |
 | Escalations | Stuck work, open ones first, with their count by Escalations in the menu: what is stuck and why, whose work it is, and where it stands in its policy. One opens on the steps it took, who was woken or told and who was passed over. An operator answers it, ends it with why, or marks it seen; each ends it. Below the list, the policies and the limits on the server's own kinds, which an admin changes |
 | Scheduled work | What wakes agents later: schedules with their next time and time zone, timers soonest first, and waits with how each stands, then the latest wakes and how their shifts ended. A role that may change wakes sets or removes a schedule or timer and removes a wait; one that may send signals sends a wait's signal. A viewer reads them without their tasks |
@@ -29,7 +29,7 @@ The menu groups the pages under four headings: **Operate**, for running the syst
 | People | Who is in the project and their access. Invite someone, change what they may do, send someone a new sign-in link, and remove someone who has left |
 | Your sign-in | From your name at the foot of the menu: your passkeys, with when each was last used; add one for another device or a new address, or remove one; how many recovery codes you have left, and new ones; your sessions, each ended from here |
 
-![Approvals: two proposals waiting, each with its tool's arguments in full and buttons to approve or decline, then the decisions made lately](images/console-approvals.webp)
+![Approvals: two approvals waiting, each with its tool's arguments in full and buttons to approve or decline, then the decisions made lately](images/console-approvals.webp)
 
 ![An agent's page: a box to give it a task, its runs, and its settings, instructions and revisions](images/console-agent.webp)
 

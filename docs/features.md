@@ -17,7 +17,7 @@ Every operation in the server's description, [`openapi.json`](../control-plane/s
 | Feature | Tag | What it does | Built by |
 |---|---|---|---|
 | Credential isolation | `keys` | People give keys and sign in to services once; agents use them through short grants and never see them. | [agent-coffer](../coffer/), the key broker |
-| Approvals | `approvals` | Actions that matter wait as proposals a person decides with a passkey; the policy is checked on every tool call. | [agent-guard](../guard/) |
+| Approvals | `approvals` | Actions that matter wait for a person to approve them with a passkey; the policy is checked on every tool call. | [agent-guard](../guard/) |
 | Budgets | `budgets` | A spending limit for the project, a group, an agent or a label, by day, week or month, checked before every run starts, with spend counted from the ledger. | the server |
 | Audit log | `audit` | Every change, by a key, an agent, a person or the server, in a hash chain anyone can verify, with your application's own events beside them. | [the control plane](../control-plane/) |
 | Scoped keys and passkeys | `access` | Every API key carries only the scopes it needs, and its secret is shown once; people sign in with passkeys or recovery codes, and every session can be revoked. | the server |

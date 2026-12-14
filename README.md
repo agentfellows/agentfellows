@@ -28,7 +28,7 @@ AgentFellows is one server with one API, `/v1`, for applications that run AI age
 An agent that acts needs your keys, your tools and your data. Each team that gives an agent these builds the same parts by hand: a sandbox, a place for the keys, a way for a person to say yes, and a record of what happened. AgentFellows is those parts, as one server you run yourself.
 
 - **Keys never enter a sandbox.** The broker holds them and adds them to each call on the way out.
-- **A person decides.** A tool call that needs approval waits as a proposal, decided with a passkey.
+- **A person decides.** A tool call that needs approval waits for a person, who decides with a passkey.
 - **Every step is on record.** The audit log is a hash chain anyone can verify.
 - **Your choice of harness and model.** Claude Code, OpenCode or pi; Anthropic, DeepSeek, Ollama, or any API compatible with Anthropic's Messages API.
 - **Yours to run.** A laptop, your servers, Docker Compose or Kubernetes. Apache 2.0.
@@ -44,7 +44,7 @@ Agents run code they wrote and read pages they found. Each layer assumes the age
 | **Network allow-list** | A sandbox reaches only its edge. The edge lets through the hosts you list, and refuses private addresses and the cloud's metadata service. |
 | **Own your key store** | Keys stay where you keep them: a file, the macOS Keychain or Google Cloud Secret Manager. Only the broker reads them. |
 | **One-use grants** | For GitHub, Stripe or your own services, an agent gets a short grant for one tool. The tool redeems it outside the agent, and every use is counted. |
-| **Passkey approvals** | A tool call that needs approval waits as a proposal. A person decides it with a passkey, and policy is checked on every call. |
+| **Passkey approvals** | A tool call that needs approval waits for a person, who decides it with a passkey, and policy is checked on every call. |
 | **Verifiable audit log** | Every change, by a key, an agent, a person or the server, in a hash chain anyone can verify. |
 
 On hosts the server starts on demand, the real key never reaches the host machine: the server adds it through its relay. The guide's [security page](docs/guide/src/security.md) has the details, and [SECURITY.md](SECURITY.md) says how to report a vulnerability.

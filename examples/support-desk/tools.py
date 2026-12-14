@@ -54,8 +54,8 @@ class Call(TypedDict):
     tool: str
     arguments: dict[str, Any]
     run_id: str
-    # Set when the call is an approved proposal's.
-    proposal_id: NotRequired[str]
+    # Set when the call is an approval's.
+    approval_id: NotRequired[str]
     approved_by: NotRequired[dict[str, str]]
 
 

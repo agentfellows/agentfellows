@@ -46,7 +46,7 @@ member = fella.add_member(
 |---|---|
 | Group | The team, its parent group and its lead |
 | Role | The tools and settings an agent starts with |
-| Grade | The models, tools and daily budget an agent may have, and the proposals a person may decide |
+| Grade | The models, tools and daily budget an agent may have, and the approvals a person may decide |
 | Manager | Who a member answers to |
 
 ## Pause or retire

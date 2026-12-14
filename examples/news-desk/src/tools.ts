@@ -45,8 +45,8 @@ interface Call {
   tool: string;
   arguments: Record<string, unknown>;
   run_id: string;
-  /** Set when the call is an approved proposal's. */
-  proposal_id?: string;
+  /** Set when the call is an approval's. */
+  approval_id?: string;
   approved_by?: { kind: string; id: string };
 }
 

@@ -1057,7 +1057,7 @@ pub async fn dry_run(
             action: "connector.dry_run".into(),
             target_kind: "connection".into(),
             target_id: c.connection.clone(),
-            data: audit::data(&json!({ "action": c.action.name, "propose": propose })),
+            data: audit::data(&json!({ "action": c.action.name, "request_approval": propose })),
         },
     )
     .await

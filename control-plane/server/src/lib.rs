@@ -452,11 +452,11 @@ pub fn router(api: Api) -> Router {
                 .put(set_event_endpoint)
                 .delete(remove_event_endpoint),
         )
-        .route("/v1/proposals", get(list_proposals))
-        .route("/v1/proposals/{id}", get(get_proposal))
-        .route("/v1/proposals/{id}/decide", post(decide_proposal))
-        .route("/v1/proposals/{id}/decide/start", post(start_decision))
-        .route("/v1/proposals/{id}/decide/finish", post(finish_decision))
+        .route("/v1/approvals", get(list_proposals))
+        .route("/v1/approvals/{id}", get(get_proposal))
+        .route("/v1/approvals/{id}/decide", post(decide_proposal))
+        .route("/v1/approvals/{id}/decide/start", post(start_decision))
+        .route("/v1/approvals/{id}/decide/finish", post(finish_decision))
         .route("/v1/connectors", get(list_connectors))
         .route(
             "/v1/connections",
@@ -3487,15 +3487,15 @@ async fn list_proposals(
     caller: Caller,
     Query(q): Query<ProposalsQuery>,
 ) -> Answer {
-    caller.needs("proposals:read")?;
+    caller.needs("approvals:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
     let list = proposals::list(&**conn, caller.project_id(), q.status.as_deref(), limit).await?;
-    Ok(Json(json!({ "proposals": list })).into_response())
+    Ok(Json(json!({ "approvals": list })).into_response())
 }
 
 async fn get_proposal(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
-    caller.needs("proposals:read")?;
+    caller.needs("approvals:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     Ok(Json(proposals::get(&**conn, caller.project_id(), &id).await?).into_response())
 }
@@ -3527,7 +3527,7 @@ async fn start_decision(
     Path(id): Path<String>,
     Json(req): Json<StartDecision>,
 ) -> Answer {
-    caller.needs("proposals:read")?;
+    caller.needs("approvals:read")?;
     let approve = approves(&req.decision)?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     let person = asked_person(&**conn, &caller, req.person_id).await?;
@@ -3552,7 +3552,7 @@ fn may_decide(person: &Person) -> Result<(), ApiError> {
             StatusCode::FORBIDDEN,
             "forbidden",
             format!(
-                "{}'s role, viewer, may not decide proposals: it needs an operator or an admin",
+                "{}'s role, viewer, may not decide approvals: it needs an operator or an admin",
                 person.name
             ),
         ));
@@ -3616,7 +3616,7 @@ async fn finish_decision(
     Path(id): Path<String>,
     Json(req): Json<FinishDecision>,
 ) -> Answer {
-    caller.needs("proposals:read")?;
+    caller.needs("approvals:read")?;
     let approve = approves(&req.decision)?;
     let purpose = Purpose::Decide {
         proposal_id: id.clone(),
@@ -3626,7 +3626,7 @@ async fn finish_decision(
         .passkeys
         .finish_sign_in(&req.ceremony, &req.credential, &purpose)?;
     if signed.person.project_id != caller.project_id() {
-        return Err(Error::NotFound(format!("proposal {id}")).into());
+        return Err(Error::NotFound(format!("approval {id}")).into());
     }
     may_decide(&signed.person)?;
     let stored = serde_json::to_value(&signed.passkey)
@@ -3846,7 +3846,7 @@ async fn start_confirm(
     caller: Caller,
     Json(req): Json<StartConfirm>,
 ) -> Answer {
-    caller.needs("proposals:read")?;
+    caller.needs("approvals:read")?;
     people::check_confirm(&req.what)?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     let person = asked_person(&**conn, &caller, req.person_id).await?;
@@ -3868,7 +3868,7 @@ async fn finish_confirm(
     caller: Caller,
     Json(req): Json<FinishConfirm>,
 ) -> Answer {
-    caller.needs("proposals:read")?;
+    caller.needs("approvals:read")?;
     let purpose = Purpose::Confirm {
         what: req.what.clone(),
     };
@@ -3999,7 +3999,7 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             "secrets": secret_states(caller.project_id(), k.keys(), &c, &names),
             "settings": setting_states(&conn, caller.project_id(), &k.name, &c).await?,
             "application_actions": application_actions,
-            "application_proposed": c
+            "application_needs_approval": c
                 .actions
                 .iter()
                 .filter(|a| a.needs_approval && application_actions.contains(&a.name.to_string()))
@@ -4428,13 +4428,13 @@ struct ConnectorCall {
     dry_run: bool,
     /// Ask a person to approve the call, which is then done (RFC 0027).
     #[serde(default)]
-    propose: bool,
+    request_approval: bool,
 }
 
 /// An application's call of a connection's action, with its API key: only
 /// an action a person allowed. The answer is the action's own. With
-/// `dry_run` it is checked and not made; with `propose` it waits as a
-/// proposal for a person, the only way to an action that needs approval.
+/// `dry_run` it is checked and not made; with `request_approval` it waits
+/// for a person's approval, the only way to an action that needs approval.
 async fn call_connection(
     State(api): State<Api>,
     caller: Caller,
@@ -4450,11 +4450,11 @@ async fn call_connection(
             &name,
             &req.action,
             req.input,
-            req.propose,
+            req.request_approval,
         )
         .await
         .map(|answer| (StatusCode::OK, answer))
-    } else if req.propose {
+    } else if req.request_approval {
         runtime::connectors::propose(
             &api.pool,
             &caller.actor(),

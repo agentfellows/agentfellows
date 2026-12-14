@@ -1102,7 +1102,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/proposals": {
+  "/v1/approvals": {
     parameters: {
       query?: never;
       header?: never;
@@ -1110,10 +1110,10 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List proposals
-     * @description Needs the scope `proposals:read`, or a person's session.
+     * List approval requests
+     * @description Needs the scope `approvals:read`, or a person's session.
      */
-    get: operations["listProposals"];
+    get: operations["listApprovals"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1122,7 +1122,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/proposals/{id}": {
+  "/v1/approvals/{id}": {
     parameters: {
       query?: never;
       header?: never;
@@ -1130,10 +1130,10 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Get a proposal
-     * @description Needs the scope `proposals:read`, or a person's session.
+     * Get an approval request
+     * @description Needs the scope `approvals:read`, or a person's session.
      */
-    get: operations["getProposal"];
+    get: operations["getApproval"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1142,7 +1142,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/proposals/{id}/decide": {
+  "/v1/approvals/{id}/decide": {
     parameters: {
       query?: never;
       header?: never;
@@ -1152,17 +1152,17 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Decide a proposal with a session
-     * @description Needs a person's session, a passkey's or a device's; an API key is rejected. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is rejected with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
+     * Decide an approval request with a session
+     * @description Needs a person's session, a passkey's or a device's; an API key is rejected. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is rejected with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `approval.approved` or `approval.declined` by the person, with `with`: `session` or `device`. An approved request is then done, as with a passkey.
      */
-    post: operations["decideProposal"];
+    post: operations["decideApproval"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  "/v1/proposals/{id}/decide/start": {
+  "/v1/approvals/{id}/decide/start": {
     parameters: {
       query?: never;
       header?: never;
@@ -1172,8 +1172,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Start deciding a proposal with a passkey
-     * @description Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its response to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Rejected when the proposal is not pending, has expired, or the person's grade may not decide its tool.
+     * Start deciding an approval request with a passkey
+     * @description Needs the scope `approvals:read`, or a person's session. Starts a passkey assertion for one person, this approval request and this decision; give `options` to the browser's `navigator.credentials.get` and send its response to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Rejected when the approval request is not pending, has expired, or the person's grade may not decide its tool.
      */
     post: operations["startDecision"];
     delete?: never;
@@ -1182,7 +1182,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/proposals/{id}/decide/finish": {
+  "/v1/approvals/{id}/decide/finish": {
     parameters: {
       query?: never;
       header?: never;
@@ -1192,8 +1192,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Finish deciding a proposal with a passkey
-     * @description Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its response kept in `result` (`proposal.done`).
+     * Finish deciding an approval request with a passkey
+     * @description Needs the scope `approvals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `approval.approved` or `approval.declined` by the person. An approved webhook tool is then posted the call, signed, with `approval_id` and `approved_by`, and its response kept in `result` (`approval.done`).
      */
     post: operations["finishDecision"];
     delete?: never;
@@ -1967,7 +1967,7 @@ export interface paths {
     };
     /**
      * Get when the server raises its own escalations
-     * @description Needs the scope `policy:read`, or a person's session. Two errors in a row, and a proposal waiting 24 hours, until set.
+     * @description Needs the scope `policy:read`, or a person's session. Two errors in a row, and an approval request waiting 24 hours, until set.
      */
     get: operations["getEscalationLimits"];
     /**
@@ -2032,7 +2032,7 @@ export interface paths {
     get?: never;
     /**
      * Choose which of a connection's actions applications may call
-     * @description A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only proposes it (`propose: true`), never calls it, and a person decides each proposal. Recorded as `connection.application_actions_set`, with the list.
+     * @description A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only requests approval for it (`request_approval: true`), never calls it, and a person decides each approval request. Recorded as `connection.application_actions_set`, with the list.
      */
     put: operations["setApplicationActions"];
     post?: never;
@@ -2053,7 +2053,7 @@ export interface paths {
     put?: never;
     /**
      * Call a connection's action
-     * @description Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or response, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It returns what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and returns `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
+     * @description Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only requested, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or response, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no approval request. It returns what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `request_approval: true` the call is not made but its approval requested: it waits as an approval request for a person, with no run and no agent and the key as `requested_by`, and returns `202` with the approval request. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any approval request (`/v1/approvals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an agent's approved request, recorded as `connector.called` by the key with the approval request's id; it then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/approvals/{id}` (scope `approvals:read`). Both flags together dry-run the request.
      */
     post: operations["callConnection"];
     delete?: never;
@@ -2499,7 +2499,7 @@ export interface paths {
     };
     get?: never;
     /**
-     * Require a passkey for a tool's proposals
+     * Require a passkey for a tool's approval requests
      * @description Needs the scope `agents:write`, or a person's session. Only `passkey` is taken: it asks more, so it needs no ceremony. Lowering a tool to `session` is rejected with 403 `passkey`; it takes `/decide-with/start` and `/finish`. Recorded as `tool.decide_with_set` with `from` and `to` when it changes.
      */
     put: operations["requirePasskey"];
@@ -2520,7 +2520,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Start changing how a tool's proposals are decided, with a passkey
+     * Start changing how a tool's approval requests are decided, with a passkey
      * @description Needs a person's passkey session: never a device's session or an API key. The person's grade, if they have one, must be able to decide the tool. Starts a passkey assertion for this tool and this value; send the browser's response to `/finish` within five minutes.
      */
     post: operations["startDecideWith"];
@@ -2540,7 +2540,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Finish changing how a tool's proposals are decided, with a passkey
+     * Finish changing how a tool's approval requests are decided, with a passkey
      * @description Needs the same person's passkey session and their passkey's assertion from `/start` for the same tool and value. Recorded as `tool.decide_with_set` by the person, with `from` and `to`. A tool added to the catalog decides with a passkey, and replacing it keeps what it was.
      */
     post: operations["finishDecideWith"];
@@ -2681,7 +2681,7 @@ export interface paths {
     put?: never;
     /**
      * Start confirming an application's text with a passkey
-     * @description Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's response to `/finish` within five minutes.
+     * @description Needs the scope `approvals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's response to `/finish` within five minutes.
      */
     post: operations["startConfirm"];
     delete?: never;
@@ -2701,7 +2701,7 @@ export interface paths {
     put?: never;
     /**
      * Finish confirming an application's text with a passkey
-     * @description Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the response.
+     * @description Needs the scope `approvals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the response.
      */
     post: operations["finishConfirm"];
     delete?: never;
@@ -3047,7 +3047,7 @@ export interface paths {
     };
     /**
      * Get a run's events as AG-UI
-     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
+     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
      */
     get: operations["runAgUi"];
     put?: never;
@@ -3765,7 +3765,7 @@ export interface paths {
     put?: never;
     /**
      * Plan installing, updating or removing a plugin
-     * @description Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and returns 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is rejected with 409. Recorded as `plugin.planned`. A git source on a machine without git is rejected with 409, code `git_missing`.
+     * @description Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and returns 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its approval requests marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is rejected with 409. Recorded as `plugin.planned`. A git source on a machine without git is rejected with 409, code `git_missing`.
      */
     post: operations["planPlugin"];
     delete?: never;
@@ -3878,7 +3878,7 @@ export interface components {
       | "holds:write"
       | "policy:read"
       | "policy:write"
-      | "proposals:read"
+      | "approvals:read"
       | "connectors:read"
       | "escalations:read"
       | "escalations:write"
@@ -4021,7 +4021,7 @@ export interface components {
       daily_budget_max?: number | null;
       /** @description The tools this grade may be given; null allows any. */
       tools?: string[] | null;
-      /** @description Kinds of proposal this grade may decide. */
+      /** @description Kinds of approval request this grade may decide. */
       may_decide?: string[];
     };
     Grade: components["schemas"]["GradeInput"] & {
@@ -4132,14 +4132,14 @@ export interface components {
       };
       /** @description A webhook tool's address, which the gateway calls signed; only a webhook tool has one. */
       url?: string;
-      /** @description A call waits as a proposal until a person approves it, with their passkey unless `decide_with` is `session`. */
+      /** @description A call waits as an approval request until a person approves it, with their passkey unless `decide_with` is `session`. */
       needs_approval?: boolean;
-      /** @description It sends something out of the project, as posting or emailing does. A run that read outside content may not call it unasked: a call that would run without a person is rejected, recorded with the rule `no-send-after-outside`, and one of a tool that needs approval waits as a proposal marked untrusted. A run whose earlier content was untrusted, as notes from an outside read or a file given to it, may call it only through a person's approval, the proposal marked untrusted. Set by the application for a webhook tool; a connector tool sends when its action can write, whatever is sent. */
+      /** @description It sends something out of the project, as posting or emailing does. A run that read outside content may not call it unasked: a call that would run without a person is rejected, recorded with the rule `no-send-after-outside`, and one of a tool that needs approval waits as an approval request marked untrusted. A run whose earlier content was untrusted, as notes from an outside read or a file given to it, may call it only through a person's approval, the approval request marked untrusted. Set by the application for a webhook tool; a connector tool sends when its action can write, whatever is sent. */
       sends?: boolean;
-      /** @description How long a proposal waits before it expires; 48 when not given. */
+      /** @description How long an approval request waits before it expires; 48 when not given. */
       approval_hours?: number;
       /**
-       * @description How its proposals are decided: `passkey`, the default, or `session`, by any of the person's sessions, a device's included. Returned in responses, and ignored in requests: only a person changes it, at `/v1/tools/{name}/decide-with`.
+       * @description How its approval requests are decided: `passkey`, the default, or `session`, by any of the person's sessions, a device's included. Returned in responses, and ignored in requests: only a person changes it, at `/v1/tools/{name}/decide-with`.
        * @enum {string}
        */
       readonly decide_with?: "passkey" | "session";
@@ -4340,30 +4340,30 @@ export interface components {
         stop_after?: number;
       }[];
     };
-    Proposal: {
+    Approval: {
       /** Format: uuid */
       id: string;
       /**
        * Format: uuid
-       * @description The run that proposed it; null when an application did.
+       * @description The run that requested it; null when an application did.
        */
       run_id?: string | null;
       /**
        * Format: uuid
-       * @description The agent that proposed it; null when an application did.
+       * @description The agent that requested it; null when an application did.
        */
       agent_id?: string | null;
-      proposed_by: {
+      requested_by: {
         /** @description `agent`, or `key` for an application's API key. */
         kind: string;
         id: string;
       };
-      /** @description The tool, which is the proposal's kind. */
+      /** @description The tool, which is the request's kind. */
       tool: string;
       arguments: {
         [key: string]: unknown;
       };
-      /** @description The run had read something from outside before it proposed this. */
+      /** @description The run had read something from outside before it requested this. */
       untrusted: boolean;
       /** @enum {string} */
       status: "pending" | "approved" | "declined" | "expired";
@@ -4541,11 +4541,11 @@ export interface components {
     EscalationLimits: {
       /** @description An agent's runs ending in error in a row before it is stuck. */
       errors: number;
-      /** @description Hours a proposal may wait before it is stuck. */
-      proposal_hours: number;
+      /** @description Hours an approval request may wait before it is stuck. */
+      approval_hours: number;
     };
     Stuck: {
-      /** @description The application's kind, such as `blocked`; the server raises `errors`, `breaker` and `proposal` itself. */
+      /** @description The application's kind, such as `blocked`; the server raises `errors`, `breaker` and `approval` itself. */
       kind: string;
       /** @description What is stuck, in the application's word; `application` when not given. */
       subject_kind?: string;
@@ -4703,7 +4703,7 @@ export interface components {
        * @description An http or https address.
        */
       url: string;
-      /** @description Prefixes of the actions delivered, such as `run.` or `proposal.decided`; none delivers every one. */
+      /** @description Prefixes of the actions delivered, such as `run.` or `approval.decided`; none delivers every one. */
       actions?: string[];
       /**
        * @description From the next event, or from the project's first.
@@ -5017,8 +5017,8 @@ export interface components {
       }[];
       /** @description The actions applications may call with their keys, set by a person; none at first. */
       application_actions: string[];
-      /** @description Those of them that need a person's approval: an application only proposes them, and a person decides. */
-      application_proposed?: string[];
+      /** @description Those of them that need a person's approval: an application only requests approval for them, and a person decides. */
+      application_needs_approval?: string[];
       /** @description Its actions as tools, each with what it can do. */
       actions: {
         /** @description `<connection>.<verb>`. */
@@ -5726,7 +5726,7 @@ export interface components {
         /** @description The time nine runs in ten took no longer than. */
         p90_seconds: number;
       }[];
-      /** @description Proposals decided each day, by how; an expired one counts on the day it expired. */
+      /** @description Approval requests decided each day, by how; an expired one counts on the day it expired. */
       decisions: {
         /**
          * Format: date
@@ -5777,7 +5777,7 @@ export interface components {
       }[];
     };
     /**
-     * @description What a person may do, apart from the organisation's roles. `admin`: everything, people and their roles, API keys and setup included. `operator`: reads everything; starts and stops runs, stops and resumes every agent, wakes agents and sends signals, decides proposals, answers escalations, works with files and corrects memory. `viewer`: reads how the system stands, without files, memory, or runs' tasks and answers; decides nothing.
+     * @description What a person may do, apart from the organisation's roles. `admin`: everything, people and their roles, API keys and setup included. `operator`: reads everything; starts and stops runs, stops and resumes every agent, wakes agents and sends signals, decides approval requests, answers escalations, works with files and corrects memory. `viewer`: reads how the system stands, without files, memory, or runs' tasks and answers; decides nothing.
      * @enum {string}
      */
     PersonRole: "admin" | "operator" | "viewer";
@@ -7846,7 +7846,7 @@ export interface operations {
       };
     };
   };
-  listProposals: {
+  listApprovals: {
     parameters: {
       query?: {
         status?: "pending" | "approved" | "declined" | "expired";
@@ -7858,14 +7858,14 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The proposals. */
+      /** @description The approval requests. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": {
-            proposals: components["schemas"]["Proposal"][];
+            approvals: components["schemas"]["Approval"][];
           };
         };
       };
@@ -7873,7 +7873,7 @@ export interface operations {
       403: components["responses"]["Forbidden"];
     };
   };
-  getProposal: {
+  getApproval: {
     parameters: {
       query?: never;
       header?: never;
@@ -7884,13 +7884,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The proposal. */
+      /** @description The approval request. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Proposal"];
+          "application/json": components["schemas"]["Approval"];
         };
       };
       401: components["responses"]["Unauthenticated"];
@@ -7898,7 +7898,7 @@ export interface operations {
       404: components["responses"]["NotFound"];
     };
   };
-  decideProposal: {
+  decideApproval: {
     parameters: {
       query?: never;
       header?: never;
@@ -7916,13 +7916,13 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The proposal as it then is. */
+      /** @description The approval request as it then is. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Proposal"];
+          "application/json": components["schemas"]["Approval"];
         };
       };
       400: components["responses"]["Invalid"];
@@ -7989,13 +7989,13 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The proposal as it then is. */
+      /** @description The approval request as it then is. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Proposal"];
+          "application/json": components["schemas"]["Approval"];
         };
       };
       400: components["responses"]["Invalid"];
@@ -9763,7 +9763,7 @@ export interface operations {
           /** @description Check the call in full and do nothing: returns what it would do. */
           dry_run?: boolean;
           /** @description Ask a person to approve the call instead of making it; the only way to an action that needs approval. */
-          propose?: boolean;
+          request_approval?: boolean;
         };
       };
     };
@@ -9777,13 +9777,13 @@ export interface operations {
           "application/json": unknown;
         };
       };
-      /** @description With `propose`: the proposal, pending, for a person to decide. */
+      /** @description With `request_approval`: the approval request, pending, for a person to decide. */
       202: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Proposal"];
+          "application/json": components["schemas"]["Approval"];
         };
       };
       400: components["responses"]["Invalid"];

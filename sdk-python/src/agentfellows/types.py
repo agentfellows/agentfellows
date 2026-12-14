@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
 
-Scope: TypeAlias = 'Literal["project:read", "keys:read", "keys:write", "audit:read", "people:read", "people:write", "org:read", "org:write", "agents:read", "agents:write", "runs:read", "runs:start", "files:read", "files:write", "runs:stop", "holds:read", "holds:write", "policy:read", "policy:write", "proposals:read", "connectors:read", "escalations:read", "escalations:write", "connectors:write", "connectors:call", "memory:read", "memory:write", "events:read", "events:write", "runs:import", "memory:import", "wakes:read", "wakes:write", "signals:send", "notices:write", "audit:write", "settings:read", "briefs:read", "briefs:write", "connection_events:read", "connection_events:write", "*"]'
+Scope: TypeAlias = 'Literal["project:read", "keys:read", "keys:write", "audit:read", "people:read", "people:write", "org:read", "org:write", "agents:read", "agents:write", "runs:read", "runs:start", "files:read", "files:write", "runs:stop", "holds:read", "holds:write", "policy:read", "policy:write", "approvals:read", "connectors:read", "escalations:read", "escalations:write", "connectors:write", "connectors:call", "memory:read", "memory:write", "events:read", "events:write", "runs:import", "memory:import", "wakes:read", "wakes:write", "signals:send", "notices:write", "audit:write", "settings:read", "briefs:read", "briefs:write", "connection_events:read", "connection_events:write", "*"]'
 FileRole: TypeAlias = 'Literal["read", "add", "change", "manage"]'
 FileMember: TypeAlias = "FileMember1 | FileMember2 | FileMember3"
 PersonRole: TypeAlias = 'Literal["admin", "operator", "viewer"]'
@@ -350,30 +350,30 @@ class PolicyRulesItem(TypedDict):
     stop_after: NotRequired[int]
 
 
-class Proposal(TypedDict):
+class Approval(TypedDict):
     id: str
     run_id: NotRequired[str | None]
     agent_id: NotRequired[str | None]
-    proposed_by: ProposalProposedBy
+    requested_by: ApprovalRequestedBy
     tool: str
     arguments: dict[str, Any]
     untrusted: bool
     status: Literal["pending", "approved", "declined", "expired"]
     expires_at: str
     created_at: str
-    decided_by: NotRequired[ProposalDecidedBy1 | None]
+    decided_by: NotRequired[ApprovalDecidedBy1 | None]
     decided_at: NotRequired[str | None]
     result: NotRequired[Any]
     failure: str
     done_at: NotRequired[str | None]
 
 
-class ProposalProposedBy(TypedDict):
+class ApprovalRequestedBy(TypedDict):
     kind: str
     id: str
 
 
-class ProposalDecidedBy1(TypedDict):
+class ApprovalDecidedBy1(TypedDict):
     kind: str
     id: str
 
@@ -501,7 +501,7 @@ class EscalationPoliciesRulesItem(TypedDict):
 
 class EscalationLimits(TypedDict):
     errors: int
-    proposal_hours: int
+    approval_hours: int
 
 
 class Stuck(TypedDict):
@@ -827,7 +827,7 @@ class Connection(TypedDict):
     secrets: list[ConnectionSecretsItem]
     settings: list[ConnectionSettingsItem]
     application_actions: list[str]
-    application_proposed: NotRequired[list[str]]
+    application_needs_approval: NotRequired[list[str]]
     actions: list[ConnectionActionsItem]
     sign_in_lapsed: SignInLapsed
     signs_in: bool
@@ -1583,8 +1583,8 @@ class NewWebhookSecretAnswer(TypedDict):
     secret: str
 
 
-class ListProposalsAnswer(TypedDict):
-    proposals: list[Proposal]
+class ListApprovalsAnswer(TypedDict):
+    approvals: list[Approval]
 
 
 class ListConnectorsAnswer(TypedDict):

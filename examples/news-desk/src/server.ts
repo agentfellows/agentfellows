@@ -2,8 +2,8 @@
 // fella-server's API on start, answers its own webhook tools, serves the
 // page, and relays what the page asks for. The app's API key never
 // reaches the browser: the page sends only a person's own session, for
-// what only a person may do (giving the project a key, deciding a
-// proposal).
+// what only a person may do (giving the project a key, deciding an
+// approval).
 
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -77,9 +77,9 @@ function asPerson(req: IncomingMessage): Client | null {
 
 /** What the page shows, read every second. */
 async function state() {
-  const [runs, proposals, audit, connectors, people] = await Promise.all([
+  const [runs, approvals, audit, connectors, people] = await Promise.all([
     orThrow(fella.GET("/v1/runs", { params: { query: { agent_id: adaId, limit: 5 } } })),
-    orThrow(fella.GET("/v1/proposals", { params: { query: { limit: 10 } } })),
+    orThrow(fella.GET("/v1/approvals", { params: { query: { limit: 10 } } })),
     orThrow(fella.GET("/v1/audit", { params: { query: { limit: 40 } } })),
     orThrow(fella.GET("/v1/connectors")),
     orThrow(fella.GET("/v1/people")),
@@ -87,7 +87,7 @@ async function state() {
   const web = connectors.connectors.find((c) => c.name === "web");
   return {
     runs: runs.runs,
-    proposals: proposals.proposals,
+    approvals: approvals.approvals,
     audit: audit.events,
     drafts: [...drafts].reverse(),
     brave_key_set: web?.secrets[0]?.set ?? null,
@@ -143,18 +143,18 @@ const routes: Record<string, Route> = {
     );
     return [200, { set: true }];
   },
-  // Deciding a proposal: the person's session starts it, their passkey signs it.
+  // Deciding an approval: the person's session starts it, their passkey signs it.
   "POST /api/decide": async (req, input) => {
     const person = asPerson(req);
     if (!person) {
       return [401, { error: "sign in first" }];
     }
-    const id = String(input.proposal_id);
+    const id = String(input.approval_id);
     const decision = input.decision === "approve" ? "approve" : "decline";
     return [
       200,
       await orThrow(
-        person.POST("/v1/proposals/{id}/decide/start", {
+        person.POST("/v1/approvals/{id}/decide/start", {
           params: { path: { id } },
           body: { decision },
         }),
@@ -166,12 +166,12 @@ const routes: Record<string, Route> = {
     if (!person) {
       return [401, { error: "sign in first" }];
     }
-    const { proposal_id, ...rest } = input;
+    const { approval_id, ...rest } = input;
     return [
       200,
       await orThrow(
-        person.POST("/v1/proposals/{id}/decide/finish", {
-          params: { path: { id: String(proposal_id) } },
+        person.POST("/v1/approvals/{id}/decide/finish", {
+          params: { path: { id: String(approval_id) } },
           body: rest as never,
         }),
       ),

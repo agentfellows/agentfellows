@@ -9,13 +9,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use agentfellows_client::{
-    AuditQuery, Client, Decision, Error, EscalationLimits, EscalationStatus, GradeInput,
-    GroupInput, MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewAuditEvent, NewBudget,
-    NewEventEndpoint, NewEventSubscription, NewHold, NewMember, NewMemoryRecord, NewNotice, NewRun,
-    NewSchedule, NewTimer, NewWait, NewWake, NoticeSettings, OPERATIONS, Outcome, PartStatus,
-    PastLedgerEntry, PastMemoryRecord, PastRun, PastToolCall, Period, Place, Profile,
-    ProposalStatus, RoleInput, RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo, Shift,
-    ShiftGate, ShiftStatus, StepOutcome, Stuck, Target, Tier, Tool, Trust, WaitStatus, webhook,
+    ApprovalStatus, AuditQuery, Client, Decision, Error, EscalationLimits, EscalationStatus,
+    GradeInput, GroupInput, MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewAuditEvent,
+    NewBudget, NewEventEndpoint, NewEventSubscription, NewHold, NewMember, NewMemoryRecord,
+    NewNotice, NewRun, NewSchedule, NewTimer, NewWait, NewWake, NoticeSettings, OPERATIONS,
+    Outcome, PartStatus, PastLedgerEntry, PastMemoryRecord, PastRun, PastToolCall, Period, Place,
+    Profile, RoleInput, RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo, Shift, ShiftGate,
+    ShiftStatus, StepOutcome, Stuck, Target, Tier, Tool, Trust, WaitStatus, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -606,13 +606,13 @@ async fn every_method_reads_its_answer() {
     );
     assert!(
         fella
-            .proposals(Some(ProposalStatus::Pending), Some(10))
+            .approvals(Some(ApprovalStatus::Pending), Some(10))
             .await
             .unwrap()
             .is_empty()
     );
     let nobody = "0196f6a2-0000-7000-8000-000000000001";
-    assert_eq!(code(fella.proposal(nobody).await), "not_found");
+    assert_eq!(code(fella.approval(nobody).await), "not_found");
     let connectors = fella.connectors().await.unwrap();
     assert_eq!(connectors.connectors[0].name, "web");
     assert!(connectors.connectors[0].one_key);
@@ -786,19 +786,19 @@ async fn every_method_reads_its_answer() {
         "not on the list"
     );
     let dry = fella
-        .dry_run_proposal("web", "web.fetch", &url)
+        .dry_run_approval_request("web", "web.fetch", &url)
         .await
         .unwrap();
     assert!(dry.would.contains("ask a person"), "{}", dry.would);
     let proposed = fella
-        .propose_connection("web", "web.fetch", &url)
+        .request_connection_approval("web", "web.fetch", &url)
         .await
         .unwrap();
-    assert_eq!(proposed.status, ProposalStatus::Pending);
+    assert_eq!(proposed.status, ApprovalStatus::Pending);
     assert_eq!((&proposed.run_id, &proposed.agent_id), (&None, &None));
-    assert_eq!(proposed.proposed_by.kind, "key");
+    assert_eq!(proposed.requested_by.kind, "key");
     assert_eq!(proposed.arguments, url);
-    assert_eq!(fella.proposal(&proposed.id).await.unwrap(), proposed);
+    assert_eq!(fella.approval(&proposed.id).await.unwrap(), proposed);
     for result in [
         as_rosa
             .put_connection_secret("founder_bluesky", "bluesky_app_password", "pw")
@@ -870,7 +870,7 @@ async fn every_method_reads_its_answer() {
     assert_eq!(policies.policies[0].steps[0].target, Target::GroupLead);
     fella.set_escalation_policies(&policies).await.unwrap();
     let limits = fella.escalation_limits().await.unwrap();
-    assert_eq!((limits.errors, limits.proposal_hours), (2, 24));
+    assert_eq!((limits.errors, limits.approval_hours), (2, 24));
     fella
         .set_escalation_limits(&EscalationLimits {
             errors: 3,

@@ -193,7 +193,7 @@ function stat(label, count, { href, note, tone } = {}) {
 }
 
 /**
- * What needs the person now, and how the project is: runs going, proposals
+ * What needs the person now, and how the project is: runs going, approvals
  * waiting, open escalations, budgets and the server's parts.
  * @param {HTMLElement} main
  * @param {Context} context
@@ -209,7 +209,7 @@ export async function overview(main, { signal }) {
   const [who, running, pending, open, recent, budgets, parts] = await Promise.all([
     names(api),
     read("/v1/runs?status=running&limit=100"),
-    read("/v1/proposals?status=pending&limit=100"),
+    read("/v1/approvals?status=pending&limit=100"),
     read("/v1/escalations?status=open&limit=100"),
     read("/v1/runs?limit=8"),
     read("/v1/budgets"),
@@ -220,7 +220,7 @@ export async function overview(main, { signal }) {
   const list = (answer, key) => (answer.failed ? [] : answer[key]);
 
   const going = list(running, "runs").length;
-  const waiting = list(pending, "proposals").length;
+  const waiting = list(pending, "approvals").length;
   const escalations = list(open, "escalations").length;
   const down = list(parts, "parts").filter((/** @type {any} */ p) => p.status === "down").length;
   const other = list(parts, "parts").filter((/** @type {any} */ p) => p.status !== "ok" && p.status !== "down").length;

@@ -104,7 +104,7 @@ async def desk_state(_: Request) -> Response:
     """What the page shows, read every second."""
     fella = state.fella
     runs = await fella.list_runs(agent_id=state.agent_id, limit=8)
-    proposals = await fella.list_proposals(limit=10)
+    approvals = await fella.list_approvals(limit=10)
     audit = await fella.list_audit(limit=30)
     people = await fella.list_people()
     tickets = [{**t, "work": state.desk.work.get(t["id"], {})} for t in state.desk.tickets.values()]
@@ -112,7 +112,7 @@ async def desk_state(_: Request) -> Response:
         {
             "tickets": tickets,
             "runs": runs["runs"],
-            "proposals": proposals["proposals"],
+            "approvals": approvals["approvals"],
             "audit": audit["events"],
             "people": [{"id": p["id"], "name": p["name"]} for p in people["people"]],
         }
@@ -168,7 +168,7 @@ async def decide(request: Request) -> Response:
     sent: dict[str, Any] = await request.json()
     decision = "approve" if sent.get("decision") == "approve" else "decline"
     async with person:
-        return JSONResponse(await person.start_decision(sent["proposal_id"], decision=decision))
+        return JSONResponse(await person.start_decision(sent["approval_id"], decision=decision))
 
 
 async def decide_finish(request: Request) -> Response:
@@ -179,7 +179,7 @@ async def decide_finish(request: Request) -> Response:
     decision = "approve" if sent.get("decision") == "approve" else "decline"
     async with person:
         done = await person.finish_decision(
-            sent["proposal_id"],
+            sent["approval_id"],
             ceremony=sent["ceremony"],
             credential=sent["credential"],
             decision=decision,

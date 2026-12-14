@@ -43,7 +43,7 @@ const stopping = halt({
 });
 /** A line above a page whose changes the person's role may not make. */
 const roleNote = /** @type {HTMLElement} */ (document.querySelector(".content .role-note"));
-/** The count of proposals waiting, by Approvals in the sidebar. */
+/** The count of approvals waiting, by Approvals in the sidebar. */
 const waiting = h("span", { class: "count-badge" });
 /** The count of open escalations, by Escalations in the sidebar. */
 const stuck = h("span", { class: "count-badge" });
@@ -182,7 +182,7 @@ function draw() {
 
 /**
  * The sidebar: the pages and the person, while signed in; the count of
- * proposals waiting stands by Approvals, the one thing it marks.
+ * approvals waiting stands by Approvals, the one thing it marks.
  * @param {boolean} signedIn
  */
 function header(signedIn) {
@@ -217,11 +217,11 @@ function header(signedIn) {
       return pages.length === 0 ? [] : [h("p", { class: "nav-group" }, g), ...pages.map(item)];
     }),
   );
-  api("GET", "/v1/proposals?status=pending&limit=100")
+  api("GET", "/v1/approvals?status=pending&limit=100")
     .then((answer) => {
-      const n = answer.proposals.length;
+      const n = answer.approvals.length;
       waiting.textContent = n > 0 ? String(n) : "";
-      waiting.setAttribute("title", n === 1 ? "1 proposal waits for a decision" : `${n} proposals wait for a decision`);
+      waiting.setAttribute("title", n === 1 ? "1 approval waits for a decision" : `${n} approvals wait for a decision`);
     })
     .catch(() => {});
   if (access.can("escalations:read")) {

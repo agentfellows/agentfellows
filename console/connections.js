@@ -502,7 +502,7 @@ function limitsPanel(c, manifest, limits, redraw) {
 /**
  * The actions the project's applications may call with their own keys.
  * None until a person chooses, so a key that leaks reaches only these;
- * one that needs approval an application only proposes.
+ * one that needs approval an application only requests.
  * @param {any} c
  * @param {() => void} redraw
  */
@@ -525,7 +525,7 @@ function applicationsPanel(c, redraw) {
           "label",
           {},
           h("input", { type: "checkbox", name: "app", value, ...(allowed.has(value) ? { checked: "" } : {}) }),
-          h("span", {}, h("span", { class: "choice" }, a.tool), h("span", { class: "help" }, a.ask_first ? `${a.about}. An application only proposes it; a person decides.` : a.about)),
+          h("span", {}, h("span", { class: "choice" }, a.tool), h("span", { class: "help" }, a.ask_first ? `${a.about}. An application only requests it; a person decides.` : a.about)),
         ),
       );
     }),

@@ -106,7 +106,7 @@ export async function eventsOut(main, { signal, go }) {
   // The form: a new address, or the one there changed. Saving starts
   // delivery again from the next event, or from the first.
   const url = h("input", { id: "ev-url", name: "url", type: "url", required: "", maxlength: "2000", placeholder: "https://app.example.com/agentfellows/events", value: endpoint?.url ?? "" });
-  const actions = h("input", { id: "ev-actions", name: "actions", placeholder: "run. proposal.decided", value: endpoint?.actions.join(" ") ?? "" });
+  const actions = h("input", { id: "ev-actions", name: "actions", placeholder: "run. approval.decided", value: endpoint?.actions.join(" ") ?? "" });
   const start = h(
     "select",
     { id: "ev-start", name: "start" },

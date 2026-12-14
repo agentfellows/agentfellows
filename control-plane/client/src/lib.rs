@@ -150,11 +150,11 @@ pub const OPERATIONS: &[&str] = &[
     "finishSettings",
     "setPolicy",
     "newWebhookSecret",
-    "listProposals",
-    "getProposal",
+    "listApprovals",
+    "getApproval",
     "startDecision",
     "finishDecision",
-    "decideProposal",
+    "decideApproval",
     "requirePasskey",
     "startDecideWith",
     "finishDecideWith",
@@ -1839,7 +1839,7 @@ impl Client {
     /// use agentfellows_client::NewEventEndpoint;
     /// let endpoint = NewEventEndpoint::new("http://127.0.0.1:7071/fella/events")
     ///     .action("run.")
-    ///     .action("proposal.");
+    ///     .action("approval.");
     /// fella.set_event_endpoint(&endpoint).await?;
     /// # Ok(())
     /// # }
@@ -1857,14 +1857,14 @@ impl Client {
             .await
     }
 
-    // Proposals: what waits for a person.
+    // Approvals: what waits for a person.
 
     /// Newest first, of one status when given.
-    pub async fn proposals(
+    pub async fn approvals(
         &self,
-        status: Option<ProposalStatus>,
+        status: Option<ApprovalStatus>,
         limit: Option<i64>,
-    ) -> Result<Vec<Proposal>, Error> {
+    ) -> Result<Vec<Approval>, Error> {
         let mut query: Vec<(&str, String)> = Vec::new();
         if let Some(s) = status {
             query.push(("status", word(&s)));
@@ -1873,16 +1873,16 @@ impl Client {
             query.push(("limit", n.to_string()));
         }
         let answer: Value = self
-            .send(self.request(Method::GET, "/v1/proposals").query(&query))
+            .send(self.request(Method::GET, "/v1/approvals").query(&query))
             .await?;
-        field(answer, "proposals")
+        field(answer, "approvals")
     }
 
-    pub async fn proposal(&self, id: &str) -> Result<Proposal, Error> {
-        self.get(&format!("/v1/proposals/{id}")).await
+    pub async fn approval(&self, id: &str) -> Result<Approval, Error> {
+        self.get(&format!("/v1/approvals/{id}")).await
     }
 
-    /// Starts the passkey assertion that decides proposal `id`: for
+    /// Starts the passkey assertion that decides approval request `id`: for
     /// `person_id` when relayed with an API key, or for the signed-in
     /// person when `None`. Only the person's passkey answer, given to
     /// [`finish_decision`](Client::finish_decision), decides it.
@@ -1898,44 +1898,44 @@ impl Client {
         }
         self.with_body(
             Method::POST,
-            &format!("/v1/proposals/{id}/decide/start"),
+            &format!("/v1/approvals/{id}/decide/start"),
             &body,
         )
         .await
     }
 
     /// Finishes deciding with the person's passkey answer. An approved
-    /// proposal is then done; answers the proposal as it then is.
+    /// approval request is then done; answers the approval request as it then is.
     pub async fn finish_decision(
         &self,
         id: &str,
         ceremony: &str,
         credential: &Value,
         decision: Decision,
-    ) -> Result<Proposal, Error> {
+    ) -> Result<Approval, Error> {
         let body = json!({ "ceremony": ceremony, "credential": credential, "decision": decision });
         self.with_body(
             Method::POST,
-            &format!("/v1/proposals/{id}/decide/finish"),
+            &format!("/v1/approvals/{id}/decide/finish"),
             &body,
         )
         .await
     }
 
-    /// Decides proposal `id` as the signed-in person, for a tool that
+    /// Decides approval request `id` as the signed-in person, for a tool that
     /// decides with a session (RFC 0011); a device's session may. A tool
     /// that decides with a passkey is refused with `passkey`. An approved
-    /// proposal is then done; answers the proposal as it then is.
-    pub async fn decide(&self, id: &str, decision: Decision) -> Result<Proposal, Error> {
+    /// approval request is then done; answers the approval request as it then is.
+    pub async fn decide(&self, id: &str, decision: Decision) -> Result<Approval, Error> {
         self.with_body(
             Method::POST,
-            &format!("/v1/proposals/{id}/decide"),
+            &format!("/v1/approvals/{id}/decide"),
             &json!({ "decision": decision }),
         )
         .await
     }
 
-    /// Has the tool `name`'s proposals decided with a passkey again; it
+    /// Has the tool `name`'s approval requests decided with a passkey again; it
     /// asks more, so it needs no ceremony.
     pub async fn require_passkey(&self, name: &str) -> Result<Tool, Error> {
         self.with_body(
@@ -1947,7 +1947,7 @@ impl Client {
     }
 
     /// Starts the passkey assertion that sets how the tool `name`'s
-    /// proposals are decided, with the signed-in person's passkey session.
+    /// approval requests are decided, with the signed-in person's passkey session.
     pub async fn start_decide_with(
         &self,
         name: &str,
@@ -2620,9 +2620,9 @@ impl Client {
             .await
     }
 
-    /// Checks a proposal as [`Client::propose_connection`] would and makes
+    /// Checks an approval request as [`Client::request_connection_approval`] would and makes
     /// none: the dry run of an action that waits for a person.
-    pub async fn dry_run_proposal(
+    pub async fn dry_run_approval_request(
         &self,
         connection: &str,
         action: &str,
@@ -2632,7 +2632,7 @@ impl Client {
             connection,
             action,
             input,
-            &[("dry_run", true), ("propose", true)],
+            &[("dry_run", true), ("request_approval", true)],
         )
         .await
     }
@@ -2641,16 +2641,16 @@ impl Client {
     /// application's key (scope `connectors:call`): the way to an action
     /// that needs approval, and allowed for any a person listed for
     /// applications. Nothing is done until a person approves it. Answers
-    /// the proposal, pending; read its outcome with [`Client::proposal`]
-    /// (scope `proposals:read`): `status`, then `result` or `failure`
+    /// the approval request, pending; read its outcome with [`Client::approval`]
+    /// (scope `approvals:read`): `status`, then `result` or `failure`
     /// once `done_at` is set.
-    pub async fn propose_connection(
+    pub async fn request_connection_approval(
         &self,
         connection: &str,
         action: &str,
         input: &Value,
-    ) -> Result<Proposal, Error> {
-        self.call_with(connection, action, input, &[("propose", true)])
+    ) -> Result<Approval, Error> {
+        self.call_with(connection, action, input, &[("request_approval", true)])
             .await
     }
 

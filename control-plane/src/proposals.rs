@@ -13,7 +13,7 @@
 //!
 //! An application can propose a call too (RFC 0027): a connector's action a
 //! person allowed for applications, with no run and no agent, the API key
-//! that proposed it named in `proposed_by`. It is decided as any other, and
+//! that proposed it named in `requested_by`. It is decided as any other, and
 //! the application reads its outcome from the proposal.
 //!
 //! An approved proposal is then done: a webhook tool is posted the call as
@@ -46,8 +46,8 @@ pub struct Proposal {
     pub run_id: Option<String>,
     /// The agent that proposed it; none when an application did.
     pub agent_id: Option<String>,
-    /// Who proposed it: an `agent`, or the `key` of an application.
-    pub proposed_by: Actor,
+    /// Who asked for it: an `agent`, or the `key` of an application.
+    pub requested_by: Actor,
     /// The tool, which is the proposal's kind.
     pub tool: String,
     pub arguments: Value,
@@ -79,7 +79,7 @@ fn scan(r: &tokio_postgres::Row) -> Proposal {
     let agent_id: Option<String> = r.get(2);
     // An agent's proposal does not store who made it: its agent did.
     let by: (Option<String>, Option<String>) = (r.get(15), r.get(16));
-    let proposed_by = match by {
+    let requested_by = match by {
         (Some(kind), Some(id)) => Actor { kind, id },
         _ => Actor {
             kind: "agent".into(),
@@ -90,7 +90,7 @@ fn scan(r: &tokio_postgres::Row) -> Proposal {
         id: r.get(0),
         run_id: r.get(1),
         agent_id,
-        proposed_by,
+        requested_by,
         tool: r.get(3),
         arguments: r.get(4),
         untrusted: r.get(5),
@@ -144,8 +144,8 @@ pub(crate) async fn create(
                 kind: "agent".into(),
                 id: run.agent_id.clone(),
             },
-            action: "proposal.made".into(),
-            target_kind: "proposal".into(),
+            action: "approval.made".into(),
+            target_kind: "approval".into(),
             target_id: p.id.clone(),
             data: audit::data(&json!({ "tool": p.tool, "run": run_id, "untrusted": untrusted })),
         },
@@ -192,8 +192,8 @@ pub(crate) async fn create_for_application(
         project_id,
         Entry {
             actor: actor.clone(),
-            action: "proposal.made".into(),
-            target_kind: "proposal".into(),
+            action: "approval.made".into(),
+            target_kind: "approval".into(),
             target_id: p.id.clone(),
             // Never the arguments, as for an agent's.
             data: audit::data(&json!({ "tool": p.tool, "run": null, "untrusted": false })),
@@ -214,7 +214,7 @@ pub async fn get<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<
             &[&project_id, &id],
         )
         .await?
-        .ok_or_else(|| Error::NotFound(format!("proposal {id}")))?;
+        .ok_or_else(|| Error::NotFound(format!("approval {id}")))?;
     Ok(scan(&row))
 }
 
@@ -319,7 +319,7 @@ pub async fn decide(
             &[&person.project_id, &id],
         )
         .await?
-        .ok_or_else(|| Error::NotFound(format!("proposal {id}")))?;
+        .ok_or_else(|| Error::NotFound(format!("approval {id}")))?;
     let pending = scan(&row);
     check_decider(tx, person, &pending).await?;
     if with != With::Passkey
@@ -349,8 +349,8 @@ pub async fn decide(
         &person.project_id,
         Entry {
             actor,
-            action: format!("proposal.{status}"),
-            target_kind: "proposal".into(),
+            action: format!("approval.{status}"),
+            target_kind: "approval".into(),
             target_id: p.id.clone(),
             data: audit::data(&json!({ "tool": p.tool, "with": with.as_str() })),
         },
@@ -365,7 +365,7 @@ pub async fn decide(
 }
 
 /// The source of the wake a decision sends the agent that waited for it.
-pub const SOURCE: &str = "proposal";
+pub const SOURCE: &str = "approval";
 
 /// Whether a run that ended left this proposal waiting for a person: made
 /// by the run and not decided when it ended. It stays true once the
@@ -420,8 +420,8 @@ async fn wake_proposer(tx: &Transaction<'_>, project_id: &str, p: &Proposal) -> 
     } else {
         told(p, &run.task, trusted_tool)
     };
-    let data = json!({ "proposal_id": p.id, "run_id": run.id, "status": p.status });
-    let key = format!("proposal:{}:decided", p.id);
+    let data = json!({ "approval_id": p.id, "run_id": run.id, "status": p.status });
+    let key = format!("approval:{}:decided", p.id);
     let outside = crate::memory::tainted(tx, &run).await?;
     crate::runs::go_on(tx, &run, SOURCE, key, told, data, outside).await
 }
@@ -515,7 +515,7 @@ pub async fn carry_out(
                 "run_id": p.run_id,
                 "agent_id": p.agent_id,
                 "project_id": project_id,
-                "proposal_id": p.id,
+                "approval_id": p.id,
                 "approved_by": p.decided_by,
             });
             gateway::post_webhook(pool, http, project_id, &t, body).await?
@@ -580,8 +580,8 @@ pub async fn carry_out(
         project_id,
         Entry {
             actor: crate::sessions::system(),
-            action: "proposal.done".into(),
-            target_kind: "proposal".into(),
+            action: "approval.done".into(),
+            target_kind: "approval".into(),
             target_id: id.to_string(),
             data: audit::data(&json!({ "tool": done.tool, "failure": done.failure })),
         },
@@ -641,12 +641,12 @@ async fn carry_out_for_application(
             &tx,
             project_id,
             Entry {
-                actor: p.proposed_by.clone(),
+                actor: p.requested_by.clone(),
                 action: "connector.called".into(),
                 target_kind: "connection".into(),
                 target_id: resolved.connection.clone(),
                 data: audit::data(
-                    &json!({ "action": resolved.action.name, "ok": done.is_ok(), "proposal": p.id }),
+                    &json!({ "action": resolved.action.name, "ok": done.is_ok(), "approval": p.id }),
                 ),
             },
         )
@@ -698,8 +698,8 @@ pub async fn expire(pool: &Pool) -> Result<usize, Error> {
             &project,
             Entry {
                 actor: crate::sessions::system(),
-                action: "proposal.expired".into(),
-                target_kind: "proposal".into(),
+                action: "approval.expired".into(),
+                target_kind: "approval".into(),
                 target_id: id.clone(),
                 data: audit::data(&json!({ "tool": tool })),
             },
@@ -721,7 +721,7 @@ mod tests {
             id: "p".into(),
             run_id: Some("r".into()),
             agent_id: Some("a".into()),
-            proposed_by: Actor {
+            requested_by: Actor {
                 kind: "agent".into(),
                 id: "a".into(),
             },

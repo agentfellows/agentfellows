@@ -1,6 +1,6 @@
-// Approvals: what agents and applications proposed that waits for a
+// Approvals: what agents and applications asked to do that waits for a
 // person, decided here. A tool that decides with a passkey asks for the
-// person's passkey for this proposal and this decision; one that decides
+// person's passkey for this approval and this decision; one that decides
 // with a session takes the signed-in session. The server says which.
 
 import { access, api, ApiError, fresh } from "./api.js";
@@ -10,21 +10,21 @@ import { usePasskey } from "./passkeys.js";
 /** @typedef {import("./dom.js").Context} Context */
 
 /**
- * Decides a proposal: with the session, or, when the server refuses that
+ * Decides an approval: with the session, or, when the server refuses that
  * for this tool (`passkey`), with the person's passkey.
  * @param {string} id
  * @param {"approve" | "decline"} decision
  */
 async function decide(id, decision) {
   try {
-    await api("POST", `/v1/proposals/${id}/decide`, { decision });
+    await api("POST", `/v1/approvals/${id}/decide`, { decision });
   } catch (e) {
     if (!(e instanceof ApiError && e.code === "passkey")) {
       throw e;
     }
-    const started = await api("POST", `/v1/proposals/${id}/decide/start`, { decision });
+    const started = await api("POST", `/v1/approvals/${id}/decide/start`, { decision });
     const credential = await usePasskey(started.options);
-    await api("POST", `/v1/proposals/${id}/decide/finish`, {
+    await api("POST", `/v1/approvals/${id}/decide/finish`, {
       ceremony: started.ceremony,
       credential,
       decision,
@@ -33,11 +33,11 @@ async function decide(id, decision) {
 }
 
 /**
- * Who proposed it, in words.
+ * Who asked for it, in words.
  * @param {any} p
  * @param {Map<string, string>} who
  */
-function proposer(p, who) {
+function requester(p, who) {
   if (p.agent_id) {
     return who.get(p.agent_id) ?? "An agent";
   }
@@ -45,7 +45,7 @@ function proposer(p, who) {
 }
 
 /**
- * One waiting proposal, with its buttons.
+ * One waiting approval, with its buttons.
  * @param {any} p
  * @param {Map<string, string>} who
  * @param {() => void} done called once it is decided
@@ -74,11 +74,11 @@ function waiting(p, who, done) {
   };
   const card = h(
     "article",
-    { class: "proposal" },
+    { class: "approval" },
     h(
       "header",
       {},
-      h("div", {}, h("span", { class: "tool-name" }, p.tool), h("span", { class: "from" }, "proposed by ", avatar(proposer(p, who)), " ", ago(p.created_at))),
+      h("div", {}, h("span", { class: "tool-name" }, p.tool), h("span", { class: "from" }, "asked by ", avatar(requester(p, who)), " ", ago(p.created_at))),
       p.run_id ? h("a", { href: `/runs/${p.run_id}`, class: "panel-link" }, "Its run") : null,
     ),
     p.untrusted
@@ -86,7 +86,7 @@ function waiting(p, who, done) {
           "div",
           { class: "callout warn" },
           icon("alert"),
-          h("p", {}, "The run had read something from outside before it proposed this. Check every value."),
+          h("p", {}, "The run had read something from outside before it asked for this. Check every value."),
         )
       : null,
     h("pre", { class: "args" }, JSON.stringify(p.arguments, null, 2)),
@@ -105,25 +105,25 @@ function waiting(p, who, done) {
 }
 
 /**
- * The proposals waiting for a person, and the ones decided lately.
+ * The approvals waiting for a person, and the ones decided lately.
  * @param {HTMLElement} main
  * @param {Context} context
  */
 export async function approvals(main, { signal, go }) {
-  const head = pageHead({ title: "Approvals", sub: "What agents proposed to do that waits for a person." });
+  const head = pageHead({ title: "Approvals", sub: "What agents asked to do that waits for a person." });
   main.replaceChildren(head, quiet("Loading…"));
   const [who, pending, recent] = await Promise.all([
     names(api),
-    api("GET", "/v1/proposals?status=pending&limit=100", undefined, signal),
-    api("GET", "/v1/proposals?limit=30", undefined, signal),
+    api("GET", "/v1/approvals?status=pending&limit=100", undefined, signal),
+    api("GET", "/v1/approvals?limit=30", undefined, signal),
   ]);
   const again = () => go("/approvals");
-  const decided = recent.proposals.filter((/** @type {any} */ p) => p.status !== "pending");
+  const decided = recent.approvals.filter((/** @type {any} */ p) => p.status !== "pending");
   main.replaceChildren(
     head,
-    pending.proposals.length === 0
-      ? h("div", { class: "panel all-clear" }, icon("check"), h("div", {}, h("b", {}, "Nothing waits for a decision."), h("p", { class: "quiet" }, "A proposal shows here as soon as an agent makes one.")))
-      : h("div", { class: "proposals" }, ...pending.proposals.map((/** @type {any} */ p) => waiting(p, who, again))),
+    pending.approvals.length === 0
+      ? h("div", { class: "panel all-clear" }, icon("check"), h("div", {}, h("b", {}, "Nothing waits for a decision."), h("p", { class: "quiet" }, "An approval shows here as soon as an agent asks for one.")))
+      : h("div", { class: "approvals" }, ...pending.approvals.map((/** @type {any} */ p) => waiting(p, who, again))),
     panel(
       "Decided lately",
       { flush: true },
@@ -145,7 +145,7 @@ export async function approvals(main, { signal, go }) {
                   "tr",
                   {},
                   h("td", {}, h("code", {}, p.tool)),
-                  h("td", {}, avatar(proposer(p, who))),
+                  h("td", {}, avatar(requester(p, who))),
                   h(
                     "td",
                     {},

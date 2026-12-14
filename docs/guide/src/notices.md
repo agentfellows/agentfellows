@@ -77,7 +77,7 @@ The server raises an escalation when:
 
 - an agent's runs end in error twice in a row
 - a rule stops a run
-- a proposal waits for more than 24 hours
+- an approval waits for more than 24 hours
 
 Your application can raise its own:
 

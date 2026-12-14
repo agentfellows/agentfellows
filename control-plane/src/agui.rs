@@ -84,13 +84,14 @@ pub async fn events<C: GenericClient>(c: &C, run: &Run, output: &str) -> Result<
             ));
         }
     }
-    // The call that made a proposal has the proposal's id in its answer.
+    // The call that made a proposal has its id in its answer: `approval_id`,
+    // or `proposal_id` in a run recorded before 0.2.0 (RFC 0065).
     let proposals = c
         .query(
             "SELECT id::text, tool, arguments, status, decided_at, expires_at,
                  (SELECT c.id::text FROM agent_runtime.tool_calls c
                   WHERE c.run_id = p.run_id AND c.tool = p.tool
-                    AND c.result->>'proposal_id' = p.id::text LIMIT 1)
+                    AND coalesce(c.result->>'approval_id', c.result->>'proposal_id') = p.id::text LIMIT 1)
              FROM agent_runtime.proposals p
              WHERE p.run_id::text = $1 ORDER BY p.created_at, p.id",
             &[&run.id],
@@ -106,8 +107,8 @@ pub async fn events<C: GenericClient>(c: &C, run: &Run, output: &str) -> Result<
         }
         // Each change of its status is an event of its own.
         out.push(keyed(
-            format!("proposal.{id}.{status}"),
-            json!({ "type": "CUSTOM", "name": "proposal",
+            format!("approval.{id}.{status}"),
+            json!({ "type": "CUSTOM", "name": "approval",
                     "value": { "id": id, "tool": tool, "arguments": arguments, "status": status } }),
         ));
     }

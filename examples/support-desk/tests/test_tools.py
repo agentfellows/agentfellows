@@ -54,7 +54,7 @@ def test_a_reply_is_kept(desk: Desk) -> None:
 
 def test_a_refund_is_paid_once_and_never_beyond_what_was_paid(desk: Desk) -> None:
     refund = {"ticket_id": "4177", "amount_usd": 49, "reason": "Charged twice"}
-    approved = {"proposal_id": "p1", "approved_by": {"kind": "person", "id": "person-1"}}
+    approved = {"approval_id": "p1", "approved_by": {"kind": "person", "id": "person-1"}}
     assert call(desk, "refunds.issue", {**refund, "amount_usd": 500}, **approved)[0] == 400
     assert call(desk, "refunds.issue", {**refund, "amount_usd": "49"}, **approved)[0] == 400
 

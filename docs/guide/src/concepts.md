@@ -18,6 +18,6 @@ The [glossary](glossary.md) defines every other word the guide and the API use.
 
 **Tool.** Something an agent can call: your own webhook, an action on a service or an MCP server's tool. An agent's settings list its tools.
 
-**Proposal.** A tool call that waits for a person. The server makes the call when they approve it.
+**Approval.** A tool call that waits for a person. The server makes the call when they approve it.
 
 **Label.** A word on a run, such as `thread:42`. Runs with the same `thread:` label are one conversation, and each one receives what was said before.

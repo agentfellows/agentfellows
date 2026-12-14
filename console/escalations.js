@@ -14,7 +14,7 @@ import { target } from "./notices.js";
 const KINDS = /** @type {Record<string, string>} */ ({
   errors: "Failing runs",
   breaker: "Guardrail stop",
-  proposal: "Slow decision",
+  approval: "Slow decision",
 });
 
 /** @param {string} kind */
@@ -182,7 +182,7 @@ function limitsView(limits, sets, go) {
     "dl",
     { class: "facts" },
     h("div", {}, h("dt", {}, "Runs failing in a row"), h("dd", {}, String(limits.errors))),
-    h("div", {}, h("dt", {}, "Hours a proposal may wait"), h("dd", {}, String(limits.proposal_hours))),
+    h("div", {}, h("dt", {}, "Hours an approval may wait"), h("dd", {}, String(limits.approval_hours))),
   );
   if (!sets) return facts;
   const out = h("div");
@@ -190,7 +190,7 @@ function limitsView(limits, sets, go) {
     "form",
     { class: "fields" },
     h("div", { class: "field" }, h("label", { for: "l-errors" }, "Runs failing in a row"), h("input", { id: "l-errors", name: "errors", type: "number", min: "1", max: "20", required: "", value: String(limits.errors) })),
-    h("div", { class: "field" }, h("label", { for: "l-hours" }, "Hours a proposal may wait"), h("input", { id: "l-hours", name: "proposal_hours", type: "number", min: "1", max: "720", required: "", value: String(limits.proposal_hours) })),
+    h("div", { class: "field" }, h("label", { for: "l-hours" }, "Hours an approval may wait"), h("input", { id: "l-hours", name: "approval_hours", type: "number", min: "1", max: "720", required: "", value: String(limits.approval_hours) })),
     out,
     h("div", { class: "form-foot end" }, h("button", { type: "submit" }, "Save the limits")),
   );
@@ -199,7 +199,7 @@ function limitsView(limits, sets, go) {
     out.replaceChildren();
     const f = new FormData(/** @type {HTMLFormElement} */ (form));
     try {
-      await fresh(() => api("PUT", "/v1/escalation-limits", { errors: Number(f.get("errors")), proposal_hours: Number(f.get("proposal_hours")) }));
+      await fresh(() => api("PUT", "/v1/escalation-limits", { errors: Number(f.get("errors")), approval_hours: Number(f.get("approval_hours")) }));
       go("/escalations");
     } catch (err) {
       out.replaceChildren(failure(err));

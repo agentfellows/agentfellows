@@ -1,6 +1,6 @@
 # Run events
 
-The server gives each run as [AG-UI](https://docs.ag-ui.com) events: the agent's text, its tool calls, its proposals and its cost. Your page can show them as they arrive.
+The server gives each run as [AG-UI](https://docs.ag-ui.com) events: the agent's text, its tool calls, its approvals and its cost. Your page can show them as they arrive.
 
 The example uses the [SDK](sdk.md)'s client, `fella`, and a run's id, `runId`.
 
@@ -36,12 +36,12 @@ while not ended:
 | `RUN_STARTED` | The run began |
 | `TEXT_MESSAGE_START`, `_CONTENT`, `_END` | The agent's text |
 | `TOOL_CALL_START`, `_ARGS`, `_END`, `_RESULT` | A tool call and its answer |
-| `CUSTOM` named `proposal` | A proposal and its status |
+| `CUSTOM` named `approval` | An approval and its status |
 | `CUSTOM` named `cost` | What the run cost |
 | `RUN_FINISHED`, `RUN_ERROR` | The run ended |
 
 ## When a person must decide
 
-A run that ends with a proposal waiting has `RUN_FINISHED` with the outcome `interrupt`. Each interrupt's `id` is the proposal's. Show it on your page and [let the person decide](approvals.md#decide-a-proposal).
+A run that ends with an approval waiting has `RUN_FINISHED` with the outcome `interrupt`. Each interrupt's `id` is the approval's. Show it on your page and [let the person decide](approvals.md#decide-an-approval).
 
 Call the server from your application's backend, so the API key stays there.
