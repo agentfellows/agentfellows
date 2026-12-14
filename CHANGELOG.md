@@ -6,6 +6,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ### Added
 
+- **A judge's thinking off** (RFC 0066): the `judge` connection's setting `thinking`, `off` unless set to `on`. Off sends an `openai` judge `reasoning_effort: "none"`, and asks again without it if the judge refuses the field. Qwen3.5 9B through Ollama answers in 1.7 s a command, not about 12, with the same verdicts.
 - **Guarded commands on OpenCode and Kodelet** (RFC 0066 step 6): `builtins: "guarded"` now takes the harnesses `opencode` and `kodelet` as well as `claude-code`. agent-workspace turns their own shell off and gives them a `shell` tool that asks the gateway before each command (agent-workspace's RFC 0028). pi stays `shell`.
 - **The bundled command judge** (RFC 0066): the image `fella-judge`, llama.cpp's server with Qwen3.5 9B, its thinking off, fetched into `/models` the first time and loaded only if its SHA-256 is the one expected; the image holds no model. The compose file runs it with `--profile judge`, at `127.0.0.1:7272`, for a project's `judge` connection.
 - **Which agents use a skill:** `GET /v1/skills` and `GET /v1/skills/{name}` answer `agents`, each agent whose current settings name the skill, as `{id, name}` (RFC 0064).

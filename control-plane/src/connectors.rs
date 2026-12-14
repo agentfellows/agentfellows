@@ -285,6 +285,14 @@ fn judge() -> Connector {
                 true,
             ),
             setting("model", "The model, for openai and anthropic.", false),
+            Setting {
+                name: "thinking",
+                description: "Whether the model may think before it answers: off, unless set to on. Off asks an openai judge for reasoning_effort none, and asks again without it if the judge refuses the field.",
+                required: false,
+                default: Some("off"),
+                sends_key: false,
+                guards: false,
+            },
             setting(
                 "provider_key",
                 "A model provider's key of the project to use in place of a key of its own: anthropic_api_key, openai_api_key or deepseek_api_key.",
@@ -834,6 +842,9 @@ fn judge_problems(settings: &Map<String, Value>) -> Vec<String> {
     }
     if way != "api" && text("model").is_empty() {
         problems.push(format!("a judge reached as {way} needs a model"));
+    }
+    if !["", "off", "on"].contains(&text("thinking")) {
+        problems.push("thinking is off or on".to_string());
     }
     let key = text("provider_key");
     if !key.is_empty() && !JUDGE_PROVIDER_KEYS.contains(&key) {

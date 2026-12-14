@@ -3022,21 +3022,28 @@ async fn a_waiting_command_is_held_for_a_person() {
 
 /// A judge as the broker reaches it through OpenAI's chat completions: a
 /// call with the right key is answered `risky` when the prompt holds
-/// `rm -rf` and `safe` otherwise; any other is 401. Answers its address and
-/// how many it judged.
-async fn fake_judge() -> (String, Arc<AtomicU64>) {
+/// `rm -rf` and `safe` otherwise; any other is 401. The model
+/// `picky-judge` refuses `reasoning_effort` with 400, as a provider that
+/// does not know it may. Answers its address, how many it judged, and the
+/// `reasoning_effort` of each call, `null` when absent.
+async fn fake_judge() -> (String, Arc<AtomicU64>, Arc<std::sync::Mutex<Vec<Value>>>) {
     use axum::http::HeaderMap;
     use axum::response::IntoResponse;
     let judged = Arc::new(AtomicU64::new(0));
-    let counted = judged.clone();
+    let efforts = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (counted, seen) = (judged.clone(), efforts.clone());
     let app = axum::Router::new().route(
         "/v1/chat/completions",
         axum::routing::post(move |headers: HeaderMap, body: axum::Json<Value>| {
-            let counted = counted.clone();
+            let (counted, seen) = (counted.clone(), seen.clone());
             async move {
                 let auth = headers.get("authorization").and_then(|v| v.to_str().ok());
                 if auth != Some(&format!("Bearer {JUDGE_KEY}")) {
                     return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                }
+                seen.lock().unwrap().push(body["reasoning_effort"].clone());
+                if body["model"] == "picky-judge" && body.get("reasoning_effort").is_some() {
+                    return axum::http::StatusCode::BAD_REQUEST.into_response();
                 }
                 counted.fetch_add(1, Ordering::Relaxed);
                 let asked = body["messages"][1]["content"].as_str().unwrap_or_default();
@@ -3055,7 +3062,7 @@ async fn fake_judge() -> (String, Arc<AtomicU64>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = format!("http://{}/v1", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (addr, judged)
+    (addr, judged, efforts)
 }
 
 const JUDGE_KEY: &str = "judge-test-key-1";
@@ -3070,7 +3077,7 @@ async fn a_judge_decides_what_the_rules_leave_to_it() {
     let s = start_with_broker("http://127.0.0.1:9/").await;
     let (addr, key) = (s.addr.as_str(), s.key.as_str());
     let session = signed_in_person(addr, key, "Rosa").await;
-    let (judge_url, judged) = fake_judge().await;
+    let (judge_url, judged, efforts) = fake_judge().await;
     let fake = common::Fake::start().await;
     let agent = agent_on(addr, key, &fake, 5.0).await;
     let profile = http()
@@ -3160,6 +3167,8 @@ async fn a_judge_decides_what_the_rules_leave_to_it() {
         1,
         "the same script is judged once"
     );
+    // Its thinking is off unless the project sets it on.
+    assert_eq!(*efforts.lock().unwrap(), [json!("none")]);
 
     // What would wait is refused at once from here: the run's time is up.
     let db = connect(&s.url).await;
@@ -3186,6 +3195,36 @@ async fn a_judge_decides_what_the_rules_leave_to_it() {
     assert_eq!(delete["result"]["rule"], "delete-recursive");
     assert!(delete["result"]["judge"].is_null(), "{delete}");
     assert_eq!(judged.load(Ordering::Relaxed), 2);
+
+    // A judge that refuses the field is asked again without it; one set
+    // to think is never sent it.
+    for (thinking, model, sent) in [
+        ("off", "picky-judge", vec![json!("none"), Value::Null]),
+        ("on", "small-judge", vec![Value::Null]),
+    ] {
+        let set = http()
+            .put(format!("{addr}/v1/connectors/judge/settings"))
+            .bearer_auth(&session)
+            .json(
+                &json!({ "way": "openai", "url": judge_url, "model": model, "thinking": thinking }),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert!(set.status().is_success(), "{}", set.status());
+        efforts.lock().unwrap().clear();
+        let (_, verdict) = check("python3 job.py", &format!("{sums}# {thinking}\n")).await;
+        assert_eq!(verdict["result"]["judge"]["verdict"], "safe", "{verdict}");
+        assert_eq!(*efforts.lock().unwrap(), sent, "thinking {thinking}");
+    }
+    let bad = http()
+        .put(format!("{addr}/v1/connectors/judge/settings"))
+        .bearer_auth(&session)
+        .json(&json!({ "way": "openai", "url": judge_url, "model": "m", "thinking": "a lot" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
 
     // A judge that cannot be reached leaves it to a person.
     let gone = http()
