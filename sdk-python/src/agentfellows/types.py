@@ -25,6 +25,7 @@ class ErrorError(TypedDict):
         "conflict",
         "internal",
         "limit",
+        "too_many_requests",
         "broker",
     ]
     message: str
