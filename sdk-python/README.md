@@ -19,6 +19,8 @@ for r in af.list_runs(status="running")["runs"]:
 
 Install it from the [release](https://github.com/agentfellows/agentfellows/releases/latest): `pip install ./agentfellows-0.1.0-py3-none-any.whl`, or `uv add ./agentfellows-0.1.0-py3-none-any.whl`. Not on PyPI yet. From a clone: `uv add ../sdk-python`. It needs Python 3.11 or later, and its only dependency is `httpx`.
 
+The [guide's SDK page](../docs/guide/src/sdk.md) shows each task in both languages.
+
 ## The client
 
 - **A method for each operation an application calls,** 228 of them, named after the operation in the [API reference](../docs/guide/src/api.md): `requestRun` is `request_run`.
@@ -32,7 +34,7 @@ Install it from the [release](https://github.com/agentfellows/agentfellows/relea
 - **The key** is an application's API key (`af_...`) or a person's session (`fs_...`). A few operations take none, such as `health` and a person's sign-in steps: `Client(base_url)` calls those.
 - **An `httpx.Client` of your own** can be handed in as `http_client=`, for a proxy, retries or tests. The default timeout is 30 seconds, set with `timeout=`.
 
-## Arguments
+## Calls
 
 | What | How it is passed | Example |
 |---|---|---|
@@ -44,7 +46,6 @@ Install it from the [release](https://github.com/agentfellows/agentfellows/relea
 
 - **An argument you leave out is not sent.** `None` is JSON's `null`: `af.add_member(kind="agent", name="Ben", group_id=None)` sends `"group_id": null`.
 - **A field named by a Python reserved word gains an underscore:** `af.move_file(from_="a.md", to="b.md")` sends `from`.
-- **`idempotency_key=`** is taken by the operations that create, such as `request_run`. `idempotency_key()` makes one; the same key sent again is answered with the first answer.
 
 ## Answers and errors
 
@@ -60,7 +61,20 @@ Install it from the [release](https://github.com/agentfellows/agentfellows/relea
       print(e.status, e.code, e.message, e.request_id)  # 404 not_found ...
   ```
 
-  `code` is the server's: `invalid`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `limit`, `broker` or `internal`. A connection that fails raises `httpx`'s own error.
+  `code` is the server's: `invalid`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `limit`, `too_many_requests`, `broker` or `internal`. A connection that fails raises `httpx`'s own error.
+
+## Retries
+
+**`idempotency_key=`** is taken by the operations that create something, such as `request_run`. Send the same key with each retry, and the server does the work once, answering each retry with the first answer:
+
+```python
+from agentfellows import idempotency_key
+
+key = idempotency_key()
+af.request_run(agent_id=writer["id"], task="Announce release v2.4", idempotency_key=key)
+```
+
+The client does not retry on its own; an `httpx.Client` of your own, handed in as `http_client=`, can.
 
 ## Webhook calls
 
