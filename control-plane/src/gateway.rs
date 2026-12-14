@@ -834,6 +834,17 @@ async fn record(
         )
         .await?;
     }
+    // The digest of the arguments as Postgres records them (`jsonb` written
+    // as text), so anyone holding `tool_calls` recomputes it with the same
+    // expression and shows the call is the one the chain recorded, while the
+    // arguments themselves stay out of the chain (RFC 0026).
+    let arguments_sha256: String = tx
+        .query_one(
+            "SELECT encode(sha256(convert_to($1::jsonb::text, 'UTF8')), 'hex')",
+            &[arguments],
+        )
+        .await?
+        .get(0);
     let agent = Actor {
         kind: "agent".into(),
         id: run.agent_id.clone(),
@@ -851,6 +862,7 @@ async fn record(
                 "decision": answer.decision,
                 "rule": answer.rule,
                 "argument_bytes": arguments.to_string().len(),
+                "arguments_sha256": arguments_sha256,
                 "failure": answer.result.as_ref().err(),
             })),
         },

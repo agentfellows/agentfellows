@@ -7,6 +7,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 ### Added
 
 - **Which agents use a skill:** `GET /v1/skills` and `GET /v1/skills/{name}` answer `agents`, each agent whose current settings name the skill, as `{id, name}` (RFC 0064).
+- **A tool call's arguments named in the audit chain:** each `tool.called` entry carries `arguments_sha256`, the SHA-256 of the arguments as recorded, so a call in a run's history can be shown to be the one the chain recorded; the arguments stay out of the chain (RFC 0026).
 
 ### Changed
 

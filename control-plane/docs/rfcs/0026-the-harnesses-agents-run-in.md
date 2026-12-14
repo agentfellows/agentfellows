@@ -88,7 +88,7 @@ An agent SDK runs a harness inside the application's own process. It is the righ
 
 1. **Hardened launch.** `builtins` in an agent's settings; agent-workspace sets each harness's tools, strict MCP and empty settings. Exit: a Claude Code run with `builtins: files` cannot run a shell command, and lists only the project's MCP tools; the same for OpenCode.
 2. **Outside content.** The gateway's rule and `after_outside`. Exit: a run that read a web page and then calls a connector write gets a proposal marked untrusted; the same call in a run that read nothing runs.
-3. **Audit digest.** `arguments_sha256` on `tool.called`. Exit: a test recomputes the digest from `tool_calls` for every call of a run.
+3. **Audit digest** (built 2026-12-14). `arguments_sha256` on `tool.called`. Exit: a test recomputes the digest from `tool_calls` for every call of a run.
 4. **pi's tools in its prompt.** Exit: a pi run calls a tool without first running `aw-tool project`.
 5. **Measure session start.** Exit: a table of start times per harness, local and cloud, in this RFC's as-built section; warm chat sessions proposed or set aside from it.
 6. **goose as a harness.** In agent-workspace, with its native MCP, chosen per agent. Exit: an agent on goose runs a task and calls the project's tools; ten real tasks, their outside content replaced by fixed copies, run on OpenCode and on goose with the same models, compared on finished, tool calls right first time, and cost.

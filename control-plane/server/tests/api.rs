@@ -2289,7 +2289,7 @@ async fn mcp(
 #[tokio::test]
 async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
     let fake = common::Fake::start().await;
-    let (addr, key) = start().await;
+    let (addr, key, db_url) = start_on_db().await;
     let agent = agent_on(&addr, &key, &fake, 5.0).await;
 
     let secret: Value = http()
@@ -2502,6 +2502,32 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
         .collect();
     assert_eq!(calls.len(), 6, "every call, allowed or not");
     assert!(calls.iter().all(|e| e["actor"]["kind"] == "agent"));
+    // The chain names each call's arguments by their digest, and a call's
+    // recorded arguments give the same digest again (RFC 0026).
+    assert!(
+        calls.iter().all(|e| e["data"]["arguments_sha256"]
+            .as_str()
+            .is_some_and(|d| d.len() == 64)),
+        "{calls:?}"
+    );
+    let db = connect(&db_url).await;
+    let recorded = db
+        .query(
+            "SELECT tool, encode(sha256(convert_to(arguments::text, 'UTF8')), 'hex')
+             FROM agent_runtime.tool_calls WHERE run_id::text = $1",
+            &[&run],
+        )
+        .await
+        .unwrap();
+    assert!(!recorded.is_empty());
+    for row in &recorded {
+        let (tool, digest): (String, String) = (row.get(0), row.get(1));
+        assert!(
+            calls.iter().any(|e| e["data"]["tool"] == tool.as_str()
+                && e["data"]["arguments_sha256"] == digest.as_str()),
+            "{tool} {digest} is not in the chain"
+        );
+    }
     for action in ["policy.set", "webhook_secret.made", "run.guardrail"] {
         assert!(events.iter().any(|e| e["action"] == action), "{action}");
     }
