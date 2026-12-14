@@ -4193,7 +4193,7 @@ export interface components {
        */
       harness?: "pi" | "opencode" | "claude-code" | "kodelet" | "talk";
       /**
-       * @description What the harness's own tools may do: `shell`, any command, or `guarded`, each command decided by the gateway before it runs, by the project's command rules (RFC 0066). Absent is `shell`. `guarded` needs the harness `claude-code`.
+       * @description What the harness's own tools may do: `shell`, any command, or `guarded`, each command decided by the gateway before it runs, by the project's command rules (RFC 0066). Absent is `shell`. `guarded` needs the harness `claude-code`, `opencode` or `kodelet`.
        * @enum {string}
        */
       builtins?: "shell" | "guarded";

@@ -63,7 +63,7 @@ An agent in a sandbox reaches only the hosts in its `hosts` setting, such as `gi
 
 ### Check the commands it runs
 
-With `builtins: "guarded"` in its settings, each command a `claude-code` agent runs in its sandbox is decided first, by your project's command rules:
+With `builtins: "guarded"` in its settings, each command a `claude-code`, `opencode` or `kodelet` agent runs in its sandbox is decided first, by your project's command rules:
 
 | Decision | The command |
 |---|---|

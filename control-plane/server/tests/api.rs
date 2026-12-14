@@ -2774,8 +2774,9 @@ async fn a_command_is_decided_and_recorded() {
             .any(|e| e["data"]["decision"] == "denied" && e["data"]["rule"] == "delete-recursive")
     );
 
-    // An agent whose built-in tools are guarded: only on Claude Code, and
-    // its session is given the gateway and the check, with no tools.
+    // An agent whose built-in tools are guarded: only on Claude Code,
+    // OpenCode or Kodelet, and its session is given the gateway and the
+    // check, with no tools.
     let settings = |harness: &str| {
         json!({ "instructions": "Sum the sales.", "profile_id": profile, "model": "qwen2.5:7b",
                 "daily_budget_usd": 5.0, "tools": [], "harness": harness, "builtins": "guarded" })
@@ -2788,7 +2789,23 @@ async fn a_command_is_decided_and_recorded() {
         .await
         .unwrap();
     assert_eq!(on_pi.status(), StatusCode::BAD_REQUEST);
-    assert!(on_pi.text().await.unwrap().contains("claude-code"));
+    assert!(
+        on_pi
+            .text()
+            .await
+            .unwrap()
+            .contains("claude-code, opencode, kodelet")
+    );
+    for harness in ["opencode", "kodelet"] {
+        let on = http()
+            .put(format!("{addr}/v1/agents/{agent}/settings"))
+            .bearer_auth(&key)
+            .json(&settings(harness))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(on.status(), StatusCode::OK, "{harness}");
+    }
     let on_claude = http()
         .put(format!("{addr}/v1/agents/{agent}/settings"))
         .bearer_auth(&key)
