@@ -50,6 +50,7 @@ pub mod host_pool;
 pub mod idempotency;
 pub mod imports;
 pub mod insights;
+pub mod judge;
 pub mod keys;
 pub mod knowledge;
 pub mod ledger;

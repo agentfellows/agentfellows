@@ -643,6 +643,7 @@ const RELEASED: &[&str] = &[
     "31fdf50f3c7cbf672b611488fb746c1e3a9ac8f9d079a864fe00ef6548cf56b9",
     "4ee5c6d410a6296ccde8a073c675bb21df68b6d45e7fbcfb97506485e1d6ef39",
     "9e81ca6e7b24d739c474f35efe79e5ceeb086ea5a57e7bf7e026ea887932a137",
+    "3a0ccb4c30bd0e45c6bac189f2a03327ee3f2d820117639fb08d48e8c02e772b",
 ];
 
 #[test]

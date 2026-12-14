@@ -2239,6 +2239,67 @@ impl Broker {
     /// Tries a project's key `secret` of the connection `connection`
     /// against its service, once. The key is read without a grant: a
     /// person asked, and only what came of it goes back.
+    /// Asks the project's command judge about `case` (RFC 0066), at the
+    /// address a person set, with the judge's own key, or the model
+    /// provider's key its settings name, or none. The key never leaves
+    /// here but to the judge.
+    pub async fn judge(
+        &self,
+        project_id: &str,
+        case: &runtime::judge::Case,
+    ) -> Result<runtime::judge::Verdict, String> {
+        let (judge, secret) = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            let (k, c) = connectors::connection(&**conn, project_id, connectors::JUDGE)
+                .await
+                .map_err(|e| e.to_string())?;
+            let settings = connectors::settings_of(&**conn, project_id, connectors::JUDGE, &c)
+                .await
+                .map_err(|e| e.to_string())?;
+            let text = |name: &str| {
+                settings
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            let judge = runtime::judge::Judge {
+                way: text("way"),
+                url: text("url"),
+                model: text("model"),
+            };
+            if judge.url.is_empty() {
+                return Err("this project has no judge".into());
+            }
+            let secret = match text("provider_key").as_str() {
+                "" => connectors::stored_secret_name(project_id, k.keys(), c.name, "api_key"),
+                provider => {
+                    let (m, models) =
+                        connectors::connection(&**conn, project_id, connectors::MODELS)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    connectors::stored_secret_name(project_id, m.keys(), models.name, provider)
+                }
+            };
+            (judge, secret)
+        };
+        let key = match self.coffer.store().read(&secret).await {
+            Ok(v) => Some(v),
+            // A judge on the project's own machine may need none.
+            Err(agent_coffer::Error::NotFound(_)) => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        let asked =
+            runtime::judge::ask(&self.http, &judge, key.as_ref().map(|k| k.expose()), case).await;
+        // A judge's answer goes into records people read: never the key.
+        match &key {
+            Some(key) => scrub(asked.map(|v| json!(v)), key).and_then(|v| {
+                serde_json::from_value(v).map_err(|_| "the judge's answer".to_string())
+            }),
+            None => asked,
+        }
+    }
+
     pub async fn check(
         &self,
         project_id: &str,
@@ -2357,6 +2418,7 @@ impl Broker {
             .route("/v1/store/{name}/replace", put(store_replace))
             .route("/v1/check/{project}/{connector}", post(check_connector))
             .route("/v1/perform", post(perform))
+            .route("/v1/judge/{project}", post(judge))
             .route(
                 "/v1/relay/{*path}",
                 post(relay).layer(DefaultBodyLimit::max(runtime::broker::RELAY_BYTES)),
@@ -2675,6 +2737,14 @@ struct CheckRequest {
     secret: String,
     #[serde(default)]
     settings: Map<String, Value>,
+}
+
+async fn judge(
+    State(b): Shared,
+    UrlPath(project): UrlPath<String>,
+    Json(case): Json<runtime::judge::Case>,
+) -> Json<Result<runtime::judge::Verdict, String>> {
+    Json(b.judge(&project, &case).await)
 }
 
 async fn check_connector(
