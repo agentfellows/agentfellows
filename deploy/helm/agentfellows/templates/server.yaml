@@ -99,7 +99,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext: { runAsUser: 10001, runAsGroup: 1000 }
           env: {{- include "af.fellaEnv" . | nindent 12 }}
-            - { name: AF_PROJECT, value: {{ .Values.project | quote }} }
+            - { name: FELLA_PROJECT, value: {{ .Values.project | quote }} }
           command:
             - sh
             - -ec
@@ -107,7 +107,7 @@ spec:
               mkdir -p /data/broker /data/plugins
               # The broker keeps its socket where no other user may open it.
               chmod 700 /data/broker
-              [ -f /data/key ] || fella-server init "$AF_PROJECT" --key-file /data/key
+              [ -f /data/key ] || fella-server init "$FELLA_PROJECT" --key-file /data/key
           volumeMounts:
             - { name: data, mountPath: /data, subPath: fella }
         {{- if not .Values.sandbox.apart }}

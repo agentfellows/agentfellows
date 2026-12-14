@@ -102,10 +102,10 @@ jobs:
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
           deploy/init.sh "$RUNNER_TEMP/agentfellows"
           sed -i \
-            -e "s|^AF_ORIGIN=.*|AF_ORIGIN=http://localhost:7080|" \
-            -e "s|^AF_MODEL_URL=.*|AF_MODEL_URL=http://127.0.0.1:11434|" \
-            -e "s|^AF_MODEL_KEY=.*|AF_MODEL_KEY=ollama|" deploy/.env
-          echo "AF_REGISTRY=local" >> deploy/.env
+            -e "s|^FELLA_ORIGIN=.*|FELLA_ORIGIN=http://localhost:7080|" \
+            -e "s|^FELLA_MODEL_URL=.*|FELLA_MODEL_URL=http://127.0.0.1:11434|" \
+            -e "s|^FELLA_MODEL_KEY=.*|FELLA_MODEL_KEY=ollama|" deploy/.env
+          echo "FELLA_REGISTRY=local" >> deploy/.env
           # A local model costs nothing.
           printf '[[model]]\nprefix = "qwen2.5"\ninput = 0\noutput = 0\ncache_read = 0\ncache_write_5m = 0\ncache_write_1h = 0\n' \
             | sudo tee "$RUNNER_TEMP/agentfellows/aw/prices.toml" >/dev/null
@@ -121,7 +121,7 @@ jobs:
           docker compose -f deploy/sandbox-host.yaml config -q
           docker compose -f deploy/control-plane.yaml config --services | sort | tr '\n' ' ' | grep -qx 'broker database migrate postgres project server '
           docker compose -f deploy/sandbox-host.yaml config --services | sort | tr '\n' ' ' | grep -qx 'agent-workspace sandbox-images '
-          AF_SERVICES=FELLA_AW_KEY=https://sandbox-1.example.com AF_TOOLS_URL=https://agents.example.com/v1/tools \
+          FELLA_SERVICES=FELLA_AW_KEY=https://sandbox-1.example.com FELLA_TOOLS_URL=https://agents.example.com/v1/tools \
             docker compose -f deploy/control-plane.yaml config | grep -q 'FELLA_TOOLS_URL: https://agents.example.com/v1/tools'
       - name: Show what each part said
         if: failure()
@@ -159,7 +159,7 @@ jobs:
           printf '[[model]]\nprefix = "fake"\ninput = 0\noutput = 0\ncache_read = 0\ncache_write_5m = 0\ncache_write_1h = 0\n' \
             | sudo tee -a "$RUNNER_TEMP/agentfellows/aw/prices.toml" >/dev/null
           # agent-workspace again, with the fake model as its upstream.
-          sed -i "s|^AF_MODEL_URL=.*|AF_MODEL_URL=http://127.0.0.1:11500|" deploy/.env
+          sed -i "s|^FELLA_MODEL_URL=.*|FELLA_MODEL_URL=http://127.0.0.1:11500|" deploy/.env
           docker compose -f deploy/compose.yaml --profile ollama up -d --no-deps --wait agent-workspace
           FELLA_URL=http://127.0.0.1:7080 FELLA_KEY_FILE="$RUNNER_TEMP/key" FELLA_AW_URL=http://127.0.0.1:7171 \
             timeout 900 node .github/coding-run/coding-run.mjs "$HARNESS" || {

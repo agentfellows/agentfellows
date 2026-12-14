@@ -37,5 +37,5 @@ write_files:
 
 runcmd:
   - systemctl reload ssh || systemctl reload sshd
-  # To pin a release, put AF_VERSION=0.1.0 (for example) before sh.
+  # To pin a release, put FELLA_VERSION=0.1.0 (for example) before sh.
   - curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/deploy/install.sh | sh > /var/log/agentfellows-install.log 2>&1

@@ -30,6 +30,7 @@ Old names stop working in this release, with no grace period. Rename each one be
 | The console's Notices page, `/notices`; the guide's `notices.html` | Notifications, `/notifications`; `notifications.html`, which the old address redirects to |
 | Rust client `notices`, `send_notice`, `acknowledge_notices`, `notice_feed`, `Notice` and the rest | `notifications`, `send_notification`, `acknowledge_notifications`, `notification_feed`, `Notification` and the rest |
 | The API's tags `wakes`, `at-once`, `access`, `together`, `telling`, and their reference pages `api/wakes.html` and the rest | `durable-runs`, `concurrent-runs`, `access-control`, `rooms-and-briefs`, `notifications`, the titles of their pages; the pages move with them, and the old addresses redirect |
+| Compose's and `deploy/install.sh`'s settings `AF_ORIGIN`, `AF_VERSION`, `AF_MODEL_URL`, `AF_MODEL_KEY`, `AF_DATA` and the rest | `FELLA_` with the same rest, but `AF_HOME`, which is `FELLA_INSTALL_DIR` since `FELLA_HOME` is `fella`'s own folder. Rename them in `deploy/.env`; `init.sh` and `install.sh` name each old one they find |
 
 **Going back:** this release migrates the database to schema version 63, which renames the stored outcomes, scopes and escalation kinds. A release before it cannot run on that database, so `fella update` cannot roll back past it.
 

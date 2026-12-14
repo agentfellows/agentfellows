@@ -45,8 +45,8 @@ It takes `FELLA_DATABASE_URL` and the store variables as `serve` does, reads eac
 [`openapi.json`](openapi.json) describes every route, and is served at `/v1/openapi.json`. CI checks it with Redocly's strict rules, and a test calls every operation it lists against a running server.
 
 ```sh
-curl -H "Authorization: Bearer $AF_KEY" http://127.0.0.1:7080/v1/project
-curl -H "Authorization: Bearer $AF_KEY" http://127.0.0.1:7080/v1/audit/verify
+curl -H "Authorization: Bearer $FELLA_KEY" http://127.0.0.1:7080/v1/project
+curl -H "Authorization: Bearer $FELLA_KEY" http://127.0.0.1:7080/v1/audit/verify
 ```
 
 - **Keys:** `af_` and 64 hex digits, sent as `Authorization: Bearer`. Only a hash is kept; a key is shown once, when it is made. Each carries scopes (`project:read`, `keys:read`, `keys:write`, `audit:read` and those below), and a key can only give a new key scopes it holds itself. The scope `*` is every scope, those to come included; the project's first key carries it, and `fella-server key renew --key-file PATH` replaces a key in a file with one that does, revoking the old, for a first key made before the server gained a scope.

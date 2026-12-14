@@ -38,16 +38,16 @@ curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/depl
 
 | Setting | What it does |
 |---|---|
-| `AF_VERSION` | The release to install. The latest when not set |
-| `AF_HOME` | Where the files go, `/opt/agentfellows` by default |
-| `AF_DATA` | Where Agent Workspace keeps sessions, `/var/lib/agentfellows` by default |
-| `AF_ORIGIN` | The address people use, `http://localhost:7080` by default. See [choosing the console's address](console.md#choosing-the-consoles-address) |
+| `FELLA_VERSION` | The release to install. The latest when not set |
+| `FELLA_INSTALL_DIR` | Where the files go, `/opt/agentfellows` by default |
+| `FELLA_DATA` | Where Agent Workspace keeps sessions, `/var/lib/agentfellows` by default |
+| `FELLA_ORIGIN` | The address people use, `http://localhost:7080` by default. See [choosing the console's address](console.md#choosing-the-consoles-address) |
 
 ## Choose the model
 
 Set the model provider in `/opt/agentfellows/deploy/.env`:
 
-| Provider | `AF_MODEL_URL` | `AF_MODEL_KEY` |
+| Provider | `FELLA_MODEL_URL` | `FELLA_MODEL_KEY` |
 |---|---|---|
 | Anthropic | `https://api.anthropic.com` | Your API key |
 | DeepSeek | `https://api.deepseek.com/anthropic` | Your API key |
@@ -92,9 +92,9 @@ The server listens on `127.0.0.1:7080`, on the server alone. From your computer,
 ssh -N -L 7080:127.0.0.1:7080 root@SERVER
 ```
 
-Your application and the SDK then use `http://localhost:7080`, the address `AF_ORIGIN` names. People's passkeys belong to that address.
+Your application and the SDK then use `http://localhost:7080`, the address `FELLA_ORIGIN` names. People's passkeys belong to that address.
 
-For an address of its own, set `AF_ORIGIN` to it, such as `https://agents.example.com`, and put a proxy with TLS, such as Caddy, in front of `127.0.0.1:7080`. Then open TCP 443 in the firewall.
+For an address of its own, set `FELLA_ORIGIN` to it, such as `https://agents.example.com`, and put a proxy with TLS, such as Caddy, in front of `127.0.0.1:7080`. Then open TCP 443 in the firewall.
 
 ## What listens
 
@@ -117,7 +117,7 @@ ufw allow in on br-+
 cd /opt/agentfellows/deploy
 docker compose ps
 docker compose logs server
-docker compose pull && docker compose up -d   # after changing AF_VERSION
+docker compose pull && docker compose up -d   # after changing FELLA_VERSION
 docker compose down                           # stops it, and keeps all data
 ```
 
