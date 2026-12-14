@@ -70,4 +70,4 @@ fella.clear_hold(hold["id"])
 
 A hold of the kind `paused` pauses one group's agents.
 
-Reference: [Concurrent runs API](api/at-once.md).
+Reference: [Concurrent runs API](api/concurrent-runs.md).

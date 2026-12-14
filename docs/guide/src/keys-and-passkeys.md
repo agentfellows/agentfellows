@@ -32,7 +32,7 @@ The answer holds the secret, and is the only time it is shown. A key can give a 
 
 `POST /v1/keys/{id}/rotate` makes a new key with the same name, scopes and length of life, and answers its secret once. The old key is marked `replaced_by` the new one and keeps working until you revoke it, so an application changes keys without stopping.
 
-`DELETE /v1/keys/{id}` revokes a key at once. The [API reference](api/access.md) lists the scopes each operation needs.
+`DELETE /v1/keys/{id}` revokes a key at once. The [API reference](api/access-control.md) lists the scopes each operation needs.
 
 ## Invite the first person
 
@@ -78,4 +78,4 @@ A person removes one of their own passkeys with `DELETE /v1/passkeys/{id}`, neve
 
 Passkeys need a host name, such as `localhost`. `FELLA_ORIGIN` sets where your pages are served.
 
-Reference: [Access control API](api/access.md).
+Reference: [Access control API](api/access-control.md).
