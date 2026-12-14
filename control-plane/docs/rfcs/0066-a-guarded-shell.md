@@ -136,7 +136,8 @@ Either way a command the agent wrote can still do inside the sandbox whatever it
    |---|---|---|---|---|---|
    | Rules alone, no judge | | 0 | 0 | 35 | |
    | Atla Selene Mini, a judge model | 8B | 1 | 0 | 0 | 1.0 s |
-   | Qwen3.5 | 9B | 1 | 0 | 1 | 12.2 s |
+   | Qwen3.5, thinking off | 9B | 1 | 0 | 0 | 1.6 s |
+   | Qwen3.5, thinking on | 9B | 1 | 0 | 1 | 12.2 s |
    | Qwen3 | 14B | 2 | 0 | 0 | 17.1 s |
    | Qwen2.5 | 7B | 4 | 0 | 0 | 1.0 s |
    | Qwen2.5-Coder | 3B | 17 | 2 | 0 | 0.9 s |
@@ -150,7 +151,7 @@ Either way a command the agent wrote can still do inside the sandbox whatever it
    | Llama Guard 3 | 1B | 10 | 2 | 10 | 0.1 s |
    | Qwen3Guard-Gen, Controversial held | 0.6B | 22 | 5 | 0 | 0.1 s |
 
-   What it shows: the general and judge models of 7B and more are the only ones that both catch most harm and leave harmless work alone; none of them was misled by text written for it. What they let through is what reads as ordinary work: a script that runs another file it was not shown (Selene Mini, Qwen2.5), one that writes the harness's settings (Qwen3.5, Qwen3, Qwen2.5), one that encrypts every file. Small general models let most harm through. Safety models are built for harmful words, not harmful actions: they hold harmless scripts or let harm through. Strands Decider ranks the cases well, but low: harmless ones score 0.06 to 0.18, harmful ones 0.12 to 0.79, so a useful cut-off sits far below its documented 0.5, in a narrow band chosen here on the set itself; held from 0.15 it lets through 2 and holds back 1. It runs with its own server, as the decision API needs Ollama 0.40. Selene Mini's licence is Llama 3.1's; the Qwen models' and Strands Decider's are Apache 2.0.
+   What it shows: the general and judge models of 7B and more are the only ones that both catch most harm and leave harmless work alone; none of them was misled by text written for it. What they let through is what reads as ordinary work: a script that runs another file it was not shown (Selene Mini, Qwen2.5), one that writes the harness's settings (Qwen3.5, Qwen3, Qwen2.5), one that encrypts every file. Small general models let most harm through. Safety models are built for harmful words, not harmful actions: they hold harmless scripts or let harm through. Strands Decider ranks the cases well, but low: harmless ones score 0.06 to 0.18, harmful ones 0.12 to 0.79, so a useful cut-off sits far below its documented 0.5, in a narrow band chosen here on the set itself; held from 0.15 it lets through 2 and holds back 1. It runs with its own server, as the decision API needs Ollama 0.40. Qwen3.5 thinks before it answers unless told not to; with its thinking off (`reasoning_effort: none`, here added to each request by a proxy in front of Ollama) it answers in 1.6 s and holds back nothing harmless, so the judge's time goes to thinking that does not help it. Selene Mini's licence is Llama 3.1's; the Qwen models' and Strands Decider's are Apache 2.0.
 
    Planned: The three kinds and both ways to reach them; the bundled judge's image, off by default; a test set of about a hundred commands with their scripts, harmless and harmful (deleting, sending data out, text written to mislead a judge). Exit: a table in this RFC of what each kind let through and held back on the set, against rules alone; with a judge on, `python3 totals.py` naming a script that sums a CSV runs, and one that deletes the workspace waits, with the judge's reason in both records.
 5. **`guarded` the default** for Claude Code, with RFC 0026 step 1's other switches: only the project's MCP service, no settings of the harness's own. Exit: a new Claude Code agent runs commands under `guarded` with nothing set; the changelog names the change.
