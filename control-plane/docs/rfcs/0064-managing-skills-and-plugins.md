@@ -1,6 +1,6 @@
 # RFC 0064: Managing skills and plugins from the command line and the console
 
-**Status:** Proposed, 2026-12-13. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0053](0053-a-projects-plugins.md) (a project's plugins), [RFC 0054](0054-skills-from-a-repository.md) (skills from a repository), [RFC 0055](0055-trusting-a-repositorys-plugin.md) (trusting a repository's plugin), [RFC 0056](0056-scanning-a-plugin.md) (scanning a plugin), [RFC 0058](0058-a-plugins-libraries-looked-up.md) (a plugin's libraries looked up) [RFC 0061](0061-running-a-system-from-the-console.md) (running a system from the console) and fella's [ADR 0005](../../../fella/docs/decisions/0005-fella-is-the-command-line.md) (fella is AgentFellows' command line).
+**Status:** Accepted, 2026-12-14, with its question decided (below); being built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0053](0053-a-projects-plugins.md) (a project's plugins), [RFC 0054](0054-skills-from-a-repository.md) (skills from a repository), [RFC 0055](0055-trusting-a-repositorys-plugin.md) (trusting a repository's plugin), [RFC 0056](0056-scanning-a-plugin.md) (scanning a plugin), [RFC 0058](0058-a-plugins-libraries-looked-up.md) (a plugin's libraries looked up) [RFC 0061](0061-running-a-system-from-the-console.md) (running a system from the console) and fella's [ADR 0005](../../../fella/docs/decisions/0005-fella-is-the-command-line.md) (fella is AgentFellows' command line).
 
 ## In one paragraph
 
