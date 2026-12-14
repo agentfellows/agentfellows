@@ -56,9 +56,9 @@ You need Docker running, and a model: [Ollama](https://ollama.com) with `ollama 
 **1. Install `fella`.** Download the package for your machine from the [latest release](https://github.com/agentfellows/agentfellows/releases/latest): Apple silicon Macs, or Linux on x86-64 and arm64.
 
 ```sh
-curl -LO https://github.com/agentfellows/agentfellows/releases/download/v0.1.0/fella-v0.1.0-aarch64-apple-darwin.tar.gz
-tar -xzf fella-v0.1.0-aarch64-apple-darwin.tar.gz
-export PATH="$PWD/fella-v0.1.0-aarch64-apple-darwin:$PATH"
+curl -LO https://github.com/agentfellows/agentfellows/releases/download/v0.2.0/fella-v0.2.0-aarch64-apple-darwin.tar.gz
+tar -xzf fella-v0.2.0-aarch64-apple-darwin.tar.gz
+export PATH="$PWD/fella-v0.2.0-aarch64-apple-darwin:$PATH"
 ```
 
 **2. Make a system and start it.**
@@ -111,8 +111,8 @@ Each feature and its part of the API: [docs/features.md](docs/features.md). The 
 
 | Language | Package | Install |
 |---|---|---|
-| TypeScript | [`@agentfellows/sdk`](sdk/) | `npm install ./agentfellows-sdk-0.1.0.tgz`, from the release |
-| Python | [`agentfellows`](sdk-python/) | `pip install ./agentfellows-0.1.0-py3-none-any.whl`, from the release |
+| TypeScript | [`@agentfellows/sdk`](sdk/) | `npm install ./agentfellows-sdk-0.2.0.tgz`, from the release |
+| Python | [`agentfellows`](sdk-python/) | `pip install ./agentfellows-0.2.0-py3-none-any.whl`, from the release |
 
 Both are generated from the server's [OpenAPI description](control-plane/server/openapi.json). [`examples/`](examples/) holds applications built on them: [`news-desk`](examples/news-desk/) drafts posts a person approves before they are published, and [`support-desk`](examples/support-desk/) proposes refunds a person approves before they are paid.
 

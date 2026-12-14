@@ -4,6 +4,19 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+## 0.2.0
+
+The API takes the names other job and approval systems use, in one break with no aliases: read the table below before upgrading. Migrating the database renames what it already holds, so keys, runs and escalations carry on.
+
+### Added
+
+- `fella init` welcomes a person to a new system with three numbered next steps: start it, open the console, build an app from `app.env`. Piped, or with `NO_COLOR` set, it prints them as plain text.
+- The guide's [Configuration](docs/guide/src/settings.md) page lists every `FELLA_` setting the programs read, by program, and a [glossary](docs/guide/src/glossary.md) explains the API's words.
+
+### Fixed
+
+- `too_many_requests` is listed among the API's error codes, so typed clients know the code a `429` answers with.
+
 ### Changed, breaking: common names in the API (control-plane RFC 0065)
 
 Old names stop working in this release, with no grace period. Rename each one below.

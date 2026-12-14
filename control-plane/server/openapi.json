@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentFellows API",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "summary": "Everything an agent app needs, behind one HTTP API.",
     "description": "The AgentFellows server's API, grouped by feature. A request presents an API key (`Bearer af_...`), which may do what its scopes allow, or a person's session (`Bearer fs_...`), which may do everything in its project. Every response carries an `X-Request-Id` header: the request's own when it sent a sensible one, otherwise a new one. `/v1` only gains fields and endpoints; removing one takes `/v2`.",
     "license": {
