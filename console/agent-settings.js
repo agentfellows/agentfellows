@@ -11,6 +11,15 @@ import { failure, h, icon, pageHead, panel, quiet } from "./dom.js";
 /** @typedef {import("./dom.js").Context} Context */
 
 const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "talk"];
+
+// What the harness's own tools may do (RFC 0066), each with a line on it.
+const LEVELS = [
+  ["shell", "Any command", "It runs any command in its sandbox. Each is recorded, none is stopped."],
+  ["guarded", "Each command decided first", "Each command is decided before it runs: by the command rules, the project's judge, or a person."],
+];
+
+// The harnesses whose commands can be decided first.
+const GUARDED_HARNESSES = ["claude-code", "opencode", "kodelet"];
 const EFFORTS = [
   ["", "As the harness sets it"],
   ["low", "Low"],
@@ -157,6 +166,24 @@ export async function agentSettings(main, { signal, go, params }) {
     s.harness ?? "pi",
   );
   const effort = select("effort", EFFORTS, s.effort ?? "");
+  const builtins = select(
+    "builtins",
+    LEVELS.map(([value, label]) => [value, label]),
+    s.builtins ?? "shell",
+  );
+  const levelHelp = h("p", { class: "help" });
+  const showLevel = () => {
+    const line = LEVELS.find(([value]) => value === builtins.value)?.[2] ?? "";
+    const unguardable = builtins.value === "guarded" && !GUARDED_HARNESSES.includes(harness.value);
+    levelHelp.replaceChildren(
+      line,
+      builtins.value === "guarded" ? h("span", {}, " ", h("a", { href: "/commands" }, "The rules and the judge"), ".") : "",
+      unguardable ? h("b", {}, ` Not on ${harness.value}: choose ${GUARDED_HARNESSES.join(", ")}.`) : "",
+    );
+  };
+  builtins.addEventListener("change", showLevel);
+  harness.addEventListener("change", showLevel);
+  showLevel();
 
   const instructions = /** @type {HTMLTextAreaElement} */ (
     h("textarea", { name: "instructions", id: "instructions", rows: "14", required: "", spellcheck: "true" })
@@ -245,6 +272,7 @@ export async function agentSettings(main, { signal, go, params }) {
               field("effort", "Effort", effort, "How hard the model thinks, for a model that takes it."),
             ),
           ),
+          panel("Commands", {}, h("div", { class: "fields" }, h("div", { class: "field" }, h("label", { for: "builtins" }, "What it may run"), builtins, levelHelp))),
           panel(
             "Limits",
             {},
@@ -281,6 +309,7 @@ export async function agentSettings(main, { signal, go, params }) {
       model: tierChosen ? null : model.value.trim() || null,
       harness: harness.value,
       effort: effort.value || null,
+      builtins: builtins.value,
       daily_budget_usd: Number(budget.value),
       run_minutes: Number(minutes.value),
       runs_per_day: Number(perDay.value),

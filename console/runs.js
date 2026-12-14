@@ -4,6 +4,7 @@
 // more than a moment behind.
 
 import { access, api, fresh } from "./api.js";
+import { runCommands } from "./commands.js";
 import { ago, avatar, dollars, failure, h, icon, names, pageHead, panel, pill, quiet, when } from "./dom.js";
 import { markdown } from "./markdown.js";
 
@@ -107,6 +108,7 @@ export async function run(main, { signal, params }) {
   const out = h("div");
   const feed = h("ol", { class: "feed" });
   const answer = h("div");
+  const commands = h("div");
   const why = h("div");
   const title = h("h1", { class: "task" }, "…");
   const whole = h("details", { class: "whole-task" });
@@ -122,7 +124,7 @@ export async function run(main, { signal, params }) {
     h(
       "div",
       { class: "detail" },
-      h("div", { class: "stack" }, answer, panel("What it does", {}, feed)),
+      h("div", { class: "stack" }, answer, commands, panel("What it does", {}, feed)),
       panel("Details", {}, facts),
     ),
   );
@@ -191,6 +193,11 @@ export async function run(main, { signal, params }) {
     return;
   }
 
+  // The commands it ran, with what decided each (RFC 0066), read again as
+  // the run goes on.
+  const showCommands = async () => commands.replaceChildren((await runCommands(id, signal)) ?? "");
+  await showCommands();
+
   // Each event is drawn once; text and tool calls grow as their parts come.
   const draw = feedDrawer(feed);
   let known = 0;
@@ -203,6 +210,7 @@ export async function run(main, { signal, params }) {
     known = page.events.length;
     if (changed || page.ended) {
       show(await api("GET", `/v1/runs/${id}`, undefined, signal));
+      await showCommands();
     }
     if (page.ended) {
       break;

@@ -3314,6 +3314,46 @@
         }
       }
     },
+    "/v1/policy/commands": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "operationId": "listCommandRules",
+        "summary": "List the command rules",
+        "description": "Needs the scope `policy:read`, or a person's session. The rules a guarded agent's commands are decided by, in the order they are checked: the project's own command rules from its policy, then agent-guard's defaults it did not replace, each marked `default` (RFC 0066). A project replaces a default with a rule of its own of the same `id`.",
+        "responses": {
+          "200": {
+            "description": "The rules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "rules"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CommandRule"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/settings": {
       "get": {
         "tags": [
@@ -8152,6 +8192,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemoryPack"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}/commands": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "operationId": "listRunCommands",
+        "summary": "List a run's commands",
+        "description": "Needs the scope `runs:read`, or a person's session. Each shell command the run's agent ran or tried under `builtins: guarded`, oldest first, with what decided it (RFC 0066). `output` is withheld from a viewer, as a run's task is.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The commands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "commands"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "commands": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RunCommand"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -19278,6 +19372,170 @@
           "id",
           "name"
         ]
+      },
+      "RunCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "command",
+          "folder",
+          "scripts",
+          "decision",
+          "decided_by",
+          "rule",
+          "judge",
+          "approval_id",
+          "approval",
+          "output",
+          "failed",
+          "created_at"
+        ],
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string",
+            "description": "The folder it ran in."
+          },
+          "scripts": {
+            "type": "array",
+            "description": "The scripts it named, by path and SHA-256; never their text.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "run",
+              "refuse",
+              "wait"
+            ],
+            "description": "What was decided, or `wait` while a person has yet to decide."
+          },
+          "decided_by": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "judge",
+              "person"
+            ]
+          },
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rule that refused it or made it wait."
+          },
+          "judge": {
+            "description": "The judge's verdict, `{verdict, reason}`, when one was asked.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pending",
+              "approved",
+              "declined",
+              "expired",
+              null
+            ],
+            "description": "How its approval ended, when it waited for a person."
+          },
+          "output": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it printed, at most 16 KB, once the harness reported it."
+          },
+          "failed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it ended with an error, once reported."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CommandRule": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "default"
+        ],
+        "description": "A command rule, as agent-guard writes it, with `default`.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "allow_command",
+              "refuse_command",
+              "wait_command",
+              "judge_command"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "programs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subcommands": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {
+            "type": "boolean",
+            "description": "Whether it is one of agent-guard's defaults."
+          },
+          "message": {
+            "type": "string",
+            "description": "What a command it refuses or holds is told, when set."
+          }
+        }
       }
     },
     "parameters": {

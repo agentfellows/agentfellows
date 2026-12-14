@@ -75,7 +75,7 @@ Default rules let reading and building run, and make deleting a folder or outsid
 
 A command that waits is an approval of `shell` in the console's Approvals, and the people who may decide it are told at once. Deciding takes a passkey, as for every approval. A person whose grade names `shell` in `may_decide`, or `*`, may decide commands.
 
-Add rules of your own to the project's guardrail policy, before the defaults. A rule with a default's id replaces it:
+The console shows the rules, a run's commands and the judge: see [Command rules](command-rules.md). Add rules of your own to the project's guardrail policy, before the defaults. A rule with a default's id replaces it:
 
 ```json
 { "rules": [

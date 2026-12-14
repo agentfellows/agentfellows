@@ -593,6 +593,12 @@ pub async fn decide_command(
     scripts: Vec<crate::judge::Script>,
 ) -> Result<CommandAnswer, Error> {
     let scripts = crate::judge::bounded(scripts);
+    // A person deciding a held command reads its scripts; the run's
+    // history keeps only their digests.
+    let shown_scripts: Vec<Value> = scripts
+        .iter()
+        .map(|s| json!({ "path": s.path, "sha256": sha256_hex(&s.text), "text": s.text }))
+        .collect();
     let mut arguments = json!({ "command": command, "folder": folder });
     // The scripts' digests, so the record says what the judge was shown
     // without holding the text.
@@ -720,7 +726,19 @@ pub async fn decide_command(
         let seconds = time_left(pool, run).await?.min(COMMAND_WAIT.as_secs_f64());
         if seconds >= 1.0 {
             let untrusted = read_outside(&history, &given);
-            wait = Some(Wait::Command { untrusted, seconds });
+            // The approval shows the command as recorded, the scripts'
+            // text, and why it waits.
+            let mut shown = arguments.clone();
+            if !shown_scripts.is_empty() {
+                shown["scripts"] = json!(shown_scripts);
+            }
+            shown["rule"] = json!(decided.rule);
+            shown["reason"] = json!(decided.reason);
+            wait = Some(Wait::Command {
+                untrusted,
+                seconds,
+                shown,
+            });
         } else {
             decided.decision = "refuse";
             decided.reason = Some(format!(
@@ -750,6 +768,138 @@ pub async fn decide_command(
             .and_then(|r| r["approval_id"].as_str().map(String::from));
     }
     Ok(decided)
+}
+
+/// A command a run's agent ran or tried, as its run's page shows it
+/// (RFC 0066 section 7).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Command {
+    pub command: String,
+    pub folder: String,
+    /// The scripts it named, by path and SHA-256; never their text.
+    pub scripts: Value,
+    /// `run`, `refuse` or `wait`: what was decided, or is still waiting.
+    pub decision: String,
+    /// `rules`, `judge` or `person`: what decided it.
+    pub decided_by: String,
+    /// The rule that refused it or made it wait, when one did.
+    pub rule: Option<String>,
+    /// The judge's verdict, when one was asked.
+    pub judge: Option<Value>,
+    /// Its approval, when it waited for a person, and how that ended:
+    /// `pending`, `approved`, `declined` or `expired`.
+    pub approval_id: Option<String>,
+    pub approval: Option<String>,
+    /// What it printed, at most [`MAX_COMMAND_OUTPUT`] bytes, once the
+    /// harness reported it; withheld from a reader who may not read a
+    /// run's content.
+    pub output: Option<String>,
+    /// Whether it ended with an error, once reported.
+    pub failed: Option<bool>,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// A run's commands, oldest first (RFC 0066 section 7).
+pub async fn commands<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    run_id: &str,
+) -> Result<Vec<Command>, Error> {
+    let rows = c
+        .query(
+            "SELECT t.arguments, t.result, t.refused_by, t.created_at, p.status
+             FROM agent_runtime.tool_calls t
+             LEFT JOIN agent_runtime.proposals p
+               ON p.project_id = t.project_id AND p.id::text = t.result->>'approval_id'
+             WHERE t.project_id::text = $1 AND t.run_id::text = $2 AND t.tool = $3
+             ORDER BY t.created_at, t.id",
+            &[&project_id, &run_id, &SHELL_TOOL],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let arguments: Value = r.get(0);
+            let result: Option<Value> = r.get(1);
+            let result = result.unwrap_or(Value::Null);
+            let rule: Option<String> = r.get(2);
+            let approval: Option<String> = r.get(4);
+            let judge = arguments.get("judge").cloned();
+            let decision = match (approval.as_deref(), &rule) {
+                (Some("pending"), _) => "wait",
+                (Some("approved"), _) => "run",
+                (Some(_), _) | (None, Some(_)) => "refuse",
+                (None, None) => "run",
+            };
+            let decided_by = if approval.is_some() {
+                "person"
+            } else if judge.is_some() && rule.is_none() {
+                "judge"
+            } else {
+                "rules"
+            };
+            Command {
+                command: arguments["command"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+                folder: arguments["folder"].as_str().unwrap_or_default().to_string(),
+                scripts: arguments.get("scripts").cloned().unwrap_or(json!([])),
+                decision: decision.to_string(),
+                decided_by: decided_by.to_string(),
+                rule,
+                judge,
+                approval_id: result["approval_id"].as_str().map(String::from),
+                approval,
+                output: result["output"].as_str().map(String::from),
+                failed: result["failed"].as_bool(),
+                created_at: r.get(3),
+            }
+        })
+        .collect())
+}
+
+/// The command rules a project's commands are decided by, in order: its
+/// own, then agent-guard's defaults it did not replace, each marked
+/// `default` or not (RFC 0066 section 7).
+pub async fn command_rules<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Value>, Error> {
+    let own = policy(c, project_id).await?;
+    let own: Vec<Rule> = Policy::from_json(&own.to_string())
+        .map_err(|e| Error::Invalid(format!("the project's policy: {e}")))?
+        .rules()
+        .to_vec();
+    let mut out: Vec<Value> = own
+        .iter()
+        // A command rule's kind ends in `_command`.
+        .filter(|r| is_command_rule(r))
+        .map(|r| marked(r, false))
+        .collect();
+    out.extend(
+        Policy::default_command_rules()
+            .iter()
+            .filter(|d| !own.iter().any(|r| r.id() == d.id()))
+            .map(|d| marked(d, true)),
+    );
+    Ok(out)
+}
+
+/// Whether `rule` decides commands rather than calls.
+fn is_command_rule(rule: &Rule) -> bool {
+    matches!(
+        rule,
+        Rule::AllowCommand(_)
+            | Rule::RefuseCommand(_)
+            | Rule::WaitCommand(_)
+            | Rule::JudgeCommand(_)
+    )
+}
+
+/// A rule as JSON, with `default` saying whether it is agent-guard's.
+fn marked(rule: &Rule, default: bool) -> Value {
+    let mut v = serde_json::to_value(rule).unwrap_or(Value::Null);
+    v["default"] = json!(default);
+    v
 }
 
 /// Keeps how a held command's wait ended on its call, in place of the
@@ -1234,7 +1384,12 @@ pub(crate) async fn post_signed(
 /// or not, or a command's (RFC 0066), held for `seconds`.
 enum Wait<'a> {
     Tool(&'a Tool, bool),
-    Command { untrusted: bool, seconds: f64 },
+    Command {
+        untrusted: bool,
+        seconds: f64,
+        /// What the approval shows, more than the history keeps.
+        shown: Value,
+    },
 }
 
 /// Keeps a call in the audit chain and, when the guardrails checked it, in
@@ -1258,9 +1413,11 @@ async fn record(
             Wait::Tool(tool, untrusted) => {
                 proposals::create(&tx, run, tool, arguments, untrusted).await?
             }
-            Wait::Command { untrusted, seconds } => {
-                proposals::create_for_command(&tx, run, arguments, untrusted, seconds).await?
-            }
+            Wait::Command {
+                untrusted,
+                seconds,
+                shown,
+            } => proposals::create_for_command(&tx, run, &shown, untrusted, seconds).await?,
         };
         answer.result = Ok(json!({
             "approval_id": p.id,

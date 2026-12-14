@@ -5,6 +5,7 @@
 
 import { access, api, ApiError, fresh } from "./api.js";
 import { ago, avatar, badge, failure, h, icon, names, pageHead, panel, quiet, when } from "./dom.js";
+import { heldCommand } from "./commands.js";
 import { usePasskey } from "./passkeys.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -89,7 +90,8 @@ function waiting(p, who, done) {
           h("p", {}, "The run had read something from outside before it asked for this. Check every value."),
         )
       : null,
-    h("pre", { class: "args" }, JSON.stringify(p.arguments, null, 2)),
+    // A held command shows its scripts in full (RFC 0066).
+    p.tool === "shell" ? heldCommand(p.arguments) : h("pre", { class: "args" }, JSON.stringify(p.arguments, null, 2)),
     h(
       "footer",
       {},

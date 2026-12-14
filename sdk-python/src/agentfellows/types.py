@@ -1450,6 +1450,39 @@ class SkillAgent(TypedDict):
     name: str
 
 
+class RunCommand(TypedDict):
+    command: str
+    folder: str
+    scripts: list[RunCommandScriptsItem]
+    decision: Literal["run", "refuse", "wait"]
+    decided_by: Literal["rules", "judge", "person"]
+    rule: str | None
+    judge: dict[str, Any] | None
+    approval_id: str | None
+    approval: Literal["pending", "approved", "declined", "expired"] | None
+    output: str | None
+    failed: bool | None
+    created_at: str
+
+
+class RunCommandScriptsItem(TypedDict):
+    path: NotRequired[str]
+    sha256: NotRequired[str]
+
+
+class CommandRule(TypedDict):
+    """A command rule, as agent-guard writes it, with `default`."""
+
+    kind: Literal["allow_command", "refuse_command", "wait_command", "judge_command"]
+    id: str
+    tool: NotRequired[str]
+    programs: NotRequired[list[str]]
+    subcommands: NotRequired[list[str]]
+    args: NotRequired[list[str]]
+    default: bool
+    message: NotRequired[str]
+
+
 class HealthAnswer(TypedDict):
     ok: bool
 
@@ -1582,6 +1615,10 @@ class SetPolicyRulesItem(TypedDict):
     id: str
     tool: str
     stop_after: NotRequired[int]
+
+
+class ListCommandRulesAnswer(TypedDict):
+    rules: list[CommandRule]
 
 
 class FinishSettingsAnswer(TypedDict):
@@ -1760,6 +1797,10 @@ class ImportAgentMemoryFilesItem(TypedDict):
 
 class ImportAgentMemoryAnswer(TypedDict):
     notes: int
+
+
+class ListRunCommandsAnswer(TypedDict):
+    commands: list[RunCommand]
 
 
 class GetRunEventsAnswer(TypedDict):

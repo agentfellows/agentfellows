@@ -275,7 +275,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 235);
+    assert_eq!(operations, 237);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -2774,6 +2774,43 @@ async fn a_command_is_decided_and_recorded() {
             .any(|e| e["data"]["decision"] == "denied" && e["data"]["rule"] == "delete-recursive")
     );
 
+    // The run's page reads them back, each with what decided it.
+    let listed: Value = http()
+        .get(format!("{addr}/v1/runs/{run}/commands"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let commands = listed["commands"].as_array().unwrap();
+    assert_eq!(commands.len(), 9, "{listed:#}");
+    assert_eq!(commands[0]["command"], "ls /inputs");
+    assert_eq!(commands[0]["decision"], "run");
+    assert_eq!(commands[0]["decided_by"], "rules");
+    assert_eq!(commands[0]["output"], "sales.csv\n");
+    assert_eq!(commands[0]["failed"], false);
+    assert_eq!(commands[1]["decision"], "refuse", "{:#}", commands[1]);
+    assert_eq!(commands[1]["rule"], "delete-recursive");
+    // The rules they were decided by: the defaults, marked.
+    let rules: Value = http()
+        .get(format!("{addr}/v1/policy/commands"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rules = rules["rules"].as_array().unwrap();
+    assert!(
+        rules.iter().any(|r| r["id"] == "delete-recursive"
+            && r["kind"] == "wait_command"
+            && r["default"] == true),
+        "{rules:?}"
+    );
+
     // An agent whose built-in tools are guarded: only on Claude Code,
     // OpenCode or Kodelet, and its session is given the gateway and the
     // check, with no tools.
@@ -2868,7 +2905,8 @@ async fn a_waiting_command_is_held_for_a_person() {
     // The hook's call, held until the wait ends, in a task of its own.
     let check = |command: &str| {
         let (url, token, session) = (url.clone(), token.clone(), session.clone());
-        let params = json!({ "command": command, "cwd": "/workspace" });
+        let params = json!({ "command": command, "cwd": "/workspace",
+                             "scripts": [{ "path": "/workspace/tidy.sh", "text": "rm -rf data\n" }] });
         tokio::spawn(async move {
             mcp(
                 &url,
@@ -2924,6 +2962,10 @@ async fn a_waiting_command_is_held_for_a_person() {
     let (proposal, shown) = pending().await;
     assert_eq!(shown["tool"], "shell");
     assert_eq!(shown["arguments"]["command"], "rm -rf /workspace/data");
+    // The person reads the script and why it waits.
+    assert_eq!(shown["arguments"]["scripts"][0]["text"], "rm -rf data\n");
+    assert_eq!(shown["arguments"]["rule"], "delete-recursive");
+    assert!(shown["arguments"]["reason"].is_string(), "{shown}");
     let told: i64 = db
         .query_one(
             "SELECT count(*) FROM agent_herald.notices WHERE key = $1 AND severity = 'urgent'",
@@ -2981,6 +3023,29 @@ async fn a_waiting_command_is_held_for_a_person() {
         why.contains("git push") && why.contains("declined"),
         "{why}"
     );
+    // The run's page: each decided by a person; the history keeps the
+    // script's digest, never its text.
+    let listed: Value = http()
+        .get(format!("{addr}/v1/runs/{run}/commands"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let c = &listed["commands"];
+    assert_eq!(c[0]["decided_by"], "person", "{listed:#}");
+    assert_eq!(
+        (c[0]["decision"].clone(), c[0]["approval"].clone()),
+        (json!("run"), json!("approved"))
+    );
+    assert_eq!(
+        (c[1]["decision"].clone(), c[1]["approval"].clone()),
+        (json!("refuse"), json!("declined"))
+    );
+    assert_eq!(c[0]["scripts"][0]["sha256"].as_str().unwrap().len(), 64);
+    assert!(!listed.to_string().contains("rm -rf data"), "{listed}");
 
     // Not decided in time: the run has three seconds left, so it waits
     // three seconds, and its approval ends expired.
@@ -3238,6 +3303,19 @@ async fn a_judge_decides_what_the_rules_leave_to_it() {
     let (_, unreached) = check("python3 job.py", sums).await;
     let why = unreached["result"]["reason"].as_str().unwrap();
     assert!(why.contains("could not decide"), "{why}");
+
+    // Empty settings are no judge: a person decides.
+    let none = http()
+        .put(format!("{addr}/v1/connectors/judge/settings"))
+        .bearer_auth(&session)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert!(none.status().is_success(), "{}", none.status());
+    let (_, unjudged) = check("python3 job.py", sums).await;
+    let why = unjudged["result"]["reason"].as_str().unwrap();
+    assert!(why.contains("this project has none"), "{why}");
 
     // The record keeps what the judge answered and the script's digest,
     // never its text.
