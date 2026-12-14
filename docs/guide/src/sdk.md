@@ -23,6 +23,21 @@ pip install ./agentfellows-0.1.0-py3-none-any.whl    # or: uv add ./agentfellows
 
 From a clone of the repository, `pnpm add ../agentfellows/sdk` or `uv add ../agentfellows/sdk-python`.
 
+## Common tasks
+
+| Task | Where |
+|---|---|
+| Create an agent and give it settings | [Make an agent](agents.md#make-an-agent) |
+| Start a run | [Ask for a run](agents.md#ask-for-a-run) |
+| Wait for a run to end and read its answer | [Wait for it to end](agents.md#wait-for-it-to-end) |
+| Show a run's progress on a page | [Run events](show-runs.md) |
+| Stop a run | [Follow it](agents.md#follow-it) |
+| Let a person approve or decline a tool call | [Decide a proposal](approvals.md#decide-a-proposal) |
+| Start an agent from an event or on a schedule | [Durable runs](durable-runs.md) |
+| Give an agent a tool of your application | [Tools & MCP](tools.md) |
+| Keep spend within a limit | [Budgets](budgets.md) |
+| Read the audit trail | [Audit trail](audit-log.md) |
+
 ## Make a client
 
 ```ts
@@ -87,6 +102,40 @@ In Python:
 - A field named by a reserved word gains an underscore: `fella.move_file(from_="a.md", to="b.md")`.
 - A body that is not a record is one argument: `fella.set_tier(0, body=None)`.
 
+## List in pages
+
+Lists of runs, proposals, notices and audit events answer the newest first, 50 at a time unless `limit` says otherwise, up to 200. Two answer where their next page starts: the audit trail going back, a run's events going forward, oldest first:
+
+| Operation | Pass for the next page | The answer gives it as | On the last page |
+|---|---|---|---|
+| `GET /v1/audit` | `before` | `before` | `null` |
+| `GET /v1/runs/{id}/events` | `after` | `next` | No events |
+
+```ts
+const events = [];
+let before: number | undefined;
+do {
+  const page = await orThrow(fella.GET("/v1/audit", { params: { query: { before, limit: 200 } } }));
+  events.push(...page.events);
+  before = page.before ?? undefined;
+} while (before !== undefined);
+```
+
+```python
+from agentfellows import OMIT
+
+events = []
+before = OMIT
+while True:
+    page = fella.list_audit(before=before, limit=200)
+    events += page["events"]
+    if page["before"] is None:
+        break
+    before = page["before"]
+```
+
+An argument given as `OMIT` is not sent. Other lists, such as `GET /v1/runs`, answer only their first page: narrow them with their filters, such as `agent_id`, `label` or `status`.
+
 ## Handle errors
 
 A refusal is an `ApiError`, with the server's status, code and message. In TypeScript `orThrow` gives the answer's data or throws it; in Python every method raises it:
@@ -112,9 +161,25 @@ except ApiError as error:
     print(error.status, error.code, error.message)
 ```
 
+Both carry the request's id too, `requestId` and `request_id`, to find it in the server's log.
+
+| Code | Status | What happened | Retry? |
+|---|---|---|---|
+| `invalid` | 400 | The request is wrong: a field, a value, or an idempotency key sent before with another request | No: change the request |
+| `unauthenticated` | 401 | No key, or one that is wrong, revoked or expired | No |
+| `forbidden` | 403 | The key or the person may not do this | No |
+| `not_found` | 404 | No such record in this project | No |
+| `conflict` | 409 | It already exists, or changed since you read it | After reading it again |
+| `limit` | 429 | A connection's limit on calls is reached | Later |
+| `too_many_requests` | 429 | The key sent too many requests | After a few seconds |
+| `broker` | 502 | The credential broker could not make an outside call | Yes |
+| `internal` | 500, 503 | The server failed, or a part of it is not running | Yes |
+
+A connection that fails throws the platform's own error: `TypeError` from `fetch`, or `httpx`'s.
+
 ## Retry safely
 
-Send the same key with a repeated request, and the server does the work once:
+Retry a request that failed with a 429, 500, 502 or 503, or whose connection failed, after a pause that grows each time. A request that creates something may have done its work before the failure: send it with an idempotency key, the same one each time, and the server does the work once and answers each retry with the first answer.
 
 ```ts
 import { idempotencyKey, idempotent } from "@agentfellows/sdk";
@@ -132,6 +197,8 @@ key = idempotency_key()
 fella.request_run(agent_id=agent_id, task="Write the notes.", idempotency_key=key)
 fella.request_run(agent_id=agent_id, task="Write the notes.", idempotency_key=key)
 ```
+
+A key is 1 to 255 characters and belongs to the project. The same key with a different request is refused with `invalid`. Neither SDK retries on its own; in Python, an `httpx.Client` of your own, handed in as `http_client=`, can.
 
 ## Check a webhook
 
