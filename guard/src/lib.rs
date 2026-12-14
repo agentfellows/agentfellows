@@ -11,10 +11,11 @@
 //! (ADR 0002). The library knows nothing of runs, agents or tools beyond
 //! their names; the application chooses what a run is.
 
+mod command;
 mod error;
 mod numbers;
 mod path;
 mod policy;
 
 pub use error::Error;
-pub use policy::{Call, Policy, Rule, Source, Verdict};
+pub use policy::{Call, CommandRule, CommandVerdict, Policy, Rule, Source, Verdict};
