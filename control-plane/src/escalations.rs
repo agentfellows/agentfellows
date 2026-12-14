@@ -1056,7 +1056,7 @@ pub async fn list<C: GenericClient>(
 
 /// After a run ends, in its transaction: runs of its agent ending in error
 /// as many times in a row as the limit raise `errors`, a run that ends
-/// `done` ends it, and a breaker raises `breaker`.
+/// `done` ends it, and one a guardrail stopped raises `breaker`.
 pub async fn after_run_ended(
     tx: &Transaction<'_>,
     project_id: &str,
@@ -1064,7 +1064,7 @@ pub async fn after_run_ended(
 ) -> Result<(), Error> {
     let outcome = run.outcome.as_deref().unwrap_or("");
     match outcome {
-        "done" => {
+        runs::outcome::DONE => {
             end_subject(
                 tx,
                 &actor(),
@@ -1077,13 +1077,13 @@ pub async fn after_run_ended(
         }
         // A run that reached its time limit did not finish either
         // (RFC 0039), so it counts with the errors.
-        "error" | "time" => {
+        runs::outcome::FAILED | runs::outcome::TIMED_OUT => {
             let (_, limits) = settings(tx, project_id).await?;
             let last: Vec<Option<String>> = tx
                 .query(
                     "SELECT outcome FROM agent_runtime.runs
                      WHERE member_id::text = $1 AND status = 'ended'
-                       AND outcome IS DISTINCT FROM 'refused'
+                       AND outcome IS DISTINCT FROM 'blocked'
                      ORDER BY ended_at DESC, id DESC LIMIT $2",
                     &[&run.agent_id, &i64::from(limits.errors)],
                 )
@@ -1092,9 +1092,12 @@ pub async fn after_run_ended(
                 .map(|r| r.get(0))
                 .collect();
             let stuck = last.len() == limits.errors as usize
-                && last
-                    .iter()
-                    .all(|o| matches!(o.as_deref(), Some("error" | "time")));
+                && last.iter().all(|o| {
+                    matches!(
+                        o.as_deref(),
+                        Some(runs::outcome::FAILED | runs::outcome::TIMED_OUT)
+                    )
+                });
             if stuck {
                 let m = org::member(tx, project_id, &run.agent_id).await?;
                 let s = Stuck {
@@ -1113,7 +1116,7 @@ pub async fn after_run_ended(
                 raise(tx, &actor(), project_id, &s).await?;
             }
         }
-        "breaker" => {
+        runs::outcome::GUARDRAIL => {
             let m = org::member(tx, project_id, &run.agent_id).await?;
             let s = Stuck {
                 kind: BREAKER.into(),

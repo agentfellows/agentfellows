@@ -31,7 +31,7 @@ const LABELS = /** @type {Record<string, string>} */ ({
   fella_failed_total: "Failed, 5xx",
   fella_replayed_total: "Replayed",
   fella_runs_requested_total: "Runs asked for",
-  fella_runs_refused_total: "Runs a hold refused",
+  fella_runs_blocked_total: "Runs pre-flight kept from starting",
 });
 
 /**

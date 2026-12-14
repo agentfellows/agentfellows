@@ -450,7 +450,7 @@ async fn every_method_reads_its_answer() {
     assert_eq!(listed.len(), 1);
     assert_eq!(
         fella.stop_run(&run.id).await.unwrap().outcome,
-        Some(Outcome::Stopped)
+        Some(Outcome::Cancelled)
     );
     let at = |t: &str| t.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
     let past = PastRun {
@@ -578,7 +578,7 @@ async fn every_method_reads_its_answer() {
         .request_run(&NewRun::new(&ada.id, "Write another."))
         .await
         .unwrap();
-    assert_eq!(held.outcome, Some(Outcome::Refused));
+    assert_eq!(held.outcome, Some(Outcome::Blocked));
     assert_eq!(
         held.reason,
         "Ada is paused: it starts no run until it is resumed"

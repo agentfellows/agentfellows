@@ -876,7 +876,7 @@ impl Starter {
                 &actor(),
                 &project,
                 &id,
-                "stopped",
+                runs::outcome::CANCELLED,
                 "its shift was dropped",
             )
             .await?;
@@ -943,7 +943,7 @@ async fn refuse_admitted(pool: &Pool, shift: &Work, reason: &str) -> Result<(), 
             .await?
         {
             let project: String = row.get(0);
-            runs::end(&tx, &actor(), &project, id, "refused", reason).await?;
+            runs::end(&tx, &actor(), &project, id, runs::outcome::BLOCKED, reason).await?;
         }
     }
     tx.commit().await?;

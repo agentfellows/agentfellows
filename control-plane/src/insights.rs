@@ -46,7 +46,7 @@ pub struct Spend {
 pub struct Runs {
     pub day: String,
     pub agent_id: String,
-    /// The run's outcome, such as `done` or `error`, or its status,
+    /// The run's outcome, such as `done` or `failed`, or its status,
     /// `queued` or `running`, while it has not ended.
     pub outcome: String,
     pub count: i64,

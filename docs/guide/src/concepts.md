@@ -12,7 +12,7 @@ The [glossary](glossary.md) defines every other word the guide and the API use.
 
 **Provider profile.** The address of a model and the variable that holds its key.
 
-**Run.** One piece of work by one agent, from a task to an answer. Its state is `queued`, `running` or `ended`. An ended run has an outcome, such as `done`, `error`, `budget` or `stopped`. A run that a limit forbids ends as `refused`, with the reason.
+**Run.** One piece of work by one agent, from a task to an answer. Its state is `queued`, `running` or `ended`. An ended run has an outcome, such as `done`, `failed`, `budget_exceeded` or `cancelled`. A run that a limit forbids ends as `blocked`, with the reason.
 
 **Wake.** Something that starts an agent's work, such as a schedule, a signal or a person's answer. Wakes that arrive together become one run.
 

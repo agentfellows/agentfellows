@@ -20,6 +20,41 @@ use serde::{Deserialize, Serialize};
 use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
+
+/// How an ended run ended, in the words job queues and CI systems use
+/// (RFC 0065). A module of constants, so a misspelt outcome fails to
+/// compile in place of being written to the database.
+pub mod outcome {
+    /// The agent finished.
+    pub const DONE: &str = "done";
+    /// It failed: its session could not start, or ended with an error.
+    pub const FAILED: &str = "failed";
+    /// Someone stopped it, or the kill switch did.
+    pub const CANCELLED: &str = "cancelled";
+    /// Pre-flight kept it from starting: a hold, a budget, the agent's
+    /// status or its limits.
+    pub const BLOCKED: &str = "blocked";
+    /// A guardrail rule stopped it.
+    pub const GUARDRAIL: &str = "guardrail";
+    /// It spent its budget.
+    pub const BUDGET_EXCEEDED: &str = "budget_exceeded";
+    /// Its session was lost: agent-workspace or its sandbox host no longer
+    /// knows it.
+    pub const INTERRUPTED: &str = "interrupted";
+    /// It reached its time limit.
+    pub const TIMED_OUT: &str = "timed_out";
+    /// Every outcome, as the database's check lists them.
+    pub const ALL: &[&str] = &[
+        DONE,
+        FAILED,
+        CANCELLED,
+        BLOCKED,
+        GUARDRAIL,
+        BUDGET_EXCEEDED,
+        INTERRUPTED,
+        TIMED_OUT,
+    ];
+}
 use crate::agents::{self, Agent};
 use crate::audit::{self, Actor, Entry};
 use crate::budgets;
@@ -64,11 +99,11 @@ pub struct Run {
     pub task: String,
     /// `queued`, `running` or `ended`.
     pub status: String,
-    /// When ended: `done`, `error`, `stopped`, `refused`, `breaker`,
-    /// `budget` (it spent its budget), `lost` (its session was lost) or
-    /// `time` (it reached its time limit, RFC 0039).
+    /// When ended, one of [`outcome`]'s: `done`, `failed`, `cancelled`,
+    /// `blocked`, `guardrail`, `budget_exceeded`, `interrupted` or
+    /// `timed_out`.
     pub outcome: Option<String>,
-    /// Why it was refused or stopped, in words.
+    /// Why it was blocked or cancelled, in words.
     pub reason: String,
     pub budget_usd: f64,
     pub model: Option<String>,
@@ -204,7 +239,7 @@ pub async fn holds<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Hold
 }
 
 /// Sets a hold, recorded as `hold.set`. The kill switch also stops every
-/// run not yet ended, each recorded as `run.stopped`.
+/// run not yet ended, each recorded as `run.cancelled`.
 pub async fn set_hold(
     tx: &Transaction<'_>,
     actor: &Actor,
@@ -281,7 +316,7 @@ pub async fn set_hold(
                 actor,
                 project_id,
                 &id,
-                "stopped",
+                outcome::CANCELLED,
                 "the kill switch was set",
             )
             .await?;
@@ -475,7 +510,7 @@ pub async fn preflight<C: GenericClient>(
     let started: i64 = c
         .query_one(
             "SELECT count(*) FROM agent_runtime.runs
-             WHERE member_id::text = $1 AND created_at >= $2 AND outcome IS DISTINCT FROM 'refused'",
+             WHERE member_id::text = $1 AND created_at >= $2 AND outcome IS DISTINCT FROM 'blocked'",
             &[&agent.member.id, &ledger::start_of_day(now)],
         )
         .await?
@@ -617,7 +652,7 @@ async fn check_limits<C: GenericClient>(
 
 /// Asks for a run: records it, checks every hold, and leaves it `queued`
 /// for its session, or ends it as `refused` with the reason. Recorded as
-/// `run.requested`, and `run.refused` when held. `inputs` are uploads
+/// `run.requested`, and `run.blocked` when held. `inputs` are uploads
 /// the run is given (RFC 0022); a refused run is given none, so they can
 /// be given to the next. A run asked for with `parent_run_id` is that
 /// run's child (RFC 0041): it carries its parent's labels before its own.
@@ -718,7 +753,7 @@ pub async fn request(
             crate::uploads::give(tx, actor, project_id, agent_id, &run.id, inputs).await?;
             Ok(run)
         }
-        Some(why) => end(tx, actor, project_id, &run.id, "refused", &why).await,
+        Some(why) => end(tx, actor, project_id, &run.id, outcome::BLOCKED, &why).await,
     }
 }
 
@@ -744,7 +779,7 @@ async fn check_parent<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Re
     // application carries its work on, one step after another, without
     // waking the parent's agent between them. A stopped parent may not:
     // stopping a run ends its whole tree.
-    if parent.outcome.as_deref() == Some("stopped") {
+    if parent.outcome.as_deref() == Some(outcome::CANCELLED) {
         return Err(Error::Invalid(format!(
             "the parent run {id} was stopped: a stopped run starts no children"
         )));
@@ -885,8 +920,8 @@ pub(crate) async fn model_of<C: GenericClient>(
 /// already ended is left as it is.
 ///
 /// A run stopped stops every run below it (RFC 0041). A child that ends
-/// any other way than refused or stopped wakes its parent's agent, unless
-/// the parent was stopped; a child stopped on its own wakes it from
+/// any other way than blocked or cancelled wakes its parent's agent, unless
+/// the parent was cancelled; a child cancelled on its own wakes it from
 /// [`stop`].
 pub async fn end(
     tx: &Transaction<'_>,
@@ -898,14 +933,14 @@ pub async fn end(
 ) -> Result<Run, Error> {
     // A stop ends every run below this one too: their rows are locked
     // before this one's end writes to the audit chain.
-    if outcome == "stopped" {
+    if outcome == outcome::CANCELLED {
         lock_below(tx, id).await?;
     }
     let (run, now) = finish(tx, actor, project_id, id, outcome, reason).await?;
     if now {
-        if outcome == "stopped" {
+        if outcome == outcome::CANCELLED {
             stop_below(tx, actor, project_id, id).await?;
-        } else if outcome != "refused" {
+        } else if outcome != outcome::BLOCKED {
             wake_parent(tx, &run).await?;
         }
     }
@@ -1013,7 +1048,7 @@ pub async fn stop(
 ) -> Result<Run, Error> {
     get(tx, project_id, id).await?;
     let who = format!("stopped by {}:{}", actor.kind, actor.id);
-    let (run, now) = finish(tx, actor, project_id, id, "stopped", &who).await?;
+    let (run, now) = finish(tx, actor, project_id, id, outcome::CANCELLED, &who).await?;
     stop_below(tx, actor, project_id, id).await?;
     if now {
         wake_parent(tx, &run).await?;
@@ -1022,7 +1057,7 @@ pub async fn stop(
 }
 
 /// Stops every run below `id` that has not ended, each recorded as
-/// `run.stopped`; none of them wakes its parent.
+/// `run.cancelled`; none of them wakes its parent.
 /// Locks every run below `id` not yet ended, in one order.
 async fn lock_below(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
     tx.query(
@@ -1059,7 +1094,7 @@ async fn stop_below(
     let why = format!("its parent run {id} was stopped");
     for row in below {
         let child: String = row.get(0);
-        finish(tx, actor, project_id, &child, "stopped", &why).await?;
+        finish(tx, actor, project_id, &child, outcome::CANCELLED, &why).await?;
     }
     Ok(())
 }
@@ -1079,7 +1114,7 @@ async fn wake_parent(tx: &Transaction<'_>, child: &Run) -> Result<(), Error> {
         return Ok(());
     };
     let parent = get(tx, &child.project_id, parent_id).await?;
-    if parent.outcome.as_deref() == Some("stopped") {
+    if parent.outcome.as_deref() == Some(outcome::CANCELLED) {
         return Ok(());
     }
     let name = agents::get(tx, &child.project_id, &child.agent_id)

@@ -109,9 +109,7 @@ pub struct Imported {
     pub new: bool,
 }
 
-const OUTCOMES: &[&str] = &[
-    "done", "error", "stopped", "refused", "breaker", "budget", "lost", "time",
-];
+const OUTCOMES: &[&str] = crate::runs::outcome::ALL;
 
 /// Imports one past run with its ledger entries and tool calls, or
 /// answers the one kept already under its id.

@@ -881,7 +881,7 @@ export interface paths {
     put?: never;
     /**
      * Start a run
-     * @description Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.
+     * @description Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as `blocked` with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.blocked` when held.
      */
     post: operations["requestRun"];
     delete?: never;
@@ -921,7 +921,7 @@ export interface paths {
     put?: never;
     /**
      * Stop a run
-     * @description Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.
+     * @description Needs the scope `runs:stop`, or a person's session. Recorded as `run.cancelled`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.
      */
     post: operations["stopRun"];
     delete?: never;
@@ -945,7 +945,7 @@ export interface paths {
     put?: never;
     /**
      * Set a hold
-     * @description Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.stopped` for each run it stops, and tells every person of the project with an urgent notice.
+     * @description Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notice.
      */
     post: operations["setHold"];
     delete?: never;
@@ -4238,18 +4238,18 @@ export interface components {
        */
       status: "queued" | "running" | "ended";
       /**
-       * @description budget: it spent its budget; lost: agent-workspace no longer knows its session; time: it reached its time limit.
+       * @description done: the agent finished; failed: it failed; cancelled: someone stopped it; blocked: pre-flight kept it from starting; guardrail: a guardrail rule stopped it; budget_exceeded: it spent its budget; interrupted: its session was lost; timed_out: it reached its time limit.
        * @enum {string|null}
        */
       outcome:
         | "done"
-        | "error"
-        | "stopped"
-        | "refused"
-        | "breaker"
-        | "budget"
-        | "lost"
-        | "time"
+        | "failed"
+        | "cancelled"
+        | "blocked"
+        | "guardrail"
+        | "budget_exceeded"
+        | "interrupted"
+        | "timed_out"
         | null;
       /** @description Why it was refused or stopped, in words. */
       reason: string;
@@ -4336,7 +4336,7 @@ export interface components {
           | "numbers_from_source";
         id: string;
         tool: string;
-        /** @description Refusals of this rule after which the run is stopped, outcome breaker. */
+        /** @description Refusals of this rule after which the run is stopped, outcome `guardrail`. */
         stop_after?: number;
       }[];
     };
@@ -4766,7 +4766,15 @@ export interface components {
       revision?: number | null;
       task: string;
       /** @enum {string} */
-      outcome: "done" | "error" | "stopped" | "refused" | "breaker" | "budget" | "lost" | "time";
+      outcome:
+        | "done"
+        | "failed"
+        | "cancelled"
+        | "blocked"
+        | "guardrail"
+        | "budget_exceeded"
+        | "interrupted"
+        | "timed_out";
       reason?: string;
       answer?: string;
       budget_usd?: number;
@@ -5706,7 +5714,7 @@ export interface components {
          */
         day: string;
         agent_id: string;
-        /** @description The run's outcome, such as `done` or `error`, or its status, `queued` or `running`, while it has not ended. */
+        /** @description The run's outcome, such as `done` or `failed`, or its status, `queued` or `running`, while it has not ended. */
         outcome: string;
         count: number;
       }[];

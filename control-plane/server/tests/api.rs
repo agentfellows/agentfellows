@@ -1582,9 +1582,9 @@ async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
         .json()
         .await
         .unwrap();
-    assert_eq!(stopped["outcome"], "stopped");
+    assert_eq!(stopped["outcome"], "cancelled");
     let refused = ask().await;
-    assert_eq!(refused["outcome"], "refused");
+    assert_eq!(refused["outcome"], "blocked");
     assert!(refused["reason"].as_str().unwrap().contains("kill switch"));
 
     let cleared = http()
@@ -1596,7 +1596,7 @@ async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
     assert_eq!(cleared.status(), StatusCode::NO_CONTENT);
     assert_ne!(
         ask().await["outcome"],
-        "refused",
+        "blocked",
         "runs start again once cleared"
     );
 
@@ -1612,7 +1612,7 @@ async fn runs_are_asked_for_and_the_kill_switch_holds_them() {
         metrics.contains("fella_runs_requested_total 3"),
         "{metrics}"
     );
-    assert!(metrics.contains("fella_runs_refused_total 1"), "{metrics}");
+    assert!(metrics.contains("fella_runs_blocked_total 1"), "{metrics}");
 }
 
 #[tokio::test]
@@ -1836,7 +1836,7 @@ async fn a_run_is_started_followed_and_ended_with_its_exact_cost() {
     // is gone; the ledger holds every one exactly once.
     let spend = ask_run(&addr, &key, &agent, "spend everything").await;
     let run = wait_run(&addr, &key, &spend, |r| r["status"] == "ended").await;
-    assert_eq!(run["outcome"], "budget", "{run}");
+    assert_eq!(run["outcome"], "budget_exceeded", "{run}");
     assert_eq!(
         run["budget_usd"], 0.75,
         "the day's $1 less the first run's $0.25"
@@ -1854,7 +1854,7 @@ async fn a_run_is_started_followed_and_ended_with_its_exact_cost() {
         .json()
         .await
         .unwrap();
-    assert_eq!(held["outcome"], "refused");
+    assert_eq!(held["outcome"], "blocked");
     assert!(
         held["reason"].as_str().unwrap().contains("has spent its $"),
         "{held}"
@@ -1899,7 +1899,7 @@ async fn a_run_has_its_own_time_limit_and_ends_as_time() {
         fake.manifest(ended["session_id"].as_str().unwrap())["duration"],
         "45m"
     );
-    assert_eq!(ended["outcome"], "time", "{ended}");
+    assert_eq!(ended["outcome"], "timed_out", "{ended}");
     assert_eq!(ended["reason"], "the run reached its time limit");
 
     // Without one, the agent's own applies and none is kept on the run.
@@ -2188,7 +2188,7 @@ async fn stopping_a_run_revokes_its_session() {
         .json()
         .await
         .unwrap();
-    assert_eq!(stopped["outcome"], "stopped");
+    assert_eq!(stopped["outcome"], "cancelled");
     for _ in 0..250 {
         if fake.revokes() > 0 {
             break;
@@ -2209,7 +2209,7 @@ async fn stopping_a_run_revokes_its_session() {
     let run = wait_run(&addr, &key, &other, |r| r["status"] == "ended").await;
     assert_eq!(
         (run["outcome"].as_str(), run["reason"].as_str()),
-        (Some("stopped"), Some("the kill switch was set"))
+        (Some("cancelled"), Some("the kill switch was set"))
     );
     for _ in 0..250 {
         if fake.revokes() > 1 {
@@ -2471,7 +2471,7 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
     );
 
     let ended = wait_run(&addr, &key, &run, |r| r["status"] == "ended").await;
-    assert_eq!(ended["outcome"], "breaker", "{ended}");
+    assert_eq!(ended["outcome"], "guardrail", "{ended}");
     assert_eq!(ended["reason"], "a guardrail stopped it: two-drafts");
     for _ in 0..250 {
         if fake.revokes() > 0 {
@@ -2502,7 +2502,7 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
         .collect();
     assert_eq!(calls.len(), 6, "every call, allowed or not");
     assert!(calls.iter().all(|e| e["actor"]["kind"] == "agent"));
-    for action in ["policy.set", "webhook_secret.made", "run.breaker"] {
+    for action in ["policy.set", "webhook_secret.made", "run.guardrail"] {
         assert!(events.iter().any(|e| e["action"] == action), "{action}");
     }
     assert!(
@@ -3849,7 +3849,7 @@ async fn agents_are_paused_retired_and_held_by_budgets() {
         "paused"
     );
     let held = ask("Draft a post.", json!([])).await;
-    assert_eq!(held["outcome"], "refused");
+    assert_eq!(held["outcome"], "blocked");
     assert_eq!(
         held["reason"],
         "Ben is paused: it starts no run until it is resumed"
@@ -3882,7 +3882,7 @@ async fn agents_are_paused_retired_and_held_by_budgets() {
     let first = ended(first["id"].clone()).await;
     assert_eq!(
         (first["outcome"].as_str(), first["cost_usd"].as_f64()),
-        (Some("budget"), Some(0.5))
+        (Some("budget_exceeded"), Some(0.5))
     );
     assert_eq!(first["labels"], json!(["story:1", "origin:story"]));
     let held = ask("Draft a post.", json!(["story:1"])).await;
@@ -3967,7 +3967,7 @@ async fn agents_are_paused_retired_and_held_by_budgets() {
     let stopped = wait_run(&addr, &key, &going, |r| r["status"] == "ended").await;
     assert_eq!(
         (stopped["outcome"].as_str(), stopped["reason"].as_str()),
-        (Some("stopped"), Some("Ben was retired"))
+        (Some("cancelled"), Some("Ben was retired"))
     );
     let groups: Value = send(reqwest::Method::GET, "/v1/groups", None)
         .await
@@ -5393,7 +5393,7 @@ async fn failing_runs_go_to_the_lead_then_the_person() {
     for i in 0..2 {
         let run = ask_run(addr, key, &d.ben, &format!("please-crash {i}")).await;
         let ended = wait_run(addr, key, &run, |r| r["status"] == "ended").await;
-        assert_eq!(ended["outcome"], "error", "{ended}");
+        assert_eq!(ended["outcome"], "failed", "{ended}");
     }
     let open = d.open().await;
     assert_eq!(open.len(), 1, "{open:?}");
@@ -16253,7 +16253,7 @@ async fn an_agents_skills_are_given_to_its_runs() {
     assert_eq!(status, StatusCode::OK);
     let run_id = ask_run(addr, key, &agent, "Write another.").await;
     let run = wait_run(addr, key, &run_id, |r| r["status"] == "ended").await;
-    assert_eq!(run["outcome"], "error", "{run}");
+    assert_eq!(run["outcome"], "failed", "{run}");
     assert!(run["session_id"].is_null(), "{run}");
     assert!(
         run.to_string()
@@ -16448,7 +16448,7 @@ async fn a_skill_in_the_library_is_given_to_runs_by_version() {
     assert_eq!(settings(json!(["source-check"])).await, StatusCode::OK);
     let run_id = ask_run(addr, key, &agent, "Check again.").await;
     let run = wait_run(addr, key, &run_id, |r| r["status"] == "ended").await;
-    assert_eq!(run["outcome"], "error", "{run}");
+    assert_eq!(run["outcome"], "failed", "{run}");
     assert!(run["session_id"].is_null(), "{run}");
     assert!(
         run["reason"]
@@ -18265,12 +18265,12 @@ async fn a_run_starts_children_is_woken_by_them_and_stops_them() {
         .json()
         .await
         .unwrap();
-    assert_eq!(stopped["outcome"], "stopped");
+    assert_eq!(stopped["outcome"], "cancelled");
     let m = wait_run(&addr, &key, &middle, |r| r["status"] == "ended").await;
-    assert_eq!(m["outcome"], "stopped");
+    assert_eq!(m["outcome"], "cancelled");
     assert_eq!(m["reason"], format!("its parent run {top} was stopped"));
     let b = wait_run(&addr, &key, &bottom, |r| r["status"] == "ended").await;
-    assert_eq!(b["outcome"], "stopped");
+    assert_eq!(b["outcome"], "cancelled");
     assert_eq!(b["reason"], format!("its parent run {top} was stopped"));
     for _ in 0..250 {
         if fake.revokes() >= 3 {
@@ -18870,7 +18870,7 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
         (
             "0196f6a2-0000-7000-8000-0000000000c2",
             &ada,
-            "error",
+            "failed",
             today,
             120,
             0.25,
@@ -19009,7 +19009,7 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
         })
         .collect();
     assert_eq!(runs.len(), 3, "{got}");
-    assert!(runs.contains(&(ada.clone(), "error".into(), 1)), "{got}");
+    assert!(runs.contains(&(ada.clone(), "failed".into(), 1)), "{got}");
 
     let times = got["run_times"].as_array().unwrap();
     let ada_times = times
@@ -19259,7 +19259,7 @@ async fn runs_go_to_a_profiles_hosts_and_a_silent_hosts_runs_are_lost() {
         r["status"] == "ended"
     })
     .await;
-    assert_eq!(lost["outcome"], "lost", "{lost}");
+    assert_eq!(lost["outcome"], "interrupted", "{lost}");
     assert!(lost["reason"].as_str().unwrap().contains(&a.url), "{lost}");
     // The other host's runs go on.
     let (_, other) = send(

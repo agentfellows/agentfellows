@@ -2908,7 +2908,7 @@
         ],
         "operationId": "requestRun",
         "summary": "Start a run",
-        "description": "Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.",
+        "description": "Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as `blocked` with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.blocked` when held.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -3096,7 +3096,7 @@
         ],
         "operationId": "stopRun",
         "summary": "Stop a run",
-        "description": "Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.",
+        "description": "Needs the scope `runs:stop`, or a person's session. Recorded as `run.cancelled`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.",
         "parameters": [
           {
             "name": "id",
@@ -3175,7 +3175,7 @@
         ],
         "operationId": "setHold",
         "summary": "Set a hold",
-        "description": "Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.stopped` for each run it stops, and tells every person of the project with an urgent notice.",
+        "description": "Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notice.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14539,16 +14539,16 @@
             ],
             "enum": [
               "done",
-              "error",
-              "stopped",
-              "refused",
-              "breaker",
-              "budget",
-              "lost",
-              "time",
+              "failed",
+              "cancelled",
+              "blocked",
+              "guardrail",
+              "budget_exceeded",
+              "interrupted",
+              "timed_out",
               null
             ],
-            "description": "budget: it spent its budget; lost: agent-workspace no longer knows its session; time: it reached its time limit."
+            "description": "done: the agent finished; failed: it failed; cancelled: someone stopped it; blocked: pre-flight kept it from starting; guardrail: a guardrail rule stopped it; budget_exceeded: it spent its budget; interrupted: its session was lost; timed_out: it reached its time limit."
           },
           "reason": {
             "type": "string",
@@ -14807,7 +14807,7 @@
                 "stop_after": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "Refusals of this rule after which the run is stopped, outcome breaker."
+                  "description": "Refusals of this rule after which the run is stopped, outcome `guardrail`."
                 }
               }
             }
@@ -16157,13 +16157,13 @@
             "type": "string",
             "enum": [
               "done",
-              "error",
-              "stopped",
-              "refused",
-              "breaker",
-              "budget",
-              "lost",
-              "time"
+              "failed",
+              "cancelled",
+              "blocked",
+              "guardrail",
+              "budget_exceeded",
+              "interrupted",
+              "timed_out"
             ]
           },
           "reason": {
@@ -19037,7 +19037,7 @@
                 },
                 "outcome": {
                   "type": "string",
-                  "description": "The run's outcome, such as `done` or `error`, or its status, `queued` or `running`, while it has not ended."
+                  "description": "The run's outcome, such as `done` or `failed`, or its status, `queued` or `running`, while it has not ended."
                 },
                 "count": {
                   "type": "integer"

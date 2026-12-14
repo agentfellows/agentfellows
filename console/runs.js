@@ -136,7 +136,7 @@ export async function run(main, { signal, params }) {
       whole.replaceChildren(h("summary", {}, "The whole task"), h("div", { class: "answer" }, r.task));
     }
     // Why a run ended as it did is the first thing to read when it failed.
-    const failed = ["error", "breaker", "lost", "time", "budget"].includes(r.outcome);
+    const failed = ["failed", "guardrail", "interrupted", "timed_out", "budget_exceeded"].includes(r.outcome);
     why.replaceChildren(
       r.reason
         ? h(

@@ -25,11 +25,11 @@ The words this guide and the API use, in one line each. [Main ideas](concepts.md
 | **Member** | A person or an agent in the project's organisation, with a group, a role, a grade and a manager. See [People & teams](people-and-teams.md) |
 | **Memory** | What an agent keeps between runs, and what is shared across the project. See [Memory](memory.md) |
 | **Notice** | A message to the project's people, shown in their feed and sent where they chose. See [Notifications](notices.md) |
-| **Outcome** | How an ended run ended: `done`, `error`, `stopped`, `refused` (stopped before starting), `breaker` (a rule stopped it), `budget`, `time` or `lost` (its session was lost). See [Follow it](agents.md#follow-it) |
+| **Outcome** | How an ended run ended: `done`, `failed`, `cancelled`, `blocked` (stopped before starting), `guardrail` (a rule stopped it), `budget_exceeded`, `timed_out` or `interrupted` (its session was lost). See [Follow it](agents.md#follow-it) |
 | **Passkey** | How a person signs in and confirms a decision, with their device instead of a password. See [Access control](keys-and-passkeys.md) |
 | **Person** | Someone who signs in to the console or your application with a passkey, with a role: admin, operator or viewer |
 | **Plugin** | A Tuff pack installed into the project, bringing skills and MCP servers. See [Tuff](tuff.md) |
-| **Pre-flight** | The checks before a run starts: holds, budgets, the agent's status and its limits. A run that fails them ends `refused` |
+| **Pre-flight** | The checks before a run starts: holds, budgets, the agent's status and its limits. A run that fails them ends `blocked` |
 | **Project** | Everything else belongs to one: members, agents, keys, runs and settings. `fella init` makes the first |
 | **Proposal** | A tool call that waits for a person's decision; the server makes the call once they approve. See [Approvals](approvals.md) |
 | **Provider profile** | Where a model is served, and the variable that holds its key |
