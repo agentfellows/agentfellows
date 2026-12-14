@@ -22,6 +22,11 @@ no-section-label = true
 # Pages that moved, so old links still land.
 [output.html.redirect]
 "/notices.html" = "notifications.html"
+"/api/wakes.html" = "durable-runs.html"
+"/api/at-once.html" = "concurrent-runs.html"
+"/api/access.html" = "access-control.html"
+"/api/together.html" = "rooms-and-briefs.html"
+"/api/telling.html" = "notifications.html"
 
 [output.html.print]
 enable = false

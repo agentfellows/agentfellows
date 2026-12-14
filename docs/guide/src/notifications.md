@@ -105,4 +105,4 @@ raised = fella.raise_escalation(
 
 It goes first to the group's lead. After 24 hours, it goes to the project's people. Change the steps with `PUT /v1/escalation-policies`, or on the console's Escalations page. A person told of one without a link of the application's is linked to its page in the console.
 
-Reference: [Notifications API](api/telling.md).
+Reference: [Notifications API](api/notifications.md).

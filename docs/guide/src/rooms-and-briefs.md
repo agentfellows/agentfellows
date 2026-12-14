@@ -80,4 +80,4 @@ person.decide_brief(
 
 A brief stops when it reaches its budget or its number of runs: $2 and 12 runs, unless you set them.
 
-Reference: [Rooms & briefs API](api/together.md).
+Reference: [Rooms & briefs API](api/rooms-and-briefs.md).

@@ -9,8 +9,8 @@ Every operation in the server's description, [`openapi.json`](../control-plane/s
 | Feature | Tag | What it does | Built by |
 |---|---|---|---|
 | Sandboxed agents | `agents` | Define an agent once, with its model, harness, tools and budget, and run it in a fresh sandbox each time, with every event of the run to read or stream. | [agent-workspace](https://github.com/agentfellows/agent-workspace), the server |
-| Durable runs | `wakes` | Turn a webhook, a service's event, a schedule, a set time, a signal or a person's answer into a run; bursts merge into one run, and every wait survives restarts. | [agent-shift](../shift/) |
-| Runs at once | `at-once` | Run an agent's pieces of work side by side, each on its own lane, held to limits per agent, per model, per project and per machine, the most urgent first. | [agent-shift](../shift/) |
+| Durable runs | `durable-runs` | Turn a webhook, a service's event, a schedule, a set time, a signal or a person's answer into a run; bursts merge into one run, and every wait survives restarts. | [agent-shift](../shift/) |
+| Concurrent runs | `concurrent-runs` | Run an agent's pieces of work side by side, each on its own lane, held to limits per agent, per model, per project and per machine, the most urgent first. | [agent-shift](../shift/) |
 
 ## Control
 
@@ -20,7 +20,7 @@ Every operation in the server's description, [`openapi.json`](../control-plane/s
 | Approvals | `approvals` | Actions that matter wait for a person to approve them with a passkey; the policy is checked on every tool call. | [agent-guard](../guard/) |
 | Budgets | `budgets` | A spending limit for the project, a group, an agent or a label, by day, week or month, checked before every run starts, with spend counted from the ledger. | the server |
 | Audit log | `audit` | Every change, by a key, an agent, a person or the server, in a hash chain anyone can verify, with your application's own events beside them. | [the control plane](../control-plane/) |
-| Scoped keys and passkeys | `access` | Every API key carries only the scopes it needs, and its secret is shown once; people sign in with passkeys or recovery codes, and every session can be revoked. | the server |
+| Access control | `access-control` | Every API key carries only the scopes it needs, and its secret is shown once; people sign in with passkeys or recovery codes, and every session can be revoked. | the server |
 
 ## Context
 
@@ -34,8 +34,8 @@ Every operation in the server's description, [`openapi.json`](../control-plane/s
 
 | Feature | Tag | What it does | Built by |
 |---|---|---|---|
-| Rooms and briefs | `together` | Rooms where people and agents talk, and briefs a team of agents carries to one proposal. | [agent-post](../post/) |
-| Notifications | `telling` | Notifications on each person's feed, and stuck work escalated step by step to whoever can move it. | [agent-herald](../herald/) |
+| Rooms and briefs | `rooms-and-briefs` | Rooms where people and agents talk, and briefs a team of agents carries to one proposal. | [agent-post](../post/) |
+| Notifications | `notifications` | Notifications on each person's feed, and stuck work escalated step by step to whoever can move it. | [agent-herald](../herald/) |
 | People and teams | `people` | People and agents in one organisation: grades, roles and groups give each their place and their reporting lines. | the server |
 
 ## Your project

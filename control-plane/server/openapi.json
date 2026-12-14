@@ -31,7 +31,7 @@
       ]
     },
     {
-      "name": "wakes",
+      "name": "durable-runs",
       "x-displayName": "Durable runs",
       "description": "Turn a webhook, a service's event, a schedule, a set time, a signal or a person's answer into a run; bursts merge into one run, and every wait survives restarts.",
       "x-built-by": [
@@ -39,8 +39,8 @@
       ]
     },
     {
-      "name": "at-once",
-      "x-displayName": "Runs at once",
+      "name": "concurrent-runs",
+      "x-displayName": "Concurrent runs",
       "description": "Run an agent's pieces of work side by side, each on its own lane, held to limits per agent, per model, per project and per machine, the most urgent first.",
       "x-built-by": [
         "agent-shift"
@@ -80,8 +80,8 @@
       ]
     },
     {
-      "name": "access",
-      "x-displayName": "Scoped keys and passkeys",
+      "name": "access-control",
+      "x-displayName": "Access control",
       "description": "Every API key carries only the scopes it needs, and its secret is shown once; people sign in with passkeys or recovery codes, and every session can be revoked.",
       "x-built-by": [
         "the server"
@@ -112,7 +112,7 @@
       ]
     },
     {
-      "name": "together",
+      "name": "rooms-and-briefs",
       "x-displayName": "Rooms and briefs",
       "description": "Rooms where people and agents talk, and briefs a team of agents carries to one proposal.",
       "x-built-by": [
@@ -120,7 +120,7 @@
       ]
     },
     {
-      "name": "telling",
+      "name": "notifications",
       "x-displayName": "Notifications",
       "description": "Notifications on each person's feed, and stuck work escalated step by step to whoever can move it.",
       "x-built-by": [
@@ -151,8 +151,8 @@
       "name": "Execution",
       "tags": [
         "agents",
-        "wakes",
-        "at-once"
+        "durable-runs",
+        "concurrent-runs"
       ]
     },
     {
@@ -162,7 +162,7 @@
         "approvals",
         "budgets",
         "audit",
-        "access"
+        "access-control"
       ]
     },
     {
@@ -176,8 +176,8 @@
     {
       "name": "Collaboration",
       "tags": [
-        "together",
-        "telling",
+        "rooms-and-briefs",
+        "notifications",
         "people"
       ]
     },
@@ -350,7 +350,7 @@
     "/v1/keys": {
       "get": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "listKeys",
         "summary": "List API keys, revoked ones included",
@@ -387,7 +387,7 @@
       },
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "createKey",
         "summary": "Create an API key",
@@ -468,7 +468,7 @@
     "/v1/keys/{id}": {
       "delete": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "revokeKey",
         "summary": "Revoke an API key immediately",
@@ -510,7 +510,7 @@
     "/v1/keys/{id}/rotate": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "rotateKey",
         "summary": "Rotate an API key",
@@ -1054,7 +1054,7 @@
     "/v1/passkeys/register/start": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "startRegistration",
         "summary": "Start registering a passkey",
@@ -1099,7 +1099,7 @@
     "/v1/passkeys/register/finish": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "finishRegistration",
         "summary": "Finish registering a passkey",
@@ -1154,7 +1154,7 @@
     "/v1/passkeys/sign-in/start": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "startSignIn",
         "summary": "Start signing in with a passkey",
@@ -1201,7 +1201,7 @@
     "/v1/passkeys/sign-in/finish": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "finishSignIn",
         "summary": "Finish signing in with a passkey",
@@ -1252,7 +1252,7 @@
     "/v1/sign-out": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "signOut",
         "summary": "Sign out of the current session",
@@ -1270,7 +1270,7 @@
     "/v1/sessions": {
       "get": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "listSessions",
         "summary": "List the signed-in person's sessions",
@@ -1307,7 +1307,7 @@
       },
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "issueSession",
         "summary": "Issue a session to another of the person's devices",
@@ -1376,7 +1376,7 @@
     "/v1/sessions/{id}": {
       "delete": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "endSession",
         "summary": "End one of the person's sessions",
@@ -3134,7 +3134,7 @@
     "/v1/holds": {
       "get": {
         "tags": [
-          "at-once"
+          "concurrent-runs"
         ],
         "operationId": "listHolds",
         "summary": "List active holds",
@@ -3171,7 +3171,7 @@
       },
       "post": {
         "tags": [
-          "at-once"
+          "concurrent-runs"
         ],
         "operationId": "setHold",
         "summary": "Set a hold",
@@ -3215,7 +3215,7 @@
     "/v1/holds/{id}": {
       "delete": {
         "tags": [
-          "at-once"
+          "concurrent-runs"
         ],
         "operationId": "clearHold",
         "summary": "Clear a hold",
@@ -4863,7 +4863,7 @@
     "/v1/notifications": {
       "get": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "listNotifications",
         "summary": "List a person's notifications",
@@ -4910,7 +4910,7 @@
       },
       "post": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "sendNotification",
         "summary": "Send a notification to the project's people",
@@ -4963,7 +4963,7 @@
     "/v1/notifications/acknowledge": {
       "post": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "acknowledgeNotifications",
         "summary": "Mark a key's notifications seen",
@@ -5022,7 +5022,7 @@
     "/v1/notifications/settings": {
       "get": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "getNotificationSettings",
         "summary": "Get a person's notification settings",
@@ -5048,7 +5048,7 @@
       },
       "put": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "setNotificationSettings",
         "summary": "Set a person's notification settings",
@@ -5089,7 +5089,7 @@
     "/v1/notifications/feed": {
       "get": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "notificationFeed",
         "summary": "Get a person's feed",
@@ -5153,7 +5153,7 @@
     "/v1/notifications/{id}/seen": {
       "post": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "markNotificationSeen",
         "summary": "Mark a notification seen",
@@ -5207,7 +5207,7 @@
     "/v1/wakes": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "listWakes",
         "summary": "List recent wakes",
@@ -5281,7 +5281,7 @@
       },
       "post": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "wakeAgent",
         "summary": "Wake an agent",
@@ -5334,7 +5334,7 @@
     "/v1/limits": {
       "get": {
         "tags": [
-          "at-once"
+          "concurrent-runs"
         ],
         "operationId": "listLimits",
         "summary": "List concurrency limits",
@@ -5383,7 +5383,7 @@
     "/v1/limits/{key}": {
       "put": {
         "tags": [
-          "at-once"
+          "concurrent-runs"
         ],
         "operationId": "setLimit",
         "summary": "Set a concurrency limit",
@@ -5454,7 +5454,7 @@
       },
       "delete": {
         "tags": [
-          "at-once"
+          "concurrent-runs"
         ],
         "operationId": "removeLimit",
         "summary": "Remove a concurrency limit",
@@ -5502,7 +5502,7 @@
     "/v1/wake-settings": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "getWakeSettings",
         "summary": "Get when woken work may start and what it may spend",
@@ -5531,7 +5531,7 @@
       },
       "put": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "setWakeSettings",
         "summary": "Set when woken work may start and what it may spend",
@@ -5572,7 +5572,7 @@
     "/v1/shift-hook": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "getShiftHook",
         "summary": "Get the shift hook",
@@ -5604,7 +5604,7 @@
       },
       "put": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "setShiftHook",
         "summary": "Set the shift hook",
@@ -5643,7 +5643,7 @@
       },
       "delete": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "removeShiftHook",
         "summary": "Remove the shift hook",
@@ -5670,7 +5670,7 @@
     "/v1/schedules": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "listSchedules",
         "summary": "List schedules",
@@ -5712,7 +5712,7 @@
     "/v1/schedules/{key}": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "getSchedule",
         "summary": "Get a schedule",
@@ -5755,7 +5755,7 @@
       },
       "put": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "putSchedule",
         "summary": "Create or replace a schedule",
@@ -5808,7 +5808,7 @@
       },
       "delete": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "removeSchedule",
         "summary": "Remove a schedule",
@@ -5846,7 +5846,7 @@
     "/v1/timers": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "listTimers",
         "summary": "List timers",
@@ -5888,7 +5888,7 @@
     "/v1/timers/{key}": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "getTimer",
         "summary": "Get a timer",
@@ -5931,7 +5931,7 @@
       },
       "put": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "putTimer",
         "summary": "Create or replace a timer",
@@ -5984,7 +5984,7 @@
       },
       "delete": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "removeTimer",
         "summary": "Remove a timer",
@@ -6022,7 +6022,7 @@
     "/v1/waits": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "listWaits",
         "summary": "List waits",
@@ -6064,7 +6064,7 @@
     "/v1/waits/{key}": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "getWait",
         "summary": "Get a wait",
@@ -6107,7 +6107,7 @@
       },
       "put": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "putWait",
         "summary": "Create or replace a wait for a signal",
@@ -6160,7 +6160,7 @@
       },
       "delete": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "removeWait",
         "summary": "Remove a wait",
@@ -6198,7 +6198,7 @@
     "/v1/signals/{key}": {
       "post": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "sendSignal",
         "summary": "Send a signal",
@@ -6265,7 +6265,7 @@
     "/v1/escalations": {
       "get": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "listEscalations",
         "summary": "List escalations",
@@ -6340,7 +6340,7 @@
       },
       "post": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "raiseEscalation",
         "summary": "Raise an escalation",
@@ -6415,7 +6415,7 @@
     "/v1/escalations/{id}": {
       "get": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "getEscalation",
         "summary": "Get an escalation and its steps",
@@ -6457,7 +6457,7 @@
     "/v1/escalations/{id}/end": {
       "post": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "endEscalation",
         "summary": "End an escalation",
@@ -6521,7 +6521,7 @@
     "/v1/escalations/{id}/answer": {
       "post": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "answerEscalation",
         "summary": "Answer an escalation as a person",
@@ -6586,7 +6586,7 @@
     "/v1/escalations/{id}/seen": {
       "post": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "markEscalationSeen",
         "summary": "Mark an escalation seen",
@@ -6628,7 +6628,7 @@
     "/v1/escalation-policies": {
       "get": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "getEscalationPolicies",
         "summary": "Get the escalation policies",
@@ -6654,7 +6654,7 @@
       },
       "put": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "setEscalationPolicies",
         "summary": "Replace the escalation policies",
@@ -6695,7 +6695,7 @@
     "/v1/escalation-limits": {
       "get": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "getEscalationLimits",
         "summary": "Get when the server raises its own escalations",
@@ -6721,7 +6721,7 @@
       },
       "put": {
         "tags": [
-          "telling"
+          "notifications"
         ],
         "operationId": "setEscalationLimits",
         "summary": "Set when the server raises its own escalations",
@@ -7068,7 +7068,7 @@
     "/v1/connections/{name}/event-subscriptions": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "listEventSubscriptions",
         "summary": "List a connection's event subscriptions",
@@ -7119,7 +7119,7 @@
       },
       "post": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "subscribeEvents",
         "summary": "Subscribe to a connection's events",
@@ -7203,7 +7203,7 @@
     "/v1/connections/{name}/event-subscriptions/{id}": {
       "delete": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "unsubscribeEvents",
         "summary": "Remove an event subscription",
@@ -7247,7 +7247,7 @@
     "/v1/connections/{name}/events": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "listConnectionEvents",
         "summary": "List a connection's events after a cursor",
@@ -7334,7 +7334,7 @@
     "/v1/hooks/{secret}": {
       "post": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "receiveHook",
         "summary": "Receive a webhook for a subscription",
@@ -8809,7 +8809,7 @@
     "/v1/passkeys/add/start": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "startAddingPasskey",
         "summary": "Start adding a passkey",
@@ -8837,7 +8837,7 @@
     "/v1/passkeys/add/finish": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "finishAddingPasskey",
         "summary": "Finish adding a passkey",
@@ -8906,7 +8906,7 @@
     "/v1/recovery-codes": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "newRecoveryCodes",
         "summary": "Create new recovery codes",
@@ -8947,7 +8947,7 @@
     "/v1/recovery-codes/sign-in": {
       "post": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "recoverWithCode",
         "summary": "Sign in with a recovery code",
@@ -9010,7 +9010,7 @@
     "/v1/passkeys": {
       "get": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "listPasskeys",
         "summary": "List the signed-in person's passkeys",
@@ -9054,7 +9054,7 @@
     "/v1/passkeys/{id}": {
       "delete": {
         "tags": [
-          "access"
+          "access-control"
         ],
         "operationId": "removePasskey",
         "summary": "Remove a passkey",
@@ -9388,7 +9388,7 @@
     "/v1/shifts": {
       "get": {
         "tags": [
-          "wakes"
+          "durable-runs"
         ],
         "operationId": "listShifts",
         "summary": "List recent shifts",
@@ -10771,7 +10771,7 @@
     "/v1/rooms": {
       "get": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "listRooms",
         "summary": "List a person's rooms",
@@ -10808,7 +10808,7 @@
       },
       "post": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "openRoom",
         "summary": "Create a room",
@@ -10880,7 +10880,7 @@
     "/v1/rooms/{id}": {
       "get": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "getRoom",
         "summary": "Get a room",
@@ -10921,7 +10921,7 @@
     "/v1/rooms/{id}/lead": {
       "put": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "setRoomLead",
         "summary": "Set or clear a room's lead",
@@ -10988,7 +10988,7 @@
     "/v1/rooms/{id}/members": {
       "post": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "addRoomAgent",
         "summary": "Add an agent to a room",
@@ -11052,7 +11052,7 @@
     "/v1/rooms/{id}/members/{agent}": {
       "delete": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "removeRoomAgent",
         "summary": "Remove an agent from a room",
@@ -11105,7 +11105,7 @@
     "/v1/rooms/{id}/posts": {
       "get": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "roomPosts",
         "summary": "List a room's messages",
@@ -11173,7 +11173,7 @@
       },
       "post": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "sayInRoom",
         "summary": "Post a message in a room",
@@ -11238,7 +11238,7 @@
     "/v1/briefs": {
       "get": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "listBriefs",
         "summary": "List briefs",
@@ -11275,7 +11275,7 @@
       },
       "post": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "openBrief",
         "summary": "Create a brief",
@@ -11357,7 +11357,7 @@
     "/v1/briefs/{id}": {
       "get": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "getBrief",
         "summary": "Get a brief",
@@ -11398,7 +11398,7 @@
     "/v1/briefs/{id}/entries": {
       "get": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "briefEntries",
         "summary": "List a brief's entries",
@@ -11456,7 +11456,7 @@
       },
       "post": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "sayOnBrief",
         "summary": "Post on a brief",
@@ -11521,7 +11521,7 @@
     "/v1/briefs/{id}/decide": {
       "post": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "decideBrief",
         "summary": "Decide a brief's proposal",
@@ -11592,7 +11592,7 @@
     "/v1/briefs/{id}/stop": {
       "post": {
         "tags": [
-          "together"
+          "rooms-and-briefs"
         ],
         "operationId": "stopBrief",
         "summary": "Stop a brief",

@@ -29,6 +29,7 @@ Old names stop working in this release, with no grace period. Rename each one be
 | An event endpoint's action prefixes naming an old word, such as `proposal.` or `run.error` | Kept, with the new name added after each when the database is migrated, so new events still reach it |
 | The console's Notices page, `/notices`; the guide's `notices.html` | Notifications, `/notifications`; `notifications.html`, which the old address redirects to |
 | Rust client `notices`, `send_notice`, `acknowledge_notices`, `notice_feed`, `Notice` and the rest | `notifications`, `send_notification`, `acknowledge_notifications`, `notification_feed`, `Notification` and the rest |
+| The API's tags `wakes`, `at-once`, `access`, `together`, `telling`, and their reference pages `api/wakes.html` and the rest | `durable-runs`, `concurrent-runs`, `access-control`, `rooms-and-briefs`, `notifications`, the titles of their pages; the pages move with them, and the old addresses redirect |
 
 **Going back:** this release migrates the database to schema version 63, which renames the stored outcomes, scopes and escalation kinds. A release before it cannot run on that database, so `fella update` cannot roll back past it.
 
