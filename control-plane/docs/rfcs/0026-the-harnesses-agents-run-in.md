@@ -1,6 +1,6 @@
 # RFC 0026: The harnesses agents run in
 
-**Status:** Accepted, 2026-11-10; step 2 built through [RFC 0050](0050-no-send-after-outside-content.md); steps 1 and 3 being built, 2026-12-14. Builds on [RFC 0001](0001-server-and-api.md) (the tool catalog and gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations) and [RFC 0022](0022-files-given-with-a-task.md) (outside content), and on agent-workspace's sessions, named workspaces and `aw-tool`.
+**Status:** Accepted, 2026-11-10; step 2 built through [RFC 0050](0050-no-send-after-outside-content.md); step 3 built, 2026-12-14; step 1's default level changed to `guarded` by [RFC 0066](0066-a-guarded-shell.md). Builds on [RFC 0001](0001-server-and-api.md) (the tool catalog and gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations) and [RFC 0022](0022-files-given-with-a-task.md) (outside content), and on agent-workspace's sessions, named workspaces and `aw-tool`.
 
 ## Summary
 

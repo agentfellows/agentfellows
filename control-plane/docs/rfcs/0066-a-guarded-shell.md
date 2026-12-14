@@ -1,6 +1,6 @@
 # RFC 0066: A guarded shell
 
-**Status:** Proposed, 2026-12-14. Builds on [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in: `builtins`, step 1), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (deciding by passkey), [RFC 0050](0050-no-send-after-outside-content.md) (outside content) and agent-guard's rules. Changes RFC 0026's default for `builtins`.
+**Status:** Accepted, 2026-12-14, every question answered as recommended. Builds on [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in: `builtins`, step 1), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (deciding by passkey), [RFC 0050](0050-no-send-after-outside-content.md) (outside content) and agent-guard's rules. Changes RFC 0026's default for `builtins`.
 
 ## In one paragraph
 
@@ -105,6 +105,7 @@ Either way a command the agent wrote can still do inside the sandbox whatever it
 ### 7. In the console
 
 - **An agent's settings:** the four levels, with a line on each.
+- **Choosing a judge when `guarded` is set:** a judge the project already has is offered first. With none, the console offers three: add a decision API and its key, use the bundled local judge, or use a model the project's agents already use. A fourth choice, no judge, leaves what the rules do not decide to a person. An admin chooses; the choice is the project's, so every guarded agent shares it.
 - **A run's page:** each command, its decision and by what (a rule, the judge, a person), its exit code and output.
 - **Approvals:** a waiting command shows the command, the folder, the script it names, and the judge's reason.
 - **Command rules,** a new page under Govern: the project's command rules, the defaults among them, read by everyone and changed by an admin. The console has no page for guardrail rules today; this is the first.
@@ -139,9 +140,12 @@ Either way a command the agent wrote can still do inside the sandbox whatever it
 - A command no rule allows reaches a person in the console, and runs only once they approve it.
 - The same policy decides the same command the same way on Claude Code and on OpenCode.
 
-## Open questions
+## Decided
 
-1. **The default level.** Recommended: `guarded` for Claude Code and OpenCode, so agents that run scripts keep working and every command is checked and recorded. The other way is RFC 0026's `files`, safer by default and breaking agents that run commands until someone changes them.
-2. **The judge's default.** Recommended: none, so a project pays for no model call it did not ask for and an undecided command waits for a person; the bundled judge is offered once step 4's table shows what it catches. The other way is the bundled judge on by default, for fewer approvals.
-3. **How long a command waits.** Recommended: 10 minutes or the run's time left. The other way is the run's whole time, holding a sandbox for as long as a person takes.
-4. **Where the rules live.** Recommended: in agent-guard, beside its other rules. The other way is a small product of its own for commands, used by AgentFellows through its API.
+On 2026-12-14:
+
+1. **`guarded` is the default** for Claude Code and OpenCode, in place of RFC 0026's `files`.
+2. **No judge by default.** A project chooses one when it sets an agent to `guarded`, from those it has, a decision API with its key, the bundled judge, or a model its agents use; the bundled judge is offered once step 4's table shows what it catches.
+3. **A command waits** 10 minutes or the run's time left, whichever is shorter.
+4. **The rules live in agent-guard,** which stays a product of its own, used with or without AgentFellows.
+5. **Claude Code's hook is built first** (steps 1 and 2).
