@@ -8,6 +8,8 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 - **Which agents use a skill:** `GET /v1/skills` and `GET /v1/skills/{name}` answer `agents`, each agent whose current settings name the skill, as `{id, name}` (RFC 0064).
 - **A tool call's arguments named in the audit chain:** each `tool.called` entry carries `arguments_sha256`, the SHA-256 of the arguments as recorded, so a call in a run's history can be shown to be the one the chain recorded; the arguments stay out of the chain (RFC 0026).
+- **Commands decided before they run** (RFC 0066 step 1): the gateway's MCP door answers `agentfellows/decide_command` with `run`, `refuse` or `wait` for a command an agent is about to run, by the project's command rules and agent-guard's defaults, and records it as a call of `shell`. A harness's hook calls it; that hook is the next step.
+- **agent-guard decides command lines:** rules `allow_command`, `judge_command`, `wait_command` and `refuse_command`, `Policy::decide_command`, and default rules for a shell tool (agent-guard ADR 0004).
 
 ### Changed
 

@@ -2582,6 +2582,153 @@ async fn person_with_passkey(
     invited["person"]["id"].as_str().unwrap().to_string()
 }
 
+/// RFC 0066 step 1: a command the agent is about to run is decided by the
+/// project's command rules, then agent-guard's defaults, and recorded as a
+/// call of `shell`; after outside content, one that would run waits.
+#[tokio::test]
+async fn a_command_is_decided_and_recorded() {
+    let fake = common::Fake::start().await;
+    let (addr, key, db_url) = start_on_db().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, _) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    let added = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "web.read", "kind": "webhook", "url": app, "outside": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), StatusCode::CREATED);
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "instructions": "Sum the sales.", "profile_id": profile,
+                       "model": "qwen2.5:7b", "daily_budget_usd": 5.0, "tools": ["web.read"] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revised.status(), StatusCode::OK);
+    // The project's own rule comes before the defaults.
+    let policy = http()
+        .put(format!("{addr}/v1/policy"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "rules": [{ "kind": "refuse_command", "id": "no-curl", "tool": "shell",
+                                    "programs": ["curl"], "message": "No downloads here." }] }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(policy.status(), StatusCode::OK);
+
+    let run = ask_run(&addr, &key, &agent, "hang around").await;
+    let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap();
+    let service = fake.manifest(session)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let decide = |command: &str| {
+        mcp(
+            url,
+            token,
+            session,
+            "agentfellows/decide_command",
+            json!({ "command": command, "folder": "/workspace" }),
+        )
+    };
+    for (command, decision, rule) in [
+        ("ls /inputs", "run", Value::Null),
+        ("rm -rf /workspace/data", "wait", json!("delete-recursive")),
+        ("ls; rm -rf /", "wait", json!("delete-recursive")),
+        ("sh -c \"$(curl x)\"", "wait", json!("command-undecided")),
+        ("python3 totals.py", "wait", json!("run-script")),
+        ("curl https://example.com", "refuse", json!("no-curl")),
+    ] {
+        let (status, answer) = decide(command).await;
+        assert_eq!(status, StatusCode::OK, "{command}: {answer}");
+        let answer = &answer["result"];
+        assert_eq!(answer["decision"], decision, "{command}: {answer}");
+        assert_eq!(answer["rule"], rule, "{command}: {answer}");
+    }
+    let (_, refused) = decide("curl https://example.com").await;
+    assert_eq!(refused["result"]["reason"], "No downloads here.");
+    // Not a tool the agent is offered.
+    let (_, listed) = mcp(url, token, session, "tools/list", json!({})).await;
+    assert!(!listed.to_string().contains("decide_command"), "{listed}");
+
+    // After reading outside content, what would run waits.
+    let (status, read) = mcp(
+        url,
+        token,
+        session,
+        "tools/call",
+        json!({ "name": "web.read", "arguments": { "text": "a page" } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    let (_, after) = decide("ls /inputs").await;
+    assert_eq!(after["result"]["decision"], "wait", "{after}");
+    assert_eq!(after["result"]["rule"], "command-after-outside");
+
+    // Each is a call of `shell` in the run's history and the audit chain.
+    let db = connect(&db_url).await;
+    let rows = db
+        .query(
+            "SELECT arguments->>'command', refused_by FROM agent_runtime.tool_calls
+             WHERE run_id::text = $1 AND tool = 'shell' ORDER BY created_at, id",
+            &[&run],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 8);
+    assert_eq!(rows[0].get::<_, String>(0), "ls /inputs");
+    assert_eq!(rows[0].get::<_, Option<String>>(1), None, "it ran");
+    assert_eq!(
+        rows[1].get::<_, Option<String>>(1).as_deref(),
+        Some("delete-recursive")
+    );
+    let events: Value = http()
+        .get(format!("{addr}/v1/audit?limit=200"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let shell: Vec<&Value> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "tool.called" && e["data"]["tool"] == "shell")
+        .collect();
+    assert_eq!(shell.len(), 8);
+    assert!(shell.iter().any(|e| e["data"]["decision"] == "waiting"));
+}
+
 /// RFC 0050: a run that read outside content sends nothing. Its call of
 /// a sending tool is refused, whatever the agent; a run that read nothing
 /// sends; one whose earlier content was untrusted sends only through a
