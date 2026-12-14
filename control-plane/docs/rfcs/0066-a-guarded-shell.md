@@ -1,0 +1,129 @@
+# RFC 0066: A guarded shell
+
+**Status:** Proposed, 2026-12-14. Builds on [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in: `builtins`, step 1), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (deciding by passkey), [RFC 0050](0050-no-send-after-outside-content.md) (outside content) and agent-guard's rules. Changes RFC 0026's default for `builtins`.
+
+## In one paragraph
+
+An agent that runs commands in its sandbox does so today with no check and no record: the harness is launched with its own permission prompts turned off, since no one is in the sandbox to answer them. RFC 0026 offers `builtins: files`, which takes the shell away, and an agent that needs to run a script then fails. This RFC adds a level between the two, `guarded`: each command the agent runs is decided by the server before it runs, by rules a project sets, by an optional judge model, or by a person in the console; and each is recorded in the run's history and the audit chain. The decision is made in one place for every harness. It is enforced by the harness's own hook before its shell tool runs where the harness has one, as Claude Code does, and by a `shell` tool of the server's where it does not.
+
+## Words used here
+
+- **Harness:** the agent program in the sandbox, such as Claude Code, OpenCode, pi or Kodelet.
+- **Command:** one line an agent asks its shell to run, such as `python totals.py` or `ls /inputs`.
+- **Decision:** what the server answers for a command: `run`, `refuse` with a reason, or `wait` for a person.
+- **Hook:** a program a harness calls before one of its own tools runs, whose answer lets the tool run or stops it.
+- **Judge:** a model asked about a command the rules leave unclear, answering `safe`, `risky` or `unclear` with a reason.
+
+## Why
+
+- **Commands are not seen.** `tool_calls` and the audit chain hold every call through the gateway. A command a harness runs with its own shell is in neither: a person reading a run cannot tell what it ran.
+- **Taking the shell away breaks real work.** An agent that turns a CSV into totals writes a script and runs it. Under `files` it cannot, and fails or guesses.
+- **The harness's own checks do not reach a person.** Claude Code asks at its terminal before a command it is not allowed; in a sandbox nobody reads that terminal, so the server turns the prompts off (`--dangerously-skip-permissions`).
+- **Each harness differs.** Claude Code has permission rules and hooks; OpenCode has its own settings and plugins; pi and Kodelet have none. A project's policy written once should hold whichever harness an agent uses.
+
+The sandbox stays the boundary: it holds no keys, reaches only the agent's hosts, and ends with the run. What a command can still do there is damage the agent's own files, which last from run to run, send what it read to one of its hosts, or spend time and money. A guarded shell gives those a check, a person where needed, and a record.
+
+## How others do it
+
+- **Claude Code:** permission rules per tool and pattern, such as `Bash(git diff:*)`, with allow, ask and deny; hooks that run before a tool and may allow, deny or ask; a person at the terminal answers what is asked.
+- **OpenAI's Codex CLI:** a sandbox for commands, and approval modes from asking for every command not on a trusted list to never asking.
+- **OpenHands:** a security analyser that rates each action's risk, with a model or rules, and asks for confirmation above a level.
+
+Each assumes a person at the agent's own screen. A server running agents for others needs the question asked where people already decide, in its console, and the answer kept with the run.
+
+## The design
+
+### 1. Four levels
+
+An agent's `builtins` (RFC 0026) takes one of:
+
+| Level | The harness may |
+|---|---|
+| `none` | call the project's tools only |
+| `files` | also read and write in `/workspace` and read `/inputs` |
+| `guarded` | also run commands, each decided by the server first |
+| `shell` | also run any command, recorded but never stopped |
+
+`guarded` is the default for Claude Code and OpenCode, in place of RFC 0026's `files`. pi and Kodelet reach the project's tools through their shell (`aw-tool`) and have no hook; they stay `shell` until step 6 reaches them, and the console says so.
+
+### 2. One decision, made by the server
+
+A command is decided in this order:
+
+1. **Rules** of the project's policy, agent-guard's new command rules (section 3): the first that matches decides `run`, `refuse` or `wait`.
+2. **The judge,** when the project has turned it on, for a command no rule decided (section 4).
+3. **A person,** for a command still undecided: it waits (section 5).
+
+Every decision is a call of the tool `shell` in `tool_calls`, with the command, the folder it runs in, the decision, the rule or the judge's reason, and, once it ran, its exit code and the first 16 KB of its output; and a `tool.called` entry in the audit chain with `arguments_sha256` (RFC 0026). The guardrails count it as any other call, so `max_calls` and `max_repeats` apply to commands too, and outside content raises the bar (RFC 0050): after a run read outside content, a command no rule allows outright waits for a person.
+
+### 3. Command rules in agent-guard
+
+agent-guard checks a call's arguments with rules as data and no model. It gains three rule kinds for the tool `shell`:
+
+- **`allow_command`, `refuse_command` and `wait_command`,** each with `programs` (such as `["ls", "cat", "python3"]`) and optional `args`, patterns the arguments must match (such as `["-r*", "-rf*"]` for `rm`).
+
+A command line is split as a POSIX shell splits it, without running or expanding anything: pipelines, `&&`, `||` and `;` give several simple commands, and a line runs only when each of them is allowed. Some constructs cannot be decided from the text, and count as undecided whatever the rules say: command substitution (`$(...)` and backticks), `eval`, `source`, a shell given a string (`sh -c`, `bash -c`), and a pipe into a shell. A project's policy starts with a set of rules that allows common reading, building and running commands in `/workspace`, waits for deleting outside it, for `git push` and for package installs, and refuses nothing by default.
+
+### 4. The judge
+
+A project may turn on a judge for commands the rules leave undecided. The server asks a model, through the project's provider profile and the server's own key, which never enters a sandbox. It sends the command, the run's task, and the text of any script the command names in `/workspace` (such as `totals.py` in `python3 totals.py`), up to 64 KB. The judge answers `safe` (the command runs), `risky` (it waits for a person) or `unclear` (it waits for a person), with a reason the run's history keeps. Its cost is the run's, recorded in the ledger as the judge's. The judge never refuses on its own: refusing is a rule's or a person's.
+
+A judge reads what the agent wrote and may be misled by it as the agent was. It is a way to ask a person less often, and the record says which commands only a judge allowed.
+
+### 5. A person decides
+
+A command that waits is an approval (RFC 0011), marked untrusted after outside content, with the command and the judge's reason; the project's people are told by notification. The harness's call is held while it waits, up to 10 minutes or the run's time left, whichever is shorter. Approved, it runs; declined or not decided in time, it is refused with the reason, and the agent carries on with that answer. Deciding needs a passkey, as for every approval.
+
+### 6. Enforced by the harness's hook, or by the server's `shell` tool
+
+The decision is the same whichever way it is enforced:
+
+- **By the harness's hook.** Claude Code calls a hook before its shell tool runs. agent-workspace launches it with settings it writes outside `/workspace` and the agent's folder, naming a hook in the image that asks the gateway for a decision, with the run's token, and answers Claude Code: run, or refuse with the reason. A second hook after the tool sends the exit code and output for the record. The command then runs in Claude Code's own shell, which keeps its folder and settings between commands. OpenCode is reached the same way if its plugins can stop a tool before it runs; checked when built.
+- **By the server's `shell` tool.** For a harness with an MCP client and no hook, its own shell is turned off and the project's tool service offers `shell`. The gateway decides, then asks agent-workspace to run the command in the run's session, and answers its exit code and output.
+
+The hook is preferred where it exists: less to build, no new call into agent-workspace, and commands behave as the harness's users expect. Its weakness is that it is enforced inside the sandbox. The hook and its settings are read-only and outside every folder the agent can write, Claude Code reads hooks when it starts, and a test checks that a run which rewrites its own settings changes nothing.
+
+Either way a command the agent wrote can still do inside the sandbox whatever its text hides: `python3 totals.py` runs what `totals.py` says, and the file may change between the decision and the run. A guarded shell decides and records the commands; the sandbox limits what any of them can do.
+
+### 7. In the console
+
+- **An agent's settings:** the four levels, with a line on each.
+- **A run's page:** each command, its decision and by what (a rule, the judge, a person), its exit code and output.
+- **Approvals:** a waiting command shows the command, the folder, the script it names, and the judge's reason.
+- **Command rules,** a new page under Govern: the project's command rules, the defaults among them, read by everyone and changed by an admin. The console has no page for guardrail rules today; this is the first.
+
+## Not in this RFC
+
+- **Network rules per command.** The sandbox's hosts are the agent's, as today.
+- **Running a command after the run ends.** A command waits within its run; a sandbox does not outlive it.
+- **A separate product.** The rules live in agent-guard, which already decides calls by rules as data. A product of its own follows if one outside AgentFellows needs it.
+
+## What does not change
+
+- The sandbox: no keys, the agent's hosts only, one per run.
+- Approvals, passkeys, the audit chain and its encoding: a command is one more call in each.
+- `shell` behaves as every run's shell does today, now recorded.
+
+## Steps
+
+1. **The decision.** agent-guard's command rules and the line split; the gateway's decision for `shell`, its record, the default rules. Exit: a test decides `ls /inputs` run, `rm -rf /workspace/data` wait, `sh -c "$(curl x)"` undecided, and `ls; rm -rf /` wait, from the default rules.
+2. **Claude Code by its hook,** in agent-workspace (its own RFC there): the settings outside `/workspace`, the hook asking the gateway, the record after. Exit: under `guarded`, a run's `ls` runs and shows on its page; `rm -rf /workspace/data` waits; a run that rewrites its settings still waits.
+3. **A person decides:** the approval, the notification, the 10 minutes. Exit: an approved command runs and the run goes on; one not decided in time is refused and the run carries on with the reason.
+4. **The judge,** off by default. Exit: with it on, `python3 totals.py` naming a script that sums a CSV runs, and one that deletes the workspace waits, with the judge's reason in both records.
+5. **`guarded` the default** for Claude Code, with RFC 0026 step 1's other switches: only the project's MCP service, no settings of the harness's own. Exit: a new Claude Code agent runs commands under `guarded` with nothing set; the changelog names the change.
+6. **OpenCode,** by its plugin if it can stop a tool, otherwise by the server's `shell` tool through agent-workspace. Exit: the same as step 2, on OpenCode.
+7. **The console and the guide:** the pages in section 7, and a guide page, Commands, under Govern.
+
+## Exit criteria
+
+- An agent turns a CSV into a report by writing and running a script, under `guarded`, with no setting changed.
+- Every command a guarded run ran is on its page, with what decided it.
+- A command no rule allows reaches a person in the console, and runs only once they approve it.
+- The same policy decides the same command the same way on Claude Code and on OpenCode.
+
+## Open questions
+
+1. **The default level.** Recommended: `guarded` for Claude Code and OpenCode, so agents that run scripts keep working and every command is checked and recorded. The other way is RFC 0026's `files`, safer by default and breaking agents that run commands until someone changes them.
+2. **The judge's default.** Recommended: off, so a project pays for no model call it did not ask for, and an undecided command waits for a person. The other way is on, for fewer approvals.
+3. **How long a command waits.** Recommended: 10 minutes or the run's time left. The other way is the run's whole time, holding a sandbox for as long as a person takes.
+4. **Where the rules live.** Recommended: in agent-guard, beside its other rules. The other way is a small product of its own for commands, used by AgentFellows through its API.
