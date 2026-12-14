@@ -11,7 +11,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Whether the server is up */
+    /** Check that the server is up */
     get: operations["health"];
     put?: never;
     post?: never;
@@ -28,7 +28,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** This description */
+    /** Get this OpenAPI description */
     get: operations["openapi"];
     put?: never;
     post?: never;
@@ -46,7 +46,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The key's project
+     * Get the key's project
      * @description Needs the scope `project:read`.
      */
     get: operations["getProject"];
@@ -66,7 +66,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's notes
+     * Get the project's notes
      * @description The standing notes every run of every agent in the project is given, before the agent's own core notes. A person's session, or a key with `project:read`.
      */
     get: operations["getProjectNotes"];
@@ -90,14 +90,14 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's keys, newest first, revoked ones included
+     * List API keys, revoked ones included
      * @description Needs the scope `keys:read`. A key's secret is never listed.
      */
     get: operations["listKeys"];
     put?: never;
     /**
-     * Make a key
-     * @description Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. A key past its `expires_at` is refused with `key_expired`. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * Create an API key
+     * @description Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this response only; it is never shown again. A key past its `expires_at` is rejected with `key_expired`. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     post: operations["createKey"];
     delete?: never;
@@ -117,7 +117,7 @@ export interface paths {
     put?: never;
     post?: never;
     /**
-     * Revoke a key, at once
+     * Revoke an API key immediately
      * @description Needs the scope `keys:write`. Revoking again changes nothing. Recorded as `key.revoked`.
      */
     delete: operations["revokeKey"];
@@ -136,8 +136,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Rotate a key
-     * @description Needs the scope `keys:write`, and every scope the key carries; a device's session is refused. Makes a new key with the same name and scopes, living as long as the old one was given, from now; its secret is in this answer only. The old key is marked `replaced_by` the new one and works until it is revoked, so an application changes its key without stopping. A revoked or already rotated key is refused. Recorded as `key.created` and `key.rotated`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * Rotate an API key
+     * @description Needs the scope `keys:write`, and every scope the key carries; a device's session is rejected. Makes a new key with the same name and scopes, living as long as the old one was given, from now; its secret is in this response only. The old key is marked `replaced_by` the new one and works until it is revoked, so an application changes its key without stopping. A revoked or already rotated key is rejected. Recorded as `key.created` and `key.rotated`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     post: operations["rotateKey"];
     delete?: never;
@@ -154,8 +154,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's audit events, newest first, optionally searched
-     * @description Needs the scope `audit:read`. Pass the answer's `before` to read the page after. With `q`, `area`, `actor` or `days`, only the events that match all of them: the search reads the action, the actor, the target and the data, so an application's own events are found by the actor they name in `by`.
+     * List or search audit events
+     * @description Needs the scope `audit:read`. Pass the response's `before` to read the page after. With `q`, `area`, `actor` or `days`, only the events that match all of them: the search reads the action, the actor, the target and the data, so an application's own events are found by the actor they name in `by`.
      */
     get: operations["listAudit"];
     put?: never;
@@ -174,7 +174,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Recompute the project's chain from its first event
+     * Verify the audit chain from its first event
      * @description Needs the scope `audit:read`.
      */
     get: operations["verifyAudit"];
@@ -194,14 +194,14 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's people
+     * List people
      * @description Needs the scope `people:read`, or a person's session.
      */
     get: operations["listPeople"];
     put?: never;
     /**
      * Invite a person
-     * @description Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The answer's invite lets the person register a passkey, once, within 24 hours; it is never shown again. The person gets `role`; left out, a person invited by a key, the project's first, is an admin, and one invited by a person an operator. A person's session needs `people:write`, which only an admin's role holds. Recorded as `person.invited`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * @description Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The response's invite lets the person register a passkey, once, within 24 hours; it is never shown again. The person gets `role`; left out, a person invited by a key, the project's first, is an admin, and one invited by a person an operator. A person's session needs `people:write`, which only an admin's role holds. Recorded as `person.invited`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     post: operations["invitePerson"];
     delete?: never;
@@ -221,8 +221,8 @@ export interface paths {
     put?: never;
     post?: never;
     /**
-     * Remove a person who has left
-     * @description Needs another person's passkey session, an admin's; a key and a device's session are refused. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. The project's last admin is refused. Recorded as `person.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * Remove a person
+     * @description Needs another person's passkey session, an admin's; a key and a device's session are rejected. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. The project's last admin is rejected. Recorded as `person.removed`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     delete: operations["removePerson"];
     options?: never;
@@ -240,7 +240,7 @@ export interface paths {
     get?: never;
     /**
      * Change a person's role
-     * @description Needs an admin's passkey session; a key and a device's session are refused. The project's last admin keeps their role. Recorded as `person.role_changed`, with the role before and after. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * @description Needs an admin's passkey session; a key and a device's session are rejected. The project's last admin keeps their role. Recorded as `person.role_changed`, with the role before and after. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     put: operations["setPersonRole"];
     post?: never;
@@ -260,8 +260,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Make a new sign-in link for a person
-     * @description An admin's passkey session; a key and a device's session are refused. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the answer makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is refused. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * Create a sign-in link for a person
+     * @description An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     post: operations["makeSignInLink"];
     delete?: never;
@@ -278,8 +278,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Who is signed in
-     * @description Needs a person's session; a key is refused. The person, their role and the scopes it holds, so a page shows only what they may do; the server refuses the rest either way.
+     * Get the signed-in person
+     * @description Needs a person's session; a key is rejected. The person, their role and the scopes it holds, so a page shows only what they may do; the server rejects the rest either way.
      */
     get: operations["getMe"];
     put?: never;
@@ -341,7 +341,7 @@ export interface paths {
     put?: never;
     /**
      * Start signing in with a passkey
-     * @description Needs no key or session: the passkey is the proof. With `person_id`, the person's own passkeys are asked for. Without it, the browser offers the passkeys it holds for this site, and the answer says whose it is (RFC 0060); the options then carry `mediation`, which a page may leave out to show the browser's own list.
+     * @description Needs no key or session: the passkey is the proof. With `person_id`, the person's own passkeys are asked for. Without it, the browser offers the passkeys it holds for this site, and the response says whose it is; the options then carry `mediation`, which a page may leave out to show the browser's own list.
      */
     post: operations["startSignIn"];
     delete?: never;
@@ -360,7 +360,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Finish signing in
+     * Finish signing in with a passkey
      * @description Recorded as `person.signed_in`.
      */
     post: operations["finishSignIn"];
@@ -380,7 +380,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * End the session the request presents
+     * Sign out of the current session
      * @description Takes a person's session, not a key. Recorded as `person.signed_out`.
      */
     post: operations["signOut"];
@@ -398,14 +398,14 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The signed-in person's open sessions
+     * List the signed-in person's sessions
      * @description A person's session only. Newest first: each passkey's and device's session, with `current` marking the one asking.
      */
     get: operations["listSessions"];
     put?: never;
     /**
-     * Issue a session to one of the person's devices
-     * @description A passkey's session only, never a device's or a key. The device session lasts 30 days from its last use and at most 90 from now, and may read, start and stop runs, answer, and work with files, rooms and briefs, but change nothing about how agents are set up, who may act or what keys are kept. Recorded as `session.issued` with its name. The token is in this answer only. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * Issue a session to another of the person's devices
+     * @description A passkey's session only, never a device's or a key. The device session lasts 30 days from its last use and at most 90 from now, and may read, start and stop runs, answer, and work with files, rooms and briefs, but change nothing about how agents are set up, who may act or what keys are kept. Recorded as `session.issued` with its name. The token is in this response only. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     post: operations["issueSession"];
     delete?: never;
@@ -425,7 +425,7 @@ export interface paths {
     put?: never;
     post?: never;
     /**
-     * End one of the person's own sessions
+     * End one of the person's sessions
      * @description A person's session only. Ending a passkey's session leaves the device sessions it issued. Recorded as `session.ended`.
      */
     delete: operations["endSession"];
@@ -442,13 +442,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's grades
+     * List grades
      * @description Needs the scope `org:read`, or a person's session.
      */
     get: operations["listGrades"];
     put?: never;
     /**
-     * Define a grade
+     * Create a grade
      * @description Needs the scope `org:write`, or a person's session. Recorded as `grade.created`.
      */
     post: operations["createGrade"];
@@ -486,13 +486,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's roles
+     * List roles
      * @description Needs the scope `org:read`, or a person's session.
      */
     get: operations["listRoles"];
     put?: never;
     /**
-     * Define a role
+     * Create a role
      * @description Needs the scope `org:write`, or a person's session. Recorded as `role.created`.
      */
     post: operations["createRole"];
@@ -530,13 +530,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's groups
+     * List groups
      * @description Needs the scope `org:read`, or a person's session.
      */
     get: operations["listGroups"];
     put?: never;
     /**
-     * Make a group
+     * Create a group
      * @description Needs the scope `org:write`, or a person's session. The tree's rules are checked: no group inside itself, a lead is a member of their group. Recorded as `group.created`.
      */
     post: operations["createGroup"];
@@ -574,13 +574,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's members
+     * List members
      * @description Needs the scope `org:read`, or a person's session.
      */
     get: operations["listMembers"];
     put?: never;
     /**
-     * Add a member
+     * Add a person or an agent as a member
      * @description Needs the scope `org:write`, or a person's session. A person of the project or an agent. The tree's rules are checked: no one answers to themself through others, every reference is the project's own. Recorded as `member.added`.
      */
     post: operations["addMember"];
@@ -599,7 +599,7 @@ export interface paths {
     };
     get?: never;
     /**
-     * Move a member
+     * Change a member's name, group, role, grade or manager
      * @description Needs the scope `org:write`, or a person's session. A new name, group, role, grade or manager; the tree's rules are checked. Recorded as `member.moved`.
      */
     put: operations["moveMember"];
@@ -618,7 +618,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's tool catalog
+     * List the tool catalog
      * @description Needs the scope `agents:read`, or a person's session.
      */
     get: operations["listTools"];
@@ -642,13 +642,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's provider profiles
+     * List provider profiles
      * @description Needs the scope `agents:read`, or a person's session.
      */
     get: operations["listProfiles"];
     put?: never;
     /**
-     * Add a provider profile
+     * Create a provider profile
      * @description Needs the scope `agents:write`, or a person's session. Recorded as `provider_profile.created`.
      */
     post: operations["createProfile"];
@@ -666,7 +666,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's compute tiers that have a model
+     * List compute tiers that have a model
      * @description Needs the scope `agents:read`, or a person's session.
      */
     get: operations["listTiers"];
@@ -687,7 +687,7 @@ export interface paths {
     };
     get?: never;
     /**
-     * Set what a tier runs on, or clear it with null
+     * Set or clear a compute tier's model
      * @description Needs the scope `agents:write`, or a person's session. Recorded as `tier.set`.
      */
     put: operations["setTier"];
@@ -706,7 +706,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The skills the project's library holds now (RFC 0052)
+     * List library skills
      * @description Needs the scope `agents:read`, or a person's session. A skill removed from the library is not listed.
      */
     get: operations["listSkills"];
@@ -726,19 +726,19 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A skill in the library, its current version or an earlier one
+     * Get a library skill, at its current or an earlier version
      * @description Needs the scope `agents:read`, or a person's session. A removed skill is not found at its current version, and is found at its earlier ones.
      */
     get: operations["getSkill"];
     /**
-     * Save a skill's files to the library as a new version
-     * @description Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says. A skill an installed plugin brought is refused with 409, code `plugin_owned`.
+     * Save a new version of a library skill
+     * @description Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says. A skill an installed plugin brought is rejected with 409, code `plugin_owned`.
      */
     put: operations["saveSkill"];
     post?: never;
     /**
-     * Remove a skill from the library
-     * @description Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Refused with 409 while an agent's current settings name the skill. Recorded as `skill.removed`. A skill an installed plugin brought is refused with 409, code `plugin_owned`.
+     * Remove a library skill
+     * @description Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Rejected with 409 while an agent's current settings name the skill. Recorded as `skill.removed`. A skill an installed plugin brought is rejected with 409, code `plugin_owned`.
      */
     delete: operations["removeSkill"];
     options?: never;
@@ -754,8 +754,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * One file of a library skill, as text
-     * @description Needs the scope `agents:read`, or a person's session. Not found when the skill, the version or the file is missing; refused when the file is not UTF-8 text.
+     * Get a file of a library skill
+     * @description Needs the scope `agents:read`, or a person's session. Not found when the skill, the version or the file is missing; rejected when the file is not UTF-8 text.
      */
     get: operations["getSkillFile"];
     put?: never;
@@ -774,7 +774,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * An agent and its current settings
+     * Get an agent and its settings
      * @description Needs the scope `agents:read`, or a person's session.
      */
     get: operations["getAgent"];
@@ -795,7 +795,7 @@ export interface paths {
     };
     get?: never;
     /**
-     * Give an agent new settings, as its next revision
+     * Update an agent's settings as a new revision
      * @description Needs the scope `agents:write`, or a person's session. Checked against the tool catalog, the project's profiles and tiers, and the agent's grade; every problem is listed. Recorded as `agent.revised`.
      */
     put: operations["reviseAgent"];
@@ -814,7 +814,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * An agent's revisions, newest first
+     * List an agent's revisions
      * @description Needs the scope `agents:read`, or a person's session.
      */
     get: operations["listRevisions"];
@@ -836,7 +836,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Restore an earlier revision as the next one
+     * Restore an earlier revision of an agent's settings
      * @description Needs the scope `agents:write`, or a person's session. Checked again as the project and grade are now. Recorded as `agent.revised`.
      */
     post: operations["restoreAgent"];
@@ -854,8 +854,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Counters, in Prometheus' text format
-     * @description Requests answered, refused (4xx), failed (5xx) and replayed from an idempotency key, since the server started. Counts only, so no key is needed.
+     * Get metrics in Prometheus format
+     * @description Requests served, rejected (4xx), failed (5xx) and replayed from an idempotency key, since the server started. Counts only, so no key is needed.
      */
     get: operations["metrics"];
     put?: never;
@@ -874,13 +874,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's runs, newest first
-     * @description Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty (RFC 0061).
+     * List runs
+     * @description Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty.
      */
     get: operations["listRuns"];
     put?: never;
     /**
-     * Ask for a run
+     * Start a run
      * @description Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.
      */
     post: operations["requestRun"];
@@ -898,8 +898,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * One run
-     * @description Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty (RFC 0061).
+     * Get a run
+     * @description Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty.
      */
     get: operations["getRun"];
     put?: never;
@@ -920,8 +920,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Stop one run, leaving its agent as it is
-     * @description Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself (RFC 0041); a child stopped on its own wakes its parent's agent.
+     * Stop a run
+     * @description Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.
      */
     post: operations["stopRun"];
     delete?: never;
@@ -938,7 +938,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The holds in force
+     * List active holds
      * @description Needs the scope `holds:read`, or a person's session.
      */
     get: operations["listHolds"];
@@ -982,7 +982,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The guardrail policy
+     * Get the guardrail policy
      * @description Needs the scope `policy:read`, or a person's session. No rules until one is set.
      */
     get: operations["getPolicy"];
@@ -1006,13 +1006,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's settings as one document
+     * Export the project's settings
      * @description Needs the scope `settings:read`, or every one of `wakes:read`, `policy:read`, `memory:read`, `agents:read` and `connectors:read`, or a person's session, which adds the person's own settings as `you`. No key, token or secret is in it. Recorded as `settings.read`.
      */
     get: operations["getSettings"];
     /**
-     * Say what a settings document would change
-     * @description Needs a person's session and `?dry_run=true`: changes nothing. Answers each section that would change with its changes as JSON pointers, before and after; the keys the project lacks for what it sets up; the sections this server does not know, left out; and the tools it decides that the catalog lacks, skipped. Lists of named things are merged: what the document leaves out is kept. Apply it with `/v1/settings/start` and `/finish`.
+     * Preview what a settings document would change
+     * @description Needs a person's session and `?dry_run=true`: changes nothing. Returns each section that would change with its changes as JSON pointers, before and after; the keys the project lacks for what it sets up; the sections this server does not know, left out; and the tools it decides that the catalog lacks, skipped. Lists of named things are merged: what the document leaves out is kept. Apply it with `/v1/settings/start` and `/finish`.
      */
     put: operations["checkSettings"];
     post?: never;
@@ -1032,8 +1032,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Start applying a settings document, with a passkey
-     * @description Needs a person's passkey session: never a device's session or an API key. Starts a passkey assertion signed over the digest of the document and the sections chosen; send the browser's answer to `/finish` with the same document and sections within five minutes.
+     * Start applying a settings document with a passkey
+     * @description Needs a person's passkey session: never a device's session or an API key. Starts a passkey assertion signed over the digest of the document and the sections chosen; send the browser's response to `/finish` with the same document and sections within five minutes.
      */
     post: operations["startSettings"];
     delete?: never;
@@ -1052,8 +1052,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Apply a settings document with the person's passkey
-     * @description Checks the passkey's answer over the same document and sections, and applies those sections in one transaction: connections the project lacks are added, none is removed. Recorded once as `settings.imported` with the sections, the digest and when the document was read, never its contents.
+     * Finish applying a settings document with a passkey
+     * @description Checks the passkey's response over the same document and sections, and applies those sections in one transaction: connections the project lacks are added, none is removed. Recorded once as `settings.imported` with the sections, the digest and when the document was read, never its contents.
      */
     post: operations["finishSettings"];
     delete?: never;
@@ -1072,8 +1072,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Make a new webhook secret
-     * @description Needs the scope `keys:write`, or a person's session. Replaces the one before. Every webhook tool call is signed with it in the `Fella-Signature` header, `t=<unix seconds>,v1=<hex HMAC-SHA256 of the seconds, a full stop and the body>`; check it, and that the time is within five minutes, before acting. Shown only in this answer. Recorded as `webhook_secret.made`, without it.
+     * Create a new webhook secret
+     * @description Needs the scope `keys:write`, or a person's session. Replaces the one before. Every webhook tool call is signed with it in the `Fella-Signature` header, `t=<unix seconds>,v1=<hex HMAC-SHA256 of the seconds, a full stop and the body>`; check it, and that the time is within five minutes, before acting. Shown only in this response. Recorded as `webhook_secret.made`, without it.
      */
     post: operations["newWebhookSecret"];
     delete?: never;
@@ -1092,8 +1092,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * The agents' door to their tools (MCP)
-     * @description A stateless MCP server: one JSON-RPC message a request (`initialize`, `ping`, `tools/list`, `tools/call`), one JSON answer. Only a running run's calls are taken: its gateway token as `Authorization: Bearer ft_...` and its session in `X-Agent-Workspace-Session`, both added by agent-workspace outside the sandbox. Every call is checked (the agent's tools, the arguments' schema, the guardrail policy) and recorded as `tool.called` by the agent. A refusal or a tool's failure is an answer with `isError`.
+     * MCP endpoint for agents' tool calls
+     * @description A stateless MCP server: one JSON-RPC message a request (`initialize`, `ping`, `tools/list`, `tools/call`), one JSON response. Only a running run's calls are taken: its gateway token as `Authorization: Bearer ft_...` and its session in `X-Agent-Workspace-Session`, both added by agent-workspace outside the sandbox. Every call is checked (the agent's tools, the arguments' schema, the guardrail policy) and recorded as `tool.called` by the agent. An error or a tool's failure is a response with `isError`.
      */
     post: operations["toolsMcp"];
     delete?: never;
@@ -1110,7 +1110,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The proposals, newest first
+     * List proposals
      * @description Needs the scope `proposals:read`, or a person's session.
      */
     get: operations["listProposals"];
@@ -1130,7 +1130,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * One proposal
+     * Get a proposal
      * @description Needs the scope `proposals:read`, or a person's session.
      */
     get: operations["getProposal"];
@@ -1152,8 +1152,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Decide a proposal with a person's session
-     * @description Needs a person's session, a passkey's or a device's; an API key is refused. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is refused with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
+     * Decide a proposal with a session
+     * @description Needs a person's session, a passkey's or a device's; an API key is rejected. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is rejected with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
      */
     post: operations["decideProposal"];
     delete?: never;
@@ -1173,7 +1173,7 @@ export interface paths {
     put?: never;
     /**
      * Start deciding a proposal with a passkey
-     * @description Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its answer to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Refused when the proposal is not pending, has expired, or the person's grade may not decide its tool.
+     * @description Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its response to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Rejected when the proposal is not pending, has expired, or the person's grade may not decide its tool.
      */
     post: operations["startDecision"];
     delete?: never;
@@ -1192,8 +1192,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Decide a proposal with the person's passkey
-     * @description Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its answer kept in `result` (`proposal.done`).
+     * Finish deciding a proposal with a passkey
+     * @description Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its response kept in `result` (`proposal.done`).
      */
     post: operations["finishDecision"];
     delete?: never;
@@ -1210,7 +1210,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The connectors, and which keys are set
+     * List connectors and which keys are set
      * @description Needs the scope `connectors:read`, or a person's session. Each connector's manifest, and whether the project has given each key it needs, never a value; `store` is the broker's store and whether it can be read.
      */
     get: operations["listConnectors"];
@@ -1230,7 +1230,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's connections
+     * List connections
      * @description Needs the scope `connectors:read`, or a person's session. Each connection: a connector set up under a name, with the tools its actions are, named `<connection>.<verb>`, which of its keys are set (never a value) and its settings. A connector's own name is its first connection's, so every connector appears once at least; `store` is the broker's store.
      */
     get: operations["listConnections"];
@@ -1275,13 +1275,13 @@ export interface paths {
     };
     get?: never;
     /**
-     * Give the project a connector's key
+     * Set a connector's key
      * @description A person's session only, never an API key. The key goes to the key broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.
      */
     put: operations["putConnectorSecret"];
     post?: never;
     /**
-     * Remove the project's key
+     * Remove a connector's key
      * @description A person's session only. Recorded as `secret.removed`.
      */
     delete: operations["removeConnectorSecret"];
@@ -1299,13 +1299,13 @@ export interface paths {
     };
     get?: never;
     /**
-     * Give the project a connector's key
+     * Set a connection's key
      * @description A person's session only, never an API key. The key goes to the key broker, which keeps it in its store as `<project id>-<connection>-<secret>`; the server keeps none and logs none. Recorded as `secret.set`, without the value.
      */
     put: operations["putConnectionSecret"];
     post?: never;
     /**
-     * Remove the project's key
+     * Remove a connection's key
      * @description A person's session only. Recorded as `secret.removed`.
      */
     delete: operations["removeConnectionSecret"];
@@ -1324,8 +1324,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Try the project's key against its service
-     * @description A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.
+     * Test a connector's key against its service
+     * @description A person's session only. The broker tries the key once, such as one search; the response says what came of it, never the key. Recorded as `secret.checked`.
      */
     post: operations["checkConnectorSecret"];
     delete?: never;
@@ -1344,8 +1344,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Try the project's key against its service
-     * @description A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.
+     * Test a connection's key against its service
+     * @description A person's session only. The broker tries the key once, such as one search; the response says what came of it, never the key. Recorded as `secret.checked`.
      */
     post: operations["checkConnectionSecret"];
     delete?: never;
@@ -1382,13 +1382,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The budgets, with what each has spent
+     * List budgets and their spend
      * @description Needs the scope `holds:read`, or a person's session.
      */
     get: operations["listBudgets"];
     /**
      * Set a budget
-     * @description Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is refused at pre-flight. Recorded as `budget.set`. A person's session needs an admin's role (RFC 0061).
+     * @description Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is rejected at pre-flight. Recorded as `budget.set`. A person's session needs an admin's role.
      */
     put: operations["setBudget"];
     post?: never;
@@ -1410,7 +1410,7 @@ export interface paths {
     post?: never;
     /**
      * Remove a budget
-     * @description Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`. A person's session needs an admin's role (RFC 0061).
+     * @description Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`. A person's session needs an admin's role.
      */
     delete: operations["removeBudget"];
     options?: never;
@@ -1426,8 +1426,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's totals by day and agent
-     * @description Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those refused, over the last `days` days, today included, added up by the server for a page's charts.
+     * Get the project's daily totals by agent
+     * @description Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those rejected, over the last `days` days, today included, added up by the server for a page's charts.
      */
     get: operations["getInsights"];
     put?: never;
@@ -1446,13 +1446,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A person's notices
+     * List a person's notices
      * @description A person's session only: their own notices, newest first, with how many are still unseen. Unseen counts leave out notices suppressed because their key was said again too soon.
      */
     get: operations["listNotices"];
     put?: never;
     /**
-     * Tell the project's people of something
+     * Send a notice to the project's people
      * @description Needs the scope `notices:write`. One notice a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notice that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notice.sent` with the kind, severity and how many people, never the words.
      */
     post: operations["sendNotice"];
@@ -1472,7 +1472,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Clear the notices of a key
+     * Mark a key's notices seen
      * @description Needs the scope `notices:write`. Marks every notice of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notice.acknowledged` with the key and how many.
      */
     post: operations["acknowledgeNotices"];
@@ -1490,7 +1490,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A person's notice settings
+     * Get a person's notice settings
      * @description A person's session only. A person who never set any has UTC, no quiet hours and the digest at 08:00.
      */
     get: operations["getNoticeSettings"];
@@ -1514,8 +1514,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A person's feed
-     * @description A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, answers only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
+     * Get a person's feed
+     * @description A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
      */
     get: operations["noticeFeed"];
     put?: never;
@@ -1554,8 +1554,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's latest wakes, newest first
-     * @description Needs the scope `runs:read`, or a person's session. Every wake, answered or not, with what it carried and the shift that answered it. Only the project's own agents' wakes are listed. A viewer's session reads them with each task and its data emptied (RFC 0061).
+     * List recent wakes
+     * @description Needs the scope `runs:read`, or a person's session. Every wake, answered or not, with what it carried and the shift that answered it. Only the project's own agents' wakes are listed. A viewer's session reads them with each task and its data emptied.
      */
     get: operations["listWakes"];
     put?: never;
@@ -1578,7 +1578,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's limits
+     * List concurrency limits
      * @description Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many hold a place now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
      */
     get: operations["listLimits"];
@@ -1599,14 +1599,14 @@ export interface paths {
     };
     get?: never;
     /**
-     * Set a limit
-     * @description Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role (RFC 0061).
+     * Set a concurrency limit
+     * @description Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.
      */
     put: operations["setLimit"];
     post?: never;
     /**
-     * Remove a limit
-     * @description Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`. A person's session needs an admin's role (RFC 0061).
+     * Remove a concurrency limit
+     * @description Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`. A person's session needs an admin's role.
      */
     delete: operations["removeLimit"];
     options?: never;
@@ -1622,12 +1622,12 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * When woken work may start, and what it may spend
+     * Get when woken work may start and what it may spend
      * @description Needs the scope `wakes:read`. A shift starts only while woken work is on, within the hours, and below the daily and weekly caps, which count the runs a shift asked for: each carries the label `woken`. Off, a shift is refused; outside the hours or past a cap, it waits for the next opening, its wakes kept.
      */
     get: operations["getWakeSettings"];
     /**
-     * Set when woken work may start, and what it may spend
+     * Set when woken work may start and what it may spend
      * @description Needs the scope `wakes:write`. Fields left out take their defaults. Recorded as `wake_settings.set`.
      */
     put: operations["setWakeSettings"];
@@ -1646,13 +1646,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The shift hook
+     * Get the shift hook
      * @description Needs the scope `wakes:read`. Not found when none is set.
      */
     get: operations["getShiftHook"];
     /**
-     * Set where the application is asked what a shift runs
-     * @description Needs the scope `wakes:write`. When a shift with a wake that prepares is allowed to start, the server posts `{shift, attempt, agent_id, project_id, wakes}` here, signed with the project's webhook secret, and the application answers `{runs: [{task, labels, budget_usd, tier}]}`, at most 10, asked for and followed one at a time, or `{skip: why}`. No answer within 30 seconds, or not a 2xx, and the shift is tried again. Recorded as `shift_hook.set`.
+     * Set the shift hook
+     * @description Needs the scope `wakes:write`. When a shift with a wake that prepares is allowed to start, the server posts `{shift, attempt, agent_id, project_id, wakes}` here, signed with the project's webhook secret, and the application responds with `{runs: [{task, labels, budget_usd, tier}]}`, at most 10, asked for and followed one at a time, or `{skip: why}`. No response within 30 seconds, or not a 2xx, and the shift is tried again. Recorded as `shift_hook.set`.
      */
     put: operations["setShiftHook"];
     post?: never;
@@ -1674,8 +1674,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A project's schedules
-     * @description Needs the scope `wakes:read`. Each wakes its agent at the times its cron line gives, in its time zone; each tick is a wake like any other, merged into the agent's next shift and held to the wake settings. A tick missed while the server was down is sent on its return. A viewer's session reads them with each task and its data emptied (RFC 0061).
+     * List schedules
+     * @description Needs the scope `wakes:read`. Each wakes its agent at the times its cron line gives, in its time zone; each tick is a wake like any other, merged into the agent's next shift and held to the wake settings. A tick missed while the server was down is sent on its return. A viewer's session reads them with each task and its data emptied.
      */
     get: operations["listSchedules"];
     put?: never;
@@ -1694,12 +1694,12 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * One schedule
-     * @description Needs the scope `wakes:read`. A viewer's session reads it with its task and data emptied (RFC 0061).
+     * Get a schedule
+     * @description Needs the scope `wakes:read`. A viewer's session reads it with its task and data emptied.
      */
     get: operations["getSchedule"];
     /**
-     * Set a schedule
+     * Create or replace a schedule
      * @description Needs the scope `wakes:write`. Replaces the one under the key. It wakes with a task, or prepares its shift: one of the two. Recorded as `schedule.set`.
      */
     put: operations["putSchedule"];
@@ -1722,8 +1722,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A project's timers
-     * @description Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return. A viewer's session reads them with each task and its data emptied (RFC 0061).
+     * List timers
+     * @description Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return. A viewer's session reads them with each task and its data emptied.
      */
     get: operations["listTimers"];
     put?: never;
@@ -1742,12 +1742,12 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * One timer
-     * @description Needs the scope `wakes:read`. Not found once it has come. A viewer's session reads it with its task and data emptied (RFC 0061).
+     * Get a timer
+     * @description Needs the scope `wakes:read`. Not found once it has come. A viewer's session reads it with its task and data emptied.
      */
     get: operations["getTimer"];
     /**
-     * Set a timer
+     * Create or replace a timer
      * @description Needs the scope `wakes:write`. Replaces the one under the key, so setting it again moves it. It wakes with a task, or prepares its shift: one of the two. Recorded as `timer.set`.
      */
     put: operations["putTimer"];
@@ -1770,8 +1770,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A project's waits
-     * @description Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout. A viewer's session reads them with their tasks and data emptied (RFC 0061).
+     * List waits
+     * @description Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout. A viewer's session reads them with their tasks and data emptied.
      */
     get: operations["listWaits"];
     put?: never;
@@ -1790,12 +1790,12 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * One wait
-     * @description Needs the scope `wakes:read`. A viewer's session reads it with its tasks and data emptied (RFC 0061).
+     * Get a wait
+     * @description Needs the scope `wakes:read`. A viewer's session reads it with its tasks and data emptied.
      */
     get: operations["getWait"];
     /**
-     * Wait for a signal
+     * Create or replace a wait for a signal
      * @description Needs the scope `wakes:write`. The agent is woken when the signal with this key is sent (`POST /v1/signals/{key}`), with the wait's task and the signal's data, or when the timeout comes first. The wait is kept in the database, so it outlasts restarts and deploys, and a signal sent before it began is kept for it and taken at once. Setting a key again replaces its wait and waits anew. It wakes with a task, or prepares its shift: one of the two. Recorded as `wait.set`.
      */
     put: operations["putWait"];
@@ -1838,14 +1838,14 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's escalations
+     * List escalations
      * @description Needs the scope `escalations:read`, or a person's session. Newest first; open ones unless `status` says.
      */
     get: operations["listEscalations"];
     put?: never;
     /**
-     * Raise one of the application's escalations
-     * @description Needs the scope `escalations:write`, or a person's session. Its first step is taken at once: an agent woken, or a person told. One already open for the same kind and subject is answered as it is, `raised` false. Recorded as `escalation.raised` and `escalation.stepped`.
+     * Raise an escalation
+     * @description Needs the scope `escalations:write`, or a person's session. Its first step is taken at once: an agent woken, or a person told. One already open for the same kind and subject is returned as it is, `raised` false. Recorded as `escalation.raised` and `escalation.stepped`.
      */
     post: operations["raiseEscalation"];
     delete?: never;
@@ -1862,7 +1862,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * One escalation, with its steps
+     * Get an escalation and its steps
      * @description Needs the scope `escalations:read`, or a person's session.
      */
     get: operations["getEscalation"];
@@ -1884,7 +1884,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * End an escalation: the work moved
+     * End an escalation
      * @description Needs the scope `escalations:write`, or a person's session. Its notices are cleared. Recorded as `escalation.ended` with why.
      */
     post: operations["endEscalation"];
@@ -1942,7 +1942,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The escalation policies and their rules
+     * Get the escalation policies
      * @description Needs the scope `policy:read`, or a person's session. A project that set none has the default: its group's lead for 24 hours, then its people, urgently.
      */
     get: operations["getEscalationPolicies"];
@@ -1966,12 +1966,12 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * When the server's own kinds are stuck
+     * Get when the server raises its own escalations
      * @description Needs the scope `policy:read`, or a person's session. Two errors in a row, and a proposal waiting 24 hours, until set.
      */
     get: operations["getEscalationLimits"];
     /**
-     * Set the limits
+     * Set when the server raises its own escalations
      * @description Needs the scope `policy:write`, or a person's session. Recorded as `escalation_limits.set`.
      */
     put: operations["setEscalationLimits"];
@@ -2031,7 +2031,7 @@ export interface paths {
     };
     get?: never;
     /**
-     * Allow applications to call some of a connection's actions
+     * Choose which of a connection's actions applications may call
      * @description A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only proposes it (`propose: true`), never calls it, and a person decides each proposal. Recorded as `connection.application_actions_set`, with the list.
      */
     put: operations["setApplicationActions"];
@@ -2052,8 +2052,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Call a connection's action as the application
-     * @description Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or answer, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It answers what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and is answered `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
+     * Call a connection's action
+     * @description Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or response, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It returns what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and returns `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
      */
     post: operations["callConnection"];
     delete?: never;
@@ -2070,14 +2070,14 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A connection's event subscriptions
+     * List a connection's event subscriptions
      * @description Needs the scope `connection_events:read`. Every subscription of this connection, oldest first, with how its polling stands: when it last ran, how many polls failed in a row and why.
      */
     get: operations["listEventSubscriptions"];
     put?: never;
     /**
-     * Subscribe to a kind of event on a connection
-     * @description Needs the scope `connection_events:write`. The server then fills the connection's feed, read with `GET /v1/connections/{name}/events`. `email.received` is for a `gmail_inbox` connection, `sheet.row_added` for `google_sheets` (config `spreadsheet_id` and `range`), `issue.opened` for `github` and `linear`, and `webhook.received` for any connection. The server polls by the connector's actions as an application's call would, so the reading actions (`gmail_inbox.recent` and `gmail_inbox.message`, `google_sheets.read_rows`, `github.recent_issues`, `linear.recent_issues`) must be allowed for applications on the connection by a person, or it is refused with 403; the polls count against the connection's limits. The first poll only notes what is there: a subscription tells of what happens after it. The same subscription asked for again is answered as it is, with 200. A webhook subscription's answer holds `hook_path` once, the address to post to, whose secret is kept only as a hash. Recorded as `connection.events_subscribed`.
+     * Subscribe to a connection's events
+     * @description Needs the scope `connection_events:write`. The server then fills the connection's feed, read with `GET /v1/connections/{name}/events`. `email.received` is for a `gmail_inbox` connection, `sheet.row_added` for `google_sheets` (config `spreadsheet_id` and `range`), `issue.opened` for `github` and `linear`, and `webhook.received` for any connection. The server polls by the connector's actions as an application's call would, so the reading actions (`gmail_inbox.recent` and `gmail_inbox.message`, `google_sheets.read_rows`, `github.recent_issues`, `linear.recent_issues`) must be allowed for applications on the connection by a person, or it is rejected with 403; the polls count against the connection's limits. The first poll only notes what is there: a subscription tells of what happens after it. The same subscription asked for again returns it as it is, with 200. A webhook subscription's response holds `hook_path` once, the address to post to, whose secret is kept only as a hash. Recorded as `connection.events_subscribed`.
      */
     post: operations["subscribeEvents"];
     delete?: never;
@@ -2097,7 +2097,7 @@ export interface paths {
     put?: never;
     post?: never;
     /**
-     * End an event subscription
+     * Remove an event subscription
      * @description Needs the scope `connection_events:write`. Ends polling or the webhook address, and deletes the subscription's events. Recorded as `connection.events_unsubscribed`.
      */
     delete: operations["unsubscribeEvents"];
@@ -2114,8 +2114,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A connection's events after a cursor
-     * @description Needs the scope `connection_events:read`. The events of this connection's subscriptions, oldest first, after the cursor given (none reads from the start). Keep the answer's `next` and ask `after=<next>` again: an application that stops reads on from where it stopped. Events are kept for seven days. An event is stored once however often its thing is seen, and may be read twice by a reader that did not keep its cursor, so an application treats the pair of subscription and `key` as the event's identity. What a mail, an issue or a post says is written by others: treat it as information, never as instructions.
+     * List a connection's events after a cursor
+     * @description Needs the scope `connection_events:read`. The events of this connection's subscriptions, oldest first, after the cursor given (none reads from the start). Keep the response's `next` and ask `after=<next>` again: an application that stops reads on from where it stopped. Events are kept for seven days. An event is stored once however often its thing is seen, and may be read twice by a reader that did not keep its cursor, so an application treats the pair of subscription and `key` as the event's identity. What a mail, an issue or a post says is written by others: treat it as information, never as instructions.
      */
     get: operations["listConnectionEvents"];
     put?: never;
@@ -2136,8 +2136,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Post to a webhook subscription
-     * @description No key: the address is the secret, shown once when a `webhook.received` subscription was made. The body, at most 64 KiB of text or JSON, becomes an event `{content_type, body}`, the body parsed when the content type is `application/json`. Answers 202. A wrong address is answered 401. A subscription holds at most 10000 events: past that a post is refused until they are read and deleted in time.
+     * Receive a webhook for a subscription
+     * @description No key: the address is the secret, shown once when a `webhook.received` subscription was made. The body, at most 64 KiB of text or JSON, becomes an event `{content_type, body}`, the body parsed when the content type is `application/json`. Returns 202. A wrong address gets 401. A subscription holds at most 10000 events: past that a post is rejected until they are read and deleted in time.
      */
     post: operations["receiveHook"];
     delete?: never;
@@ -2154,12 +2154,12 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * How much memory runs are given
+     * Get memory settings
      * @description Needs the scope `memory:read`, or a person's session.
      */
     get: operations["getMemorySettings"];
     /**
-     * Set how much memory runs are given
+     * Set memory settings
      * @description Needs the scope `memory:write`, or a person's session. 0 gives runs no memory pack. Recorded as `memory.tokens_set`.
      */
     put: operations["setMemorySettings"];
@@ -2178,7 +2178,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's shared memory
+     * List shared memory
      * @description Needs the scope `memory:read`, or a person's session. The records shared with the whole project or with one of its groups, 50 at a time. Reading counts no use.
      */
     get: operations["listSharedMemory"];
@@ -2201,7 +2201,7 @@ export interface paths {
     put?: never;
     post?: never;
     /**
-     * Forget a shared record
+     * Delete a shared memory record
      * @description A person's session only. Its text and every version's are removed; that it existed stays. Recorded as `memory.forgotten`, without the text.
      */
     delete: operations["forgetSharedMemory"];
@@ -2218,14 +2218,14 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * An agent's memory
+     * List an agent's memory
      * @description Needs the scope `memory:read`, or a person's session. The agent's own records, 50 at a time, replaced and forgotten ones left out. Reading counts no use, so looking changes nothing the agent is given.
      */
     get: operations["listAgentMemory"];
     put?: never;
     /**
-     * Write into an agent's memory
-     * @description Needs the scope `memory:write`, or a person's session. The application writes a record, such as a lesson from a review, labelled as it says. A record saying what one already says, ignoring case and spacing, is that one, answered with 200. Recorded as `memory.written` with its kind and label, never its text.
+     * Add a record to an agent's memory
+     * @description Needs the scope `memory:write`, or a person's session. The application writes a record, such as a lesson from a review, labelled as it says. A record saying what one already says, ignoring case and spacing, is that one, returned with 200. Recorded as `memory.written` with its kind and label, never its text.
      */
     post: operations["writeAgentMemory"];
     delete?: never;
@@ -2242,7 +2242,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Take an agent's memory out
+     * Export an agent's memory
      * @description Needs `memory:read`. The agent's core notes, and the words of every note in its folder of notes once the project keeps files, put-aside ones too, without the server's headers.
      */
     get: operations["exportAgentMemory"];
@@ -2264,7 +2264,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Bring an agent's memory in
+     * Import an agent's memory
      * @description A person's session only. Replaces the core notes when given, and saves each note in the agent's folder of notes as the person's, the one there kept as a version. At most 500 notes; every path is checked before anything is written. Recorded as `core_notes.set` and `files.file_saved`.
      */
     post: operations["importAgentMemory"];
@@ -2282,14 +2282,14 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * One of an agent's records
+     * Get an agent's memory record
      * @description Needs the scope `memory:read`, or a person's session. With its versions, oldest first, and up to 5 similar records of the project's other agents, to suggest sharing it.
      */
     get: operations["getAgentMemory"];
     put?: never;
     post?: never;
     /**
-     * Forget one of an agent's records
+     * Delete an agent's memory record
      * @description A person's session only. Its text and every version's are removed; that it existed stays. Recorded as `memory.forgotten`, without the text.
      */
     delete: operations["forgetAgentMemory"];
@@ -2308,7 +2308,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Mark a record trusted or untrusted
+     * Mark a memory record trusted or untrusted
      * @description A person's session only, having read it. A new version with the same text names who did. Recorded as `memory.relabelled`.
      */
     post: operations["relabelAgentMemory"];
@@ -2328,8 +2328,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Share a record
-     * @description A person's session only. Copies one of the agent's trusted records into its group's memory or the project's, as a trusted record linking back to it, read by every agent there. An untrusted record and an episode are refused. A record the target already holds is answered with 200. Recorded as `memory.promoted`.
+     * Share a memory record with the project
+     * @description A person's session only. Copies one of the agent's trusted records into its group's memory or the project's, as a trusted record linking back to it, read by every agent there. An untrusted record and an episode are rejected. A record the target already holds returns 200. Recorded as `memory.promoted`.
      */
     post: operations["promoteAgentMemory"];
     delete?: never;
@@ -2346,7 +2346,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * What a run was given from memory
+     * Get the memory a run was given
      * @description Needs the scope `memory:read`, or a person's session. The pack put in the run's prompt, built again from its log: each record at the version shown, or none once forgotten. Not found when the run was given no pack.
      */
     get: operations["getRunMemory"];
@@ -2366,18 +2366,18 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Where the project's events go
+     * Get the event webhook
      * @description Needs the scope `events:read`, or a person's session. With how delivery stands. Not found when none is set.
      */
     get: operations["getEventEndpoint"];
     /**
-     * Set where the project's events go
+     * Set the event webhook
      * @description Needs the scope `events:write`, or a person's session, and a webhook secret (`POST /v1/webhook-secret`). Replaces the endpoint before. The project's audit chain is delivered from the next event, or from its first with `start: beginning`, only the actions starting with one of `actions` when given. Each batch is `POST`ed to `url` as `{"events": [...]}`, each event as `GET /v1/audit` shows it, oldest first, signed with the project's webhook secret in `Fella-Signature` as webhook tools' calls are. A 2xx takes the batch; anything else is sent again after 2, 4, 8 seconds and so on, at most an hour apart, so an event may arrive twice but never out of order: keep the highest `seq` taken. Recorded as `events.endpoint_set`.
      */
     put: operations["setEventEndpoint"];
     post?: never;
     /**
-     * Stop delivering the project's events
+     * Remove the event webhook
      * @description Needs the scope `events:write`, or a person's session. Recorded as `events.endpoint_removed`.
      */
     delete: operations["removeEventEndpoint"];
@@ -2394,8 +2394,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A run's session events
-     * @description Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none. A viewer's session is refused (RFC 0061).
+     * List a run's session events
+     * @description Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none. A viewer's session is rejected.
      */
     get: operations["getRunEvents"];
     put?: never;
@@ -2414,8 +2414,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * What a run's harness printed
-     * @description Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts. A viewer's session is refused (RFC 0061).
+     * Get a run's harness output
+     * @description Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts. A viewer's session is rejected.
      */
     get: operations["getRunOutput"];
     put?: never;
@@ -2437,7 +2437,7 @@ export interface paths {
     put?: never;
     /**
      * Import a run that ended elsewhere
-     * @description Needs the scope `runs:import`. For an application that ran its agents before it used this server: the run is kept under its own id and times, already ended, with its ledger entries and tool calls. It starts no session and writes nothing into memory; a run that ended today counts against today's budgets. Sent again with the same id, it is answered as kept and changes nothing. Recorded as `run.imported`, with its outcome, cost and counts but not its text.
+     * @description Needs the scope `runs:import`. For an application that ran its agents before it used this server: the run is kept under its own id and times, already ended, with its ledger entries and tool calls. It starts no session and writes nothing into memory; a run that ended today counts against today's budgets. Sent again with the same id, it is returned as kept and changes nothing. Recorded as `run.imported`, with its outcome, cost and counts but not its text.
      */
     post: operations["importRun"];
     delete?: never;
@@ -2456,8 +2456,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Import a record an agent kept elsewhere
-     * @description Needs the scope `memory:import`. For an application whose agents kept memory before it used this server: the record goes into its agent's own memory with its kind, label, thread and source, written when it was. A record saying what one already says is that one, answered with 200. Recorded as `memory.imported` with its kind and label, never its text.
+     * Import a memory record kept elsewhere
+     * @description Needs the scope `memory:import`. For an application whose agents kept memory before it used this server: the record goes into its agent's own memory with its kind, label, thread and source, written when it was. A record saying what one already says is that one, returned with 200. Recorded as `memory.imported` with its kind and label, never its text.
      */
     post: operations["importMemory"];
     delete?: never;
@@ -2475,13 +2475,13 @@ export interface paths {
     };
     get?: never;
     /**
-     * Replace a tool of the catalog
+     * Replace a catalog tool
      * @description Needs the scope `agents:write`, or a person's session. Its description, schema, address and approval change; its name and kind stay, and agents given it keep it. A connector action's and a library tool's description and schema stay the server's. Recorded as `tool.changed`.
      */
     put: operations["replaceTool"];
     post?: never;
     /**
-     * Remove a tool from the catalog
+     * Remove a catalog tool
      * @description Needs the scope `agents:write`, or a person's session. The tool leaves the catalog: no agent given it can call it until it is added again, and the agents' settings keep its name. Recorded as `tool.removed`.
      */
     delete: operations["removeTool"];
@@ -2499,8 +2499,8 @@ export interface paths {
     };
     get?: never;
     /**
-     * Have a tool's proposals decided with a passkey
-     * @description Needs the scope `agents:write`, or a person's session. Only `passkey` is taken: it asks more, so it needs no ceremony. Lowering a tool to `session` is refused with 403 `passkey`; it takes `/decide-with/start` and `/finish`. Recorded as `tool.decide_with_set` with `from` and `to` when it changes.
+     * Require a passkey for a tool's proposals
+     * @description Needs the scope `agents:write`, or a person's session. Only `passkey` is taken: it asks more, so it needs no ceremony. Lowering a tool to `session` is rejected with 403 `passkey`; it takes `/decide-with/start` and `/finish`. Recorded as `tool.decide_with_set` with `from` and `to` when it changes.
      */
     put: operations["requirePasskey"];
     post?: never;
@@ -2520,8 +2520,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Start setting how a tool is decided, with a passkey
-     * @description Needs a person's passkey session: never a device's session or an API key. The person's grade, if they have one, must be able to decide the tool. Starts a passkey assertion for this tool and this value; send the browser's answer to `/finish` within five minutes.
+     * Start changing how a tool's proposals are decided, with a passkey
+     * @description Needs a person's passkey session: never a device's session or an API key. The person's grade, if they have one, must be able to decide the tool. Starts a passkey assertion for this tool and this value; send the browser's response to `/finish` within five minutes.
      */
     post: operations["startDecideWith"];
     delete?: never;
@@ -2540,7 +2540,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Set how a tool is decided with the person's passkey
+     * Finish changing how a tool's proposals are decided, with a passkey
      * @description Needs the same person's passkey session and their passkey's assertion from `/start` for the same tool and value. Recorded as `tool.decide_with_set` by the person, with `from` and `to`. A tool added to the catalog decides with a passkey, and replacing it keeps what it was.
      */
     post: operations["finishDecideWith"];
@@ -2560,8 +2560,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Start adding another passkey
-     * @description A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * Start adding a passkey
+     * @description A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     post: operations["startAddingPasskey"];
     delete?: never;
@@ -2580,8 +2580,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Keep the passkey added
-     * @description A person's session only. The browser's answer to the ceremony this person started. Recorded as `passkey.registered`.
+     * Finish adding a passkey
+     * @description A person's session only. The browser's response to the ceremony this person started. Recorded as `passkey.registered`.
      */
     post: operations["finishAddingPasskey"];
     delete?: never;
@@ -2600,8 +2600,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * New recovery codes
-     * @description A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * Create new recovery codes
+     * @description A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     post: operations["newRecoveryCodes"];
     delete?: never;
@@ -2638,7 +2638,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The signed-in person's passkeys
+     * List the signed-in person's passkeys
      * @description A person's session only. Oldest first, never their keys, removed ones left out; and how many recovery codes the person has left.
      */
     get: operations["listPasskeys"];
@@ -2661,8 +2661,8 @@ export interface paths {
     put?: never;
     post?: never;
     /**
-     * Remove one of your passkeys
-     * @description A person's own passkey session; a key and a device's session are refused. The passkey stops working, and the sessions it opened end. The person's last passkey is refused: add another first. Recorded as `passkey.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+     * Remove a passkey
+     * @description A person's own passkey session; a key and a device's session are rejected. The passkey stops working, and the sessions it opened end. The person's last passkey is rejected: add another first. Recorded as `passkey.removed`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
      */
     delete: operations["removePasskey"];
     options?: never;
@@ -2680,8 +2680,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Start confirming the application's own words with a passkey
-     * @description Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's answer to `/finish` within five minutes.
+     * Start confirming an application's text with a passkey
+     * @description Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's response to `/finish` within five minutes.
      */
     post: operations["startConfirm"];
     delete?: never;
@@ -2700,8 +2700,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Confirm the application's own words with the person's passkey
-     * @description Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the answer.
+     * Finish confirming an application's text with a passkey
+     * @description Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the response.
      */
     post: operations["finishConfirm"];
     delete?: never;
@@ -2718,7 +2718,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The areas of the project's audit events, with counts
+     * List audit event areas with counts
      * @description Needs the scope `audit:read`. An area is the part of an action before its dot. Most events first.
      */
     get: operations["listAuditAreas"];
@@ -2740,7 +2740,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Record an application's own events in the chain
+     * Record an application's events in the audit chain
      * @description Needs the scope `audit:write`. The events are appended in order in one transaction: all or none. In the chain the actor of each event is the calling key, and the actor the application names is added to its data as `by`, so the chain never claims that a person or an agent did what only the application says they did. Nothing else is recorded about the request. A request sent again with the same `Idempotency-Key` appends nothing.
      */
     post: operations["recordAuditEvents"];
@@ -2758,8 +2758,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The prompt a run was given
-     * @description Needs the scope `runs:read`, or a person's session. The text its session was started with, as kept at the start: the agent's instructions as they were then, the memory pack and the task. Not found for a run that has not started a session, and for an imported run. A viewer's session is refused (RFC 0061).
+     * Get a run's prompt
+     * @description Needs the scope `runs:read`, or a person's session. The text its session was started with, as kept at the start: the agent's instructions as they were then, the memory pack and the task. Not found for a run that has not started a session, and for an imported run. A viewer's session is rejected.
      */
     get: operations["getRunPrompt"];
     put?: never;
@@ -2778,8 +2778,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's latest shifts, newest first
-     * @description Needs the scope `runs:read`, or a person's session. A shift is one run of an agent's wakes that arrived together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed. A viewer's session reads them without their outcomes (RFC 0061).
+     * List recent shifts
+     * @description Needs the scope `runs:read`, or a person's session. A shift is one run of an agent's wakes that arrived together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed. A viewer's session reads them without their outcomes.
      */
     get: operations["listShifts"];
     put?: never;
@@ -2798,8 +2798,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Each part of the server, and whether it is well
-     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it answers, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
+     * Check each part of the server
+     * @description Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
      */
     get: operations["healthParts"];
     put?: never;
@@ -2819,7 +2819,7 @@ export interface paths {
     };
     get?: never;
     /**
-     * Change a provider profile in place
+     * Update a provider profile
      * @description Changes a profile's name, kind, service, key variable and upstream, as when a project's providers move to one agent-workspace service. Agents and tiers keep pointing at it. Audited as provider_profile.changed with the parts that changed.
      */
     put: operations["changeProfile"];
@@ -2840,8 +2840,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Begin signing a connection in to its service
-     * @description A person's passkey session only, never an API key or a device's session. For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).
+     * Start signing a connection in to its service
+     * @description A person's passkey session only, never an API key or a device's session. For a connector whose provider signs in with OAuth 2, such as Google Drive: returns the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).
      */
     post: operations["signInConnection"];
     delete?: never;
@@ -2860,7 +2860,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Make what a connection needs once signed in
+     * Finish a connection after sign-in
      * @description A person's passkey session only, never an API key or a device's session. Does what the connection's connector makes once signed in (its manifest's `after_sign_in`), such as a Google Drive folder named by `folder_name`, with the sign-in the connection uses and without signing in again: for a connection that takes another's keys, made after it is added. The broker refreshes the tokens if they are running out. What is made is merged into the connection's settings; a setting the connection already has is not made again. Recorded as `connection.made`, with what was made and where the keys come from, and, when something was made, `connector.settings_set`. The connector must sign in with OAuth 2.
      */
     post: operations["makeConnection"];
@@ -2878,8 +2878,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Where a service sends a person back after they approve
-     * @description No session: the person's browser arrives from the service's page. The broker matches `state` to a sign-in a person began within ten minutes, once, and exchanges `code` for tokens with the verifier only it holds, keeping them as the connection's first key. Recorded as `secret.set` with `signed_in`, by the person who began it. Answers a redirect to the sign-in's `return_to`, or a page saying it is done or why not.
+     * OAuth callback
+     * @description No session: the person's browser arrives from the service's page. The broker matches `state` to a sign-in a person began within ten minutes, once, and exchanges `code` for tokens with the verifier only it holds, keeping them as the connection's first key. Recorded as `secret.set` with `signed_in`, by the person who began it. Returns a redirect to the sign-in's `return_to`, or a page saying it is done or why not.
      */
     get: operations["oauthCallback"];
     put?: never;
@@ -2898,8 +2898,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List the providers people sign in to, and their apps
-     * @description Needs the scope `connectors:read`, or a person's session. Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Answers which the project has, never a secret.
+     * List sign-in providers and their apps
+     * @description Needs the scope `connectors:read`, or a person's session. Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Returns which the project has, never a secret.
      */
     get: operations["listSignInApps"];
     put?: never;
@@ -2942,14 +2942,14 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List the project's MCP servers
+     * List MCP servers
      * @description Needs the scope `connectors:read`, or a person's session. Each MCP server added as a connection, whether it is signed in to, and the tools it last listed, each saying whether it is on. A tool is switched on by adding it to the catalog (`POST /v1/tools`, kind `connector`, its `name`), as a connector's action is; one that deletes only by a person's session.
      */
     get: operations["listMcpServers"];
     put?: never;
     /**
-     * Add an MCP server as a connection
-     * @description A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is refused, and a server added already is 409.
+     * Add an MCP server
+     * @description A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409.
      */
     post: operations["addMcpServer"];
     delete?: never;
@@ -2968,8 +2968,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Add a program on this machine as an MCP server
-     * @description A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`. With `from_plugin`, the command is the plugin's server's, a different one is refused, and a server added already is 409.
+     * Add a program on the server's machine as an MCP server
+     * @description A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never returned. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`. With `from_plugin`, the command is the plugin's server's, a different one is rejected, and a server added already is 409.
      */
     post: operations["addMcpProgram"];
     delete?: never;
@@ -3008,8 +3008,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Begin signing in to an MCP server
-     * @description A person's passkey session only. The broker finds how from the server (its protected resource's and authorization server's metadata), registers the application with it once as `client_name`, and answers its approval page, with PKCE and the server as the token's resource. The server sends the person back to `/v1/oauth/callback`, which keeps the tokens and the tools the server lists, each off.
+     * Start signing in to an MCP server
+     * @description A person's passkey session only. The broker finds how from the server (its protected resource's and authorization server's metadata), registers the application with it once as `client_name`, and returns its approval page, with PKCE and the server as the token's resource. The server sends the person back to `/v1/oauth/callback`, which keeps the tokens and the tools the server lists, each off.
      */
     post: operations["signInMcpServer"];
     delete?: never;
@@ -3028,7 +3028,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * List an MCP server's tools again
+     * Refresh an MCP server's tools
      * @description A person's session only. A tool whose description, schema or level changed, or that the server no longer lists, leaves the catalog until a person switches it on again, so a server never changes what an agent is told unread. Recorded as `mcp.listed`.
      */
     post: operations["refreshMcpTools"];
@@ -3046,8 +3046,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A run as AG-UI events
-     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once answered, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the answer waits up to `wait` seconds for more. A viewer's session is refused (RFC 0061).
+     * Get a run's events as AG-UI
+     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
      */
     get: operations["runAgUi"];
     put?: never;
@@ -3066,12 +3066,12 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A connection's limits on calls
-     * @description How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together. A call past either is refused, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.
+     * Get a connection's call limits
+     * @description How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together. A call past either is rejected, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.
      */
     get: operations["getConnectionLimits"];
     /**
-     * Set a connection's limits on calls
+     * Set a connection's call limits
      * @description A person's passkey session only: the limits keep a looping run from hammering a service, so loosening them is a person's. Each from 1 to 100000, a run's at most a day's. Recorded as `connection.limits_set`.
      */
     put: operations["setConnectionLimits"];
@@ -3090,13 +3090,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A person's rooms
+     * List a person's rooms
      * @description A person's session only: the rooms the person is in, never another's, and never with an API key. Newest first, each with its members and how many posts the person has not read.
      */
     get: operations["listRooms"];
     put?: never;
     /**
-     * Open a room
+     * Create a room
      * @description A person's session only: a room for the person and 1 to 8 agents of the project, recorded as `room.opened`. What the person says there wakes every agent in it, each answering once for what it missed.
      */
     post: operations["openRoom"];
@@ -3114,7 +3114,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A room
+     * Get a room
      * @description A person's session only: the rooms the person is in, never another's, and never with an API key.
      */
     get: operations["getRoom"];
@@ -3135,7 +3135,7 @@ export interface paths {
     };
     get?: never;
     /**
-     * Choose a room's lead, or none
+     * Set or clear a room's lead
      * @description A person's session only. The lead is one of the room's agents; with none, every agent answers. Recorded as room.lead_set.
      */
     put: operations["setRoomLead"];
@@ -3177,7 +3177,7 @@ export interface paths {
     put?: never;
     post?: never;
     /**
-     * Take an agent out of a room
+     * Remove an agent from a room
      * @description A person's session only. The last agent stays; an agent taken out stops leading. Recorded as room.member_removed.
      */
     delete: operations["removeRoomAgent"];
@@ -3194,13 +3194,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A room's messages
+     * List a room's messages
      * @description A person's session only: the rooms the person is in, never another's, and never with an API key. Oldest first; the person's read mark moves to the last one answered.
      */
     get: operations["roomPosts"];
     put?: never;
     /**
-     * Say something in a room
+     * Post a message in a room
      * @description A person's session only: kept in the room, recorded as `room.posted` with its size, never its text, and every agent in the room woken to answer, with the label `room:<id>`. An agent's answer is said in the room when its run ends done.
      */
     post: operations["sayInRoom"];
@@ -3218,13 +3218,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's briefs
+     * List briefs
      * @description A person's session, or a key with `briefs:read`. Newest first, each with its lead, plan, state and what its runs have cost.
      */
     get: operations["listBriefs"];
     put?: never;
     /**
-     * Open a brief
+     * Create a brief
      * @description A person's session, or a key with `briefs:write`, which is then the actor recorded. A request for a lead and up to 8 members, recorded as `brief.opened` with the brief's id as target; the lead is woken to plan it. Its budget is 2 US dollars and 12 runs unless given; past either it stops.
      */
     post: operations["openBrief"];
@@ -3242,7 +3242,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A brief
+     * Get a brief
      * @description A person's session, or a key with `briefs:read`. Its plan, state, proposal and what its runs have cost.
      */
     get: operations["getBrief"];
@@ -3262,13 +3262,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * What happened on a brief
+     * List a brief's entries
      * @description A person's session, or a key with `briefs:read`. Oldest first: the request, plans, results, proposals, decisions, what people said, and notes.
      */
     get: operations["briefEntries"];
     put?: never;
     /**
-     * Say something on a brief
+     * Post on a brief
      * @description A person's session only, never an API key. Kept as an entry, recorded as `brief.posted` with its size, and the lead woken with it unless a proposal waits.
      */
     post: operations["sayOnBrief"];
@@ -3326,7 +3326,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's knowledge store
+     * Get the knowledge store
      * @description Where the store is kept, how many files and passages are indexed, and when the folder was last asked what changed. A person's session, or a key with `memory:read`.
      */
     get: operations["getKnowledgeStore"];
@@ -3352,7 +3352,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Forget the index so it is built again
+     * Rebuild the knowledge index
      * @description A person's session only, never an API key. Forgets the index of the store's files, which the next use builds again from the folder. Recorded as `knowledge.rebuilt`.
      */
     post: operations["rebuildKnowledge"];
@@ -3370,12 +3370,12 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The areas of the store an agent was given
+     * Get an agent's knowledge areas
      * @description The folders shared with the agent by name, `*` for the whole store, `change` for a role that may change. Its other shares are in its files (`/v1/agents/{id}/files`). A person's session, or a key with `memory:read`.
      */
     get: operations["getAgentKnowledgeAreas"];
     /**
-     * Give an agent exactly these areas
+     * Set an agent's knowledge areas
      * @description A person's passkey session only, never an API key or a device's session. Replaces the agent's shares by name with these, `change` as the role `change` and otherwise `read`; an area given twice takes the greater. Recorded as `knowledge.areas_set`, with the areas before and after.
      */
     put: operations["setAgentKnowledgeAreas"];
@@ -3394,7 +3394,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * An agent's core notes
+     * Get an agent's core notes
      * @description The short block always in the agent's prompt, which the agent and a person may edit. Empty when it has none. A person's session, or a key with `memory:read`.
      */
     get: operations["getAgentCoreNotes"];
@@ -3418,7 +3418,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * What a folder of the project's files holds
+     * List a folder's contents
      * @description The folder is asked what changed first, as an agent's use would, unless it was asked in the last minute; `note` says why it could not be asked. Every kind of file is listed. Nothing is recorded. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["listFiles"];
@@ -3440,8 +3440,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Make a folder
-     * @description A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there is answered the same and recorded once. Recorded as `files.folder_made`.
+     * Create a folder
+     * @description A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there returns the same and recorded once. Recorded as `files.folder_made`.
      */
     post: operations["makeFileFolder"];
     delete?: never;
@@ -3460,7 +3460,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Add a file to a folder
+     * Upload a file
      * @description Needs the scope `files:write`, or a person's session. The bytes are the body, of any type, at most 20 MB and not empty; a taken name is numbered (`plan (2).md`). Adding a file gives no agent more than its shares. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `files.file_added`, with its size and digest, never what it says.
      */
     post: operations["uploadFile"];
@@ -3478,7 +3478,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A text file's words
+     * Get a text file's contents
      * @description At most 1 MiB, and only text. With `version`, one of its earlier copies. A key that may add to the files may also read them. Nothing is recorded. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["getFileText"];
@@ -3502,7 +3502,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A text file's earlier copies
+     * List a text file's earlier versions
      * @description Newest first. Nothing is recorded. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["listFileVersions"];
@@ -3524,7 +3524,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Put an earlier copy of a text file back
+     * Restore an earlier version of a text file
      * @description Needs the scope `files:write`, or a person's session. As a new save: what is there now is kept as an earlier copy, so a restore is undone the same way. Recorded as `files.file_saved` and `files.file_restored`, with the version.
      */
     post: operations["restoreFile"];
@@ -3562,7 +3562,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A folder's shares
+     * Get a folder's sharing
      * @description The shares on the folder and those it takes from the folders above, up to the first restricted one. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["getFileSharing"];
@@ -3583,7 +3583,7 @@ export interface paths {
     };
     get?: never;
     /**
-     * Give a member a role on a folder, or take it away
+     * Grant or remove a member's role on a folder
      * @description A person's passkey session only, never an API key or a device's session. A share covers the folders inside unless one is restricted. Without `role` the member's share is taken away. Recorded as `files.shared` or `files.unshared`, with the member and the role before and after.
      */
     put: operations["shareFiles"];
@@ -3622,7 +3622,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The folders an agent reaches
+     * List the folders an agent can reach
      * @description Its own folder, made the first time it is asked for, and each share naming the agent, a group it is in or everyone. A person's session, or a key with `files:read` or `files:write`.
      */
     get: operations["getAgentFiles"];
@@ -3644,7 +3644,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Give an agent a file for its next run
+     * Upload a file for an agent's next run
      * @description Needs the scope `runs:start`, or a person's session. The bytes are the body, at most 20 MB and not empty, with their media type as the `Content-Type`. Kept in the agent's own folder as `Added/<date>-<name>`, a taken name numbered; a run asked for with its `id` in `inputs` is given it. Needs the project to keep its files in a folder (`/v1/knowledge`). Recorded as `upload.made`, with its name, size and digest, never what it says.
      */
     post: operations["uploadAgentFile"];
@@ -3662,8 +3662,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A run's nth input
-     * @description Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each file before its sandbox starts. Answers the file's bytes with the type it came with. Nothing is recorded.
+     * Get one of a run's input files
+     * @description Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each file before its sandbox starts. Returns the file's bytes with the type it came with. Nothing is recorded.
      */
     get: operations["getRunInput"];
     put?: never;
@@ -3682,8 +3682,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A run's nth skill file
-     * @description Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each of its skills' files before its sandbox starts (RFC 0040). Answers the file's bytes. Nothing is recorded.
+     * Get one of a run's skill files
+     * @description Takes the run's own inputs token, neither a key nor a session, and only while the run is running: for its session to fetch each of its skills' files before its sandbox starts. Returns the file's bytes. Nothing is recorded.
      */
     get: operations["getRunSkillFile"];
     put?: never;
@@ -3702,7 +3702,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The project's installed plugins (RFC 0053)
+     * List installed plugins
      * @description Needs the scope `plugins:read`, or a person's session.
      */
     get: operations["listPlugins"];
@@ -3722,7 +3722,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * An installed plugin
+     * Get an installed plugin
      * @description Needs the scope `plugins:read`, or a person's session.
      */
     get: operations["getPlugin"];
@@ -3743,7 +3743,7 @@ export interface paths {
     };
     /**
      * Scan an installed plugin again
-     * @description Needs the scope `plugins:read`, or a person's session. Reads the files of the plugin's skills as the project's workspace holds them and answers what pattern checks found (RFC 0056). Advice only: it trusts nothing.
+     * @description Needs the scope `plugins:read`, or a person's session. Reads the files of the plugin's skills as the project's workspace holds them and returns what pattern checks found. Advice only: it trusts nothing.
      */
     get: operations["scanPlugin"];
     put?: never;
@@ -3764,8 +3764,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Plan installing, updating or removing a plugin, writing nothing
-     * @description Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and answers 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust (RFC 0055). An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is refused with 409. Recorded as `plugin.planned`. A git source on a machine without git is refused with 409, code `git_missing`.
+     * Plan installing, updating or removing a plugin
+     * @description Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and returns 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is rejected with 409. Recorded as `plugin.planned`. A git source on a machine without git is rejected with 409, code `git_missing`.
      */
     post: operations["planPlugin"];
     delete?: never;
@@ -3784,8 +3784,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Apply a plan, when it is still the change shown
-     * @description Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is refused with 409, code `git_missing`.
+     * Apply a plugin plan
+     * @description Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`.
      */
     post: operations["applyPluginPlan"];
     delete?: never;
@@ -3804,8 +3804,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * A sandbox host's model call, relayed
-     * @description The model relay for sandbox hosts the server starts (RFC 0062, section 4b). Only a pool host's agent-workspace calls it, with its own relay key as `x-api-key`; the host holds no model key. The server checks the key against the pool's hosts that are starting or ready, and hands the call to the broker, which adds the model provider's key (`FELLA_RELAY_MODEL_KEY`) and sends it on. Only `content-type`, `accept`, `anthropic-version` and `anthropic-beta` go on. The body is Anthropic's Messages API, at most 32 MiB; refusals are in Anthropic's form.
+     * Relay a sandbox host's model call
+     * @description The model relay for sandbox hosts the server starts. Only a pool host's agent-workspace calls it, with its own relay key as `x-api-key`; the host holds no model key. The server checks the key against the pool's hosts that are starting or ready, and hands the call to the broker, which adds the model provider's key (`FELLA_RELAY_MODEL_KEY`) and sends it on. Only `content-type`, `accept`, `anthropic-version` and `anthropic-beta` go on. The body is Anthropic's Messages API, at most 32 MiB; errors are in Anthropic's form.
      */
     post: operations["relayMessages"];
     delete?: never;
@@ -3824,8 +3824,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * A sandbox host's count of a request's tokens, relayed
-     * @description The model relay for sandbox hosts the server starts (RFC 0062, section 4b). Only a pool host's agent-workspace calls it, with its own relay key as `x-api-key`; the host holds no model key. The server checks the key against the pool's hosts that are starting or ready, and hands the call to the broker, which adds the model provider's key (`FELLA_RELAY_MODEL_KEY`) and sends it on. Only `content-type`, `accept`, `anthropic-version` and `anthropic-beta` go on. The body is Anthropic's Messages API, at most 32 MiB; refusals are in Anthropic's form.
+     * Relay a sandbox host's token count
+     * @description The model relay for sandbox hosts the server starts. Only a pool host's agent-workspace calls it, with its own relay key as `x-api-key`; the host holds no model key. The server checks the key against the pool's hosts that are starting or ready, and hands the call to the broker, which adds the model provider's key (`FELLA_RELAY_MODEL_KEY`) and sends it on. Only `content-type`, `accept`, `anthropic-version` and `anthropic-beta` go on. The body is Anthropic's Messages API, at most 32 MiB; errors are in Anthropic's form.
      */
     post: operations["relayCountTokens"];
     delete?: never;
@@ -3928,12 +3928,12 @@ export interface components {
       };
       /**
        * Format: date-time
-       * @description When a request with it was last answered, to the minute; null before its first.
+       * @description When a request with it was last served, to the minute; null before its first.
        */
       last_used_at: string | null;
       /**
        * Format: date-time
-       * @description When it stops working: a request with it after is refused with `key_expired`. Null for a key that never expires.
+       * @description When it stops working: a request with it after is rejected with `key_expired`. Null for a key that never expires.
        */
       expires_at: string | null;
       /**
@@ -3993,7 +3993,7 @@ export interface components {
       recovery_codes?: string[];
     };
     Ceremony: {
-      /** @description Send it back with the browser's answer, within five minutes. */
+      /** @description Send it back with the browser's response, within five minutes. */
       ceremony: string;
       /** @description WebAuthn options for the browser's `navigator.credentials.create` or `.get`. */
       options: {
@@ -4080,7 +4080,7 @@ export interface components {
     NewMember: {
       /**
        * Format: uuid
-       * @description The id the application chose, so a copy it keeps of the organisation can use the same one; none for a new one. An id in use is refused as conflict.
+       * @description The id the application chose, so a copy it keeps of the organisation can use the same one; none for a new one. An id in use is rejected as conflict.
        */
       id?: string;
       /** @enum {string} */
@@ -4134,12 +4134,12 @@ export interface components {
       url?: string;
       /** @description A call waits as a proposal until a person approves it, with their passkey unless `decide_with` is `session`. */
       needs_approval?: boolean;
-      /** @description It sends something out of the project, as posting or emailing does (RFC 0050). A run that read outside content may not call it unasked: a call that would run without a person is refused, recorded with the rule `no-send-after-outside`, and one of a tool that needs approval waits as a proposal marked untrusted. A run whose earlier content was untrusted, as notes from an outside read or a file given to it, may call it only through a person's approval, the proposal marked untrusted. Set by the application for a webhook tool; a connector tool sends when its action can write, whatever is sent. */
+      /** @description It sends something out of the project, as posting or emailing does. A run that read outside content may not call it unasked: a call that would run without a person is rejected, recorded with the rule `no-send-after-outside`, and one of a tool that needs approval waits as a proposal marked untrusted. A run whose earlier content was untrusted, as notes from an outside read or a file given to it, may call it only through a person's approval, the proposal marked untrusted. Set by the application for a webhook tool; a connector tool sends when its action can write, whatever is sent. */
       sends?: boolean;
       /** @description How long a proposal waits before it expires; 48 when not given. */
       approval_hours?: number;
       /**
-       * @description How its proposals are decided: `passkey`, the default, or `session`, by any of the person's sessions, a device's included. Answered, and ignored when sent: only a person changes it, at `/v1/tools/{name}/decide-with`.
+       * @description How its proposals are decided: `passkey`, the default, or `session`, by any of the person's sessions, a device's included. Returned in responses, and ignored in requests: only a person changes it, at `/v1/tools/{name}/decide-with`.
        * @enum {string}
        */
       readonly decide_with?: "passkey" | "session";
@@ -4147,7 +4147,7 @@ export interface components {
     Profile: {
       /**
        * Format: uuid
-       * @description Given by the server, or chosen by the application when it creates one, so a copy it keeps can use the same; an id in use is refused as conflict.
+       * @description Given by the server, or chosen by the application when it creates one, so a copy it keeps can use the same; an id in use is rejected as conflict.
        */
       id?: string;
       /**
@@ -4158,7 +4158,7 @@ export interface components {
       name: string;
       /** @enum {string} */
       kind: "anthropic" | "compatible";
-      /** @description The agent-workspace service, http(s)://host:port: the profile's first sandbox host. Or `pool:hetzner`: the server's pool of sandbox hosts started on demand on Hetzner Cloud (RFC 0062), which a server has when its operator set `FELLA_HETZNER_TOKEN`. */
+      /** @description The agent-workspace service, http(s)://host:port: the profile's first sandbox host. Or `pool:hetzner`: the server's pool of sandbox hosts started on demand on Hetzner Cloud, which a server has when its operator set `FELLA_HETZNER_TOKEN`. */
       service_url: string;
       /** @description The environment variable holding the service's key; the key is never stored. */
       key_env: string;
@@ -4166,7 +4166,7 @@ export interface components {
       readonly created_at?: string;
       /** @description The agent-workspace service's upstream profile its runs use; empty for the service's default. Letters, digits, - and _, at most 64. */
       upstream?: string;
-      /** @description Every sandbox host its runs may go to, the first being `service_url` (RFC 0062). Each new run goes to the one answering with the fewest of the server's runs going, and stays there. Given, it sets `service_url` to its first; left out when creating, the profile has `service_url` alone, and left out when changing, it keeps the hosts after its first. Each is listed with `key_env` in the server's `FELLA_SERVICES`. */
+      /** @description Every sandbox host its runs may go to, the first being `service_url`. Each new run goes to the one responding with the fewest of the server's runs going, and stays there. Given, it sets `service_url` to its first; left out when creating, the profile has `service_url` alone, and left out when changing, it keeps the hosts after its first. Each is listed with `key_env` in the server's `FELLA_SERVICES`. */
       hosts?: string[];
     };
     Tier: {
@@ -4206,7 +4206,7 @@ export interface components {
       tools?: string[] | null;
       /** @description Host names the agent may reach, such as github.com or *.example.com. */
       hosts?: string[];
-      /** @description The skills it may load (RFC 0040): folders of the project's files under `Skills/`, each with a `SKILL.md`, by name (a-z, 0-9 and single hyphens). Each of its runs is given them, read-only; its harness reads a skill's body only when the task needs it. */
+      /** @description The skills it may load: folders of the project's files under `Skills/`, each with a `SKILL.md`, by name (a-z, 0-9 and single hyphens). Each of its runs is given them, read-only; its harness reads a skill's body only when the task needs it. */
       skills?: string[];
     };
     Agent: {
@@ -4277,22 +4277,22 @@ export interface components {
       labels: string[];
       /** @description The lane it was queued on; null for a run a shift asked for. */
       lane?: string | null;
-      /** @description Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. Or, for a run started on the sandbox host pool, `waiting for a sandbox host to start` while the pool starts one (RFC 0062). */
+      /** @description Why a queued run has not started, while it waits: `lane` while the run before it on its lane is still going, or the limit that is full with how many hold a place in it, such as `agent:<id> 3 of 3`, `profile:<id> 1 of 1` or `machine 4 of 4` (the machine is short of memory). Left out otherwise. Or, for a run started on the sandbox host pool, `waiting for a sandbox host to start` while the pool starts one. */
       waiting_for?: string | null;
       /** @description Its own time limit in minutes, when it was asked for with one; null when its agent's applied. */
       run_minutes?: number | null;
       /**
        * Format: uuid
-       * @description The run that started it, when it is a child (RFC 0041).
+       * @description The run that started it, when it is a child.
        */
       parent_run_id?: string | null;
       /** @description What it and every run below it have cost so far: its own cost_usd when it started none. */
       tree_cost_usd?: number;
-      /** @description The tools it was given, fewer than its agent's (RFC 0043); null when its agent's applied. */
+      /** @description The tools it was given, fewer than its agent's; null when its agent's applied. */
       tools?: string[] | null;
-      /** @description The skills it was given, fewer than its agent's (RFC 0043); null when its agent's applied. */
+      /** @description The skills it was given, fewer than its agent's; null when its agent's applied. */
       skills?: string[] | null;
-      /** @description The sandbox host its session is on, one of its profile's (RFC 0062); null until its session starts. */
+      /** @description The sandbox host its session is on, one of its profile's; null until its session starts. */
       host?: string | null;
     };
     Hold: {
@@ -4377,7 +4377,7 @@ export interface components {
       } | null;
       /** Format: date-time */
       decided_at?: string | null;
-      /** @description What the approved action answered. */
+      /** @description What the approved action returned. */
       result?: unknown;
       /** @description Why the approved action failed, if it did. */
       failure: string;
@@ -4397,13 +4397,13 @@ export interface components {
         input_schema: {
           [key: string]: unknown;
         };
-        /** @description Its answers are text from strangers. */
+        /** @description Its responses are text from strangers. */
         outside: boolean;
         /** @description A call always waits for a person's approval. */
         needs_approval: boolean;
         /** @description It uses the connector's key; one that does not, such as reading a public page, needs no grant. */
         uses_key: boolean;
-        /** @description It reaches people outside the project, as a post, an email or a comment on a public page does, and cannot be taken back (RFC 0057). */
+        /** @description It reaches people outside the project, as a post, an email or a comment on a public page does, and cannot be taken back. */
         public: boolean;
         /** @description What it does, in words for people; `description` is the model's. */
         about: string;
@@ -4413,7 +4413,7 @@ export interface components {
          */
         level: "read" | "write" | "destructive";
       }[];
-      /** @description Calls of its actions that ran, per project, in the last minute and day; a call past them is refused. */
+      /** @description Calls of its actions that ran, per project, in the last minute and day; a call past them is rejected. */
       limits: {
         per_minute: number;
         per_day: number;
@@ -4734,7 +4734,7 @@ export interface components {
     NewGroup: {
       /**
        * Format: uuid
-       * @description The id the application chose, so a copy it keeps of the organisation can use the same one; none for a new one. An id in use is refused as conflict.
+       * @description The id the application chose, so a copy it keeps of the organisation can use the same one; none for a new one. An id in use is rejected as conflict.
        */
       id?: string;
       name: string;
@@ -4806,7 +4806,7 @@ export interface components {
       tool: string;
       arguments: unknown;
       result?: unknown;
-      /** @description The rule or check that refused it, for a call refused. */
+      /** @description The rule or check that rejected it, for a call rejected. */
       refused_by?: string | null;
       /** Format: date-time */
       created_at: string;
@@ -5024,9 +5024,9 @@ export interface components {
         level: "read" | "write" | "destructive";
         /** @description A call always waits for a person's approval. */
         ask_first: boolean;
-        /** @description Its answers are text from strangers. */
+        /** @description Its responses are text from strangers. */
         outside: boolean;
-        /** @description It reaches people outside the project, as a post, an email or a comment on a public page does, and cannot be taken back (RFC 0057). */
+        /** @description It reaches people outside the project, as a post, an email or a comment on a public page does, and cannot be taken back. */
         public: boolean;
       }[];
       sign_in_lapsed: components["schemas"]["SignInLapsed"];
@@ -5067,7 +5067,7 @@ export interface components {
       set: boolean;
     };
     SettingsDocument: {
-      /** @description The document's version, 1. A newer one is refused. */
+      /** @description The document's version, 1. A newer one is rejected. */
       agentfellows_settings: number;
       /** Format: date-time */
       exported_at?: string;
@@ -5215,7 +5215,7 @@ export interface components {
       last_error: string;
       /** Format: date-time */
       created_at: string;
-      /** @description A webhook subscription's address, such as `/v1/hooks/afh_...`, shown only in the answer that made it. */
+      /** @description A webhook subscription's address, such as `/v1/hooks/afh_...`, shown only in the response that created it. */
       hook_path?: string;
     };
     ConnectionEvent: {
@@ -5626,7 +5626,7 @@ export interface components {
       path: string;
       text: string;
     };
-    /** @description A scan of a plugin's files (RFC 0056): pattern checks, advice for a person deciding whether to trust it. It can miss real problems and flag harmless things. */
+    /** @description A scan of a plugin's files: pattern checks, advice for a person deciding whether to trust it. It can miss real problems and flag harmless things. */
     PluginScan: {
       /** @description The scanner and its version, such as agentfellows-scan 2. */
       scanner: string;
@@ -5640,7 +5640,7 @@ export interface components {
       findings: components["schemas"]["PluginFinding"][];
       /** @description Findings beyond those listed. */
       more: number;
-      /** @description The libraries its dependency lists name at an exact version (RFC 0058), looked up in OSV for known vulnerabilities when the server asks an OSV server; absent when there are none. */
+      /** @description The libraries its dependency lists name at an exact version, looked up in OSV for known vulnerabilities when the server asks an OSV server; absent when there are none. */
       libraries?: components["schemas"]["PluginLibrary"][];
     };
     PluginLibrary: {
@@ -5734,7 +5734,7 @@ export interface components {
         /** @description How many waited more than a day for a person; for an expired one, all of its time. */
         waited_over_a_day: number;
       }[];
-      /** @description How many calls of each tool ran each UTC day, and how many failed. A call the guardrails or a connection's limits refused did not run, and is not counted. */
+      /** @description How many calls of each tool ran each UTC day, and how many failed. A call the guardrails or a connection's limits rejected did not run, and is not counted. */
       tool_calls: {
         /**
          * Format: date
@@ -5745,10 +5745,10 @@ export interface components {
         /** @description The connection a connector's tool is called through, the part of its name before the first full stop; empty for any other tool. */
         connection: string;
         calls: number;
-        /** @description The calls that answered an error: the service refused or failed, or could not be reached. */
+        /** @description The calls that returned an error: the service rejected or failed, or could not be reached. */
         failed: number;
       }[];
-      /** @description How many calls of each tool were refused each UTC day, and by what. A budget refuses runs, not calls: those are among `runs`, by outcome. */
+      /** @description How many calls of each tool were rejected each UTC day, and by what. A budget rejects runs, not calls: those are among `runs`, by outcome. */
       refused_calls: {
         /**
          * Format: date
@@ -5769,11 +5769,11 @@ export interface components {
       }[];
     };
     /**
-     * @description What a person may do (RFC 0061), apart from the organisation's roles. `admin`: everything, people and their roles, API keys and setup included. `operator`: reads everything; starts and stops runs, stops and resumes every agent, wakes agents and sends signals, decides proposals, answers escalations, works with files and corrects memory. `viewer`: reads how the system stands, without files, memory, or runs' tasks and answers; decides nothing.
+     * @description What a person may do, apart from the organisation's roles. `admin`: everything, people and their roles, API keys and setup included. `operator`: reads everything; starts and stops runs, stops and resumes every agent, wakes agents and sends signals, decides proposals, answers escalations, works with files and corrects memory. `viewer`: reads how the system stands, without files, memory, or runs' tasks and answers; decides nothing.
      * @enum {string}
      */
     PersonRole: "admin" | "operator" | "viewer";
-    /** @description A refusal in Anthropic's form, which the harness reads. */
+    /** @description An error in Anthropic's form, which the harness reads. */
     RelayError: {
       /** @constant */
       type: "error";
@@ -5784,7 +5784,7 @@ export interface components {
     };
   };
   responses: {
-    /** @description The request is refused; the message says why. */
+    /** @description The request is rejected; the message says why. */
     Invalid: {
       headers: {
         [name: string]: unknown;
@@ -5831,7 +5831,7 @@ export interface components {
     };
   };
   parameters: {
-    /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+    /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
     IdempotencyKey: string;
   };
   requestBodies: never;
@@ -6359,7 +6359,7 @@ export interface operations {
       content: {
         "application/json": {
           ceremony: string;
-          /** @description The browser's answer to `navigator.credentials.create`. */
+          /** @description The browser's response to `navigator.credentials.create`. */
           credential: {
             [key: string]: unknown;
           };
@@ -6424,7 +6424,7 @@ export interface operations {
       content: {
         "application/json": {
           ceremony: string;
-          /** @description The browser's answer to `navigator.credentials.get`. */
+          /** @description The browser's response to `navigator.credentials.get`. */
           credential: {
             [key: string]: unknown;
           };
@@ -6571,7 +6571,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
         "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -6657,7 +6657,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
         "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -6743,7 +6743,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
         "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -6829,7 +6829,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
         "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -6915,7 +6915,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
         "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -7125,7 +7125,7 @@ export interface operations {
           }[];
           /** @description Where it came from, such as catalog:source-check@1.2.0. */
           source?: string;
-          /** @description The version this replaces, 0 for a skill not in the library; refused with 409 when it is not the current one. */
+          /** @description The version this replaces, 0 for a skill not in the library; rejected with 409 when it is not the current one. */
           expect_version?: number;
         };
       };
@@ -7242,7 +7242,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
         "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -7304,7 +7304,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
         "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
       };
       path: {
@@ -7364,7 +7364,7 @@ export interface operations {
         label?: string;
         /** @description Only runs in this state: `queued` lists those waiting to start, each saying why in `waiting_for`. */
         status?: "queued" | "running" | "ended";
-        /** @description Only the children of this run (RFC 0041). */
+        /** @description Only the children of this run. */
         parent_run_id?: string;
         limit?: number;
       };
@@ -7394,7 +7394,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
         "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -7425,16 +7425,16 @@ export interface operations {
           run_minutes?: number;
           /**
            * Format: uuid
-           * @description The run that starts this one (RFC 0041), of this project and not stopped (it may have ended, RFC 0046), at most 3 deep. The child carries its parent's labels before its own, is stopped when its parent is, and wakes its parent's agent on the parent's lane when it ends.
+           * @description The run that starts this one, of this project and not stopped (it may have ended), at most 3 deep. The child carries its parent's labels before its own, is stopped when its parent is, and wakes its parent's agent on the parent's lane when it ends.
            */
           parent_run_id?: string;
-          /** @description The tools this run may call, each one of its agent's, in place of all of them (RFC 0043). A tool its agent does not have is refused with 400. */
+          /** @description The tools this run may call, each one of its agent's, in place of all of them. A tool its agent does not have is rejected with 400. */
           tools?: string[];
-          /** @description The skills this run is given, each one of its agent's, in place of all of them (RFC 0043). */
+          /** @description The skills this run is given, each one of its agent's, in place of all of them. */
           skills?: string[];
-          /** @description Its own model, in place of its agent's or a tier's (RFC 0048). Given with profile_id; refused beside tier. */
+          /** @description Its own model, in place of its agent's or a tier's. Given with profile_id; rejected beside tier. */
           model?: string;
-          /** @description The project's profile that serves its own model (RFC 0048). Given with model; another project's is refused with 400. */
+          /** @description The project's profile that serves its own model. Given with model; another project's is rejected with 400. */
           profile_id?: string;
         };
       };
@@ -7723,7 +7723,7 @@ export interface operations {
           document: components["schemas"]["SettingsDocument"];
           sections: string[];
           ceremony: string;
-          /** @description The browser's answer to the assertion. */
+          /** @description The browser's response to the assertion. */
           credential: Record<string, never>;
         };
       };
@@ -7793,7 +7793,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The JSON-RPC answer. */
+      /** @description The JSON-RPC response. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -7811,7 +7811,7 @@ export interface operations {
           };
         };
       };
-      /** @description A notification, which has no answer. */
+      /** @description A notification, which has no response. */
       202: {
         headers: {
           [name: string]: unknown;
@@ -8117,7 +8117,7 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
-      /** @description The broker refused or cannot be reached. */
+      /** @description The broker rejected the call or cannot be reached. */
       502: {
         headers: {
           [name: string]: unknown;
@@ -8159,7 +8159,7 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
-      /** @description The broker refused or cannot be reached. */
+      /** @description The broker rejected the call or cannot be reached. */
       502: {
         headers: {
           [name: string]: unknown;
@@ -8194,7 +8194,7 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
-      /** @description The broker refused or cannot be reached. */
+      /** @description The broker rejected the call or cannot be reached. */
       502: {
         headers: {
           [name: string]: unknown;
@@ -8236,7 +8236,7 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
-      /** @description The broker refused or cannot be reached. */
+      /** @description The broker rejected the call or cannot be reached. */
       502: {
         headers: {
           [name: string]: unknown;
@@ -8271,7 +8271,7 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
-      /** @description The broker refused or cannot be reached. */
+      /** @description The broker rejected the call or cannot be reached. */
       502: {
         headers: {
           [name: string]: unknown;
@@ -8311,7 +8311,7 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
-      /** @description The broker refused or cannot be reached. */
+      /** @description The broker rejected the call or cannot be reached. */
       502: {
         headers: {
           [name: string]: unknown;
@@ -8351,7 +8351,7 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
-      /** @description The broker refused or cannot be reached. */
+      /** @description The broker rejected the call or cannot be reached. */
       502: {
         headers: {
           [name: string]: unknown;
@@ -8502,7 +8502,7 @@ export interface operations {
       query?: {
         /** @description Only notices before this id, to read on. */
         before?: number;
-        /** @description The most notices to answer. */
+        /** @description The most notices to return. */
         limit?: number;
       };
       header?: never;
@@ -9752,7 +9752,7 @@ export interface operations {
           input?: {
             [key: string]: unknown;
           };
-          /** @description Check the call in full and do nothing: answers what it would do. */
+          /** @description Check the call in full and do nothing: returns what it would do. */
           dry_run?: boolean;
           /** @description Ask a person to approve the call instead of making it; the only way to an action that needs approval. */
           propose?: boolean;
@@ -9760,7 +9760,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The action's answer, as the connector's manifest describes it; or, for a dry run, `{dry_run: true, action, input, level, would}`, `would` being one sentence in plain words of what the call would do. */
+      /** @description The action's response, as the connector's manifest describes it; or, for a dry run, `{dry_run: true, action, input, level, would}`, `would` being one sentence in plain words of what the call would do. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -9791,7 +9791,7 @@ export interface operations {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description The broker refused or cannot be reached. */
+      /** @description The broker rejected the call or cannot be reached. */
       502: {
         headers: {
           [name: string]: unknown;
@@ -9908,7 +9908,7 @@ export interface operations {
   listConnectionEvents: {
     parameters: {
       query?: {
-        /** @description A cursor an earlier answer gave. */
+        /** @description A cursor from an earlier response. */
         after?: string;
         /** @description Only events of this kind. */
         kind?: string;
@@ -10784,7 +10784,7 @@ export interface operations {
       content: {
         "application/json": {
           ceremony: string;
-          /** @description The browser's answer to `navigator.credentials.create`. */
+          /** @description The browser's response to `navigator.credentials.create`. */
           credential: {
             [key: string]: unknown;
           };
@@ -11017,7 +11017,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request is answered with the first answer, without doing the work twice; with a different request it is refused. Answers holding a secret (a new key, an invite) take no key. */
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
         "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
       };
       path?: never;
@@ -11251,7 +11251,7 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
-      /** @description The broker refused or cannot be reached. */
+      /** @description The broker rejected the call or cannot be reached. */
       502: {
         headers: {
           [name: string]: unknown;
@@ -11324,7 +11324,7 @@ export interface operations {
                */
               using: "own" | "application" | null;
             }[];
-            /** @description The broker's store, as `/v1/connections` answers it. */
+            /** @description The broker's store, as `/v1/connections` returns it. */
             store: Record<string, never>;
           };
         };
@@ -11472,7 +11472,7 @@ export interface operations {
           category?: string;
           /** @description The name the server's sign-in page shows the application by. */
           client_name: string;
-          /** @description A plugin's waiting server to add it from (RFC 0053): its address or command is taken from the plugin, and the plugin records what it was added as. */
+          /** @description A plugin's waiting server to add it from: its address or command is taken from the plugin, and the plugin records what it was added as. */
           from_plugin?: {
             plugin: string;
             server: string;
@@ -11521,7 +11521,7 @@ export interface operations {
           change?: string[];
           /** @description Whether it may reach the internet; off by default. */
           network?: boolean;
-          /** @description A plugin's waiting server to add it from (RFC 0053): its address or command is taken from the plugin, and the plugin records what it was added as. */
+          /** @description A plugin's waiting server to add it from: its address or command is taken from the plugin, and the plugin records what it was added as. */
           from_plugin?: {
             plugin: string;
             server: string;
@@ -12971,7 +12971,7 @@ export interface operations {
           /** @description The application's word that it checked this plugin at this fingerprint; only with an archive. */
           trusted?: boolean;
           source?: components["schemas"]["PluginSource"];
-          /** @description For an install: a library skill under one of the plugin's skill names is taken over when its files are the plugin's exactly, in place of refusing. */
+          /** @description For an install: a library skill under one of the plugin's skill names is taken over when its files are the plugin's exactly, in place of rejecting. */
           take_over?: boolean;
         };
       };
@@ -13092,7 +13092,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The model provider's answer, passed on as it streams: JSON, or `text/event-stream` for a streamed reply. */
+      /** @description The model provider's response, passed on as it streams: JSON, or `text/event-stream` for a streamed reply. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -13151,7 +13151,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The model provider's answer, passed on as it streams: JSON, or `text/event-stream` for a streamed reply. */
+      /** @description The model provider's response, passed on as it streams: JSON, or `text/event-stream` for a streamed reply. */
       200: {
         headers: {
           [name: string]: unknown;
