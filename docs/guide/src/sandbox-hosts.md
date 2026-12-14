@@ -227,4 +227,4 @@ How the pool behaves:
 The server asks each host how it is about every 15 seconds. The console's Health page lists each one, with the runs going on it.
 
 - A host that does not answer gets no new runs while another of its profile's does.
-- A run stays on the host it started on. When its host has not answered for about five minutes, the run ends `lost`, with the host's address in its reason. A host's Pod that restarts loses its runs too.
+- A run stays on the host it started on. When its host has not answered for about five minutes, the run ends `interrupted`, with the host's address in its reason. A host's Pod that restarts loses its runs too.

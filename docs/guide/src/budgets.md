@@ -39,7 +39,7 @@ A run may spend the least of:
 - what is left of its agent's daily budget
 - what is left of each budget it counts against
 
-A run that reaches its limit ends with the outcome `budget`. When a budget is spent, new runs end as `refused`, with the reason.
+A run that reaches its limit ends with the outcome `budget_exceeded`. When a budget is spent, new runs end as `blocked`, with the reason.
 
 ## Prices
 

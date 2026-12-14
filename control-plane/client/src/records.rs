@@ -71,19 +71,19 @@ words! {
     /// How a run ended.
     Outcome {
         Done,
-        Error,
+        Failed,
         /// Stopped by a person, a key, the kill switch or a retirement.
-        Stopped,
+        Cancelled,
         /// Held at pre-flight; its reason says why.
-        Refused,
-        /// A guardrail stopped it.
-        Breaker,
+        Blocked,
+        /// A guardrail rule stopped it.
+        Guardrail,
         /// It spent its budget.
-        Budget,
+        BudgetExceeded,
         /// agent-workspace no longer knew its session.
-        Lost,
-        /// It reached its time limit (RFC 0039).
-        Time,
+        Interrupted,
+        /// It reached its time limit.
+        TimedOut,
     }
 }
 
@@ -835,7 +835,7 @@ pub struct Run {
     pub status: RunStatus,
     /// How it ended, once it has.
     pub outcome: Option<Outcome>,
-    /// Why it was refused or stopped, in words.
+    /// Why it was blocked or cancelled, in words.
     pub reason: String,
     pub budget_usd: f64,
     #[serde(default)]

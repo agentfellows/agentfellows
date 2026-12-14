@@ -85,7 +85,7 @@ run = fella.request_run(
 )
 ```
 
-The server checks the agent's limits first. The run is then `queued`, or `ended` with the outcome `refused` and the reason.
+The server checks the agent's limits first. The run is then `queued`, or `ended` with the outcome `blocked` and the reason.
 
 | Field | What it does |
 |---|---|
@@ -115,12 +115,12 @@ print(now["status"], now["outcome"], now["answer"], now["cost_usd"], len(events)
 | Outcome | Meaning |
 |---|---|
 | `done` | The agent finished |
-| `error` | It failed |
-| `refused` | A limit stopped it from starting |
-| `stopped` | Someone stopped it |
-| `budget`, `time` | It reached its budget or time limit |
-| `breaker` | A [rule](approvals.md#rules) stopped it |
-| `lost` | Its session is gone |
+| `failed` | It failed |
+| `blocked` | Pre-flight kept it from starting: a hold, a budget or a limit |
+| `cancelled` | Someone stopped it |
+| `budget_exceeded`, `timed_out` | It reached its budget or time limit |
+| `guardrail` | A [rule](approvals.md#rules) stopped it |
+| `interrupted` | Its session was lost |
 
 `POST /v1/runs/{id}/stop` stops a run.
 

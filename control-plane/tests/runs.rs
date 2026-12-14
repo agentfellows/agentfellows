@@ -232,7 +232,7 @@ async fn each_hold_refuses_with_its_sentence() {
     let d = desk().await;
     let mut c = connect(&d.url).await;
     let refused = |run: runs::Run| {
-        assert_eq!(run.outcome.as_deref(), Some("refused"), "{run:?}");
+        assert_eq!(run.outcome.as_deref(), Some("blocked"), "{run:?}");
         run.reason
     };
 
@@ -315,7 +315,7 @@ async fn the_kill_switch_stops_every_run_and_one_run_stops_alone() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(stopped.outcome.as_deref(), Some("stopped"));
+    assert_eq!(stopped.outcome.as_deref(), Some("cancelled"));
     assert_eq!(
         runs::get(&c, &d.project, &second.id).await.unwrap().status,
         "queued",
@@ -326,7 +326,7 @@ async fn the_kill_switch_stops_every_run_and_one_run_stops_alone() {
     let second = runs::get(&c, &d.project, &second.id).await.unwrap();
     assert_eq!(
         (second.outcome.as_deref(), second.reason.as_str()),
-        (Some("stopped"), "the kill switch was set")
+        (Some("cancelled"), "the kill switch was set")
     );
     assert!(
         ask(&mut c, &d)
@@ -349,8 +349,8 @@ async fn the_kill_switch_stops_every_run_and_one_run_stops_alone() {
         .collect();
     for a in [
         "run.requested",
-        "run.stopped",
-        "run.refused",
+        "run.cancelled",
+        "run.blocked",
         "hold.set",
         "hold.cleared",
     ] {
@@ -447,4 +447,74 @@ async fn ends_meanwhile(d: &Desk, meanwhile: Meanwhile) {
         .expect("the other is not a deadlock's victim");
     let ended = runs::get(&c, &d.project, &run.id).await.unwrap();
     assert_eq!(ended.outcome.as_deref(), Some("done"), "left as it ended");
+}
+
+/// RFC 0065: version 61 gives runs that ended before it their outcome's
+/// new name.
+#[tokio::test]
+async fn migrating_renames_the_outcomes_of_runs_already_ended() {
+    let d = desk().await;
+    let mut c = connect(&d.url).await;
+    let renamed = [
+        ("error", "failed"),
+        ("stopped", "cancelled"),
+        ("refused", "blocked"),
+        ("breaker", "guardrail"),
+        ("budget", "budget_exceeded"),
+        ("lost", "interrupted"),
+        ("time", "timed_out"),
+    ];
+    let mut ids = Vec::new();
+    for _ in renamed {
+        let run = ask(&mut c, &d).await;
+        let tx = c.transaction().await.unwrap();
+        runs::stop(&tx, &Actor::owner(), &d.project, &run.id)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        ids.push(run.id);
+    }
+
+    // The database as version 60 left it: the old check and old words.
+    let base = d.url.split('?').next().unwrap().to_string();
+    let mut owner = connect(&base).await;
+    owner
+        .batch_execute(
+            "ALTER TABLE agent_runtime.runs DROP CONSTRAINT runs_outcome_check;
+             DELETE FROM agent_runtime.schema_version WHERE version > 60;",
+        )
+        .await
+        .unwrap();
+    for ((old, _), id) in renamed.iter().zip(&ids) {
+        owner
+            .execute(
+                "UPDATE agent_runtime.runs SET outcome = $1 WHERE id = $2::text::uuid",
+                &[old, id],
+            )
+            .await
+            .unwrap();
+    }
+    owner
+        .batch_execute(
+            "ALTER TABLE agent_runtime.runs ADD CONSTRAINT runs_outcome_check
+                 CHECK (outcome IN ('done', 'error', 'stopped', 'refused', 'breaker', 'budget', 'lost', 'time'));",
+        )
+        .await
+        .unwrap();
+
+    agentfellows_control_plane::schema::migrate(&mut owner)
+        .await
+        .unwrap();
+    for ((_, new), id) in renamed.iter().zip(&ids) {
+        let run = runs::get(&c, &d.project, id).await.unwrap();
+        assert_eq!(run.outcome.as_deref(), Some(*new));
+    }
+    // The new check refuses an old word.
+    let old = owner
+        .execute(
+            "UPDATE agent_runtime.runs SET outcome = 'error' WHERE id = $1::text::uuid",
+            &[&ids[0]],
+        )
+        .await;
+    assert!(old.is_err(), "the old word is refused");
 }

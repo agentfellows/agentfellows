@@ -12,6 +12,12 @@ Old names stop working in this release, with no grace period. Rename each one be
 |---|---|
 | `places` on `PUT /v1/limits/{key}` and in each limit | `max_concurrent` |
 | `FELLA_AGENT_PLACES` | `FELLA_AGENT_MAX_RUNS`. The server refuses to start while the old name is set |
+| Run outcomes `error`, `stopped`, `refused`, `breaker`, `budget`, `lost`, `time` | `failed`, `cancelled`, `blocked`, `guardrail`, `budget_exceeded`, `interrupted`, `timed_out`. `done` stays. Runs already ended are renamed when the database is migrated |
+| Audit kinds `run.error`, `run.stopped` and the rest, for new records | `run.failed`, `run.cancelled` and the rest. Records already in the chain keep theirs |
+| Metric `fella_runs_refused_total` | `fella_runs_blocked_total` |
+| Rust client `Outcome::Error`, `Stopped`, `Refused`, `Breaker`, `Budget`, `Lost`, `Time` | `Outcome::Failed`, `Cancelled`, `Blocked`, `Guardrail`, `BudgetExceeded`, `Interrupted`, `TimedOut` |
+
+**Going back:** this release migrates the database to schema version 61, which renames the stored outcomes. A release before it cannot run on that database, so `fella update` cannot roll back past it.
 
 ## 0.1.0
 

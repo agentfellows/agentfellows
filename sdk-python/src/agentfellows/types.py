@@ -274,7 +274,17 @@ class Run(TypedDict):
     task: str
     status: Literal["queued", "running", "ended"]
     outcome: (
-        Literal["done", "error", "stopped", "refused", "breaker", "budget", "lost", "time"] | None
+        Literal[
+            "done",
+            "failed",
+            "cancelled",
+            "blocked",
+            "guardrail",
+            "budget_exceeded",
+            "interrupted",
+            "timed_out",
+        ]
+        | None
     )
     reason: str
     budget_usd: float
@@ -638,7 +648,16 @@ class PastRun(TypedDict):
     agent_id: str
     revision: NotRequired[int | None]
     task: str
-    outcome: Literal["done", "error", "stopped", "refused", "breaker", "budget", "lost", "time"]
+    outcome: Literal[
+        "done",
+        "failed",
+        "cancelled",
+        "blocked",
+        "guardrail",
+        "budget_exceeded",
+        "interrupted",
+        "timed_out",
+    ]
     reason: NotRequired[str]
     answer: NotRequired[str]
     budget_usd: NotRequired[float]

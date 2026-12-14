@@ -866,7 +866,7 @@ async fn record(
             &crate::sessions::system(),
             &run.project_id,
             &run.id,
-            "breaker",
+            runs::outcome::GUARDRAIL,
             &reason,
         )
         .await?;

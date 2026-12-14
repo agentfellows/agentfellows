@@ -850,7 +850,7 @@ class Client(SyncBase):
 
         `POST /v1/runs`
 
-        Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.
+        Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as `blocked` with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.blocked` when held.
         """
         return self._request(
             "POST",
@@ -888,7 +888,7 @@ class Client(SyncBase):
 
         `POST /v1/runs/{id}/stop`
 
-        Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.
+        Needs the scope `runs:stop`, or a person's session. Recorded as `run.cancelled`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.
         """
         return self._request("POST", f"/v1/runs/{segment(id)}/stop")
 
@@ -912,7 +912,7 @@ class Client(SyncBase):
 
         `POST /v1/holds`
 
-        Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.stopped` for each run it stops, and tells every person of the project with an urgent notice.
+        Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notice.
         """
         return self._request(
             "POST", "/v1/holds", fields={"kind": kind, "group_id": group_id, "reason": reason}
@@ -2169,7 +2169,14 @@ class Client(SyncBase):
         agent_id: str,
         task: str,
         outcome: Literal[
-            "done", "error", "stopped", "refused", "breaker", "budget", "lost", "time"
+            "done",
+            "failed",
+            "cancelled",
+            "blocked",
+            "guardrail",
+            "budget_exceeded",
+            "interrupted",
+            "timed_out",
         ],
         created_by: t.ImportRunCreatedBy,
         created_at: str,
@@ -3944,7 +3951,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/runs`
 
-        Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as refused with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.refused` when held.
+        Needs the scope `runs:start`, or a person's session. Pre-flight checks every hold in a fixed order: the agent paused or retired, the kill switch, an update, the agent's group or a group above it paused, the runs for today, the money for today, every budget the run counts against (the project's, the agent's, its groups' and its labels'), and the agent's settings against its grade now. A run may spend what is left of its agent's day and of each of its budgets, whichever is least. The run is recorded either way: queued for its session, or ended as `blocked` with the first hold's sentence. A queued run's session is started by the server's worker, followed, and the run ended with its outcome and exact cost. Recorded as `run.requested`, and `run.blocked` when held.
         """
         return await self._request(
             "POST",
@@ -3982,7 +3989,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/runs/{id}/stop`
 
-        Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.
+        Needs the scope `runs:stop`, or a person's session. Recorded as `run.cancelled`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.
         """
         return await self._request("POST", f"/v1/runs/{segment(id)}/stop")
 
@@ -4006,7 +4013,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/holds`
 
-        Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.stopped` for each run it stops, and tells every person of the project with an urgent notice.
+        Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notice.
         """
         return await self._request(
             "POST", "/v1/holds", fields={"kind": kind, "group_id": group_id, "reason": reason}
@@ -5279,7 +5286,14 @@ class AsyncClient(AsyncBase):
         agent_id: str,
         task: str,
         outcome: Literal[
-            "done", "error", "stopped", "refused", "breaker", "budget", "lost", "time"
+            "done",
+            "failed",
+            "cancelled",
+            "blocked",
+            "guardrail",
+            "budget_exceeded",
+            "interrupted",
+            "timed_out",
         ],
         created_by: t.ImportRunCreatedBy,
         created_at: str,

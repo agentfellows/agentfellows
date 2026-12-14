@@ -17,12 +17,12 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 60;
+pub const SCHEMA_VERSION: i32 = 61;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
 /// older release uses (ADR 0001).
-pub const OLDEST_READER: i32 = 35;
+pub const OLDEST_READER: i32 = 61;
 
 /// The `search_path` a program using these tables connects with, so the
 /// modules that name their tables without a schema find these.
@@ -33,7 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
     V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
-    V60,
+    V60, V61,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -877,6 +877,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
 
 /// Version 57: the last warning an API key gave of its expiry, in days
 /// (14, then 1), so admins are told once each (RFC 0061). Only adds.
+/// Version 61: run outcomes in common words (RFC 0065): `error` becomes
+/// `failed`, `stopped` `cancelled`, `refused` `blocked`, `breaker`
+/// `guardrail`, `budget` `budget_exceeded`, `lost` `interrupted` and
+/// `time` `timed_out`, for runs already ended too. It takes the old
+/// values away, so `OLDEST_READER` rises to 61: a release before 0.2.0
+/// cannot run on a database this one migrated (ADR 0001).
+const V61: &str = r#"
+ALTER TABLE agent_runtime.runs DROP CONSTRAINT runs_outcome_check;
+UPDATE agent_runtime.runs SET outcome = CASE outcome
+    WHEN 'error' THEN 'failed'
+    WHEN 'stopped' THEN 'cancelled'
+    WHEN 'refused' THEN 'blocked'
+    WHEN 'breaker' THEN 'guardrail'
+    WHEN 'budget' THEN 'budget_exceeded'
+    WHEN 'lost' THEN 'interrupted'
+    WHEN 'time' THEN 'timed_out'
+    ELSE outcome END
+WHERE outcome IN ('error', 'stopped', 'refused', 'breaker', 'budget', 'lost', 'time');
+ALTER TABLE agent_runtime.runs ADD CONSTRAINT runs_outcome_check
+    CHECK (outcome IN ('done', 'failed', 'cancelled', 'blocked', 'guardrail', 'budget_exceeded', 'interrupted', 'timed_out'));
+"#;
+
 /// Version 60: a pool of sandbox hosts started on demand (RFC 0062,
 /// section 4a): the hosts the server started, and a profile may name the
 /// pool in place of an address. Only adds, and widens one check.

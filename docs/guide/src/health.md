@@ -31,7 +31,7 @@ The server answers three ways for how it stands. The console's Health page shows
 | `fella_failed_total` | Requests answered with a 5xx status |
 | `fella_replayed_total` | Requests answered again from an idempotency key |
 | `fella_runs_requested_total` | Runs asked for |
-| `fella_runs_refused_total` | Runs a hold refused |
+| `fella_runs_blocked_total` | Runs pre-flight kept from starting |
 
 They start from 0 when the server starts. Their history is kept by whatever scrapes them, such as Prometheus, and drawn by a tool such as Grafana.
 

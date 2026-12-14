@@ -843,7 +843,15 @@ pub async fn set_status(
     if status == "retired" {
         let why = format!("{} was retired", member.place.name);
         for run in going {
-            crate::runs::end(tx, actor, project_id, &run, "stopped", &why).await?;
+            crate::runs::end(
+                tx,
+                actor,
+                project_id,
+                &run,
+                crate::runs::outcome::CANCELLED,
+                &why,
+            )
+            .await?;
         }
     }
     Ok(member)

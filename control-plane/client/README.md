@@ -12,7 +12,7 @@ let run = fella
     .with_idempotency_key("story-42-run-1")
     .request_run(&NewRun::new(&agent_id, "Write a post about Rust.").label("story:42"))
     .await?;
-if run.outcome == Some(Outcome::Refused) {
+if run.outcome == Some(Outcome::Blocked) {
     println!("held: {}", run.reason);
 }
 fella.set_member_status(&agent_id, MemberStatus::Paused, "a review first").await?;

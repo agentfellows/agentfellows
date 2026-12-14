@@ -321,7 +321,7 @@ pub async fn start_with(
     };
     let profile = match profile_of(pool, run).await {
         Ok(p) => p,
-        Err(e) => return end(pool, run, "error", &e.to_string()).await,
+        Err(e) => return end(pool, run, runs::outcome::FAILED, &e.to_string()).await,
     };
     // The host it runs on, one of its profile's, kept with the run: placed
     // once, so a start repeated after a crash goes to the same host.
@@ -336,7 +336,7 @@ pub async fn start_with(
                     "profile {:?} names the sandbox host pool, and this server has none: set FELLA_HETZNER_TOKEN",
                     profile.name
                 );
-                return end(pool, run, "error", &why).await;
+                return end(pool, run, runs::outcome::FAILED, &why).await;
             };
             let conn = pool.get().await?;
             let room = crate::host_pool::with_room(&**conn, host_pool.config.runs_per_host).await?;
@@ -362,7 +362,7 @@ pub async fn start_with(
     };
     let client = match profiles::client_at(&profile, &host, keys) {
         Ok(c) => c,
-        Err(e) => return end(pool, run, "error", &e.to_string()).await,
+        Err(e) => return end(pool, run, runs::outcome::FAILED, &e.to_string()).await,
     };
     let given = {
         let conn = pool.get().await?;
@@ -377,7 +377,13 @@ pub async fn start_with(
     )
     .await
     {
-        return end(pool, run, "error", &format!("granting its keys: {e}")).await;
+        return end(
+            pool,
+            run,
+            runs::outcome::FAILED,
+            &format!("granting its keys: {e}"),
+        )
+        .await;
     }
     let tools = if !given.is_empty() {
         let (token, hash) = gateway::new_token()?;
@@ -411,7 +417,15 @@ pub async fn start_with(
         // From the library first (RFC 0052), which needs no file store.
         match crate::skills::resolve(pool, files, &run.project_id, names).await {
             Ok(f) => f,
-            Err(e) => return end(pool, run, "error", &format!("giving its skills: {e}")).await,
+            Err(e) => {
+                return end(
+                    pool,
+                    run,
+                    runs::outcome::FAILED,
+                    &format!("giving its skills: {e}"),
+                )
+                .await;
+            }
         }
     };
     // One token fetches both its inputs and its skills.
@@ -646,7 +660,15 @@ pub async fn start_with(
     };
     let session = match client.create_session(&request).await {
         Ok(s) => s,
-        Err(e) => return end(pool, run, "error", &format!("starting the session: {e}")).await,
+        Err(e) => {
+            return end(
+                pool,
+                run,
+                runs::outcome::FAILED,
+                &format!("starting the session: {e}"),
+            )
+            .await;
+        }
     };
     let conn = pool.get().await?;
     conn.execute(
@@ -732,14 +754,23 @@ pub async fn copy_events(pool: &Pool, client: &Client, run: &Run) -> Result<bool
 /// What a session's outcome means for its run.
 pub fn outcome_of(session_outcome: &str, error: &str) -> (&'static str, String) {
     match session_outcome {
-        "completed" => ("done", String::new()),
-        "budget_exhausted" => ("budget", "the run spent its budget".into()),
-        "revoked" => ("stopped", "its session was stopped".into()),
+        "completed" => (runs::outcome::DONE, String::new()),
+        "budget_exhausted" => (
+            runs::outcome::BUDGET_EXCEEDED,
+            "the run spent its budget".into(),
+        ),
+        "revoked" => (runs::outcome::CANCELLED, "its session was stopped".into()),
         // agent-workspace ends a session whose duration ran out as
         // `expired` (RFC 0039).
-        "expired" => ("time", "the run reached its time limit".into()),
-        other if error.is_empty() => ("error", format!("the session ended: {other}")),
-        other => ("error", format!("the session ended: {other}: {error}")),
+        "expired" => (
+            runs::outcome::TIMED_OUT,
+            "the run reached its time limit".into(),
+        ),
+        other if error.is_empty() => (runs::outcome::FAILED, format!("the session ended: {other}")),
+        other => (
+            runs::outcome::FAILED,
+            format!("the session ended: {other}: {error}"),
+        ),
     }
 }
 
@@ -761,7 +792,7 @@ pub async fn step(
     let client = match client_of(pool, keys, &run).await {
         Ok(c) => c,
         Err(e) => {
-            end(pool, &run, "error", &e.to_string()).await?;
+            end(pool, &run, runs::outcome::FAILED, &e.to_string()).await?;
             return Ok(true);
         }
     };
@@ -803,7 +834,7 @@ pub async fn step(
             end(
                 pool,
                 &run,
-                "lost",
+                runs::outcome::INTERRUPTED,
                 "agent-workspace no longer knows the session",
             )
             .await?;
@@ -882,16 +913,16 @@ mod tests {
     #[test]
     fn a_sessions_outcome_becomes_the_runs() {
         assert_eq!(outcome_of("completed", "").0, "done");
-        assert_eq!(outcome_of("budget_exhausted", "").0, "budget");
-        assert_eq!(outcome_of("revoked", "").0, "stopped");
+        assert_eq!(outcome_of("budget_exhausted", "").0, "budget_exceeded");
+        assert_eq!(outcome_of("revoked", "").0, "cancelled");
         assert_eq!(
             outcome_of("expired", ""),
-            ("time", "the run reached its time limit".to_string())
+            ("timed_out", "the run reached its time limit".to_string())
         );
         let (o, why) = outcome_of("failed", "the harness crashed");
         assert_eq!(
             (o, why.as_str()),
-            ("error", "the session ended: failed: the harness crashed")
+            ("failed", "the session ended: failed: the harness crashed")
         );
     }
 

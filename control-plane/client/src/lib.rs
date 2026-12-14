@@ -12,7 +12,7 @@
 //! let run = fella
 //!     .request_run(&NewRun::new(&ada.id, "Write a post about Rust.").label("story:42"))
 //!     .await?;
-//! if run.outcome == Some(Outcome::Refused) {
+//! if run.outcome == Some(Outcome::Blocked) {
 //!     println!("held: {}", run.reason);
 //! }
 //! # Ok(())

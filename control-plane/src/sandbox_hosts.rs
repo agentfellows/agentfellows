@@ -168,7 +168,7 @@ pub async fn lose_runs(pool: &Pool, after: Duration) -> Result<usize, Error> {
             &crate::sessions::system(),
             project,
             id,
-            "lost",
+            runs::outcome::INTERRUPTED,
             &format!("its sandbox host, {url}, has not answered for {minutes} minutes or more"),
         )
         .await?;

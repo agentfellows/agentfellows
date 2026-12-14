@@ -17,18 +17,18 @@ import { dollars, failure, h, icon, quiet } from "./dom.js";
 const SVG = "http://www.w3.org/2000/svg";
 
 /** Outcomes that mean a run did not finish its work. */
-const FAILED = new Set(["error", "breaker", "lost", "time", "budget"]);
+const FAILED = new Set(["failed", "guardrail", "interrupted", "timed_out", "budget_exceeded"]);
 
 /** How each outcome is drawn: a kind, which the stylesheet colors. */
 const OUTCOME_KIND = /** @type {Record<string, string>} */ ({
   done: "good",
-  error: "bad",
-  breaker: "bad",
-  lost: "bad",
-  time: "bad",
-  budget: "warn",
-  stopped: "quiet",
-  refused: "quiet",
+  failed: "bad",
+  guardrail: "bad",
+  interrupted: "bad",
+  timed_out: "bad",
+  budget_exceeded: "warn",
+  cancelled: "quiet",
+  blocked: "quiet",
   queued: "busy",
   running: "busy",
 });
@@ -287,7 +287,7 @@ export function findings(all, who, budgets) {
       });
     }
   }
-  const stopped = all.runs.filter((r) => r.outcome === "budget");
+  const stopped = all.runs.filter((r) => r.outcome === "budget_exceeded");
   const [spentOut, spentOutBefore] = [sumIn(stopped, thisWeek, (r) => r.count), sumIn(stopped, weekBefore, (r) => r.count)];
   if (risen(spentOut, spentOutBefore)) {
     out.push({

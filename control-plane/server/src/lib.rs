@@ -135,7 +135,7 @@ pub struct Counters {
     pub replayed: AtomicU64,
     /// Runs asked for, and of them those a hold refused.
     pub runs_requested: AtomicU64,
-    pub runs_refused: AtomicU64,
+    pub runs_blocked: AtomicU64,
     /// When each worker last finished a turn, in seconds since the Unix
     /// epoch; 0 until it has, which is how `/v1/health/parts` tells a
     /// worker that was never started from one that stopped.
@@ -1009,9 +1009,9 @@ async fn metrics(State(api): State<Api>) -> Response {
             &c.runs_requested,
         ),
         (
-            "fella_runs_refused_total",
-            "Runs a hold refused.",
-            &c.runs_refused,
+            "fella_runs_blocked_total",
+            "Runs pre-flight kept from starting.",
+            &c.runs_blocked,
         ),
     ] {
         text.push_str(&format!(
@@ -2733,8 +2733,8 @@ async fn request_run(
         .await?;
     tx.commit().await.map_err(Error::from)?;
     api.counters.runs_requested.fetch_add(1, Ordering::Relaxed);
-    if run.outcome.as_deref() == Some("refused") {
-        api.counters.runs_refused.fetch_add(1, Ordering::Relaxed);
+    if run.outcome.as_deref() == Some(runtime::runs::outcome::BLOCKED) {
+        api.counters.runs_blocked.fetch_add(1, Ordering::Relaxed);
     }
     Ok(answer)
 }
