@@ -18,6 +18,10 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{ .Values.image.registry }}/aw:{{ .Values.image.tag | default .Chart.AppVersion }}
 {{- end -}}
 
+{{- define "af.judgeImage" -}}
+{{ .Values.image.registry }}/fella-judge:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- end -}}
+
 {{/* The Secret that holds the database's passwords. */}}
 {{- define "af.dbSecret" -}}
 {{- .Values.postgres.existingSecret | default (include "af.name" .) -}}

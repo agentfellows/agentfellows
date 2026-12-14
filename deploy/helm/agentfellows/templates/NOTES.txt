@@ -9,6 +9,16 @@ The project's first key, for the SDK and the fella command line:
 
 The server answers on the Service {{ include "af.name" . }}, port {{ .Values.service.port }}.
 Serve it at {{ .Values.origin }}, with TLS, through your Ingress or proxy.
+{{- if .Values.judge.enabled }}
+
+The bundled command judge starts at {{ include "af.name" . }}-judge. Its first start
+fetches the model, 5.7 GB:
+
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "af.name" . }}-judge
+
+Set a project's judge connection, as a person signed in, to way openai,
+url http://{{ include "af.name" . }}-judge:8080/v1, model {{ .Values.judge.model.name | default "qwen3.5-9b" }}.
+{{- end }}
 {{- if .Values.sandbox.apart }}
 
 Sandboxes run apart, on the sandbox host {{ include "af.name" . }}-sandboxes, which the

@@ -1,0 +1,130 @@
+{{- if .Values.judge.enabled }}
+{{- /*
+The bundled command judge (RFC 0066): llama.cpp's server with Qwen3.5 9B,
+its thinking off. The first start fetches the model, 5.7 GB, into its own
+volume and loads it only if its SHA-256 is the one expected; until then
+the judge is not ready, and each command it would judge waits for a
+person. A project uses it by setting its judge connection to
+http://<release>-judge:8080/v1, way openai, model qwen3.5-9b.
+
+It holds no key and decides nothing on its own: the server asks it, and
+reads only its verdict. One replica, replaced on an upgrade: its volume is
+written by one Pod at a time.
+*/}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "af.name" . }}-judge
+  labels:
+    {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: judge
+  annotations:
+    # The model is kept on helm uninstall, so a reinstall does not fetch it
+    # again.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.judge.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "af.name" . }}-judge
+  labels:
+    {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: judge
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: judge
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "af.name" . }}-judge
+  labels:
+    {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: judge
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: judge
+  template:
+    metadata:
+      labels:
+        {{- include "af.labels" . | nindent 8 }}
+        app.kubernetes.io/component: judge
+    spec:
+      securityContext:
+        # The image's user, fella, owns /models; the volume is made its.
+        runAsUser: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+      containers:
+        - name: judge
+          image: {{ include "af.judgeImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - { name: JUDGE_LISTEN, value: "0.0.0.0:8080" }
+            {{- with .Values.judge.model.url }}
+            - { name: JUDGE_MODEL_URL, value: {{ . | quote }} }
+            {{- end }}
+            {{- with .Values.judge.model.sha256 }}
+            - { name: JUDGE_MODEL_SHA256, value: {{ . | quote }} }
+            {{- end }}
+            {{- with .Values.judge.model.name }}
+            - { name: JUDGE_MODEL_NAME, value: {{ . | quote }} }
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          # The first start fetches the model: up to an hour before it
+          # answers. llama.cpp's /health is 503 while the model loads.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 360
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 30
+            failureThreshold: 4
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          {{- with .Values.judge.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: models
+              mountPath: /models
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ include "af.name" . }}-judge
+      {{- with .Values.judge.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.judge.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

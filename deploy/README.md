@@ -72,6 +72,7 @@ The server answers on the Service `af`, port 7080. Serve it at `origin`, with TL
 | `model.prices` | Prices of models agent-workspace does not know, such as a local model's 0 |
 | `postgres.bundled` | A Postgres in the release, for a trial. For data you keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |
 | `sandbox.pullImages` | Pull the agents' images at start. Without them only agents with the `talk` harness run |
+| `judge.enabled` | The bundled command judge, at the Service `af-judge` port 8080: its first start fetches the model, 5.7 GB, into a volume of its own. `judge.resources` sets its processors and memory, `judge.model` another model |
 | `storage.size`, `storage.storageClass` | The volume for the server's and agent-workspace's data |
 
 The chart makes the database's passwords and agent-workspace's key once, in a Secret it keeps on `helm uninstall`, with the data's volume.
