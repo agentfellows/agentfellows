@@ -18,21 +18,21 @@ class Client(SyncBase):
     """A client of fella-server: a method for each operation of `/v1`."""
 
     def health(self) -> t.HealthAnswer:
-        """Whether the server is up.
+        """Check that the server is up.
 
         `GET /v1/health`
         """
         return self._request("GET", "/v1/health")
 
     def openapi(self) -> dict[str, Any]:
-        """This description.
+        """Get this OpenAPI description.
 
         `GET /v1/openapi.json`
         """
         return self._request("GET", "/v1/openapi.json")
 
     def get_project(self) -> t.Project:
-        """The key's project.
+        """Get the key's project.
 
         `GET /v1/project`
 
@@ -41,7 +41,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/project")
 
     def get_project_notes(self) -> t.ProjectNotes:
-        """The project's notes.
+        """Get the project's notes.
 
         `GET /v1/project/notes`
 
@@ -59,7 +59,7 @@ class Client(SyncBase):
         return self._request("PUT", "/v1/project/notes", fields={"text": text})
 
     def list_keys(self) -> t.ListKeysAnswer:
-        """The project's keys, newest first, revoked ones included.
+        """List API keys, revoked ones included.
 
         `GET /v1/keys`
 
@@ -70,18 +70,18 @@ class Client(SyncBase):
     def create_key(
         self, *, name: str, scopes: list[t.Scope], expires_at: str | Omit = OMIT
     ) -> t.CreateKeyAnswer:
-        """Make a key.
+        """Create an API key.
 
         `POST /v1/keys`
 
-        Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. A key past its `expires_at` is refused with `key_expired`. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this response only; it is never shown again. A key past its `expires_at` is rejected with `key_expired`. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request(
             "POST", "/v1/keys", fields={"name": name, "scopes": scopes, "expires_at": expires_at}
         )
 
     def revoke_key(self, id: str) -> t.Key:
-        """Revoke a key, at once.
+        """Revoke an API key immediately.
 
         `DELETE /v1/keys/{id}`
 
@@ -90,11 +90,11 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/keys/{segment(id)}")
 
     def rotate_key(self, id: str) -> t.RotateKeyAnswer:
-        """Rotate a key.
+        """Rotate an API key.
 
         `POST /v1/keys/{id}/rotate`
 
-        Needs the scope `keys:write`, and every scope the key carries; a device's session is refused. Makes a new key with the same name and scopes, living as long as the old one was given, from now; its secret is in this answer only. The old key is marked `replaced_by` the new one and works until it is revoked, so an application changes its key without stopping. A revoked or already rotated key is refused. Recorded as `key.created` and `key.rotated`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs the scope `keys:write`, and every scope the key carries; a device's session is rejected. Makes a new key with the same name and scopes, living as long as the old one was given, from now; its secret is in this response only. The old key is marked `replaced_by` the new one and works until it is revoked, so an application changes its key without stopping. A revoked or already rotated key is rejected. Recorded as `key.created` and `key.rotated`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request("POST", f"/v1/keys/{segment(id)}/rotate")
 
@@ -108,11 +108,11 @@ class Client(SyncBase):
         actor: str | Omit = OMIT,
         days: int | Omit = OMIT,
     ) -> t.ListAuditAnswer:
-        """The project's audit events, newest first, optionally searched.
+        """List or search audit events.
 
         `GET /v1/audit`
 
-        Needs the scope `audit:read`. Pass the answer's `before` to read the page after. With `q`, `area`, `actor` or `days`, only the events that match all of them: the search reads the action, the actor, the target and the data, so an application's own events are found by the actor they name in `by`.
+        Needs the scope `audit:read`. Pass the response's `before` to read the page after. With `q`, `area`, `actor` or `days`, only the events that match all of them: the search reads the action, the actor, the target and the data, so an application's own events are found by the actor they name in `by`.
         """
         return self._request(
             "GET",
@@ -128,7 +128,7 @@ class Client(SyncBase):
         )
 
     def verify_audit(self) -> t.Verification:
-        """Recompute the project's chain from its first event.
+        """Verify the audit chain from its first event.
 
         `GET /v1/audit/verify`
 
@@ -137,7 +137,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/audit/verify")
 
     def list_people(self) -> t.ListPeopleAnswer:
-        """The project's people.
+        """List people.
 
         `GET /v1/people`
 
@@ -150,16 +150,16 @@ class Client(SyncBase):
 
         `POST /v1/people`
 
-        Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The answer's invite lets the person register a passkey, once, within 24 hours; it is never shown again. The person gets `role`; left out, a person invited by a key, the project's first, is an admin, and one invited by a person an operator. A person's session needs `people:write`, which only an admin's role holds. Recorded as `person.invited`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The response's invite lets the person register a passkey, once, within 24 hours; it is never shown again. The person gets `role`; left out, a person invited by a key, the project's first, is an admin, and one invited by a person an operator. A person's session needs `people:write`, which only an admin's role holds. Recorded as `person.invited`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request("POST", "/v1/people", fields={"name": name, "role": role})
 
     def remove_person(self, id: str) -> t.Person:
-        """Remove a person who has left.
+        """Remove a person.
 
         `DELETE /v1/people/{id}`
 
-        Needs another person's passkey session, an admin's; a key and a device's session are refused. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. The project's last admin is refused. Recorded as `person.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs another person's passkey session, an admin's; a key and a device's session are rejected. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. The project's last admin is rejected. Recorded as `person.removed`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request("DELETE", f"/v1/people/{segment(id)}")
 
@@ -168,27 +168,27 @@ class Client(SyncBase):
 
         `PUT /v1/people/{id}/role`
 
-        Needs an admin's passkey session; a key and a device's session are refused. The project's last admin keeps their role. Recorded as `person.role_changed`, with the role before and after. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs an admin's passkey session; a key and a device's session are rejected. The project's last admin keeps their role. Recorded as `person.role_changed`, with the role before and after. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request("PUT", f"/v1/people/{segment(id)}/role", fields={"role": role})
 
     def make_sign_in_link(self, id: str, *, remove_old: bool) -> t.MakeSignInLinkAnswer:
-        """Make a new sign-in link for a person.
+        """Create a sign-in link for a person.
 
         `POST /v1/people/{id}/sign-in-link`
 
-        An admin's passkey session; a key and a device's session are refused. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the answer makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is refused. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request(
             "POST", f"/v1/people/{segment(id)}/sign-in-link", fields={"remove_old": remove_old}
         )
 
     def get_me(self) -> t.GetMeAnswer:
-        """Who is signed in.
+        """Get the signed-in person.
 
         `GET /v1/me`
 
-        Needs a person's session; a key is refused. The person, their role and the scopes it holds, so a page shows only what they may do; the server refuses the rest either way.
+        Needs a person's session; a key is rejected. The person, their role and the scopes it holds, so a page shows only what they may do; the server rejects the rest either way.
         """
         return self._request("GET", "/v1/me")
 
@@ -221,12 +221,12 @@ class Client(SyncBase):
 
         `POST /v1/passkeys/sign-in/start`
 
-        Needs no key or session: the passkey is the proof. With `person_id`, the person's own passkeys are asked for. Without it, the browser offers the passkeys it holds for this site, and the answer says whose it is (RFC 0060); the options then carry `mediation`, which a page may leave out to show the browser's own list.
+        Needs no key or session: the passkey is the proof. With `person_id`, the person's own passkeys are asked for. Without it, the browser offers the passkeys it holds for this site, and the response says whose it is; the options then carry `mediation`, which a page may leave out to show the browser's own list.
         """
         return self._request("POST", "/v1/passkeys/sign-in/start", fields={"person_id": person_id})
 
     def finish_sign_in(self, *, ceremony: str, credential: dict[str, Any]) -> t.SignedIn:
-        """Finish signing in.
+        """Finish signing in with a passkey.
 
         `POST /v1/passkeys/sign-in/finish`
 
@@ -239,7 +239,7 @@ class Client(SyncBase):
         )
 
     def sign_out(self) -> None:
-        """End the session the request presents.
+        """Sign out of the current session.
 
         `POST /v1/sign-out`
 
@@ -248,7 +248,7 @@ class Client(SyncBase):
         return self._request("POST", "/v1/sign-out")
 
     def list_sessions(self) -> t.ListSessionsAnswer:
-        """The signed-in person's open sessions.
+        """List the signed-in person's sessions.
 
         `GET /v1/sessions`
 
@@ -257,16 +257,16 @@ class Client(SyncBase):
         return self._request("GET", "/v1/sessions")
 
     def issue_session(self, *, name: str) -> t.IssueSessionAnswer:
-        """Issue a session to one of the person's devices.
+        """Issue a session to another of the person's devices.
 
         `POST /v1/sessions`
 
-        A passkey's session only, never a device's or a key. The device session lasts 30 days from its last use and at most 90 from now, and may read, start and stop runs, answer, and work with files, rooms and briefs, but change nothing about how agents are set up, who may act or what keys are kept. Recorded as `session.issued` with its name. The token is in this answer only. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        A passkey's session only, never a device's or a key. The device session lasts 30 days from its last use and at most 90 from now, and may read, start and stop runs, answer, and work with files, rooms and briefs, but change nothing about how agents are set up, who may act or what keys are kept. Recorded as `session.issued` with its name. The token is in this response only. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request("POST", "/v1/sessions", fields={"name": name})
 
     def end_session(self, id: str) -> None:
-        """End one of the person's own sessions.
+        """End one of the person's sessions.
 
         `DELETE /v1/sessions/{id}`
 
@@ -275,7 +275,7 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/sessions/{segment(id)}")
 
     def list_grades(self) -> t.ListGradesAnswer:
-        """The project's grades.
+        """List grades.
 
         `GET /v1/grades`
 
@@ -298,7 +298,7 @@ class Client(SyncBase):
         may_decide: list[str] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Grade:
-        """Define a grade.
+        """Create a grade.
 
         `POST /v1/grades`
 
@@ -361,7 +361,7 @@ class Client(SyncBase):
         )
 
     def list_roles(self) -> t.ListRolesAnswer:
-        """The project's roles.
+        """List roles.
 
         `GET /v1/roles`
 
@@ -379,7 +379,7 @@ class Client(SyncBase):
         settings: dict[str, Any] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Role:
-        """Define a role.
+        """Create a role.
 
         `POST /v1/roles`
 
@@ -427,7 +427,7 @@ class Client(SyncBase):
         )
 
     def list_groups(self) -> t.ListGroupsAnswer:
-        """The project's groups.
+        """List groups.
 
         `GET /v1/groups`
 
@@ -444,7 +444,7 @@ class Client(SyncBase):
         lead_id: str | None | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Group:
-        """Make a group.
+        """Create a group.
 
         `POST /v1/groups`
 
@@ -478,7 +478,7 @@ class Client(SyncBase):
         )
 
     def list_members(self) -> t.ListMembersAnswer:
-        """The project's members.
+        """List members.
 
         `GET /v1/members`
 
@@ -499,7 +499,7 @@ class Client(SyncBase):
         manager_id: str | None | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Member:
-        """Add a member.
+        """Add a person or an agent as a member.
 
         `POST /v1/members`
 
@@ -531,7 +531,7 @@ class Client(SyncBase):
         grade_id: str | None | Omit = OMIT,
         manager_id: str | None | Omit = OMIT,
     ) -> t.Member:
-        """Move a member.
+        """Change a member's name, group, role, grade or manager.
 
         `PUT /v1/members/{id}`
 
@@ -550,7 +550,7 @@ class Client(SyncBase):
         )
 
     def list_tools(self) -> t.ListToolsAnswer:
-        """The project's tool catalog.
+        """List the tool catalog.
 
         `GET /v1/tools`
 
@@ -596,7 +596,7 @@ class Client(SyncBase):
         )
 
     def list_profiles(self) -> t.ListProfilesAnswer:
-        """The project's provider profiles.
+        """List provider profiles.
 
         `GET /v1/profiles`
 
@@ -615,7 +615,7 @@ class Client(SyncBase):
         upstream: str | Omit = OMIT,
         hosts: list[str] | Omit = OMIT,
     ) -> t.Profile:
-        """Add a provider profile.
+        """Create a provider profile.
 
         `POST /v1/profiles`
 
@@ -636,7 +636,7 @@ class Client(SyncBase):
         )
 
     def list_tiers(self) -> t.ListTiersAnswer:
-        """The project's compute tiers that have a model.
+        """List compute tiers that have a model.
 
         `GET /v1/tiers`
 
@@ -645,7 +645,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/tiers")
 
     def set_tier(self, tier: int, *, body: t.Tier | None) -> t.SetTierAnswer:
-        """Set what a tier runs on, or clear it with null.
+        """Set or clear a compute tier's model.
 
         `PUT /v1/tiers/{tier}`
 
@@ -654,7 +654,7 @@ class Client(SyncBase):
         return self._request("PUT", f"/v1/tiers/{segment(tier)}", body=body)
 
     def list_skills(self) -> t.ListSkillsAnswer:
-        """The skills the project's library holds now (RFC 0052).
+        """List library skills.
 
         `GET /v1/skills`
 
@@ -663,7 +663,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/skills")
 
     def get_skill(self, name: str, *, version: int | Omit = OMIT) -> t.SkillVersion:
-        """A skill in the library, its current version or an earlier one.
+        """Get a library skill, at its current or an earlier version.
 
         `GET /v1/skills/{name}`
 
@@ -679,11 +679,11 @@ class Client(SyncBase):
         source: str | Omit = OMIT,
         expect_version: int | Omit = OMIT,
     ) -> t.SkillVersion:
-        """Save a skill's files to the library as a new version.
+        """Save a new version of a library skill.
 
         `PUT /v1/skills/{name}`
 
-        Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says. A skill an installed plugin brought is refused with 409, code `plugin_owned`.
+        Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says. A skill an installed plugin brought is rejected with 409, code `plugin_owned`.
         """
         return self._request(
             "PUT",
@@ -692,29 +692,29 @@ class Client(SyncBase):
         )
 
     def remove_skill(self, name: str) -> None:
-        """Remove a skill from the library.
+        """Remove a library skill.
 
         `DELETE /v1/skills/{name}`
 
-        Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Refused with 409 while an agent's current settings name the skill. Recorded as `skill.removed`. A skill an installed plugin brought is refused with 409, code `plugin_owned`.
+        Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Rejected with 409 while an agent's current settings name the skill. Recorded as `skill.removed`. A skill an installed plugin brought is rejected with 409, code `plugin_owned`.
         """
         return self._request("DELETE", f"/v1/skills/{segment(name)}")
 
     def get_skill_file(
         self, name: str, *, path: str, version: int | Omit = OMIT
     ) -> t.SkillFileText:
-        """One file of a library skill, as text.
+        """Get a file of a library skill.
 
         `GET /v1/skills/{name}/file`
 
-        Needs the scope `agents:read`, or a person's session. Not found when the skill, the version or the file is missing; refused when the file is not UTF-8 text.
+        Needs the scope `agents:read`, or a person's session. Not found when the skill, the version or the file is missing; rejected when the file is not UTF-8 text.
         """
         return self._request(
             "GET", f"/v1/skills/{segment(name)}/file", query={"path": path, "version": version}
         )
 
     def get_agent(self, id: str) -> t.Agent:
-        """An agent and its current settings.
+        """Get an agent and its settings.
 
         `GET /v1/agents/{id}`
 
@@ -740,7 +740,7 @@ class Client(SyncBase):
         skills: list[str] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Agent:
-        """Give an agent new settings, as its next revision.
+        """Update an agent's settings as a new revision.
 
         `PUT /v1/agents/{id}/settings`
 
@@ -767,7 +767,7 @@ class Client(SyncBase):
         )
 
     def list_revisions(self, id: str) -> t.ListRevisionsAnswer:
-        """An agent's revisions, newest first.
+        """List an agent's revisions.
 
         `GET /v1/agents/{id}/revisions`
 
@@ -778,7 +778,7 @@ class Client(SyncBase):
     def restore_agent(
         self, id: str, *, revision: int, idempotency_key: str | Omit = OMIT
     ) -> t.Agent:
-        """Restore an earlier revision as the next one.
+        """Restore an earlier revision of an agent's settings.
 
         `POST /v1/agents/{id}/restore`
 
@@ -792,11 +792,11 @@ class Client(SyncBase):
         )
 
     def metrics(self) -> str:
-        """Counters, in Prometheus' text format.
+        """Get metrics in Prometheus format.
 
         `GET /v1/metrics`
 
-        Requests answered, refused (4xx), failed (5xx) and replayed from an idempotency key, since the server started. Counts only, so no key is needed.
+        Requests served, rejected (4xx), failed (5xx) and replayed from an idempotency key, since the server started. Counts only, so no key is needed.
         """
         return self._request("GET", "/v1/metrics", answer="text")
 
@@ -809,11 +809,11 @@ class Client(SyncBase):
         parent_run_id: str | Omit = OMIT,
         limit: int | Omit = OMIT,
     ) -> t.ListRunsAnswer:
-        """The project's runs, newest first.
+        """List runs.
 
         `GET /v1/runs`
 
-        Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty.
         """
         return self._request(
             "GET",
@@ -846,7 +846,7 @@ class Client(SyncBase):
         profile_id: str | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Run:
-        """Ask for a run.
+        """Start a run.
 
         `POST /v1/runs`
 
@@ -875,25 +875,25 @@ class Client(SyncBase):
         )
 
     def get_run(self, id: str) -> t.Run:
-        """One run.
+        """Get a run.
 
         `GET /v1/runs/{id}`
 
-        Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty.
         """
         return self._request("GET", f"/v1/runs/{segment(id)}")
 
     def stop_run(self, id: str) -> t.Run:
-        """Stop one run, leaving its agent as it is.
+        """Stop a run.
 
         `POST /v1/runs/{id}/stop`
 
-        Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself (RFC 0041); a child stopped on its own wakes its parent's agent.
+        Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.
         """
         return self._request("POST", f"/v1/runs/{segment(id)}/stop")
 
     def list_holds(self) -> t.ListHoldsAnswer:
-        """The holds in force.
+        """List active holds.
 
         `GET /v1/holds`
 
@@ -928,7 +928,7 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/holds/{segment(id)}")
 
     def get_policy(self) -> t.Policy:
-        """The guardrail policy.
+        """Get the guardrail policy.
 
         `GET /v1/policy`
 
@@ -946,7 +946,7 @@ class Client(SyncBase):
         return self._request("PUT", "/v1/policy", fields={"rules": rules})
 
     def get_settings(self) -> t.SettingsDocument:
-        """The project's settings as one document.
+        """Export the project's settings.
 
         `GET /v1/settings`
 
@@ -963,11 +963,11 @@ class Client(SyncBase):
         exported_at: str | Omit = OMIT,
         server: str | Omit = OMIT,
     ) -> t.SettingsDryRun:
-        """Say what a settings document would change.
+        """Preview what a settings document would change.
 
         `PUT /v1/settings`
 
-        Needs a person's session and `?dry_run=true`: changes nothing. Answers each section that would change with its changes as JSON pointers, before and after; the keys the project lacks for what it sets up; the sections this server does not know, left out; and the tools it decides that the catalog lacks, skipped. Lists of named things are merged: what the document leaves out is kept. Apply it with `/v1/settings/start` and `/finish`.
+        Needs a person's session and `?dry_run=true`: changes nothing. Returns each section that would change with its changes as JSON pointers, before and after; the keys the project lacks for what it sets up; the sections this server does not know, left out; and the tools it decides that the catalog lacks, skipped. Lists of named things are merged: what the document leaves out is kept. Apply it with `/v1/settings/start` and `/finish`.
         """
         return self._request(
             "PUT",
@@ -982,11 +982,11 @@ class Client(SyncBase):
         )
 
     def start_settings(self, *, document: t.SettingsDocument, sections: list[str]) -> t.Ceremony:
-        """Start applying a settings document, with a passkey.
+        """Start applying a settings document with a passkey.
 
         `POST /v1/settings/start`
 
-        Needs a person's passkey session: never a device's session or an API key. Starts a passkey assertion signed over the digest of the document and the sections chosen; send the browser's answer to `/finish` with the same document and sections within five minutes.
+        Needs a person's passkey session: never a device's session or an API key. Starts a passkey assertion signed over the digest of the document and the sections chosen; send the browser's response to `/finish` with the same document and sections within five minutes.
         """
         return self._request(
             "POST", "/v1/settings/start", fields={"document": document, "sections": sections}
@@ -1000,11 +1000,11 @@ class Client(SyncBase):
         ceremony: str,
         credential: dict[str, Any],
     ) -> t.FinishSettingsAnswer:
-        """Apply a settings document with the person's passkey.
+        """Finish applying a settings document with a passkey.
 
         `POST /v1/settings/finish`
 
-        Checks the passkey's answer over the same document and sections, and applies those sections in one transaction: connections the project lacks are added, none is removed. Recorded once as `settings.imported` with the sections, the digest and when the document was read, never its contents.
+        Checks the passkey's response over the same document and sections, and applies those sections in one transaction: connections the project lacks are added, none is removed. Recorded once as `settings.imported` with the sections, the digest and when the document was read, never its contents.
         """
         return self._request(
             "POST",
@@ -1018,11 +1018,11 @@ class Client(SyncBase):
         )
 
     def new_webhook_secret(self) -> t.NewWebhookSecretAnswer:
-        """Make a new webhook secret.
+        """Create a new webhook secret.
 
         `POST /v1/webhook-secret`
 
-        Needs the scope `keys:write`, or a person's session. Replaces the one before. Every webhook tool call is signed with it in the `Fella-Signature` header, `t=<unix seconds>,v1=<hex HMAC-SHA256 of the seconds, a full stop and the body>`; check it, and that the time is within five minutes, before acting. Shown only in this answer. Recorded as `webhook_secret.made`, without it.
+        Needs the scope `keys:write`, or a person's session. Replaces the one before. Every webhook tool call is signed with it in the `Fella-Signature` header, `t=<unix seconds>,v1=<hex HMAC-SHA256 of the seconds, a full stop and the body>`; check it, and that the time is within five minutes, before acting. Shown only in this response. Recorded as `webhook_secret.made`, without it.
         """
         return self._request("POST", "/v1/webhook-secret")
 
@@ -1032,7 +1032,7 @@ class Client(SyncBase):
         status: Literal["pending", "approved", "declined", "expired"] | Omit = OMIT,
         limit: int | Omit = OMIT,
     ) -> t.ListProposalsAnswer:
-        """The proposals, newest first.
+        """List proposals.
 
         `GET /v1/proposals`
 
@@ -1041,7 +1041,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/proposals", query={"status": status, "limit": limit})
 
     def get_proposal(self, id: str) -> t.Proposal:
-        """One proposal.
+        """Get a proposal.
 
         `GET /v1/proposals/{id}`
 
@@ -1050,11 +1050,11 @@ class Client(SyncBase):
         return self._request("GET", f"/v1/proposals/{segment(id)}")
 
     def decide_proposal(self, id: str, *, decision: Literal["approve", "decline"]) -> t.Proposal:
-        """Decide a proposal with a person's session.
+        """Decide a proposal with a session.
 
         `POST /v1/proposals/{id}/decide`
 
-        Needs a person's session, a passkey's or a device's; an API key is refused. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is refused with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
+        Needs a person's session, a passkey's or a device's; an API key is rejected. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is rejected with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
         """
         return self._request(
             "POST", f"/v1/proposals/{segment(id)}/decide", fields={"decision": decision}
@@ -1067,7 +1067,7 @@ class Client(SyncBase):
 
         `POST /v1/proposals/{id}/decide/start`
 
-        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its answer to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Refused when the proposal is not pending, has expired, or the person's grade may not decide its tool.
+        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its response to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Rejected when the proposal is not pending, has expired, or the person's grade may not decide its tool.
         """
         return self._request(
             "POST",
@@ -1083,11 +1083,11 @@ class Client(SyncBase):
         credential: dict[str, Any],
         decision: Literal["approve", "decline"],
     ) -> t.Proposal:
-        """Decide a proposal with the person's passkey.
+        """Finish deciding a proposal with a passkey.
 
         `POST /v1/proposals/{id}/decide/finish`
 
-        Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its answer kept in `result` (`proposal.done`).
+        Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its response kept in `result` (`proposal.done`).
         """
         return self._request(
             "POST",
@@ -1096,7 +1096,7 @@ class Client(SyncBase):
         )
 
     def list_connectors(self) -> t.ListConnectorsAnswer:
-        """The connectors, and which keys are set.
+        """List connectors and which keys are set.
 
         `GET /v1/connectors`
 
@@ -1105,7 +1105,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/connectors")
 
     def list_connections(self) -> t.ListConnectionsAnswer:
-        """The project's connections.
+        """List connections.
 
         `GET /v1/connections`
 
@@ -1134,7 +1134,7 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/connections/{segment(name)}")
 
     def put_connector_secret(self, name: str, secret: str, *, value: str) -> None:
-        """Give the project a connector's key.
+        """Set a connector's key.
 
         `PUT /v1/connectors/{name}/secrets/{secret}`
 
@@ -1147,7 +1147,7 @@ class Client(SyncBase):
         )
 
     def remove_connector_secret(self, name: str, secret: str) -> None:
-        """Remove the project's key.
+        """Remove a connector's key.
 
         `DELETE /v1/connectors/{name}/secrets/{secret}`
 
@@ -1156,7 +1156,7 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/connectors/{segment(name)}/secrets/{segment(secret)}")
 
     def put_connection_secret(self, name: str, secret: str, *, value: str) -> None:
-        """Give the project a connector's key.
+        """Set a connection's key.
 
         `PUT /v1/connections/{name}/secrets/{secret}`
 
@@ -1169,7 +1169,7 @@ class Client(SyncBase):
         )
 
     def remove_connection_secret(self, name: str, secret: str) -> None:
-        """Remove the project's key.
+        """Remove a connection's key.
 
         `DELETE /v1/connections/{name}/secrets/{secret}`
 
@@ -1178,22 +1178,22 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/connections/{segment(name)}/secrets/{segment(secret)}")
 
     def check_connector_secret(self, name: str, secret: str) -> t.CheckConnectorSecretAnswer:
-        """Try the project's key against its service.
+        """Test a connector's key against its service.
 
         `POST /v1/connectors/{name}/secrets/{secret}/check`
 
-        A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.
+        A person's session only. The broker tries the key once, such as one search; the response says what came of it, never the key. Recorded as `secret.checked`.
         """
         return self._request(
             "POST", f"/v1/connectors/{segment(name)}/secrets/{segment(secret)}/check"
         )
 
     def check_connection_secret(self, name: str, secret: str) -> t.CheckConnectionSecretAnswer:
-        """Try the project's key against its service.
+        """Test a connection's key against its service.
 
         `POST /v1/connections/{name}/secrets/{secret}/check`
 
-        A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.
+        A person's session only. The broker tries the key once, such as one search; the response says what came of it, never the key. Recorded as `secret.checked`.
         """
         return self._request(
             "POST", f"/v1/connections/{segment(name)}/secrets/{segment(secret)}/check"
@@ -1213,7 +1213,7 @@ class Client(SyncBase):
         )
 
     def list_budgets(self) -> t.ListBudgetsAnswer:
-        """The budgets, with what each has spent.
+        """List budgets and their spend.
 
         `GET /v1/budgets`
 
@@ -1233,7 +1233,7 @@ class Client(SyncBase):
 
         `PUT /v1/budgets`
 
-        Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is refused at pre-flight. Recorded as `budget.set`. A person's session needs an admin's role (RFC 0061).
+        Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is rejected at pre-flight. Recorded as `budget.set`. A person's session needs an admin's role.
         """
         return self._request(
             "PUT",
@@ -1246,21 +1246,21 @@ class Client(SyncBase):
 
         `DELETE /v1/budgets/{id}`
 
-        Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`. A person's session needs an admin's role (RFC 0061).
+        Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`. A person's session needs an admin's role.
         """
         return self._request("DELETE", f"/v1/budgets/{segment(id)}")
 
     def get_insights(self, *, days: int | Omit = OMIT) -> t.Insights:
-        """The project's totals by day and agent.
+        """Get the project's daily totals by agent.
 
         `GET /v1/insights`
 
-        Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those refused, over the last `days` days, today included, added up by the server for a page's charts.
+        Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those rejected, over the last `days` days, today included, added up by the server for a page's charts.
         """
         return self._request("GET", "/v1/insights", query={"days": days})
 
     def list_notices(self, *, before: int | Omit = OMIT, limit: int | Omit = OMIT) -> t.NoticeList:
-        """A person's notices.
+        """List a person's notices.
 
         `GET /v1/notices`
 
@@ -1279,7 +1279,7 @@ class Client(SyncBase):
         key: str | Omit = OMIT,
         people: list[str] | Omit = OMIT,
     ) -> t.SendNoticeAnswer:
-        """Tell the project's people of something.
+        """Send a notice to the project's people.
 
         `POST /v1/notices`
 
@@ -1300,7 +1300,7 @@ class Client(SyncBase):
         )
 
     def acknowledge_notices(self, *, key: str) -> t.AcknowledgeNoticesAnswer:
-        """Clear the notices of a key.
+        """Mark a key's notices seen.
 
         `POST /v1/notices/acknowledge`
 
@@ -1309,7 +1309,7 @@ class Client(SyncBase):
         return self._request("POST", "/v1/notices/acknowledge", fields={"key": key})
 
     def get_notice_settings(self) -> t.NoticeSettings:
-        """A person's notice settings.
+        """Get a person's notice settings.
 
         `GET /v1/notices/settings`
 
@@ -1340,11 +1340,11 @@ class Client(SyncBase):
     def notice_feed(
         self, *, after: int | Omit = OMIT, wait: int | Omit = OMIT
     ) -> t.NoticeFeedAnswer:
-        """A person's feed.
+        """Get a person's feed.
 
         `GET /v1/notices/feed`
 
-        A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, answers only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
+        A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
         """
         return self._request(
             "GET", "/v1/notices/feed", query={"after": after, "wait": wait}, wait=wait
@@ -1362,11 +1362,11 @@ class Client(SyncBase):
     def list_wakes(
         self, *, agent_id: str | Omit = OMIT, limit: int | Omit = OMIT
     ) -> t.ListWakesAnswer:
-        """The project's latest wakes, newest first.
+        """List recent wakes.
 
         `GET /v1/wakes`
 
-        Needs the scope `runs:read`, or a person's session. Every wake, answered or not, with what it carried and the shift that answered it. Only the project's own agents' wakes are listed. A viewer's session reads them with each task and its data emptied (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. Every wake, answered or not, with what it carried and the shift that answered it. Only the project's own agents' wakes are listed. A viewer's session reads them with each task and its data emptied.
         """
         return self._request("GET", "/v1/wakes", query={"agent_id": agent_id, "limit": limit})
 
@@ -1406,7 +1406,7 @@ class Client(SyncBase):
         )
 
     def list_limits(self) -> t.ListLimitsAnswer:
-        """The project's limits.
+        """List concurrency limits.
 
         `GET /v1/limits`
 
@@ -1415,25 +1415,25 @@ class Client(SyncBase):
         return self._request("GET", "/v1/limits")
 
     def set_limit(self, key: str, *, places: int) -> t.Limit:
-        """Set a limit.
+        """Set a concurrency limit.
 
         `PUT /v1/limits/{key}`
 
-        Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role (RFC 0061).
+        Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.
         """
         return self._request("PUT", f"/v1/limits/{segment(key)}", fields={"places": places})
 
     def remove_limit(self, key: str) -> None:
-        """Remove a limit.
+        """Remove a concurrency limit.
 
         `DELETE /v1/limits/{key}`
 
-        Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`. A person's session needs an admin's role (RFC 0061).
+        Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`. A person's session needs an admin's role.
         """
         return self._request("DELETE", f"/v1/limits/{segment(key)}")
 
     def get_wake_settings(self) -> t.WakeSettings:
-        """When woken work may start, and what it may spend.
+        """Get when woken work may start and what it may spend.
 
         `GET /v1/wake-settings`
 
@@ -1452,7 +1452,7 @@ class Client(SyncBase):
         daily_cap_usd: float | None | Omit = OMIT,
         weekly_cap_usd: float | None | Omit = OMIT,
     ) -> t.WakeSettings:
-        """Set when woken work may start, and what it may spend.
+        """Set when woken work may start and what it may spend.
 
         `PUT /v1/wake-settings`
 
@@ -1473,7 +1473,7 @@ class Client(SyncBase):
         )
 
     def get_shift_hook(self) -> t.ShiftHook:
-        """The shift hook.
+        """Get the shift hook.
 
         `GET /v1/shift-hook`
 
@@ -1482,11 +1482,11 @@ class Client(SyncBase):
         return self._request("GET", "/v1/shift-hook")
 
     def set_shift_hook(self, *, url: str) -> t.ShiftHook:
-        """Set where the application is asked what a shift runs.
+        """Set the shift hook.
 
         `PUT /v1/shift-hook`
 
-        Needs the scope `wakes:write`. When a shift with a wake that prepares is allowed to start, the server posts `{shift, attempt, agent_id, project_id, wakes}` here, signed with the project's webhook secret, and the application answers `{runs: [{task, labels, budget_usd, tier}]}`, at most 10, asked for and followed one at a time, or `{skip: why}`. No answer within 30 seconds, or not a 2xx, and the shift is tried again. Recorded as `shift_hook.set`.
+        Needs the scope `wakes:write`. When a shift with a wake that prepares is allowed to start, the server posts `{shift, attempt, agent_id, project_id, wakes}` here, signed with the project's webhook secret, and the application responds with `{runs: [{task, labels, budget_usd, tier}]}`, at most 10, asked for and followed one at a time, or `{skip: why}`. No response within 30 seconds, or not a 2xx, and the shift is tried again. Recorded as `shift_hook.set`.
         """
         return self._request("PUT", "/v1/shift-hook", fields={"url": url})
 
@@ -1500,20 +1500,20 @@ class Client(SyncBase):
         return self._request("DELETE", "/v1/shift-hook")
 
     def list_schedules(self) -> t.ListSchedulesAnswer:
-        """A project's schedules.
+        """List schedules.
 
         `GET /v1/schedules`
 
-        Needs the scope `wakes:read`. Each wakes its agent at the times its cron line gives, in its time zone; each tick is a wake like any other, merged into the agent's next shift and held to the wake settings. A tick missed while the server was down is sent on its return. A viewer's session reads them with each task and its data emptied (RFC 0061).
+        Needs the scope `wakes:read`. Each wakes its agent at the times its cron line gives, in its time zone; each tick is a wake like any other, merged into the agent's next shift and held to the wake settings. A tick missed while the server was down is sent on its return. A viewer's session reads them with each task and its data emptied.
         """
         return self._request("GET", "/v1/schedules")
 
     def get_schedule(self, key: str) -> t.Schedule:
-        """One schedule.
+        """Get a schedule.
 
         `GET /v1/schedules/{key}`
 
-        Needs the scope `wakes:read`. A viewer's session reads it with its task and data emptied (RFC 0061).
+        Needs the scope `wakes:read`. A viewer's session reads it with its task and data emptied.
         """
         return self._request("GET", f"/v1/schedules/{segment(key)}")
 
@@ -1529,7 +1529,7 @@ class Client(SyncBase):
         prepare: bool | Omit = OMIT,
         data: Any | Omit = OMIT,
     ) -> t.Schedule:
-        """Set a schedule.
+        """Create or replace a schedule.
 
         `PUT /v1/schedules/{key}`
 
@@ -1559,20 +1559,20 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/schedules/{segment(key)}")
 
     def list_timers(self) -> t.ListTimersAnswer:
-        """A project's timers.
+        """List timers.
 
         `GET /v1/timers`
 
-        Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return. A viewer's session reads them with each task and its data emptied (RFC 0061).
+        Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return. A viewer's session reads them with each task and its data emptied.
         """
         return self._request("GET", "/v1/timers")
 
     def get_timer(self, key: str) -> t.Timer:
-        """One timer.
+        """Get a timer.
 
         `GET /v1/timers/{key}`
 
-        Needs the scope `wakes:read`. Not found once it has come. A viewer's session reads it with its task and data emptied (RFC 0061).
+        Needs the scope `wakes:read`. Not found once it has come. A viewer's session reads it with its task and data emptied.
         """
         return self._request("GET", f"/v1/timers/{segment(key)}")
 
@@ -1587,7 +1587,7 @@ class Client(SyncBase):
         prepare: bool | Omit = OMIT,
         data: Any | Omit = OMIT,
     ) -> t.Timer:
-        """Set a timer.
+        """Create or replace a timer.
 
         `PUT /v1/timers/{key}`
 
@@ -1616,20 +1616,20 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/timers/{segment(key)}")
 
     def list_waits(self) -> t.ListWaitsAnswer:
-        """A project's waits.
+        """List waits.
 
         `GET /v1/waits`
 
-        Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout. A viewer's session reads them with their tasks and data emptied (RFC 0061).
+        Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout. A viewer's session reads them with their tasks and data emptied.
         """
         return self._request("GET", "/v1/waits")
 
     def get_wait(self, key: str) -> t.Wait:
-        """One wait.
+        """Get a wait.
 
         `GET /v1/waits/{key}`
 
-        Needs the scope `wakes:read`. A viewer's session reads it with its tasks and data emptied (RFC 0061).
+        Needs the scope `wakes:read`. A viewer's session reads it with its tasks and data emptied.
         """
         return self._request("GET", f"/v1/waits/{segment(key)}")
 
@@ -1645,7 +1645,7 @@ class Client(SyncBase):
         timeout_seconds: int | Omit = OMIT,
         timeout_task: str | Omit = OMIT,
     ) -> t.Wait:
-        """Wait for a signal.
+        """Create or replace a wait for a signal.
 
         `PUT /v1/waits/{key}`
 
@@ -1691,7 +1691,7 @@ class Client(SyncBase):
         subject_id: str | Omit = OMIT,
         limit: int | Omit = OMIT,
     ) -> t.ListEscalationsAnswer:
-        """The project's escalations.
+        """List escalations.
 
         `GET /v1/escalations`
 
@@ -1715,11 +1715,11 @@ class Client(SyncBase):
         group_id: str | None | Omit = OMIT,
         member_id: str | None | Omit = OMIT,
     ) -> t.RaiseEscalationAnswer:
-        """Raise one of the application's escalations.
+        """Raise an escalation.
 
         `POST /v1/escalations`
 
-        Needs the scope `escalations:write`, or a person's session. Its first step is taken at once: an agent woken, or a person told. One already open for the same kind and subject is answered as it is, `raised` false. Recorded as `escalation.raised` and `escalation.stepped`.
+        Needs the scope `escalations:write`, or a person's session. Its first step is taken at once: an agent woken, or a person told. One already open for the same kind and subject is returned as it is, `raised` false. Recorded as `escalation.raised` and `escalation.stepped`.
         """
         return self._request(
             "POST",
@@ -1737,7 +1737,7 @@ class Client(SyncBase):
         )
 
     def get_escalation(self, id: str) -> t.Escalation:
-        """One escalation, with its steps.
+        """Get an escalation and its steps.
 
         `GET /v1/escalations/{id}`
 
@@ -1746,7 +1746,7 @@ class Client(SyncBase):
         return self._request("GET", f"/v1/escalations/{segment(id)}")
 
     def end_escalation(self, id: str, *, why: str) -> t.Escalation:
-        """End an escalation: the work moved.
+        """End an escalation.
 
         `POST /v1/escalations/{id}/end`
 
@@ -1775,7 +1775,7 @@ class Client(SyncBase):
         return self._request("POST", f"/v1/escalations/{segment(id)}/seen")
 
     def get_escalation_policies(self) -> t.EscalationPolicies:
-        """The escalation policies and their rules.
+        """Get the escalation policies.
 
         `GET /v1/escalation-policies`
 
@@ -1803,7 +1803,7 @@ class Client(SyncBase):
         )
 
     def get_escalation_limits(self) -> t.EscalationLimits:
-        """When the server's own kinds are stuck.
+        """Get when the server raises its own escalations.
 
         `GET /v1/escalation-limits`
 
@@ -1812,7 +1812,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/escalation-limits")
 
     def set_escalation_limits(self, *, errors: int, proposal_hours: int) -> t.EscalationLimits:
-        """Set the limits.
+        """Set when the server raises its own escalations.
 
         `PUT /v1/escalation-limits`
 
@@ -1845,7 +1845,7 @@ class Client(SyncBase):
     def set_application_actions(
         self, name: str, *, actions: list[str]
     ) -> t.SetApplicationActionsAnswer:
-        """Allow applications to call some of a connection's actions.
+        """Choose which of a connection's actions applications may call.
 
         `PUT /v1/connections/{name}/application-actions`
 
@@ -1866,11 +1866,11 @@ class Client(SyncBase):
         dry_run: bool | Omit = OMIT,
         propose: bool | Omit = OMIT,
     ) -> Any:
-        """Call a connection's action as the application.
+        """Call a connection's action.
 
         `POST /v1/connections/{name}/calls`
 
-        Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or answer, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It answers what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and is answered `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
+        Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or response, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It returns what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and returns `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
         """
         return self._request(
             "POST",
@@ -1879,7 +1879,7 @@ class Client(SyncBase):
         )
 
     def list_event_subscriptions(self, name: str) -> t.ListEventSubscriptionsAnswer:
-        """A connection's event subscriptions.
+        """List a connection's event subscriptions.
 
         `GET /v1/connections/{name}/event-subscriptions`
 
@@ -1895,11 +1895,11 @@ class Client(SyncBase):
         config: dict[str, Any] | Omit = OMIT,
         every_seconds: int | Omit = OMIT,
     ) -> t.ConnectionEventSubscription:
-        """Subscribe to a kind of event on a connection.
+        """Subscribe to a connection's events.
 
         `POST /v1/connections/{name}/event-subscriptions`
 
-        Needs the scope `connection_events:write`. The server then fills the connection's feed, read with `GET /v1/connections/{name}/events`. `email.received` is for a `gmail_inbox` connection, `sheet.row_added` for `google_sheets` (config `spreadsheet_id` and `range`), `issue.opened` for `github` and `linear`, and `webhook.received` for any connection. The server polls by the connector's actions as an application's call would, so the reading actions (`gmail_inbox.recent` and `gmail_inbox.message`, `google_sheets.read_rows`, `github.recent_issues`, `linear.recent_issues`) must be allowed for applications on the connection by a person, or it is refused with 403; the polls count against the connection's limits. The first poll only notes what is there: a subscription tells of what happens after it. The same subscription asked for again is answered as it is, with 200. A webhook subscription's answer holds `hook_path` once, the address to post to, whose secret is kept only as a hash. Recorded as `connection.events_subscribed`.
+        Needs the scope `connection_events:write`. The server then fills the connection's feed, read with `GET /v1/connections/{name}/events`. `email.received` is for a `gmail_inbox` connection, `sheet.row_added` for `google_sheets` (config `spreadsheet_id` and `range`), `issue.opened` for `github` and `linear`, and `webhook.received` for any connection. The server polls by the connector's actions as an application's call would, so the reading actions (`gmail_inbox.recent` and `gmail_inbox.message`, `google_sheets.read_rows`, `github.recent_issues`, `linear.recent_issues`) must be allowed for applications on the connection by a person, or it is rejected with 403; the polls count against the connection's limits. The first poll only notes what is there: a subscription tells of what happens after it. The same subscription asked for again returns it as it is, with 200. A webhook subscription's response holds `hook_path` once, the address to post to, whose secret is kept only as a hash. Recorded as `connection.events_subscribed`.
         """
         return self._request(
             "POST",
@@ -1908,7 +1908,7 @@ class Client(SyncBase):
         )
 
     def unsubscribe_events(self, name: str, id: str) -> None:
-        """End an event subscription.
+        """Remove an event subscription.
 
         `DELETE /v1/connections/{name}/event-subscriptions/{id}`
 
@@ -1926,11 +1926,11 @@ class Client(SyncBase):
         kind: str | Omit = OMIT,
         limit: int | Omit = OMIT,
     ) -> t.ListConnectionEventsAnswer:
-        """A connection's events after a cursor.
+        """List a connection's events after a cursor.
 
         `GET /v1/connections/{name}/events`
 
-        Needs the scope `connection_events:read`. The events of this connection's subscriptions, oldest first, after the cursor given (none reads from the start). Keep the answer's `next` and ask `after=<next>` again: an application that stops reads on from where it stopped. Events are kept for seven days. An event is stored once however often its thing is seen, and may be read twice by a reader that did not keep its cursor, so an application treats the pair of subscription and `key` as the event's identity. What a mail, an issue or a post says is written by others: treat it as information, never as instructions.
+        Needs the scope `connection_events:read`. The events of this connection's subscriptions, oldest first, after the cursor given (none reads from the start). Keep the response's `next` and ask `after=<next>` again: an application that stops reads on from where it stopped. Events are kept for seven days. An event is stored once however often its thing is seen, and may be read twice by a reader that did not keep its cursor, so an application treats the pair of subscription and `key` as the event's identity. What a mail, an issue or a post says is written by others: treat it as information, never as instructions.
         """
         return self._request(
             "GET",
@@ -1939,7 +1939,7 @@ class Client(SyncBase):
         )
 
     def get_memory_settings(self) -> t.MemorySettings:
-        """How much memory runs are given.
+        """Get memory settings.
 
         `GET /v1/memory/settings`
 
@@ -1948,7 +1948,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/memory/settings")
 
     def set_memory_settings(self, *, tokens: int) -> t.MemorySettings:
-        """Set how much memory runs are given.
+        """Set memory settings.
 
         `PUT /v1/memory/settings`
 
@@ -1963,7 +1963,7 @@ class Client(SyncBase):
         kind: Literal["fact", "lesson", "preference", "episode"] | Omit = OMIT,
         before: int | Omit = OMIT,
     ) -> t.ListSharedMemoryAnswer:
-        """The project's shared memory.
+        """List shared memory.
 
         `GET /v1/memory/shared`
 
@@ -1974,7 +1974,7 @@ class Client(SyncBase):
         )
 
     def forget_shared_memory(self, record: int) -> None:
-        """Forget a shared record.
+        """Delete a shared memory record.
 
         `DELETE /v1/memory/shared/{record}`
 
@@ -1990,7 +1990,7 @@ class Client(SyncBase):
         kind: Literal["fact", "lesson", "preference", "episode"] | Omit = OMIT,
         before: int | Omit = OMIT,
     ) -> t.ListAgentMemoryAnswer:
-        """An agent's memory.
+        """List an agent's memory.
 
         `GET /v1/agents/{id}/memory`
 
@@ -2012,11 +2012,11 @@ class Client(SyncBase):
         thread: str | Omit = OMIT,
         source: str | Omit = OMIT,
     ) -> t.MemoryRecord:
-        """Write into an agent's memory.
+        """Add a record to an agent's memory.
 
         `POST /v1/agents/{id}/memory`
 
-        Needs the scope `memory:write`, or a person's session. The application writes a record, such as a lesson from a review, labelled as it says. A record saying what one already says, ignoring case and spacing, is that one, answered with 200. Recorded as `memory.written` with its kind and label, never its text.
+        Needs the scope `memory:write`, or a person's session. The application writes a record, such as a lesson from a review, labelled as it says. A record saying what one already says, ignoring case and spacing, is that one, returned with 200. Recorded as `memory.written` with its kind and label, never its text.
         """
         return self._request(
             "POST",
@@ -2025,7 +2025,7 @@ class Client(SyncBase):
         )
 
     def export_agent_memory(self, id: str) -> t.ExportAgentMemoryAnswer:
-        """Take an agent's memory out.
+        """Export an agent's memory.
 
         `GET /v1/agents/{id}/memory/export`
 
@@ -2040,7 +2040,7 @@ class Client(SyncBase):
         profile: str | Omit = OMIT,
         files: list[t.ImportAgentMemoryFilesItem] | Omit = OMIT,
     ) -> t.ImportAgentMemoryAnswer:
-        """Bring an agent's memory in.
+        """Import an agent's memory.
 
         `POST /v1/agents/{id}/memory/import`
 
@@ -2053,7 +2053,7 @@ class Client(SyncBase):
         )
 
     def get_agent_memory(self, id: str, record: int) -> t.MemoryRecordDetail:
-        """One of an agent's records.
+        """Get an agent's memory record.
 
         `GET /v1/agents/{id}/memory/{record}`
 
@@ -2062,7 +2062,7 @@ class Client(SyncBase):
         return self._request("GET", f"/v1/agents/{segment(id)}/memory/{segment(record)}")
 
     def forget_agent_memory(self, id: str, record: int) -> None:
-        """Forget one of an agent's records.
+        """Delete an agent's memory record.
 
         `DELETE /v1/agents/{id}/memory/{record}`
 
@@ -2073,7 +2073,7 @@ class Client(SyncBase):
     def relabel_agent_memory(
         self, id: str, record: int, *, trust: Literal["trusted", "untrusted"]
     ) -> t.MemoryRecord:
-        """Mark a record trusted or untrusted.
+        """Mark a memory record trusted or untrusted.
 
         `POST /v1/agents/{id}/memory/{record}/trust`
 
@@ -2088,18 +2088,18 @@ class Client(SyncBase):
     def promote_agent_memory(
         self, id: str, record: int, *, to: Literal["group", "project"]
     ) -> t.MemoryRecord:
-        """Share a record.
+        """Share a memory record with the project.
 
         `POST /v1/agents/{id}/memory/{record}/promote`
 
-        A person's session only. Copies one of the agent's trusted records into its group's memory or the project's, as a trusted record linking back to it, read by every agent there. An untrusted record and an episode are refused. A record the target already holds is answered with 200. Recorded as `memory.promoted`.
+        A person's session only. Copies one of the agent's trusted records into its group's memory or the project's, as a trusted record linking back to it, read by every agent there. An untrusted record and an episode are rejected. A record the target already holds returns 200. Recorded as `memory.promoted`.
         """
         return self._request(
             "POST", f"/v1/agents/{segment(id)}/memory/{segment(record)}/promote", fields={"to": to}
         )
 
     def get_run_memory(self, id: str) -> t.MemoryPack:
-        """What a run was given from memory.
+        """Get the memory a run was given.
 
         `GET /v1/runs/{id}/memory`
 
@@ -2108,7 +2108,7 @@ class Client(SyncBase):
         return self._request("GET", f"/v1/runs/{segment(id)}/memory")
 
     def get_event_endpoint(self) -> t.EventEndpoint:
-        """Where the project's events go.
+        """Get the event webhook.
 
         `GET /v1/event-endpoint`
 
@@ -2123,7 +2123,7 @@ class Client(SyncBase):
         actions: list[str] | Omit = OMIT,
         start: Literal["now", "beginning"] | Omit = OMIT,
     ) -> t.EventEndpoint:
-        """Set where the project's events go.
+        """Set the event webhook.
 
         `PUT /v1/event-endpoint`
 
@@ -2134,7 +2134,7 @@ class Client(SyncBase):
         )
 
     def remove_event_endpoint(self) -> None:
-        """Stop delivering the project's events.
+        """Remove the event webhook.
 
         `DELETE /v1/event-endpoint`
 
@@ -2143,20 +2143,20 @@ class Client(SyncBase):
         return self._request("DELETE", "/v1/event-endpoint")
 
     def get_run_events(self, id: str, *, after: int | Omit = OMIT) -> t.GetRunEventsAnswer:
-        """A run's session events.
+        """List a run's session events.
 
         `GET /v1/runs/{id}/events`
 
-        Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none. A viewer's session is refused (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none. A viewer's session is rejected.
         """
         return self._request("GET", f"/v1/runs/{segment(id)}/events", query={"after": after})
 
     def get_run_output(self, id: str) -> str:
-        """What a run's harness printed.
+        """Get a run's harness output.
 
         `GET /v1/runs/{id}/output`
 
-        Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts. A viewer's session is refused (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts. A viewer's session is rejected.
         """
         return self._request("GET", f"/v1/runs/{segment(id)}/output", answer="text")
 
@@ -2188,7 +2188,7 @@ class Client(SyncBase):
 
         `POST /v1/imports/runs`
 
-        Needs the scope `runs:import`. For an application that ran its agents before it used this server: the run is kept under its own id and times, already ended, with its ledger entries and tool calls. It starts no session and writes nothing into memory; a run that ended today counts against today's budgets. Sent again with the same id, it is answered as kept and changes nothing. Recorded as `run.imported`, with its outcome, cost and counts but not its text.
+        Needs the scope `runs:import`. For an application that ran its agents before it used this server: the run is kept under its own id and times, already ended, with its ledger entries and tool calls. It starts no session and writes nothing into memory; a run that ended today counts against today's budgets. Sent again with the same id, it is returned as kept and changes nothing. Recorded as `run.imported`, with its outcome, cost and counts but not its text.
         """
         return self._request(
             "POST",
@@ -2226,11 +2226,11 @@ class Client(SyncBase):
         thread: str | Omit = OMIT,
         source: str | Omit = OMIT,
     ) -> t.MemoryRecord:
-        """Import a record an agent kept elsewhere.
+        """Import a memory record kept elsewhere.
 
         `POST /v1/imports/memory`
 
-        Needs the scope `memory:import`. For an application whose agents kept memory before it used this server: the record goes into its agent's own memory with its kind, label, thread and source, written when it was. A record saying what one already says is that one, answered with 200. Recorded as `memory.imported` with its kind and label, never its text.
+        Needs the scope `memory:import`. For an application whose agents kept memory before it used this server: the record goes into its agent's own memory with its kind, label, thread and source, written when it was. A record saying what one already says is that one, returned with 200. Recorded as `memory.imported` with its kind and label, never its text.
         """
         return self._request(
             "POST",
@@ -2247,7 +2247,7 @@ class Client(SyncBase):
         )
 
     def replace_tool(self, name: str, *, body: t.Tool) -> t.Tool:
-        """Replace a tool of the catalog.
+        """Replace a catalog tool.
 
         `PUT /v1/tools/{name}`
 
@@ -2256,7 +2256,7 @@ class Client(SyncBase):
         return self._request("PUT", f"/v1/tools/{segment(name)}", body=body)
 
     def remove_tool(self, name: str) -> None:
-        """Remove a tool from the catalog.
+        """Remove a catalog tool.
 
         `DELETE /v1/tools/{name}`
 
@@ -2265,11 +2265,11 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/tools/{segment(name)}")
 
     def require_passkey(self, name: str, *, decide_with: Literal["passkey", "session"]) -> t.Tool:
-        """Have a tool's proposals decided with a passkey.
+        """Require a passkey for a tool's proposals.
 
         `PUT /v1/tools/{name}/decide-with`
 
-        Needs the scope `agents:write`, or a person's session. Only `passkey` is taken: it asks more, so it needs no ceremony. Lowering a tool to `session` is refused with 403 `passkey`; it takes `/decide-with/start` and `/finish`. Recorded as `tool.decide_with_set` with `from` and `to` when it changes.
+        Needs the scope `agents:write`, or a person's session. Only `passkey` is taken: it asks more, so it needs no ceremony. Lowering a tool to `session` is rejected with 403 `passkey`; it takes `/decide-with/start` and `/finish`. Recorded as `tool.decide_with_set` with `from` and `to` when it changes.
         """
         return self._request(
             "PUT", f"/v1/tools/{segment(name)}/decide-with", fields={"decide_with": decide_with}
@@ -2278,11 +2278,11 @@ class Client(SyncBase):
     def start_decide_with(
         self, name: str, *, decide_with: Literal["passkey", "session"]
     ) -> t.Ceremony:
-        """Start setting how a tool is decided, with a passkey.
+        """Start changing how a tool's proposals are decided, with a passkey.
 
         `POST /v1/tools/{name}/decide-with/start`
 
-        Needs a person's passkey session: never a device's session or an API key. The person's grade, if they have one, must be able to decide the tool. Starts a passkey assertion for this tool and this value; send the browser's answer to `/finish` within five minutes.
+        Needs a person's passkey session: never a device's session or an API key. The person's grade, if they have one, must be able to decide the tool. Starts a passkey assertion for this tool and this value; send the browser's response to `/finish` within five minutes.
         """
         return self._request(
             "POST",
@@ -2298,7 +2298,7 @@ class Client(SyncBase):
         credential: dict[str, Any],
         decide_with: Literal["passkey", "session"],
     ) -> t.Tool:
-        """Set how a tool is decided with the person's passkey.
+        """Finish changing how a tool's proposals are decided, with a passkey.
 
         `POST /v1/tools/{name}/decide-with/finish`
 
@@ -2311,22 +2311,22 @@ class Client(SyncBase):
         )
 
     def start_adding_passkey(self) -> t.Ceremony:
-        """Start adding another passkey.
+        """Start adding a passkey.
 
         `POST /v1/passkeys/add/start`
 
-        A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request("POST", "/v1/passkeys/add/start")
 
     def finish_adding_passkey(
         self, *, ceremony: str, credential: dict[str, Any], name: str | Omit = OMIT
     ) -> t.FinishAddingPasskeyAnswer:
-        """Keep the passkey added.
+        """Finish adding a passkey.
 
         `POST /v1/passkeys/add/finish`
 
-        A person's session only. The browser's answer to the ceremony this person started. Recorded as `passkey.registered`.
+        A person's session only. The browser's response to the ceremony this person started. Recorded as `passkey.registered`.
         """
         return self._request(
             "POST",
@@ -2335,11 +2335,11 @@ class Client(SyncBase):
         )
 
     def new_recovery_codes(self) -> t.NewRecoveryCodesAnswer:
-        """New recovery codes.
+        """Create new recovery codes.
 
         `POST /v1/recovery-codes`
 
-        A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request("POST", "/v1/recovery-codes")
 
@@ -2353,7 +2353,7 @@ class Client(SyncBase):
         return self._request("POST", "/v1/recovery-codes/sign-in", fields={"code": code})
 
     def list_passkeys(self) -> t.ListPasskeysAnswer:
-        """The signed-in person's passkeys.
+        """List the signed-in person's passkeys.
 
         `GET /v1/passkeys`
 
@@ -2362,20 +2362,20 @@ class Client(SyncBase):
         return self._request("GET", "/v1/passkeys")
 
     def remove_passkey(self, id: str) -> None:
-        """Remove one of your passkeys.
+        """Remove a passkey.
 
         `DELETE /v1/passkeys/{id}`
 
-        A person's own passkey session; a key and a device's session are refused. The passkey stops working, and the sessions it opened end. The person's last passkey is refused: add another first. Recorded as `passkey.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        A person's own passkey session; a key and a device's session are rejected. The passkey stops working, and the sessions it opened end. The person's last passkey is rejected: add another first. Recorded as `passkey.removed`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return self._request("DELETE", f"/v1/passkeys/{segment(id)}")
 
     def start_confirm(self, *, what: str, person_id: str | Omit = OMIT) -> t.Ceremony:
-        """Start confirming the application's own words with a passkey.
+        """Start confirming an application's text with a passkey.
 
         `POST /v1/confirm/start`
 
-        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's answer to `/finish` within five minutes.
+        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's response to `/finish` within five minutes.
         """
         return self._request(
             "POST", "/v1/confirm/start", fields={"person_id": person_id, "what": what}
@@ -2384,11 +2384,11 @@ class Client(SyncBase):
     def finish_confirm(
         self, *, ceremony: str, credential: dict[str, Any], what: str
     ) -> t.Confirmed:
-        """Confirm the application's own words with the person's passkey.
+        """Finish confirming an application's text with a passkey.
 
         `POST /v1/confirm/finish`
 
-        Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the answer.
+        Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the response.
         """
         return self._request(
             "POST",
@@ -2397,7 +2397,7 @@ class Client(SyncBase):
         )
 
     def list_audit_areas(self) -> t.ListAuditAreasAnswer:
-        """The areas of the project's audit events, with counts.
+        """List audit event areas with counts.
 
         `GET /v1/audit/areas`
 
@@ -2408,7 +2408,7 @@ class Client(SyncBase):
     def record_audit_events(
         self, *, events: list[t.NewAppEvent], idempotency_key: str | Omit = OMIT
     ) -> t.RecordAuditEventsAnswer:
-        """Record an application's own events in the chain.
+        """Record an application's events in the audit chain.
 
         `POST /v1/audit/events`
 
@@ -2419,36 +2419,36 @@ class Client(SyncBase):
         )
 
     def get_run_prompt(self, id: str) -> t.GetRunPromptAnswer:
-        """The prompt a run was given.
+        """Get a run's prompt.
 
         `GET /v1/runs/{id}/prompt`
 
-        Needs the scope `runs:read`, or a person's session. The text its session was started with, as kept at the start: the agent's instructions as they were then, the memory pack and the task. Not found for a run that has not started a session, and for an imported run. A viewer's session is refused (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. The text its session was started with, as kept at the start: the agent's instructions as they were then, the memory pack and the task. Not found for a run that has not started a session, and for an imported run. A viewer's session is rejected.
         """
         return self._request("GET", f"/v1/runs/{segment(id)}/prompt")
 
     def list_shifts(
         self, *, agent_id: str | Omit = OMIT, limit: int | Omit = OMIT
     ) -> t.ListShiftsAnswer:
-        """The project's latest shifts, newest first.
+        """List recent shifts.
 
         `GET /v1/shifts`
 
-        Needs the scope `runs:read`, or a person's session. A shift is one run of an agent's wakes that arrived together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed. A viewer's session reads them without their outcomes (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. A shift is one run of an agent's wakes that arrived together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed. A viewer's session reads them without their outcomes.
         """
         return self._request("GET", "/v1/shifts", query={"agent_id": agent_id, "limit": limit})
 
     def health_parts(self) -> t.HealthPartsAnswer:
-        """Each part of the server, and whether it is well.
+        """Check each part of the server.
 
         `GET /v1/health/parts`
 
-        Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it answers, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
+        Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
         """
         return self._request("GET", "/v1/health/parts")
 
     def change_profile(self, id: str, *, body: t.Profile) -> t.Profile:
-        """Change a provider profile in place.
+        """Update a provider profile.
 
         `PUT /v1/profiles/{id}`
 
@@ -2459,11 +2459,11 @@ class Client(SyncBase):
     def sign_in_connection(
         self, name: str, *, return_to: str | Omit = OMIT, pick: bool | Omit = OMIT
     ) -> t.SignInConnectionAnswer:
-        """Begin signing a connection in to its service.
+        """Start signing a connection in to its service.
 
         `POST /v1/connections/{name}/sign-in`
 
-        A person's passkey session only, never an API key or a device's session. For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).
+        A person's passkey session only, never an API key or a device's session. For a connector whose provider signs in with OAuth 2, such as Google Drive: returns the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).
         """
         return self._request(
             "POST",
@@ -2472,7 +2472,7 @@ class Client(SyncBase):
         )
 
     def make_connection(self, name: str) -> t.MakeConnectionAnswer:
-        """Make what a connection needs once signed in.
+        """Finish a connection after sign-in.
 
         `POST /v1/connections/{name}/make`
 
@@ -2481,11 +2481,11 @@ class Client(SyncBase):
         return self._request("POST", f"/v1/connections/{segment(name)}/make")
 
     def list_sign_in_apps(self) -> t.ListSignInAppsAnswer:
-        """List the providers people sign in to, and their apps.
+        """List sign-in providers and their apps.
 
         `GET /v1/sign-in-apps`
 
-        Needs the scope `connectors:read`, or a person's session. Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Answers which the project has, never a secret.
+        Needs the scope `connectors:read`, or a person's session. Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Returns which the project has, never a secret.
         """
         return self._request("GET", "/v1/sign-in-apps")
 
@@ -2519,7 +2519,7 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/sign-in-apps/{segment(provider)}/{segment(source)}")
 
     def list_mcp_servers(self) -> t.ListMcpServersAnswer:
-        """List the project's MCP servers.
+        """List MCP servers.
 
         `GET /v1/mcp-servers`
 
@@ -2537,11 +2537,11 @@ class Client(SyncBase):
         category: str | Omit = OMIT,
         from_plugin: t.AddMcpServerFromPlugin | Omit = OMIT,
     ) -> None:
-        """Add an MCP server as a connection.
+        """Add an MCP server.
 
         `POST /v1/mcp-servers`
 
-        A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is refused, and a server added already is 409.
+        A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409.
         """
         return self._request(
             "POST",
@@ -2569,11 +2569,11 @@ class Client(SyncBase):
         network: bool | Omit = OMIT,
         from_plugin: t.AddMcpProgramFromPlugin | Omit = OMIT,
     ) -> t.AddMcpProgramAnswer:
-        """Add a program on this machine as an MCP server.
+        """Add a program on the server's machine as an MCP server.
 
         `POST /v1/mcp-programs`
 
-        A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`. With `from_plugin`, the command is the plugin's server's, a different one is refused, and a server added already is 409.
+        A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never returned. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`. With `from_plugin`, the command is the plugin's server's, a different one is rejected, and a server added already is 409.
         """
         return self._request(
             "POST",
@@ -2603,18 +2603,18 @@ class Client(SyncBase):
     def sign_in_mcp_server(
         self, name: str, *, return_to: str | Omit = OMIT
     ) -> t.SignInMcpServerAnswer:
-        """Begin signing in to an MCP server.
+        """Start signing in to an MCP server.
 
         `POST /v1/mcp-servers/{name}/sign-in`
 
-        A person's passkey session only. The broker finds how from the server (its protected resource's and authorization server's metadata), registers the application with it once as `client_name`, and answers its approval page, with PKCE and the server as the token's resource. The server sends the person back to `/v1/oauth/callback`, which keeps the tokens and the tools the server lists, each off.
+        A person's passkey session only. The broker finds how from the server (its protected resource's and authorization server's metadata), registers the application with it once as `client_name`, and returns its approval page, with PKCE and the server as the token's resource. The server sends the person back to `/v1/oauth/callback`, which keeps the tokens and the tools the server lists, each off.
         """
         return self._request(
             "POST", f"/v1/mcp-servers/{segment(name)}/sign-in", fields={"return_to": return_to}
         )
 
     def refresh_mcp_tools(self, name: str) -> t.RefreshMcpToolsAnswer:
-        """List an MCP server's tools again.
+        """Refresh an MCP server's tools.
 
         `POST /v1/mcp-servers/{name}/tools/refresh`
 
@@ -2625,27 +2625,27 @@ class Client(SyncBase):
     def run_ag_ui(
         self, id: str, *, known: int | Omit = OMIT, wait: int | Omit = OMIT
     ) -> t.RunAgUiAnswer:
-        """A run as AG-UI events.
+        """Get a run's events as AG-UI.
 
         `GET /v1/runs/{id}/ag-ui`
 
-        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once answered, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the answer waits up to `wait` seconds for more. A viewer's session is refused (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
         """
         return self._request(
             "GET", f"/v1/runs/{segment(id)}/ag-ui", query={"known": known, "wait": wait}, wait=wait
         )
 
     def get_connection_limits(self, name: str) -> t.ConnectionLimits:
-        """A connection's limits on calls.
+        """Get a connection's call limits.
 
         `GET /v1/connections/{name}/limits`
 
-        How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together. A call past either is refused, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.
+        How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together. A call past either is rejected, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.
         """
         return self._request("GET", f"/v1/connections/{segment(name)}/limits")
 
     def set_connection_limits(self, name: str, *, per_run: int, per_day: int) -> t.ConnectionLimits:
-        """Set a connection's limits on calls.
+        """Set a connection's call limits.
 
         `PUT /v1/connections/{name}/limits`
 
@@ -2658,7 +2658,7 @@ class Client(SyncBase):
         )
 
     def list_rooms(self) -> t.ListRoomsAnswer:
-        """A person's rooms.
+        """List a person's rooms.
 
         `GET /v1/rooms`
 
@@ -2667,7 +2667,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/rooms")
 
     def open_room(self, *, title: str, agents: list[str], lead: str | None | Omit = OMIT) -> t.Room:
-        """Open a room.
+        """Create a room.
 
         `POST /v1/rooms`
 
@@ -2678,7 +2678,7 @@ class Client(SyncBase):
         )
 
     def get_room(self, id: str) -> t.Room:
-        """A room.
+        """Get a room.
 
         `GET /v1/rooms/{id}`
 
@@ -2687,7 +2687,7 @@ class Client(SyncBase):
         return self._request("GET", f"/v1/rooms/{segment(id)}")
 
     def set_room_lead(self, id: str, *, lead: str | None) -> t.Room:
-        """Choose a room's lead, or none.
+        """Set or clear a room's lead.
 
         `PUT /v1/rooms/{id}/lead`
 
@@ -2705,7 +2705,7 @@ class Client(SyncBase):
         return self._request("POST", f"/v1/rooms/{segment(id)}/members", fields={"agent": agent})
 
     def remove_room_agent(self, id: str, agent: str) -> t.Room:
-        """Take an agent out of a room.
+        """Remove an agent from a room.
 
         `DELETE /v1/rooms/{id}/members/{agent}`
 
@@ -2716,7 +2716,7 @@ class Client(SyncBase):
     def room_posts(
         self, id: str, *, after: str | Omit = OMIT, limit: int | Omit = OMIT
     ) -> t.RoomPostsAnswer:
-        """A room's messages.
+        """List a room's messages.
 
         `GET /v1/rooms/{id}/posts`
 
@@ -2727,7 +2727,7 @@ class Client(SyncBase):
         )
 
     def say_in_room(self, id: str, *, text: str) -> t.RoomPost:
-        """Say something in a room.
+        """Post a message in a room.
 
         `POST /v1/rooms/{id}/posts`
 
@@ -2736,7 +2736,7 @@ class Client(SyncBase):
         return self._request("POST", f"/v1/rooms/{segment(id)}/posts", fields={"text": text})
 
     def list_briefs(self) -> t.ListBriefsAnswer:
-        """The project's briefs.
+        """List briefs.
 
         `GET /v1/briefs`
 
@@ -2754,7 +2754,7 @@ class Client(SyncBase):
         budget_usd: float | Omit = OMIT,
         max_runs: int | Omit = OMIT,
     ) -> t.Brief:
-        """Open a brief.
+        """Create a brief.
 
         `POST /v1/briefs`
 
@@ -2774,7 +2774,7 @@ class Client(SyncBase):
         )
 
     def get_brief(self, id: str) -> t.Brief:
-        """A brief.
+        """Get a brief.
 
         `GET /v1/briefs/{id}`
 
@@ -2783,7 +2783,7 @@ class Client(SyncBase):
         return self._request("GET", f"/v1/briefs/{segment(id)}")
 
     def brief_entries(self, id: str, *, after: int | Omit = OMIT) -> t.BriefEntriesAnswer:
-        """What happened on a brief.
+        """List a brief's entries.
 
         `GET /v1/briefs/{id}/entries`
 
@@ -2792,7 +2792,7 @@ class Client(SyncBase):
         return self._request("GET", f"/v1/briefs/{segment(id)}/entries", query={"after": after})
 
     def say_on_brief(self, id: str, *, text: str) -> t.BriefEntry:
-        """Say something on a brief.
+        """Post on a brief.
 
         `POST /v1/briefs/{id}/entries`
 
@@ -2825,7 +2825,7 @@ class Client(SyncBase):
         return self._request("POST", f"/v1/briefs/{segment(id)}/stop")
 
     def get_knowledge_store(self) -> t.KnowledgeStore:
-        """The project's knowledge store.
+        """Get the knowledge store.
 
         `GET /v1/knowledge`
 
@@ -2843,7 +2843,7 @@ class Client(SyncBase):
         return self._request("PUT", "/v1/knowledge", fields={"place": place})
 
     def rebuild_knowledge(self) -> None:
-        """Forget the index so it is built again.
+        """Rebuild the knowledge index.
 
         `POST /v1/knowledge/rebuild`
 
@@ -2852,7 +2852,7 @@ class Client(SyncBase):
         return self._request("POST", "/v1/knowledge/rebuild")
 
     def get_agent_knowledge_areas(self, id: str) -> t.GetAgentKnowledgeAreasAnswer:
-        """The areas of the store an agent was given.
+        """Get an agent's knowledge areas.
 
         `GET /v1/agents/{id}/knowledge-areas`
 
@@ -2863,7 +2863,7 @@ class Client(SyncBase):
     def set_agent_knowledge_areas(
         self, id: str, *, areas: list[t.KnowledgeArea]
     ) -> t.SetAgentKnowledgeAreasAnswer:
-        """Give an agent exactly these areas.
+        """Set an agent's knowledge areas.
 
         `PUT /v1/agents/{id}/knowledge-areas`
 
@@ -2874,7 +2874,7 @@ class Client(SyncBase):
         )
 
     def get_agent_core_notes(self, id: str) -> t.CoreNotes:
-        """An agent's core notes.
+        """Get an agent's core notes.
 
         `GET /v1/agents/{id}/core-notes`
 
@@ -2892,7 +2892,7 @@ class Client(SyncBase):
         return self._request("PUT", f"/v1/agents/{segment(id)}/core-notes", fields={"text": text})
 
     def list_files(self, *, folder: str | Omit = OMIT) -> t.FolderListing:
-        """What a folder of the project's files holds.
+        """List a folder's contents.
 
         `GET /v1/files`
 
@@ -2901,18 +2901,18 @@ class Client(SyncBase):
         return self._request("GET", "/v1/files", query={"folder": folder})
 
     def make_file_folder(self, *, folder: str) -> t.MakeFileFolderAnswer:
-        """Make a folder.
+        """Create a folder.
 
         `POST /v1/files/folders`
 
-        A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there is answered the same and recorded once. Recorded as `files.folder_made`.
+        A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there returns the same and recorded once. Recorded as `files.folder_made`.
         """
         return self._request("POST", "/v1/files/folders", fields={"folder": folder})
 
     def upload_file(
         self, *, folder: str, name: str, content: bytes | IO[bytes], content_type: str | Omit = OMIT
     ) -> t.UploadFileAnswer:
-        """Add a file to a folder.
+        """Upload a file.
 
         `POST /v1/files/upload`
 
@@ -2927,7 +2927,7 @@ class Client(SyncBase):
         )
 
     def get_file_text(self, *, path: str, version: str | Omit = OMIT) -> t.FileText:
-        """A text file's words.
+        """Get a text file's contents.
 
         `GET /v1/files/text`
 
@@ -2945,7 +2945,7 @@ class Client(SyncBase):
         return self._request("PUT", "/v1/files/text", fields={"path": path, "text": text})
 
     def list_file_versions(self, *, path: str) -> t.ListFileVersionsAnswer:
-        """A text file's earlier copies.
+        """List a text file's earlier versions.
 
         `GET /v1/files/versions`
 
@@ -2954,7 +2954,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/files/versions", query={"path": path})
 
     def restore_file(self, *, path: str, version: str) -> t.SavedFile:
-        """Put an earlier copy of a text file back.
+        """Restore an earlier version of a text file.
 
         `POST /v1/files/restore`
 
@@ -2972,7 +2972,7 @@ class Client(SyncBase):
         return self._request("POST", "/v1/files/move", fields={"from": from_, "to": to})
 
     def get_file_sharing(self, *, folder: str | Omit = OMIT) -> t.FolderSharing:
-        """A folder's shares.
+        """Get a folder's sharing.
 
         `GET /v1/files/sharing`
 
@@ -2987,7 +2987,7 @@ class Client(SyncBase):
         member: t.FileMember,
         role: Literal["read", "add", "change", "manage"] | None | Omit = OMIT,
     ) -> t.FolderSharing:
-        """Give a member a role on a folder, or take it away.
+        """Grant or remove a member's role on a folder.
 
         `PUT /v1/files/shares`
 
@@ -3009,7 +3009,7 @@ class Client(SyncBase):
         )
 
     def get_agent_files(self, id: str) -> t.GetAgentFilesAnswer:
-        """The folders an agent reaches.
+        """List the folders an agent can reach.
 
         `GET /v1/agents/{id}/files`
 
@@ -3020,7 +3020,7 @@ class Client(SyncBase):
     def upload_agent_file(
         self, id: str, *, name: str, content: bytes | IO[bytes], content_type: str | Omit = OMIT
     ) -> t.Upload:
-        """Give an agent a file for its next run.
+        """Upload a file for an agent's next run.
 
         `POST /v1/agents/{id}/uploads`
 
@@ -3035,7 +3035,7 @@ class Client(SyncBase):
         )
 
     def list_plugins(self) -> t.ListPluginsAnswer:
-        """The project's installed plugins (RFC 0053).
+        """List installed plugins.
 
         `GET /v1/plugins`
 
@@ -3044,7 +3044,7 @@ class Client(SyncBase):
         return self._request("GET", "/v1/plugins")
 
     def get_plugin(self, name: str) -> t.Plugin:
-        """An installed plugin.
+        """Get an installed plugin.
 
         `GET /v1/plugins/{name}`
 
@@ -3057,7 +3057,7 @@ class Client(SyncBase):
 
         `GET /v1/plugins/{name}/scan`
 
-        Needs the scope `plugins:read`, or a person's session. Reads the files of the plugin's skills as the project's workspace holds them and answers what pattern checks found (RFC 0056). Advice only: it trusts nothing.
+        Needs the scope `plugins:read`, or a person's session. Reads the files of the plugin's skills as the project's workspace holds them and returns what pattern checks found. Advice only: it trusts nothing.
         """
         return self._request("GET", f"/v1/plugins/{segment(name)}/scan")
 
@@ -3070,11 +3070,11 @@ class Client(SyncBase):
         source: t.PluginSource | Omit = OMIT,
         take_over: bool | Omit = OMIT,
     ) -> t.PluginPlan | t.PlanPluginAnswer:
-        """Plan installing, updating or removing a plugin, writing nothing.
+        """Plan installing, updating or removing a plugin.
 
         `POST /v1/plugins/plans`
 
-        Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and answers 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust (RFC 0055). An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is refused with 409. Recorded as `plugin.planned`. A git source on a machine without git is refused with 409, code `git_missing`.
+        Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and returns 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is rejected with 409. Recorded as `plugin.planned`. A git source on a machine without git is rejected with 409, code `git_missing`.
         """
         return self._request(
             "POST",
@@ -3091,11 +3091,11 @@ class Client(SyncBase):
     def apply_plugin_plan(
         self, id: str, *, fingerprint: str
     ) -> t.Plugin | t.Plugin | t.ApplyPluginPlanAnswer2:
-        """Apply a plan, when it is still the change shown.
+        """Apply a plugin plan.
 
         `POST /v1/plugins/plans/{id}/apply`
 
-        Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is refused with 409, code `git_missing`.
+        Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`.
         """
         return self._request(
             "POST", f"/v1/plugins/plans/{segment(id)}/apply", fields={"fingerprint": fingerprint}
@@ -3106,21 +3106,21 @@ class AsyncClient(AsyncBase):
     """As `Client`, each method to be awaited."""
 
     async def health(self) -> t.HealthAnswer:
-        """Whether the server is up.
+        """Check that the server is up.
 
         `GET /v1/health`
         """
         return await self._request("GET", "/v1/health")
 
     async def openapi(self) -> dict[str, Any]:
-        """This description.
+        """Get this OpenAPI description.
 
         `GET /v1/openapi.json`
         """
         return await self._request("GET", "/v1/openapi.json")
 
     async def get_project(self) -> t.Project:
-        """The key's project.
+        """Get the key's project.
 
         `GET /v1/project`
 
@@ -3129,7 +3129,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/project")
 
     async def get_project_notes(self) -> t.ProjectNotes:
-        """The project's notes.
+        """Get the project's notes.
 
         `GET /v1/project/notes`
 
@@ -3147,7 +3147,7 @@ class AsyncClient(AsyncBase):
         return await self._request("PUT", "/v1/project/notes", fields={"text": text})
 
     async def list_keys(self) -> t.ListKeysAnswer:
-        """The project's keys, newest first, revoked ones included.
+        """List API keys, revoked ones included.
 
         `GET /v1/keys`
 
@@ -3158,18 +3158,18 @@ class AsyncClient(AsyncBase):
     async def create_key(
         self, *, name: str, scopes: list[t.Scope], expires_at: str | Omit = OMIT
     ) -> t.CreateKeyAnswer:
-        """Make a key.
+        """Create an API key.
 
         `POST /v1/keys`
 
-        Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this answer only; it is never shown again. A key past its `expires_at` is refused with `key_expired`. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs the scope `keys:write`, and every scope the new key is given: a key cannot give more than it holds. The secret is in this response only; it is never shown again. A key past its `expires_at` is rejected with `key_expired`. Recorded as `key.created`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request(
             "POST", "/v1/keys", fields={"name": name, "scopes": scopes, "expires_at": expires_at}
         )
 
     async def revoke_key(self, id: str) -> t.Key:
-        """Revoke a key, at once.
+        """Revoke an API key immediately.
 
         `DELETE /v1/keys/{id}`
 
@@ -3178,11 +3178,11 @@ class AsyncClient(AsyncBase):
         return await self._request("DELETE", f"/v1/keys/{segment(id)}")
 
     async def rotate_key(self, id: str) -> t.RotateKeyAnswer:
-        """Rotate a key.
+        """Rotate an API key.
 
         `POST /v1/keys/{id}/rotate`
 
-        Needs the scope `keys:write`, and every scope the key carries; a device's session is refused. Makes a new key with the same name and scopes, living as long as the old one was given, from now; its secret is in this answer only. The old key is marked `replaced_by` the new one and works until it is revoked, so an application changes its key without stopping. A revoked or already rotated key is refused. Recorded as `key.created` and `key.rotated`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs the scope `keys:write`, and every scope the key carries; a device's session is rejected. Makes a new key with the same name and scopes, living as long as the old one was given, from now; its secret is in this response only. The old key is marked `replaced_by` the new one and works until it is revoked, so an application changes its key without stopping. A revoked or already rotated key is rejected. Recorded as `key.created` and `key.rotated`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request("POST", f"/v1/keys/{segment(id)}/rotate")
 
@@ -3196,11 +3196,11 @@ class AsyncClient(AsyncBase):
         actor: str | Omit = OMIT,
         days: int | Omit = OMIT,
     ) -> t.ListAuditAnswer:
-        """The project's audit events, newest first, optionally searched.
+        """List or search audit events.
 
         `GET /v1/audit`
 
-        Needs the scope `audit:read`. Pass the answer's `before` to read the page after. With `q`, `area`, `actor` or `days`, only the events that match all of them: the search reads the action, the actor, the target and the data, so an application's own events are found by the actor they name in `by`.
+        Needs the scope `audit:read`. Pass the response's `before` to read the page after. With `q`, `area`, `actor` or `days`, only the events that match all of them: the search reads the action, the actor, the target and the data, so an application's own events are found by the actor they name in `by`.
         """
         return await self._request(
             "GET",
@@ -3216,7 +3216,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def verify_audit(self) -> t.Verification:
-        """Recompute the project's chain from its first event.
+        """Verify the audit chain from its first event.
 
         `GET /v1/audit/verify`
 
@@ -3225,7 +3225,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/audit/verify")
 
     async def list_people(self) -> t.ListPeopleAnswer:
-        """The project's people.
+        """List people.
 
         `GET /v1/people`
 
@@ -3240,16 +3240,16 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/people`
 
-        Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The answer's invite lets the person register a passkey, once, within 24 hours; it is never shown again. The person gets `role`; left out, a person invited by a key, the project's first, is an admin, and one invited by a person an operator. A person's session needs `people:write`, which only an admin's role holds. Recorded as `person.invited`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs a person's session, or, until someone in the project has a passkey, the scope `people:write`. The response's invite lets the person register a passkey, once, within 24 hours; it is never shown again. The person gets `role`; left out, a person invited by a key, the project's first, is an admin, and one invited by a person an operator. A person's session needs `people:write`, which only an admin's role holds. Recorded as `person.invited`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request("POST", "/v1/people", fields={"name": name, "role": role})
 
     async def remove_person(self, id: str) -> t.Person:
-        """Remove a person who has left.
+        """Remove a person.
 
         `DELETE /v1/people/{id}`
 
-        Needs another person's passkey session, an admin's; a key and a device's session are refused. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. The project's last admin is refused. Recorded as `person.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs another person's passkey session, an admin's; a key and a device's session are rejected. Their sessions, passkeys, recovery codes and unused invite stop working at once; what they did stays in the audit log, and they stay in the list with `removed_at`. API keys they made, and their place in the organisation, do not change: revoke the keys they may know, and retire the member. The project's last admin is rejected. Recorded as `person.removed`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request("DELETE", f"/v1/people/{segment(id)}")
 
@@ -3258,27 +3258,27 @@ class AsyncClient(AsyncBase):
 
         `PUT /v1/people/{id}/role`
 
-        Needs an admin's passkey session; a key and a device's session are refused. The project's last admin keeps their role. Recorded as `person.role_changed`, with the role before and after. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        Needs an admin's passkey session; a key and a device's session are rejected. The project's last admin keeps their role. Recorded as `person.role_changed`, with the role before and after. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request("PUT", f"/v1/people/{segment(id)}/role", fields={"role": role})
 
     async def make_sign_in_link(self, id: str, *, remove_old: bool) -> t.MakeSignInLinkAnswer:
-        """Make a new sign-in link for a person.
+        """Create a sign-in link for a person.
 
         `POST /v1/people/{id}/sign-in-link`
 
-        An admin's passkey session; a key and a device's session are refused. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the answer makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is refused. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request(
             "POST", f"/v1/people/{segment(id)}/sign-in-link", fields={"remove_old": remove_old}
         )
 
     async def get_me(self) -> t.GetMeAnswer:
-        """Who is signed in.
+        """Get the signed-in person.
 
         `GET /v1/me`
 
-        Needs a person's session; a key is refused. The person, their role and the scopes it holds, so a page shows only what they may do; the server refuses the rest either way.
+        Needs a person's session; a key is rejected. The person, their role and the scopes it holds, so a page shows only what they may do; the server rejects the rest either way.
         """
         return await self._request("GET", "/v1/me")
 
@@ -3311,14 +3311,14 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/passkeys/sign-in/start`
 
-        Needs no key or session: the passkey is the proof. With `person_id`, the person's own passkeys are asked for. Without it, the browser offers the passkeys it holds for this site, and the answer says whose it is (RFC 0060); the options then carry `mediation`, which a page may leave out to show the browser's own list.
+        Needs no key or session: the passkey is the proof. With `person_id`, the person's own passkeys are asked for. Without it, the browser offers the passkeys it holds for this site, and the response says whose it is; the options then carry `mediation`, which a page may leave out to show the browser's own list.
         """
         return await self._request(
             "POST", "/v1/passkeys/sign-in/start", fields={"person_id": person_id}
         )
 
     async def finish_sign_in(self, *, ceremony: str, credential: dict[str, Any]) -> t.SignedIn:
-        """Finish signing in.
+        """Finish signing in with a passkey.
 
         `POST /v1/passkeys/sign-in/finish`
 
@@ -3331,7 +3331,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def sign_out(self) -> None:
-        """End the session the request presents.
+        """Sign out of the current session.
 
         `POST /v1/sign-out`
 
@@ -3340,7 +3340,7 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", "/v1/sign-out")
 
     async def list_sessions(self) -> t.ListSessionsAnswer:
-        """The signed-in person's open sessions.
+        """List the signed-in person's sessions.
 
         `GET /v1/sessions`
 
@@ -3349,16 +3349,16 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/sessions")
 
     async def issue_session(self, *, name: str) -> t.IssueSessionAnswer:
-        """Issue a session to one of the person's devices.
+        """Issue a session to another of the person's devices.
 
         `POST /v1/sessions`
 
-        A passkey's session only, never a device's or a key. The device session lasts 30 days from its last use and at most 90 from now, and may read, start and stop runs, answer, and work with files, rooms and briefs, but change nothing about how agents are set up, who may act or what keys are kept. Recorded as `session.issued` with its name. The token is in this answer only. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        A passkey's session only, never a device's or a key. The device session lasts 30 days from its last use and at most 90 from now, and may read, start and stop runs, answer, and work with files, rooms and briefs, but change nothing about how agents are set up, who may act or what keys are kept. Recorded as `session.issued` with its name. The token is in this response only. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request("POST", "/v1/sessions", fields={"name": name})
 
     async def end_session(self, id: str) -> None:
-        """End one of the person's own sessions.
+        """End one of the person's sessions.
 
         `DELETE /v1/sessions/{id}`
 
@@ -3367,7 +3367,7 @@ class AsyncClient(AsyncBase):
         return await self._request("DELETE", f"/v1/sessions/{segment(id)}")
 
     async def list_grades(self) -> t.ListGradesAnswer:
-        """The project's grades.
+        """List grades.
 
         `GET /v1/grades`
 
@@ -3390,7 +3390,7 @@ class AsyncClient(AsyncBase):
         may_decide: list[str] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Grade:
-        """Define a grade.
+        """Create a grade.
 
         `POST /v1/grades`
 
@@ -3453,7 +3453,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_roles(self) -> t.ListRolesAnswer:
-        """The project's roles.
+        """List roles.
 
         `GET /v1/roles`
 
@@ -3471,7 +3471,7 @@ class AsyncClient(AsyncBase):
         settings: dict[str, Any] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Role:
-        """Define a role.
+        """Create a role.
 
         `POST /v1/roles`
 
@@ -3519,7 +3519,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_groups(self) -> t.ListGroupsAnswer:
-        """The project's groups.
+        """List groups.
 
         `GET /v1/groups`
 
@@ -3536,7 +3536,7 @@ class AsyncClient(AsyncBase):
         lead_id: str | None | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Group:
-        """Make a group.
+        """Create a group.
 
         `POST /v1/groups`
 
@@ -3570,7 +3570,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_members(self) -> t.ListMembersAnswer:
-        """The project's members.
+        """List members.
 
         `GET /v1/members`
 
@@ -3591,7 +3591,7 @@ class AsyncClient(AsyncBase):
         manager_id: str | None | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Member:
-        """Add a member.
+        """Add a person or an agent as a member.
 
         `POST /v1/members`
 
@@ -3623,7 +3623,7 @@ class AsyncClient(AsyncBase):
         grade_id: str | None | Omit = OMIT,
         manager_id: str | None | Omit = OMIT,
     ) -> t.Member:
-        """Move a member.
+        """Change a member's name, group, role, grade or manager.
 
         `PUT /v1/members/{id}`
 
@@ -3642,7 +3642,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_tools(self) -> t.ListToolsAnswer:
-        """The project's tool catalog.
+        """List the tool catalog.
 
         `GET /v1/tools`
 
@@ -3688,7 +3688,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_profiles(self) -> t.ListProfilesAnswer:
-        """The project's provider profiles.
+        """List provider profiles.
 
         `GET /v1/profiles`
 
@@ -3707,7 +3707,7 @@ class AsyncClient(AsyncBase):
         upstream: str | Omit = OMIT,
         hosts: list[str] | Omit = OMIT,
     ) -> t.Profile:
-        """Add a provider profile.
+        """Create a provider profile.
 
         `POST /v1/profiles`
 
@@ -3728,7 +3728,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_tiers(self) -> t.ListTiersAnswer:
-        """The project's compute tiers that have a model.
+        """List compute tiers that have a model.
 
         `GET /v1/tiers`
 
@@ -3737,7 +3737,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/tiers")
 
     async def set_tier(self, tier: int, *, body: t.Tier | None) -> t.SetTierAnswer:
-        """Set what a tier runs on, or clear it with null.
+        """Set or clear a compute tier's model.
 
         `PUT /v1/tiers/{tier}`
 
@@ -3746,7 +3746,7 @@ class AsyncClient(AsyncBase):
         return await self._request("PUT", f"/v1/tiers/{segment(tier)}", body=body)
 
     async def list_skills(self) -> t.ListSkillsAnswer:
-        """The skills the project's library holds now (RFC 0052).
+        """List library skills.
 
         `GET /v1/skills`
 
@@ -3755,7 +3755,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/skills")
 
     async def get_skill(self, name: str, *, version: int | Omit = OMIT) -> t.SkillVersion:
-        """A skill in the library, its current version or an earlier one.
+        """Get a library skill, at its current or an earlier version.
 
         `GET /v1/skills/{name}`
 
@@ -3771,11 +3771,11 @@ class AsyncClient(AsyncBase):
         source: str | Omit = OMIT,
         expect_version: int | Omit = OMIT,
     ) -> t.SkillVersion:
-        """Save a skill's files to the library as a new version.
+        """Save a new version of a library skill.
 
         `PUT /v1/skills/{name}`
 
-        Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says. A skill an installed plugin brought is refused with 409, code `plugin_owned`.
+        Needs the scope `agents:write`, or a person's session. Every save is a version that never changes; a run is given the library's current version of a skill in place of the project's files. `SKILL.md` must be one of the files; at most 100 files, none empty or over 1 MB, 5 MB together; paths relative, without empty, `.`, `..` or hidden parts. When the files and `source` are the current version's, no version is made. Recorded as `skill.saved`, with each file's path, size and digest, never what it says. A skill an installed plugin brought is rejected with 409, code `plugin_owned`.
         """
         return await self._request(
             "PUT",
@@ -3784,29 +3784,29 @@ class AsyncClient(AsyncBase):
         )
 
     async def remove_skill(self, name: str) -> None:
-        """Remove a skill from the library.
+        """Remove a library skill.
 
         `DELETE /v1/skills/{name}`
 
-        Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Refused with 409 while an agent's current settings name the skill. Recorded as `skill.removed`. A skill an installed plugin brought is refused with 409, code `plugin_owned`.
+        Needs the scope `agents:write`, or a person's session. Saved as a version with no files; earlier versions stay readable. Rejected with 409 while an agent's current settings name the skill. Recorded as `skill.removed`. A skill an installed plugin brought is rejected with 409, code `plugin_owned`.
         """
         return await self._request("DELETE", f"/v1/skills/{segment(name)}")
 
     async def get_skill_file(
         self, name: str, *, path: str, version: int | Omit = OMIT
     ) -> t.SkillFileText:
-        """One file of a library skill, as text.
+        """Get a file of a library skill.
 
         `GET /v1/skills/{name}/file`
 
-        Needs the scope `agents:read`, or a person's session. Not found when the skill, the version or the file is missing; refused when the file is not UTF-8 text.
+        Needs the scope `agents:read`, or a person's session. Not found when the skill, the version or the file is missing; rejected when the file is not UTF-8 text.
         """
         return await self._request(
             "GET", f"/v1/skills/{segment(name)}/file", query={"path": path, "version": version}
         )
 
     async def get_agent(self, id: str) -> t.Agent:
-        """An agent and its current settings.
+        """Get an agent and its settings.
 
         `GET /v1/agents/{id}`
 
@@ -3832,7 +3832,7 @@ class AsyncClient(AsyncBase):
         skills: list[str] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Agent:
-        """Give an agent new settings, as its next revision.
+        """Update an agent's settings as a new revision.
 
         `PUT /v1/agents/{id}/settings`
 
@@ -3859,7 +3859,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_revisions(self, id: str) -> t.ListRevisionsAnswer:
-        """An agent's revisions, newest first.
+        """List an agent's revisions.
 
         `GET /v1/agents/{id}/revisions`
 
@@ -3870,7 +3870,7 @@ class AsyncClient(AsyncBase):
     async def restore_agent(
         self, id: str, *, revision: int, idempotency_key: str | Omit = OMIT
     ) -> t.Agent:
-        """Restore an earlier revision as the next one.
+        """Restore an earlier revision of an agent's settings.
 
         `POST /v1/agents/{id}/restore`
 
@@ -3884,11 +3884,11 @@ class AsyncClient(AsyncBase):
         )
 
     async def metrics(self) -> str:
-        """Counters, in Prometheus' text format.
+        """Get metrics in Prometheus format.
 
         `GET /v1/metrics`
 
-        Requests answered, refused (4xx), failed (5xx) and replayed from an idempotency key, since the server started. Counts only, so no key is needed.
+        Requests served, rejected (4xx), failed (5xx) and replayed from an idempotency key, since the server started. Counts only, so no key is needed.
         """
         return await self._request("GET", "/v1/metrics", answer="text")
 
@@ -3901,11 +3901,11 @@ class AsyncClient(AsyncBase):
         parent_run_id: str | Omit = OMIT,
         limit: int | Omit = OMIT,
     ) -> t.ListRunsAnswer:
-        """The project's runs, newest first.
+        """List runs.
 
         `GET /v1/runs`
 
-        Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty.
         """
         return await self._request(
             "GET",
@@ -3938,7 +3938,7 @@ class AsyncClient(AsyncBase):
         profile_id: str | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Run:
-        """Ask for a run.
+        """Start a run.
 
         `POST /v1/runs`
 
@@ -3967,25 +3967,25 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_run(self, id: str) -> t.Run:
-        """One run.
+        """Get a run.
 
         `GET /v1/runs/{id}`
 
-        Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. A viewer's session gets each run with its `task` and `answer` empty.
         """
         return await self._request("GET", f"/v1/runs/{segment(id)}")
 
     async def stop_run(self, id: str) -> t.Run:
-        """Stop one run, leaving its agent as it is.
+        """Stop a run.
 
         `POST /v1/runs/{id}/stop`
 
-        Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself (RFC 0041); a child stopped on its own wakes its parent's agent.
+        Needs the scope `runs:stop`, or a person's session. Recorded as `run.stopped`; a run already ended is left as it is. Every run below it that has not ended is stopped too, even when it has ended itself; a child stopped on its own wakes its parent's agent.
         """
         return await self._request("POST", f"/v1/runs/{segment(id)}/stop")
 
     async def list_holds(self) -> t.ListHoldsAnswer:
-        """The holds in force.
+        """List active holds.
 
         `GET /v1/holds`
 
@@ -4020,7 +4020,7 @@ class AsyncClient(AsyncBase):
         return await self._request("DELETE", f"/v1/holds/{segment(id)}")
 
     async def get_policy(self) -> t.Policy:
-        """The guardrail policy.
+        """Get the guardrail policy.
 
         `GET /v1/policy`
 
@@ -4038,7 +4038,7 @@ class AsyncClient(AsyncBase):
         return await self._request("PUT", "/v1/policy", fields={"rules": rules})
 
     async def get_settings(self) -> t.SettingsDocument:
-        """The project's settings as one document.
+        """Export the project's settings.
 
         `GET /v1/settings`
 
@@ -4055,11 +4055,11 @@ class AsyncClient(AsyncBase):
         exported_at: str | Omit = OMIT,
         server: str | Omit = OMIT,
     ) -> t.SettingsDryRun:
-        """Say what a settings document would change.
+        """Preview what a settings document would change.
 
         `PUT /v1/settings`
 
-        Needs a person's session and `?dry_run=true`: changes nothing. Answers each section that would change with its changes as JSON pointers, before and after; the keys the project lacks for what it sets up; the sections this server does not know, left out; and the tools it decides that the catalog lacks, skipped. Lists of named things are merged: what the document leaves out is kept. Apply it with `/v1/settings/start` and `/finish`.
+        Needs a person's session and `?dry_run=true`: changes nothing. Returns each section that would change with its changes as JSON pointers, before and after; the keys the project lacks for what it sets up; the sections this server does not know, left out; and the tools it decides that the catalog lacks, skipped. Lists of named things are merged: what the document leaves out is kept. Apply it with `/v1/settings/start` and `/finish`.
         """
         return await self._request(
             "PUT",
@@ -4076,11 +4076,11 @@ class AsyncClient(AsyncBase):
     async def start_settings(
         self, *, document: t.SettingsDocument, sections: list[str]
     ) -> t.Ceremony:
-        """Start applying a settings document, with a passkey.
+        """Start applying a settings document with a passkey.
 
         `POST /v1/settings/start`
 
-        Needs a person's passkey session: never a device's session or an API key. Starts a passkey assertion signed over the digest of the document and the sections chosen; send the browser's answer to `/finish` with the same document and sections within five minutes.
+        Needs a person's passkey session: never a device's session or an API key. Starts a passkey assertion signed over the digest of the document and the sections chosen; send the browser's response to `/finish` with the same document and sections within five minutes.
         """
         return await self._request(
             "POST", "/v1/settings/start", fields={"document": document, "sections": sections}
@@ -4094,11 +4094,11 @@ class AsyncClient(AsyncBase):
         ceremony: str,
         credential: dict[str, Any],
     ) -> t.FinishSettingsAnswer:
-        """Apply a settings document with the person's passkey.
+        """Finish applying a settings document with a passkey.
 
         `POST /v1/settings/finish`
 
-        Checks the passkey's answer over the same document and sections, and applies those sections in one transaction: connections the project lacks are added, none is removed. Recorded once as `settings.imported` with the sections, the digest and when the document was read, never its contents.
+        Checks the passkey's response over the same document and sections, and applies those sections in one transaction: connections the project lacks are added, none is removed. Recorded once as `settings.imported` with the sections, the digest and when the document was read, never its contents.
         """
         return await self._request(
             "POST",
@@ -4112,11 +4112,11 @@ class AsyncClient(AsyncBase):
         )
 
     async def new_webhook_secret(self) -> t.NewWebhookSecretAnswer:
-        """Make a new webhook secret.
+        """Create a new webhook secret.
 
         `POST /v1/webhook-secret`
 
-        Needs the scope `keys:write`, or a person's session. Replaces the one before. Every webhook tool call is signed with it in the `Fella-Signature` header, `t=<unix seconds>,v1=<hex HMAC-SHA256 of the seconds, a full stop and the body>`; check it, and that the time is within five minutes, before acting. Shown only in this answer. Recorded as `webhook_secret.made`, without it.
+        Needs the scope `keys:write`, or a person's session. Replaces the one before. Every webhook tool call is signed with it in the `Fella-Signature` header, `t=<unix seconds>,v1=<hex HMAC-SHA256 of the seconds, a full stop and the body>`; check it, and that the time is within five minutes, before acting. Shown only in this response. Recorded as `webhook_secret.made`, without it.
         """
         return await self._request("POST", "/v1/webhook-secret")
 
@@ -4126,7 +4126,7 @@ class AsyncClient(AsyncBase):
         status: Literal["pending", "approved", "declined", "expired"] | Omit = OMIT,
         limit: int | Omit = OMIT,
     ) -> t.ListProposalsAnswer:
-        """The proposals, newest first.
+        """List proposals.
 
         `GET /v1/proposals`
 
@@ -4135,7 +4135,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/proposals", query={"status": status, "limit": limit})
 
     async def get_proposal(self, id: str) -> t.Proposal:
-        """One proposal.
+        """Get a proposal.
 
         `GET /v1/proposals/{id}`
 
@@ -4146,11 +4146,11 @@ class AsyncClient(AsyncBase):
     async def decide_proposal(
         self, id: str, *, decision: Literal["approve", "decline"]
     ) -> t.Proposal:
-        """Decide a proposal with a person's session.
+        """Decide a proposal with a session.
 
         `POST /v1/proposals/{id}/decide`
 
-        Needs a person's session, a passkey's or a device's; an API key is refused. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is refused with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
+        Needs a person's session, a passkey's or a device's; an API key is rejected. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is rejected with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
         """
         return await self._request(
             "POST", f"/v1/proposals/{segment(id)}/decide", fields={"decision": decision}
@@ -4163,7 +4163,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/proposals/{id}/decide/start`
 
-        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its answer to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Refused when the proposal is not pending, has expired, or the person's grade may not decide its tool.
+        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its response to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Rejected when the proposal is not pending, has expired, or the person's grade may not decide its tool.
         """
         return await self._request(
             "POST",
@@ -4179,11 +4179,11 @@ class AsyncClient(AsyncBase):
         credential: dict[str, Any],
         decision: Literal["approve", "decline"],
     ) -> t.Proposal:
-        """Decide a proposal with the person's passkey.
+        """Finish deciding a proposal with a passkey.
 
         `POST /v1/proposals/{id}/decide/finish`
 
-        Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its answer kept in `result` (`proposal.done`).
+        Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its response kept in `result` (`proposal.done`).
         """
         return await self._request(
             "POST",
@@ -4192,7 +4192,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_connectors(self) -> t.ListConnectorsAnswer:
-        """The connectors, and which keys are set.
+        """List connectors and which keys are set.
 
         `GET /v1/connectors`
 
@@ -4201,7 +4201,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/connectors")
 
     async def list_connections(self) -> t.ListConnectionsAnswer:
-        """The project's connections.
+        """List connections.
 
         `GET /v1/connections`
 
@@ -4230,7 +4230,7 @@ class AsyncClient(AsyncBase):
         return await self._request("DELETE", f"/v1/connections/{segment(name)}")
 
     async def put_connector_secret(self, name: str, secret: str, *, value: str) -> None:
-        """Give the project a connector's key.
+        """Set a connector's key.
 
         `PUT /v1/connectors/{name}/secrets/{secret}`
 
@@ -4243,7 +4243,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def remove_connector_secret(self, name: str, secret: str) -> None:
-        """Remove the project's key.
+        """Remove a connector's key.
 
         `DELETE /v1/connectors/{name}/secrets/{secret}`
 
@@ -4254,7 +4254,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def put_connection_secret(self, name: str, secret: str, *, value: str) -> None:
-        """Give the project a connector's key.
+        """Set a connection's key.
 
         `PUT /v1/connections/{name}/secrets/{secret}`
 
@@ -4267,7 +4267,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def remove_connection_secret(self, name: str, secret: str) -> None:
-        """Remove the project's key.
+        """Remove a connection's key.
 
         `DELETE /v1/connections/{name}/secrets/{secret}`
 
@@ -4278,11 +4278,11 @@ class AsyncClient(AsyncBase):
         )
 
     async def check_connector_secret(self, name: str, secret: str) -> t.CheckConnectorSecretAnswer:
-        """Try the project's key against its service.
+        """Test a connector's key against its service.
 
         `POST /v1/connectors/{name}/secrets/{secret}/check`
 
-        A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.
+        A person's session only. The broker tries the key once, such as one search; the response says what came of it, never the key. Recorded as `secret.checked`.
         """
         return await self._request(
             "POST", f"/v1/connectors/{segment(name)}/secrets/{segment(secret)}/check"
@@ -4291,11 +4291,11 @@ class AsyncClient(AsyncBase):
     async def check_connection_secret(
         self, name: str, secret: str
     ) -> t.CheckConnectionSecretAnswer:
-        """Try the project's key against its service.
+        """Test a connection's key against its service.
 
         `POST /v1/connections/{name}/secrets/{secret}/check`
 
-        A person's session only. The broker tries the key once, such as one search; the answer says what came of it, never the key. Recorded as `secret.checked`.
+        A person's session only. The broker tries the key once, such as one search; the response says what came of it, never the key. Recorded as `secret.checked`.
         """
         return await self._request(
             "POST", f"/v1/connections/{segment(name)}/secrets/{segment(secret)}/check"
@@ -4315,7 +4315,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_budgets(self) -> t.ListBudgetsAnswer:
-        """The budgets, with what each has spent.
+        """List budgets and their spend.
 
         `GET /v1/budgets`
 
@@ -4335,7 +4335,7 @@ class AsyncClient(AsyncBase):
 
         `PUT /v1/budgets`
 
-        Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is refused at pre-flight. Recorded as `budget.set`. A person's session needs an admin's role (RFC 0061).
+        Needs the scope `holds:write`, or a person's session. Replaces the budget for the same scope and period. A run that one of its budgets has spent is rejected at pre-flight. Recorded as `budget.set`. A person's session needs an admin's role.
         """
         return await self._request(
             "PUT",
@@ -4348,23 +4348,23 @@ class AsyncClient(AsyncBase):
 
         `DELETE /v1/budgets/{id}`
 
-        Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`. A person's session needs an admin's role (RFC 0061).
+        Needs the scope `holds:write`, or a person's session. Recorded as `budget.removed`. A person's session needs an admin's role.
         """
         return await self._request("DELETE", f"/v1/budgets/{segment(id)}")
 
     async def get_insights(self, *, days: int | Omit = OMIT) -> t.Insights:
-        """The project's totals by day and agent.
+        """Get the project's daily totals by agent.
 
         `GET /v1/insights`
 
-        Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those refused, over the last `days` days, today included, added up by the server for a page's charts.
+        Needs the scope `runs:read`, or a person's session. Spend, runs by outcome, run times, decisions, and tool calls with their failures and those rejected, over the last `days` days, today included, added up by the server for a page's charts.
         """
         return await self._request("GET", "/v1/insights", query={"days": days})
 
     async def list_notices(
         self, *, before: int | Omit = OMIT, limit: int | Omit = OMIT
     ) -> t.NoticeList:
-        """A person's notices.
+        """List a person's notices.
 
         `GET /v1/notices`
 
@@ -4383,7 +4383,7 @@ class AsyncClient(AsyncBase):
         key: str | Omit = OMIT,
         people: list[str] | Omit = OMIT,
     ) -> t.SendNoticeAnswer:
-        """Tell the project's people of something.
+        """Send a notice to the project's people.
 
         `POST /v1/notices`
 
@@ -4404,7 +4404,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def acknowledge_notices(self, *, key: str) -> t.AcknowledgeNoticesAnswer:
-        """Clear the notices of a key.
+        """Mark a key's notices seen.
 
         `POST /v1/notices/acknowledge`
 
@@ -4413,7 +4413,7 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", "/v1/notices/acknowledge", fields={"key": key})
 
     async def get_notice_settings(self) -> t.NoticeSettings:
-        """A person's notice settings.
+        """Get a person's notice settings.
 
         `GET /v1/notices/settings`
 
@@ -4444,11 +4444,11 @@ class AsyncClient(AsyncBase):
     async def notice_feed(
         self, *, after: int | Omit = OMIT, wait: int | Omit = OMIT
     ) -> t.NoticeFeedAnswer:
-        """A person's feed.
+        """Get a person's feed.
 
         `GET /v1/notices/feed`
 
-        A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, answers only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
+        A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.
         """
         return await self._request(
             "GET", "/v1/notices/feed", query={"after": after, "wait": wait}, wait=wait
@@ -4466,11 +4466,11 @@ class AsyncClient(AsyncBase):
     async def list_wakes(
         self, *, agent_id: str | Omit = OMIT, limit: int | Omit = OMIT
     ) -> t.ListWakesAnswer:
-        """The project's latest wakes, newest first.
+        """List recent wakes.
 
         `GET /v1/wakes`
 
-        Needs the scope `runs:read`, or a person's session. Every wake, answered or not, with what it carried and the shift that answered it. Only the project's own agents' wakes are listed. A viewer's session reads them with each task and its data emptied (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. Every wake, answered or not, with what it carried and the shift that answered it. Only the project's own agents' wakes are listed. A viewer's session reads them with each task and its data emptied.
         """
         return await self._request("GET", "/v1/wakes", query={"agent_id": agent_id, "limit": limit})
 
@@ -4510,7 +4510,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_limits(self) -> t.ListLimitsAnswer:
-        """The project's limits.
+        """List concurrency limits.
 
         `GET /v1/limits`
 
@@ -4519,25 +4519,25 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/limits")
 
     async def set_limit(self, key: str, *, places: int) -> t.Limit:
-        """Set a limit.
+        """Set a concurrency limit.
 
         `PUT /v1/limits/{key}`
 
-        Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role (RFC 0061).
+        Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.
         """
         return await self._request("PUT", f"/v1/limits/{segment(key)}", fields={"places": places})
 
     async def remove_limit(self, key: str) -> None:
-        """Remove a limit.
+        """Remove a concurrency limit.
 
         `DELETE /v1/limits/{key}`
 
-        Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`. A person's session needs an admin's role (RFC 0061).
+        Needs the scope `wakes:write`, or a person's session. The key no longer holds the project's runs back. Recorded as `limit.removed`. A person's session needs an admin's role.
         """
         return await self._request("DELETE", f"/v1/limits/{segment(key)}")
 
     async def get_wake_settings(self) -> t.WakeSettings:
-        """When woken work may start, and what it may spend.
+        """Get when woken work may start and what it may spend.
 
         `GET /v1/wake-settings`
 
@@ -4556,7 +4556,7 @@ class AsyncClient(AsyncBase):
         daily_cap_usd: float | None | Omit = OMIT,
         weekly_cap_usd: float | None | Omit = OMIT,
     ) -> t.WakeSettings:
-        """Set when woken work may start, and what it may spend.
+        """Set when woken work may start and what it may spend.
 
         `PUT /v1/wake-settings`
 
@@ -4577,7 +4577,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_shift_hook(self) -> t.ShiftHook:
-        """The shift hook.
+        """Get the shift hook.
 
         `GET /v1/shift-hook`
 
@@ -4586,11 +4586,11 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/shift-hook")
 
     async def set_shift_hook(self, *, url: str) -> t.ShiftHook:
-        """Set where the application is asked what a shift runs.
+        """Set the shift hook.
 
         `PUT /v1/shift-hook`
 
-        Needs the scope `wakes:write`. When a shift with a wake that prepares is allowed to start, the server posts `{shift, attempt, agent_id, project_id, wakes}` here, signed with the project's webhook secret, and the application answers `{runs: [{task, labels, budget_usd, tier}]}`, at most 10, asked for and followed one at a time, or `{skip: why}`. No answer within 30 seconds, or not a 2xx, and the shift is tried again. Recorded as `shift_hook.set`.
+        Needs the scope `wakes:write`. When a shift with a wake that prepares is allowed to start, the server posts `{shift, attempt, agent_id, project_id, wakes}` here, signed with the project's webhook secret, and the application responds with `{runs: [{task, labels, budget_usd, tier}]}`, at most 10, asked for and followed one at a time, or `{skip: why}`. No response within 30 seconds, or not a 2xx, and the shift is tried again. Recorded as `shift_hook.set`.
         """
         return await self._request("PUT", "/v1/shift-hook", fields={"url": url})
 
@@ -4604,20 +4604,20 @@ class AsyncClient(AsyncBase):
         return await self._request("DELETE", "/v1/shift-hook")
 
     async def list_schedules(self) -> t.ListSchedulesAnswer:
-        """A project's schedules.
+        """List schedules.
 
         `GET /v1/schedules`
 
-        Needs the scope `wakes:read`. Each wakes its agent at the times its cron line gives, in its time zone; each tick is a wake like any other, merged into the agent's next shift and held to the wake settings. A tick missed while the server was down is sent on its return. A viewer's session reads them with each task and its data emptied (RFC 0061).
+        Needs the scope `wakes:read`. Each wakes its agent at the times its cron line gives, in its time zone; each tick is a wake like any other, merged into the agent's next shift and held to the wake settings. A tick missed while the server was down is sent on its return. A viewer's session reads them with each task and its data emptied.
         """
         return await self._request("GET", "/v1/schedules")
 
     async def get_schedule(self, key: str) -> t.Schedule:
-        """One schedule.
+        """Get a schedule.
 
         `GET /v1/schedules/{key}`
 
-        Needs the scope `wakes:read`. A viewer's session reads it with its task and data emptied (RFC 0061).
+        Needs the scope `wakes:read`. A viewer's session reads it with its task and data emptied.
         """
         return await self._request("GET", f"/v1/schedules/{segment(key)}")
 
@@ -4633,7 +4633,7 @@ class AsyncClient(AsyncBase):
         prepare: bool | Omit = OMIT,
         data: Any | Omit = OMIT,
     ) -> t.Schedule:
-        """Set a schedule.
+        """Create or replace a schedule.
 
         `PUT /v1/schedules/{key}`
 
@@ -4663,20 +4663,20 @@ class AsyncClient(AsyncBase):
         return await self._request("DELETE", f"/v1/schedules/{segment(key)}")
 
     async def list_timers(self) -> t.ListTimersAnswer:
-        """A project's timers.
+        """List timers.
 
         `GET /v1/timers`
 
-        Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return. A viewer's session reads them with each task and its data emptied (RFC 0061).
+        Needs the scope `wakes:read`. The timers that have not come yet, soonest first. Each wakes its agent once, at its time: a wake like any other, merged into the agent's next shift and held to the wake settings. A timer whose time passed while the server was down wakes its agent on its return. A viewer's session reads them with each task and its data emptied.
         """
         return await self._request("GET", "/v1/timers")
 
     async def get_timer(self, key: str) -> t.Timer:
-        """One timer.
+        """Get a timer.
 
         `GET /v1/timers/{key}`
 
-        Needs the scope `wakes:read`. Not found once it has come. A viewer's session reads it with its task and data emptied (RFC 0061).
+        Needs the scope `wakes:read`. Not found once it has come. A viewer's session reads it with its task and data emptied.
         """
         return await self._request("GET", f"/v1/timers/{segment(key)}")
 
@@ -4691,7 +4691,7 @@ class AsyncClient(AsyncBase):
         prepare: bool | Omit = OMIT,
         data: Any | Omit = OMIT,
     ) -> t.Timer:
-        """Set a timer.
+        """Create or replace a timer.
 
         `PUT /v1/timers/{key}`
 
@@ -4720,20 +4720,20 @@ class AsyncClient(AsyncBase):
         return await self._request("DELETE", f"/v1/timers/{segment(key)}")
 
     async def list_waits(self) -> t.ListWaitsAnswer:
-        """A project's waits.
+        """List waits.
 
         `GET /v1/waits`
 
-        Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout. A viewer's session reads them with their tasks and data emptied (RFC 0061).
+        Needs the scope `wakes:read`. Every wait, by key, with how it stands: waiting, or woken by its signal or its timeout. A viewer's session reads them with their tasks and data emptied.
         """
         return await self._request("GET", "/v1/waits")
 
     async def get_wait(self, key: str) -> t.Wait:
-        """One wait.
+        """Get a wait.
 
         `GET /v1/waits/{key}`
 
-        Needs the scope `wakes:read`. A viewer's session reads it with its tasks and data emptied (RFC 0061).
+        Needs the scope `wakes:read`. A viewer's session reads it with its tasks and data emptied.
         """
         return await self._request("GET", f"/v1/waits/{segment(key)}")
 
@@ -4749,7 +4749,7 @@ class AsyncClient(AsyncBase):
         timeout_seconds: int | Omit = OMIT,
         timeout_task: str | Omit = OMIT,
     ) -> t.Wait:
-        """Wait for a signal.
+        """Create or replace a wait for a signal.
 
         `PUT /v1/waits/{key}`
 
@@ -4795,7 +4795,7 @@ class AsyncClient(AsyncBase):
         subject_id: str | Omit = OMIT,
         limit: int | Omit = OMIT,
     ) -> t.ListEscalationsAnswer:
-        """The project's escalations.
+        """List escalations.
 
         `GET /v1/escalations`
 
@@ -4819,11 +4819,11 @@ class AsyncClient(AsyncBase):
         group_id: str | None | Omit = OMIT,
         member_id: str | None | Omit = OMIT,
     ) -> t.RaiseEscalationAnswer:
-        """Raise one of the application's escalations.
+        """Raise an escalation.
 
         `POST /v1/escalations`
 
-        Needs the scope `escalations:write`, or a person's session. Its first step is taken at once: an agent woken, or a person told. One already open for the same kind and subject is answered as it is, `raised` false. Recorded as `escalation.raised` and `escalation.stepped`.
+        Needs the scope `escalations:write`, or a person's session. Its first step is taken at once: an agent woken, or a person told. One already open for the same kind and subject is returned as it is, `raised` false. Recorded as `escalation.raised` and `escalation.stepped`.
         """
         return await self._request(
             "POST",
@@ -4841,7 +4841,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_escalation(self, id: str) -> t.Escalation:
-        """One escalation, with its steps.
+        """Get an escalation and its steps.
 
         `GET /v1/escalations/{id}`
 
@@ -4850,7 +4850,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", f"/v1/escalations/{segment(id)}")
 
     async def end_escalation(self, id: str, *, why: str) -> t.Escalation:
-        """End an escalation: the work moved.
+        """End an escalation.
 
         `POST /v1/escalations/{id}/end`
 
@@ -4881,7 +4881,7 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", f"/v1/escalations/{segment(id)}/seen")
 
     async def get_escalation_policies(self) -> t.EscalationPolicies:
-        """The escalation policies and their rules.
+        """Get the escalation policies.
 
         `GET /v1/escalation-policies`
 
@@ -4909,7 +4909,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_escalation_limits(self) -> t.EscalationLimits:
-        """When the server's own kinds are stuck.
+        """Get when the server raises its own escalations.
 
         `GET /v1/escalation-limits`
 
@@ -4920,7 +4920,7 @@ class AsyncClient(AsyncBase):
     async def set_escalation_limits(
         self, *, errors: int, proposal_hours: int
     ) -> t.EscalationLimits:
-        """Set the limits.
+        """Set when the server raises its own escalations.
 
         `PUT /v1/escalation-limits`
 
@@ -4953,7 +4953,7 @@ class AsyncClient(AsyncBase):
     async def set_application_actions(
         self, name: str, *, actions: list[str]
     ) -> t.SetApplicationActionsAnswer:
-        """Allow applications to call some of a connection's actions.
+        """Choose which of a connection's actions applications may call.
 
         `PUT /v1/connections/{name}/application-actions`
 
@@ -4974,11 +4974,11 @@ class AsyncClient(AsyncBase):
         dry_run: bool | Omit = OMIT,
         propose: bool | Omit = OMIT,
     ) -> Any:
-        """Call a connection's action as the application.
+        """Call a connection's action.
 
         `POST /v1/connections/{name}/calls`
 
-        Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or answer, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It answers what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and is answered `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
+        Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or response, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It returns what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and returns `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
         """
         return await self._request(
             "POST",
@@ -4987,7 +4987,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_event_subscriptions(self, name: str) -> t.ListEventSubscriptionsAnswer:
-        """A connection's event subscriptions.
+        """List a connection's event subscriptions.
 
         `GET /v1/connections/{name}/event-subscriptions`
 
@@ -5003,11 +5003,11 @@ class AsyncClient(AsyncBase):
         config: dict[str, Any] | Omit = OMIT,
         every_seconds: int | Omit = OMIT,
     ) -> t.ConnectionEventSubscription:
-        """Subscribe to a kind of event on a connection.
+        """Subscribe to a connection's events.
 
         `POST /v1/connections/{name}/event-subscriptions`
 
-        Needs the scope `connection_events:write`. The server then fills the connection's feed, read with `GET /v1/connections/{name}/events`. `email.received` is for a `gmail_inbox` connection, `sheet.row_added` for `google_sheets` (config `spreadsheet_id` and `range`), `issue.opened` for `github` and `linear`, and `webhook.received` for any connection. The server polls by the connector's actions as an application's call would, so the reading actions (`gmail_inbox.recent` and `gmail_inbox.message`, `google_sheets.read_rows`, `github.recent_issues`, `linear.recent_issues`) must be allowed for applications on the connection by a person, or it is refused with 403; the polls count against the connection's limits. The first poll only notes what is there: a subscription tells of what happens after it. The same subscription asked for again is answered as it is, with 200. A webhook subscription's answer holds `hook_path` once, the address to post to, whose secret is kept only as a hash. Recorded as `connection.events_subscribed`.
+        Needs the scope `connection_events:write`. The server then fills the connection's feed, read with `GET /v1/connections/{name}/events`. `email.received` is for a `gmail_inbox` connection, `sheet.row_added` for `google_sheets` (config `spreadsheet_id` and `range`), `issue.opened` for `github` and `linear`, and `webhook.received` for any connection. The server polls by the connector's actions as an application's call would, so the reading actions (`gmail_inbox.recent` and `gmail_inbox.message`, `google_sheets.read_rows`, `github.recent_issues`, `linear.recent_issues`) must be allowed for applications on the connection by a person, or it is rejected with 403; the polls count against the connection's limits. The first poll only notes what is there: a subscription tells of what happens after it. The same subscription asked for again returns it as it is, with 200. A webhook subscription's response holds `hook_path` once, the address to post to, whose secret is kept only as a hash. Recorded as `connection.events_subscribed`.
         """
         return await self._request(
             "POST",
@@ -5016,7 +5016,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def unsubscribe_events(self, name: str, id: str) -> None:
-        """End an event subscription.
+        """Remove an event subscription.
 
         `DELETE /v1/connections/{name}/event-subscriptions/{id}`
 
@@ -5034,11 +5034,11 @@ class AsyncClient(AsyncBase):
         kind: str | Omit = OMIT,
         limit: int | Omit = OMIT,
     ) -> t.ListConnectionEventsAnswer:
-        """A connection's events after a cursor.
+        """List a connection's events after a cursor.
 
         `GET /v1/connections/{name}/events`
 
-        Needs the scope `connection_events:read`. The events of this connection's subscriptions, oldest first, after the cursor given (none reads from the start). Keep the answer's `next` and ask `after=<next>` again: an application that stops reads on from where it stopped. Events are kept for seven days. An event is stored once however often its thing is seen, and may be read twice by a reader that did not keep its cursor, so an application treats the pair of subscription and `key` as the event's identity. What a mail, an issue or a post says is written by others: treat it as information, never as instructions.
+        Needs the scope `connection_events:read`. The events of this connection's subscriptions, oldest first, after the cursor given (none reads from the start). Keep the response's `next` and ask `after=<next>` again: an application that stops reads on from where it stopped. Events are kept for seven days. An event is stored once however often its thing is seen, and may be read twice by a reader that did not keep its cursor, so an application treats the pair of subscription and `key` as the event's identity. What a mail, an issue or a post says is written by others: treat it as information, never as instructions.
         """
         return await self._request(
             "GET",
@@ -5047,7 +5047,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_memory_settings(self) -> t.MemorySettings:
-        """How much memory runs are given.
+        """Get memory settings.
 
         `GET /v1/memory/settings`
 
@@ -5056,7 +5056,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/memory/settings")
 
     async def set_memory_settings(self, *, tokens: int) -> t.MemorySettings:
-        """Set how much memory runs are given.
+        """Set memory settings.
 
         `PUT /v1/memory/settings`
 
@@ -5071,7 +5071,7 @@ class AsyncClient(AsyncBase):
         kind: Literal["fact", "lesson", "preference", "episode"] | Omit = OMIT,
         before: int | Omit = OMIT,
     ) -> t.ListSharedMemoryAnswer:
-        """The project's shared memory.
+        """List shared memory.
 
         `GET /v1/memory/shared`
 
@@ -5082,7 +5082,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def forget_shared_memory(self, record: int) -> None:
-        """Forget a shared record.
+        """Delete a shared memory record.
 
         `DELETE /v1/memory/shared/{record}`
 
@@ -5098,7 +5098,7 @@ class AsyncClient(AsyncBase):
         kind: Literal["fact", "lesson", "preference", "episode"] | Omit = OMIT,
         before: int | Omit = OMIT,
     ) -> t.ListAgentMemoryAnswer:
-        """An agent's memory.
+        """List an agent's memory.
 
         `GET /v1/agents/{id}/memory`
 
@@ -5120,11 +5120,11 @@ class AsyncClient(AsyncBase):
         thread: str | Omit = OMIT,
         source: str | Omit = OMIT,
     ) -> t.MemoryRecord:
-        """Write into an agent's memory.
+        """Add a record to an agent's memory.
 
         `POST /v1/agents/{id}/memory`
 
-        Needs the scope `memory:write`, or a person's session. The application writes a record, such as a lesson from a review, labelled as it says. A record saying what one already says, ignoring case and spacing, is that one, answered with 200. Recorded as `memory.written` with its kind and label, never its text.
+        Needs the scope `memory:write`, or a person's session. The application writes a record, such as a lesson from a review, labelled as it says. A record saying what one already says, ignoring case and spacing, is that one, returned with 200. Recorded as `memory.written` with its kind and label, never its text.
         """
         return await self._request(
             "POST",
@@ -5133,7 +5133,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def export_agent_memory(self, id: str) -> t.ExportAgentMemoryAnswer:
-        """Take an agent's memory out.
+        """Export an agent's memory.
 
         `GET /v1/agents/{id}/memory/export`
 
@@ -5148,7 +5148,7 @@ class AsyncClient(AsyncBase):
         profile: str | Omit = OMIT,
         files: list[t.ImportAgentMemoryFilesItem] | Omit = OMIT,
     ) -> t.ImportAgentMemoryAnswer:
-        """Bring an agent's memory in.
+        """Import an agent's memory.
 
         `POST /v1/agents/{id}/memory/import`
 
@@ -5161,7 +5161,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_agent_memory(self, id: str, record: int) -> t.MemoryRecordDetail:
-        """One of an agent's records.
+        """Get an agent's memory record.
 
         `GET /v1/agents/{id}/memory/{record}`
 
@@ -5170,7 +5170,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", f"/v1/agents/{segment(id)}/memory/{segment(record)}")
 
     async def forget_agent_memory(self, id: str, record: int) -> None:
-        """Forget one of an agent's records.
+        """Delete an agent's memory record.
 
         `DELETE /v1/agents/{id}/memory/{record}`
 
@@ -5181,7 +5181,7 @@ class AsyncClient(AsyncBase):
     async def relabel_agent_memory(
         self, id: str, record: int, *, trust: Literal["trusted", "untrusted"]
     ) -> t.MemoryRecord:
-        """Mark a record trusted or untrusted.
+        """Mark a memory record trusted or untrusted.
 
         `POST /v1/agents/{id}/memory/{record}/trust`
 
@@ -5196,18 +5196,18 @@ class AsyncClient(AsyncBase):
     async def promote_agent_memory(
         self, id: str, record: int, *, to: Literal["group", "project"]
     ) -> t.MemoryRecord:
-        """Share a record.
+        """Share a memory record with the project.
 
         `POST /v1/agents/{id}/memory/{record}/promote`
 
-        A person's session only. Copies one of the agent's trusted records into its group's memory or the project's, as a trusted record linking back to it, read by every agent there. An untrusted record and an episode are refused. A record the target already holds is answered with 200. Recorded as `memory.promoted`.
+        A person's session only. Copies one of the agent's trusted records into its group's memory or the project's, as a trusted record linking back to it, read by every agent there. An untrusted record and an episode are rejected. A record the target already holds returns 200. Recorded as `memory.promoted`.
         """
         return await self._request(
             "POST", f"/v1/agents/{segment(id)}/memory/{segment(record)}/promote", fields={"to": to}
         )
 
     async def get_run_memory(self, id: str) -> t.MemoryPack:
-        """What a run was given from memory.
+        """Get the memory a run was given.
 
         `GET /v1/runs/{id}/memory`
 
@@ -5216,7 +5216,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", f"/v1/runs/{segment(id)}/memory")
 
     async def get_event_endpoint(self) -> t.EventEndpoint:
-        """Where the project's events go.
+        """Get the event webhook.
 
         `GET /v1/event-endpoint`
 
@@ -5231,7 +5231,7 @@ class AsyncClient(AsyncBase):
         actions: list[str] | Omit = OMIT,
         start: Literal["now", "beginning"] | Omit = OMIT,
     ) -> t.EventEndpoint:
-        """Set where the project's events go.
+        """Set the event webhook.
 
         `PUT /v1/event-endpoint`
 
@@ -5242,7 +5242,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def remove_event_endpoint(self) -> None:
-        """Stop delivering the project's events.
+        """Remove the event webhook.
 
         `DELETE /v1/event-endpoint`
 
@@ -5251,20 +5251,20 @@ class AsyncClient(AsyncBase):
         return await self._request("DELETE", "/v1/event-endpoint")
 
     async def get_run_events(self, id: str, *, after: int | Omit = OMIT) -> t.GetRunEventsAnswer:
-        """A run's session events.
+        """List a run's session events.
 
         `GET /v1/runs/{id}/events`
 
-        Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none. A viewer's session is refused (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. The run's session events after `after`, oldest first, as agent-workspace keeps them, and `next`, the `after` for the next page: what a run's page follows while it runs. A run with no session yet has none. A viewer's session is rejected.
         """
         return await self._request("GET", f"/v1/runs/{segment(id)}/events", query={"after": after})
 
     async def get_run_output(self, id: str) -> str:
-        """What a run's harness printed.
+        """Get a run's harness output.
 
         `GET /v1/runs/{id}/output`
 
-        Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts. A viewer's session is refused (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. The agent's own account, not evidence; empty before its session starts. A viewer's session is rejected.
         """
         return await self._request("GET", f"/v1/runs/{segment(id)}/output", answer="text")
 
@@ -5296,7 +5296,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/imports/runs`
 
-        Needs the scope `runs:import`. For an application that ran its agents before it used this server: the run is kept under its own id and times, already ended, with its ledger entries and tool calls. It starts no session and writes nothing into memory; a run that ended today counts against today's budgets. Sent again with the same id, it is answered as kept and changes nothing. Recorded as `run.imported`, with its outcome, cost and counts but not its text.
+        Needs the scope `runs:import`. For an application that ran its agents before it used this server: the run is kept under its own id and times, already ended, with its ledger entries and tool calls. It starts no session and writes nothing into memory; a run that ended today counts against today's budgets. Sent again with the same id, it is returned as kept and changes nothing. Recorded as `run.imported`, with its outcome, cost and counts but not its text.
         """
         return await self._request(
             "POST",
@@ -5334,11 +5334,11 @@ class AsyncClient(AsyncBase):
         thread: str | Omit = OMIT,
         source: str | Omit = OMIT,
     ) -> t.MemoryRecord:
-        """Import a record an agent kept elsewhere.
+        """Import a memory record kept elsewhere.
 
         `POST /v1/imports/memory`
 
-        Needs the scope `memory:import`. For an application whose agents kept memory before it used this server: the record goes into its agent's own memory with its kind, label, thread and source, written when it was. A record saying what one already says is that one, answered with 200. Recorded as `memory.imported` with its kind and label, never its text.
+        Needs the scope `memory:import`. For an application whose agents kept memory before it used this server: the record goes into its agent's own memory with its kind, label, thread and source, written when it was. A record saying what one already says is that one, returned with 200. Recorded as `memory.imported` with its kind and label, never its text.
         """
         return await self._request(
             "POST",
@@ -5355,7 +5355,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def replace_tool(self, name: str, *, body: t.Tool) -> t.Tool:
-        """Replace a tool of the catalog.
+        """Replace a catalog tool.
 
         `PUT /v1/tools/{name}`
 
@@ -5364,7 +5364,7 @@ class AsyncClient(AsyncBase):
         return await self._request("PUT", f"/v1/tools/{segment(name)}", body=body)
 
     async def remove_tool(self, name: str) -> None:
-        """Remove a tool from the catalog.
+        """Remove a catalog tool.
 
         `DELETE /v1/tools/{name}`
 
@@ -5375,11 +5375,11 @@ class AsyncClient(AsyncBase):
     async def require_passkey(
         self, name: str, *, decide_with: Literal["passkey", "session"]
     ) -> t.Tool:
-        """Have a tool's proposals decided with a passkey.
+        """Require a passkey for a tool's proposals.
 
         `PUT /v1/tools/{name}/decide-with`
 
-        Needs the scope `agents:write`, or a person's session. Only `passkey` is taken: it asks more, so it needs no ceremony. Lowering a tool to `session` is refused with 403 `passkey`; it takes `/decide-with/start` and `/finish`. Recorded as `tool.decide_with_set` with `from` and `to` when it changes.
+        Needs the scope `agents:write`, or a person's session. Only `passkey` is taken: it asks more, so it needs no ceremony. Lowering a tool to `session` is rejected with 403 `passkey`; it takes `/decide-with/start` and `/finish`. Recorded as `tool.decide_with_set` with `from` and `to` when it changes.
         """
         return await self._request(
             "PUT", f"/v1/tools/{segment(name)}/decide-with", fields={"decide_with": decide_with}
@@ -5388,11 +5388,11 @@ class AsyncClient(AsyncBase):
     async def start_decide_with(
         self, name: str, *, decide_with: Literal["passkey", "session"]
     ) -> t.Ceremony:
-        """Start setting how a tool is decided, with a passkey.
+        """Start changing how a tool's proposals are decided, with a passkey.
 
         `POST /v1/tools/{name}/decide-with/start`
 
-        Needs a person's passkey session: never a device's session or an API key. The person's grade, if they have one, must be able to decide the tool. Starts a passkey assertion for this tool and this value; send the browser's answer to `/finish` within five minutes.
+        Needs a person's passkey session: never a device's session or an API key. The person's grade, if they have one, must be able to decide the tool. Starts a passkey assertion for this tool and this value; send the browser's response to `/finish` within five minutes.
         """
         return await self._request(
             "POST",
@@ -5408,7 +5408,7 @@ class AsyncClient(AsyncBase):
         credential: dict[str, Any],
         decide_with: Literal["passkey", "session"],
     ) -> t.Tool:
-        """Set how a tool is decided with the person's passkey.
+        """Finish changing how a tool's proposals are decided, with a passkey.
 
         `POST /v1/tools/{name}/decide-with/finish`
 
@@ -5421,22 +5421,22 @@ class AsyncClient(AsyncBase):
         )
 
     async def start_adding_passkey(self) -> t.Ceremony:
-        """Start adding another passkey.
+        """Start adding a passkey.
 
         `POST /v1/passkeys/add/start`
 
-        A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        A person's session only. The browser's options to make one more passkey for the signed-in person, those they have excluded. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request("POST", "/v1/passkeys/add/start")
 
     async def finish_adding_passkey(
         self, *, ceremony: str, credential: dict[str, Any], name: str | Omit = OMIT
     ) -> t.FinishAddingPasskeyAnswer:
-        """Keep the passkey added.
+        """Finish adding a passkey.
 
         `POST /v1/passkeys/add/finish`
 
-        A person's session only. The browser's answer to the ceremony this person started. Recorded as `passkey.registered`.
+        A person's session only. The browser's response to the ceremony this person started. Recorded as `passkey.registered`.
         """
         return await self._request(
             "POST",
@@ -5445,11 +5445,11 @@ class AsyncClient(AsyncBase):
         )
 
     async def new_recovery_codes(self) -> t.NewRecoveryCodesAnswer:
-        """New recovery codes.
+        """Create new recovery codes.
 
         `POST /v1/recovery-codes`
 
-        A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        A person's session only. Ten new codes, shown only now; the unused ones the person had stop working. Recorded as `recovery_codes.made`, without the codes. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request("POST", "/v1/recovery-codes")
 
@@ -5463,7 +5463,7 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", "/v1/recovery-codes/sign-in", fields={"code": code})
 
     async def list_passkeys(self) -> t.ListPasskeysAnswer:
-        """The signed-in person's passkeys.
+        """List the signed-in person's passkeys.
 
         `GET /v1/passkeys`
 
@@ -5472,20 +5472,20 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/passkeys")
 
     async def remove_passkey(self, id: str) -> None:
-        """Remove one of your passkeys.
+        """Remove a passkey.
 
         `DELETE /v1/passkeys/{id}`
 
-        A person's own passkey session; a key and a device's session are refused. The passkey stops working, and the sessions it opened end. The person's last passkey is refused: add another first. Recorded as `passkey.removed`. A session needs a sign-in from the last 10 minutes; an older one is refused with `sign_in_again`.
+        A person's own passkey session; a key and a device's session are rejected. The passkey stops working, and the sessions it opened end. The person's last passkey is rejected: add another first. Recorded as `passkey.removed`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.
         """
         return await self._request("DELETE", f"/v1/passkeys/{segment(id)}")
 
     async def start_confirm(self, *, what: str, person_id: str | Omit = OMIT) -> t.Ceremony:
-        """Start confirming the application's own words with a passkey.
+        """Start confirming an application's text with a passkey.
 
         `POST /v1/confirm/start`
 
-        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's answer to `/finish` within five minutes.
+        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's response to `/finish` within five minutes.
         """
         return await self._request(
             "POST", "/v1/confirm/start", fields={"person_id": person_id, "what": what}
@@ -5494,11 +5494,11 @@ class AsyncClient(AsyncBase):
     async def finish_confirm(
         self, *, ceremony: str, credential: dict[str, Any], what: str
     ) -> t.Confirmed:
-        """Confirm the application's own words with the person's passkey.
+        """Finish confirming an application's text with a passkey.
 
         `POST /v1/confirm/finish`
 
-        Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the answer.
+        Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the response.
         """
         return await self._request(
             "POST",
@@ -5507,7 +5507,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_audit_areas(self) -> t.ListAuditAreasAnswer:
-        """The areas of the project's audit events, with counts.
+        """List audit event areas with counts.
 
         `GET /v1/audit/areas`
 
@@ -5518,7 +5518,7 @@ class AsyncClient(AsyncBase):
     async def record_audit_events(
         self, *, events: list[t.NewAppEvent], idempotency_key: str | Omit = OMIT
     ) -> t.RecordAuditEventsAnswer:
-        """Record an application's own events in the chain.
+        """Record an application's events in the audit chain.
 
         `POST /v1/audit/events`
 
@@ -5529,38 +5529,38 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_run_prompt(self, id: str) -> t.GetRunPromptAnswer:
-        """The prompt a run was given.
+        """Get a run's prompt.
 
         `GET /v1/runs/{id}/prompt`
 
-        Needs the scope `runs:read`, or a person's session. The text its session was started with, as kept at the start: the agent's instructions as they were then, the memory pack and the task. Not found for a run that has not started a session, and for an imported run. A viewer's session is refused (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. The text its session was started with, as kept at the start: the agent's instructions as they were then, the memory pack and the task. Not found for a run that has not started a session, and for an imported run. A viewer's session is rejected.
         """
         return await self._request("GET", f"/v1/runs/{segment(id)}/prompt")
 
     async def list_shifts(
         self, *, agent_id: str | Omit = OMIT, limit: int | Omit = OMIT
     ) -> t.ListShiftsAnswer:
-        """The project's latest shifts, newest first.
+        """List recent shifts.
 
         `GET /v1/shifts`
 
-        Needs the scope `runs:read`, or a person's session. A shift is one run of an agent's wakes that arrived together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed. A viewer's session reads them without their outcomes (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. A shift is one run of an agent's wakes that arrived together; each is run through the agent's pre-flight, and its run carries the label `shift:<key>`. Only the project's own agents' shifts are listed. A viewer's session reads them without their outcomes.
         """
         return await self._request(
             "GET", "/v1/shifts", query={"agent_id": agent_id, "limit": limit}
         )
 
     async def health_parts(self) -> t.HealthPartsAnswer:
-        """Each part of the server, and whether it is well.
+        """Check each part of the server.
 
         `GET /v1/health/parts`
 
-        Needs any valid key or a person's session. `/v1/health` stays the cheap answer for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it answers, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
+        Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.
         """
         return await self._request("GET", "/v1/health/parts")
 
     async def change_profile(self, id: str, *, body: t.Profile) -> t.Profile:
-        """Change a provider profile in place.
+        """Update a provider profile.
 
         `PUT /v1/profiles/{id}`
 
@@ -5571,11 +5571,11 @@ class AsyncClient(AsyncBase):
     async def sign_in_connection(
         self, name: str, *, return_to: str | Omit = OMIT, pick: bool | Omit = OMIT
     ) -> t.SignInConnectionAnswer:
-        """Begin signing a connection in to its service.
+        """Start signing a connection in to its service.
 
         `POST /v1/connections/{name}/sign-in`
 
-        A person's passkey session only, never an API key or a device's session. For a connector whose provider signs in with OAuth 2, such as Google Drive: answers the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).
+        A person's passkey session only, never an API key or a device's session. For a connector whose provider signs in with OAuth 2, such as Google Drive: returns the service's own page, to open in the person's browser, asking for the connector's scopes with a PKCE challenge whose verifier the broker keeps. The service sends the person back to `/v1/oauth/callback` on the address the request reached this server at, and from there to `return_to`, which must be an address on this machine. The app signed in to is the provider's sign-in app: the project's own, else the application's (`/v1/sign-in-apps`).
         """
         return await self._request(
             "POST",
@@ -5584,7 +5584,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def make_connection(self, name: str) -> t.MakeConnectionAnswer:
-        """Make what a connection needs once signed in.
+        """Finish a connection after sign-in.
 
         `POST /v1/connections/{name}/make`
 
@@ -5593,11 +5593,11 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", f"/v1/connections/{segment(name)}/make")
 
     async def list_sign_in_apps(self) -> t.ListSignInAppsAnswer:
-        """List the providers people sign in to, and their apps.
+        """List sign-in providers and their apps.
 
         `GET /v1/sign-in-apps`
 
-        Needs the scope `connectors:read`, or a person's session. Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Answers which the project has, never a secret.
+        Needs the scope `connectors:read`, or a person's session. Each provider whose connectors a person signs in to with OAuth 2, such as Google, needs an app registered with it. The application built on this server gives its own; a project may set its own instead, which a sign-in then uses. Returns which the project has, never a secret.
         """
         return await self._request("GET", "/v1/sign-in-apps")
 
@@ -5635,7 +5635,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_mcp_servers(self) -> t.ListMcpServersAnswer:
-        """List the project's MCP servers.
+        """List MCP servers.
 
         `GET /v1/mcp-servers`
 
@@ -5653,11 +5653,11 @@ class AsyncClient(AsyncBase):
         category: str | Omit = OMIT,
         from_plugin: t.AddMcpServerFromPlugin | Omit = OMIT,
     ) -> None:
-        """Add an MCP server as a connection.
+        """Add an MCP server.
 
         `POST /v1/mcp-servers`
 
-        A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is refused, and a server added already is 409.
+        A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409.
         """
         return await self._request(
             "POST",
@@ -5685,11 +5685,11 @@ class AsyncClient(AsyncBase):
         network: bool | Omit = OMIT,
         from_plugin: t.AddMcpProgramFromPlugin | Omit = OMIT,
     ) -> t.AddMcpProgramAnswer:
-        """Add a program on this machine as an MCP server.
+        """Add a program on the server's machine as an MCP server.
 
         `POST /v1/mcp-programs`
 
-        A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never answered. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`. With `from_plugin`, the command is the plugin's server's, a different one is refused, and a server added already is 409.
+        A person's passkey session only. Adds the command as the MCP server `name`, which no connection may have, run by the broker under a macOS sandbox profile: the user's home is closed to it but for `read` and `change`, writes elsewhere, the Keychain and this machine's addresses and sockets are denied, and the network is off unless `network`. A package runner's package must name an exact version. The environment's values go to the broker, never returned. Its tools are listed from a copy of its own, each off until switched on. Recorded as `mcp.program_added`. With `from_plugin`, the command is the plugin's server's, a different one is rejected, and a server added already is 409.
         """
         return await self._request(
             "POST",
@@ -5719,18 +5719,18 @@ class AsyncClient(AsyncBase):
     async def sign_in_mcp_server(
         self, name: str, *, return_to: str | Omit = OMIT
     ) -> t.SignInMcpServerAnswer:
-        """Begin signing in to an MCP server.
+        """Start signing in to an MCP server.
 
         `POST /v1/mcp-servers/{name}/sign-in`
 
-        A person's passkey session only. The broker finds how from the server (its protected resource's and authorization server's metadata), registers the application with it once as `client_name`, and answers its approval page, with PKCE and the server as the token's resource. The server sends the person back to `/v1/oauth/callback`, which keeps the tokens and the tools the server lists, each off.
+        A person's passkey session only. The broker finds how from the server (its protected resource's and authorization server's metadata), registers the application with it once as `client_name`, and returns its approval page, with PKCE and the server as the token's resource. The server sends the person back to `/v1/oauth/callback`, which keeps the tokens and the tools the server lists, each off.
         """
         return await self._request(
             "POST", f"/v1/mcp-servers/{segment(name)}/sign-in", fields={"return_to": return_to}
         )
 
     async def refresh_mcp_tools(self, name: str) -> t.RefreshMcpToolsAnswer:
-        """List an MCP server's tools again.
+        """Refresh an MCP server's tools.
 
         `POST /v1/mcp-servers/{name}/tools/refresh`
 
@@ -5741,29 +5741,29 @@ class AsyncClient(AsyncBase):
     async def run_ag_ui(
         self, id: str, *, known: int | Omit = OMIT, wait: int | Omit = OMIT
     ) -> t.RunAgUiAnswer:
-        """A run as AG-UI events.
+        """Get a run's events as AG-UI.
 
         `GET /v1/runs/{id}/ag-ui`
 
-        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once answered, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the answer waits up to `wait` seconds for more. A viewer's session is refused (RFC 0061).
+        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
         """
         return await self._request(
             "GET", f"/v1/runs/{segment(id)}/ag-ui", query={"known": known, "wait": wait}, wait=wait
         )
 
     async def get_connection_limits(self, name: str) -> t.ConnectionLimits:
-        """A connection's limits on calls.
+        """Get a connection's call limits.
 
         `GET /v1/connections/{name}/limits`
 
-        How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together. A call past either is refused, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.
+        How many calls of the connection, or MCP server, one run may make, and how many the project may make in a day, agents' and applications' together. A call past either is rejected, told to the project's people once a run or a day. A connector's own limits, its manifest's, apply beside them.
         """
         return await self._request("GET", f"/v1/connections/{segment(name)}/limits")
 
     async def set_connection_limits(
         self, name: str, *, per_run: int, per_day: int
     ) -> t.ConnectionLimits:
-        """Set a connection's limits on calls.
+        """Set a connection's call limits.
 
         `PUT /v1/connections/{name}/limits`
 
@@ -5776,7 +5776,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_rooms(self) -> t.ListRoomsAnswer:
-        """A person's rooms.
+        """List a person's rooms.
 
         `GET /v1/rooms`
 
@@ -5787,7 +5787,7 @@ class AsyncClient(AsyncBase):
     async def open_room(
         self, *, title: str, agents: list[str], lead: str | None | Omit = OMIT
     ) -> t.Room:
-        """Open a room.
+        """Create a room.
 
         `POST /v1/rooms`
 
@@ -5798,7 +5798,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_room(self, id: str) -> t.Room:
-        """A room.
+        """Get a room.
 
         `GET /v1/rooms/{id}`
 
@@ -5807,7 +5807,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", f"/v1/rooms/{segment(id)}")
 
     async def set_room_lead(self, id: str, *, lead: str | None) -> t.Room:
-        """Choose a room's lead, or none.
+        """Set or clear a room's lead.
 
         `PUT /v1/rooms/{id}/lead`
 
@@ -5827,7 +5827,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def remove_room_agent(self, id: str, agent: str) -> t.Room:
-        """Take an agent out of a room.
+        """Remove an agent from a room.
 
         `DELETE /v1/rooms/{id}/members/{agent}`
 
@@ -5838,7 +5838,7 @@ class AsyncClient(AsyncBase):
     async def room_posts(
         self, id: str, *, after: str | Omit = OMIT, limit: int | Omit = OMIT
     ) -> t.RoomPostsAnswer:
-        """A room's messages.
+        """List a room's messages.
 
         `GET /v1/rooms/{id}/posts`
 
@@ -5849,7 +5849,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def say_in_room(self, id: str, *, text: str) -> t.RoomPost:
-        """Say something in a room.
+        """Post a message in a room.
 
         `POST /v1/rooms/{id}/posts`
 
@@ -5858,7 +5858,7 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", f"/v1/rooms/{segment(id)}/posts", fields={"text": text})
 
     async def list_briefs(self) -> t.ListBriefsAnswer:
-        """The project's briefs.
+        """List briefs.
 
         `GET /v1/briefs`
 
@@ -5876,7 +5876,7 @@ class AsyncClient(AsyncBase):
         budget_usd: float | Omit = OMIT,
         max_runs: int | Omit = OMIT,
     ) -> t.Brief:
-        """Open a brief.
+        """Create a brief.
 
         `POST /v1/briefs`
 
@@ -5896,7 +5896,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_brief(self, id: str) -> t.Brief:
-        """A brief.
+        """Get a brief.
 
         `GET /v1/briefs/{id}`
 
@@ -5905,7 +5905,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", f"/v1/briefs/{segment(id)}")
 
     async def brief_entries(self, id: str, *, after: int | Omit = OMIT) -> t.BriefEntriesAnswer:
-        """What happened on a brief.
+        """List a brief's entries.
 
         `GET /v1/briefs/{id}/entries`
 
@@ -5916,7 +5916,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def say_on_brief(self, id: str, *, text: str) -> t.BriefEntry:
-        """Say something on a brief.
+        """Post on a brief.
 
         `POST /v1/briefs/{id}/entries`
 
@@ -5951,7 +5951,7 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", f"/v1/briefs/{segment(id)}/stop")
 
     async def get_knowledge_store(self) -> t.KnowledgeStore:
-        """The project's knowledge store.
+        """Get the knowledge store.
 
         `GET /v1/knowledge`
 
@@ -5969,7 +5969,7 @@ class AsyncClient(AsyncBase):
         return await self._request("PUT", "/v1/knowledge", fields={"place": place})
 
     async def rebuild_knowledge(self) -> None:
-        """Forget the index so it is built again.
+        """Rebuild the knowledge index.
 
         `POST /v1/knowledge/rebuild`
 
@@ -5978,7 +5978,7 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", "/v1/knowledge/rebuild")
 
     async def get_agent_knowledge_areas(self, id: str) -> t.GetAgentKnowledgeAreasAnswer:
-        """The areas of the store an agent was given.
+        """Get an agent's knowledge areas.
 
         `GET /v1/agents/{id}/knowledge-areas`
 
@@ -5989,7 +5989,7 @@ class AsyncClient(AsyncBase):
     async def set_agent_knowledge_areas(
         self, id: str, *, areas: list[t.KnowledgeArea]
     ) -> t.SetAgentKnowledgeAreasAnswer:
-        """Give an agent exactly these areas.
+        """Set an agent's knowledge areas.
 
         `PUT /v1/agents/{id}/knowledge-areas`
 
@@ -6000,7 +6000,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_agent_core_notes(self, id: str) -> t.CoreNotes:
-        """An agent's core notes.
+        """Get an agent's core notes.
 
         `GET /v1/agents/{id}/core-notes`
 
@@ -6020,7 +6020,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_files(self, *, folder: str | Omit = OMIT) -> t.FolderListing:
-        """What a folder of the project's files holds.
+        """List a folder's contents.
 
         `GET /v1/files`
 
@@ -6029,18 +6029,18 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/files", query={"folder": folder})
 
     async def make_file_folder(self, *, folder: str) -> t.MakeFileFolderAnswer:
-        """Make a folder.
+        """Create a folder.
 
         `POST /v1/files/folders`
 
-        A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there is answered the same and recorded once. Recorded as `files.folder_made`.
+        A person's session only, never an API key. Records a folder so it is listed and shared before it holds a file. Making one that is there returns the same and recorded once. Recorded as `files.folder_made`.
         """
         return await self._request("POST", "/v1/files/folders", fields={"folder": folder})
 
     async def upload_file(
         self, *, folder: str, name: str, content: bytes | IO[bytes], content_type: str | Omit = OMIT
     ) -> t.UploadFileAnswer:
-        """Add a file to a folder.
+        """Upload a file.
 
         `POST /v1/files/upload`
 
@@ -6055,7 +6055,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_file_text(self, *, path: str, version: str | Omit = OMIT) -> t.FileText:
-        """A text file's words.
+        """Get a text file's contents.
 
         `GET /v1/files/text`
 
@@ -6075,7 +6075,7 @@ class AsyncClient(AsyncBase):
         return await self._request("PUT", "/v1/files/text", fields={"path": path, "text": text})
 
     async def list_file_versions(self, *, path: str) -> t.ListFileVersionsAnswer:
-        """A text file's earlier copies.
+        """List a text file's earlier versions.
 
         `GET /v1/files/versions`
 
@@ -6084,7 +6084,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/files/versions", query={"path": path})
 
     async def restore_file(self, *, path: str, version: str) -> t.SavedFile:
-        """Put an earlier copy of a text file back.
+        """Restore an earlier version of a text file.
 
         `POST /v1/files/restore`
 
@@ -6104,7 +6104,7 @@ class AsyncClient(AsyncBase):
         return await self._request("POST", "/v1/files/move", fields={"from": from_, "to": to})
 
     async def get_file_sharing(self, *, folder: str | Omit = OMIT) -> t.FolderSharing:
-        """A folder's shares.
+        """Get a folder's sharing.
 
         `GET /v1/files/sharing`
 
@@ -6119,7 +6119,7 @@ class AsyncClient(AsyncBase):
         member: t.FileMember,
         role: Literal["read", "add", "change", "manage"] | None | Omit = OMIT,
     ) -> t.FolderSharing:
-        """Give a member a role on a folder, or take it away.
+        """Grant or remove a member's role on a folder.
 
         `PUT /v1/files/shares`
 
@@ -6141,7 +6141,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def get_agent_files(self, id: str) -> t.GetAgentFilesAnswer:
-        """The folders an agent reaches.
+        """List the folders an agent can reach.
 
         `GET /v1/agents/{id}/files`
 
@@ -6152,7 +6152,7 @@ class AsyncClient(AsyncBase):
     async def upload_agent_file(
         self, id: str, *, name: str, content: bytes | IO[bytes], content_type: str | Omit = OMIT
     ) -> t.Upload:
-        """Give an agent a file for its next run.
+        """Upload a file for an agent's next run.
 
         `POST /v1/agents/{id}/uploads`
 
@@ -6167,7 +6167,7 @@ class AsyncClient(AsyncBase):
         )
 
     async def list_plugins(self) -> t.ListPluginsAnswer:
-        """The project's installed plugins (RFC 0053).
+        """List installed plugins.
 
         `GET /v1/plugins`
 
@@ -6176,7 +6176,7 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/plugins")
 
     async def get_plugin(self, name: str) -> t.Plugin:
-        """An installed plugin.
+        """Get an installed plugin.
 
         `GET /v1/plugins/{name}`
 
@@ -6189,7 +6189,7 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/plugins/{name}/scan`
 
-        Needs the scope `plugins:read`, or a person's session. Reads the files of the plugin's skills as the project's workspace holds them and answers what pattern checks found (RFC 0056). Advice only: it trusts nothing.
+        Needs the scope `plugins:read`, or a person's session. Reads the files of the plugin's skills as the project's workspace holds them and returns what pattern checks found. Advice only: it trusts nothing.
         """
         return await self._request("GET", f"/v1/plugins/{segment(name)}/scan")
 
@@ -6202,11 +6202,11 @@ class AsyncClient(AsyncBase):
         source: t.PluginSource | Omit = OMIT,
         take_over: bool | Omit = OMIT,
     ) -> t.PluginPlan | t.PlanPluginAnswer:
-        """Plan installing, updating or removing a plugin, writing nothing.
+        """Plan installing, updating or removing a plugin.
 
         `POST /v1/plugins/plans`
 
-        Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and answers 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust (RFC 0055). An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is refused with 409. Recorded as `plugin.planned`. A git source on a machine without git is refused with 409, code `git_missing`.
+        Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and returns 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is rejected with 409. Recorded as `plugin.planned`. A git source on a machine without git is rejected with 409, code `git_missing`.
         """
         return await self._request(
             "POST",
@@ -6223,11 +6223,11 @@ class AsyncClient(AsyncBase):
     async def apply_plugin_plan(
         self, id: str, *, fingerprint: str
     ) -> t.Plugin | t.Plugin | t.ApplyPluginPlanAnswer2:
-        """Apply a plan, when it is still the change shown.
+        """Apply a plugin plan.
 
         `POST /v1/plugins/plans/{id}/apply`
 
-        Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is refused with 409, code `git_missing`.
+        Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`.
         """
         return await self._request(
             "POST", f"/v1/plugins/plans/{segment(id)}/apply", fields={"fingerprint": fingerprint}

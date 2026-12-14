@@ -394,7 +394,7 @@ class ConnectorActionsItem(TypedDict):
 
 
 class ConnectorLimits(TypedDict):
-    """Calls of its actions that ran, per project, in the last minute and day; a call past them is refused."""
+    """Calls of its actions that ran, per project, in the last minute and day; a call past them is rejected."""
 
     per_minute: int
     per_day: int
@@ -1325,7 +1325,7 @@ class SkillFileText(TypedDict):
 
 
 class PluginScan(TypedDict):
-    """A scan of a plugin's files (RFC 0056): pattern checks, advice for a person deciding whether to trust it. It can miss real problems and flag harmless things."""
+    """A scan of a plugin's files: pattern checks, advice for a person deciding whether to trust it. It can miss real problems and flag harmless things."""
 
     scanner: str
     files: int
@@ -1410,7 +1410,7 @@ class InsightsRefusedCallsItem(TypedDict):
 
 
 class RelayError(TypedDict):
-    """A refusal in Anthropic's form, which the harness reads."""
+    """An error in Anthropic's form, which the harness reads."""
 
     type: Literal["error"]
     error: RelayErrorError
@@ -1861,14 +1861,14 @@ class ListMcpServersAnswerServersItemProgram2(TypedDict):
 
 
 class AddMcpServerFromPlugin(TypedDict):
-    """A plugin's waiting server to add it from (RFC 0053): its address or command is taken from the plugin, and the plugin records what it was added as."""
+    """A plugin's waiting server to add it from: its address or command is taken from the plugin, and the plugin records what it was added as."""
 
     plugin: str
     server: str
 
 
 class AddMcpProgramFromPlugin(TypedDict):
-    """A plugin's waiting server to add it from (RFC 0053): its address or command is taken from the plugin, and the plugin records what it was added as."""
+    """A plugin's waiting server to add it from: its address or command is taken from the plugin, and the plugin records what it was added as."""
 
     plugin: str
     server: str
