@@ -66,6 +66,29 @@ sandbox:
   # that talk run: those with the talk harness.
   pullImages: true
 
+# The bundled command judge (RFC 0066): a model on the cluster's own
+# processors that judges the commands a project's rules leave to a judge.
+# Off unless enabled. The first start fetches the model, 5.7 GB, into its
+# own volume, kept on helm uninstall. A project uses it by setting its
+# judge connection to http://<release>-judge:8080/v1, way openai, model
+# qwen3.5-9b.
+judge:
+  enabled: false
+  storage: 10Gi
+  # It answers in about 4.5 s a command on 4 processors, and holds about
+  # 6.5 GB of memory.
+  resources:
+    requests: { cpu: "2", memory: 7Gi }
+    limits: { memory: 8Gi }
+  # Another model, as a GGUF file: its address, SHA-256 and the name
+  # projects ask for. Empty: Qwen3.5 9B.
+  model:
+    url: ""
+    sha256: ""
+    name: ""
+  nodeSelector: {}
+  tolerations: []
+
 # The server's, the broker's and agent-workspace's data, on one volume.
 storage:
   size: 10Gi
