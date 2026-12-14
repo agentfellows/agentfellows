@@ -61,6 +61,29 @@ The sandboxed harnesses need images. Build them once, in your `agent-workspace` 
 
 An agent in a sandbox reaches only the hosts in its `hosts` setting, such as `github.com` or `*.example.com`.
 
+### Check the commands it runs
+
+With `builtins: "guarded"` in its settings, each command a `claude-code` agent runs in its sandbox is decided first, by your project's command rules:
+
+| Decision | The command |
+|---|---|
+| Run | runs, and what it printed is kept with the run |
+| Wait | does not run; the agent reads why |
+| Refuse | does not run; the agent reads the rule's message |
+
+Default rules let reading and building run, and make deleting a folder or outside the workspace, `git push`, installing packages and sending data with `curl` wait. A script, such as `python3 totals.py`, waits too. A command whose text does not show what runs, such as one with `$VAR` or `sh -c`, waits. After a run reads outside content, every command waits. Each command is in the run's tool calls as `shell`.
+
+Add rules of your own to the project's guardrail policy, before the defaults. A rule with a default's id replaces it:
+
+```json
+{ "rules": [
+  { "kind": "allow_command", "id": "our-scripts", "tool": "shell", "programs": ["python3"], "args": ["tools/*"] },
+  { "kind": "refuse_command", "id": "no-git", "tool": "shell", "programs": ["git"], "message": "This desk keeps no repositories." }
+] }
+```
+
+`builtins` is `shell` when absent: every command runs. Guarded commands need an agent-workspace that checks commands, from its RFC 0027.
+
 ## Ask for a run
 
 ```ts

@@ -240,6 +240,7 @@ class Settings(TypedDict):
     model: NotRequired[str | None]
     tier: NotRequired[int | None]
     harness: NotRequired[Literal["pi", "opencode", "claude-code", "kodelet", "talk"]]
+    builtins: NotRequired[Literal["shell", "guarded"]]
     effort: NotRequired[Literal["low", "medium", "high", "xhigh", "max"] | None]
     daily_budget_usd: float
     run_minutes: NotRequired[int]

@@ -21,8 +21,13 @@ use crate::Api;
 /// The most one MCP request may be, arguments included.
 pub const MAX_REQUEST_BYTES: usize = 1 << 20;
 
-/// The method a harness's hook calls to have a command decided (RFC 0066).
-pub const DECIDE_COMMAND: &str = "agentfellows/decide_command";
+/// The method a harness's hook calls to have a command decided, named by
+/// agent-workspace (its RFC 0027; RFC 0066 here).
+pub const CHECK_COMMAND: &str = "agent-workspace/check_command";
+
+/// The method a harness's hook calls after a checked command ran, with what
+/// it printed.
+pub const COMMAND_RAN: &str = "agent-workspace/command_ran";
 
 /// MCP versions this server speaks, newest first. A client asking for one
 /// of them gets it; any other gets the newest, and decides for itself.
@@ -144,15 +149,26 @@ async fn dispatch(
         // Not a tool: the harness's own hook asks it before the harness's
         // shell runs a command (RFC 0066), so it is not in `tools/list` and
         // the agent is never offered it.
-        DECIDE_COMMAND => {
+        CHECK_COMMAND => {
             let Some(command) = params["command"].as_str() else {
                 return Err((INVALID_PARAMS, "a command is required".into()));
             };
-            let folder = params["folder"].as_str().unwrap_or("/workspace");
+            let folder = params["cwd"].as_str().unwrap_or("/workspace");
             let answer = gateway::decide_command(&api.pool, run, command, folder)
                 .await
                 .map_err(internal)?;
             Ok(json!(answer))
+        }
+        COMMAND_RAN => {
+            let Some(command) = params["command"].as_str() else {
+                return Err((INVALID_PARAMS, "a command is required".into()));
+            };
+            let output = params["output"].as_str().unwrap_or("");
+            let failed = params["failed"].as_bool().unwrap_or(false);
+            gateway::command_ran(&api.pool, run, command, output, failed)
+                .await
+                .map_err(internal)?;
+            Ok(json!({}))
         }
         other => Err((METHOD_NOT_FOUND, format!("method not found: {other}"))),
     }

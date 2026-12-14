@@ -1586,6 +1586,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT UPDATE (tool_token_hash, host) ON agent_runtime.runs TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.policies, agent_runtime.webhook_secrets TO {role};
          GRANT INSERT ON agent_runtime.tool_calls, agent_runtime.proposals TO {role};
+         GRANT UPDATE (result) ON agent_runtime.tool_calls TO {role};
          GRANT UPDATE (status, decided_by_kind, decided_by_id, decided_at, result, failure, done_at)
              ON agent_runtime.proposals TO {role};
          GRANT UPDATE (name) ON agent_runtime.projects TO {role};

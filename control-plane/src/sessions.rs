@@ -77,6 +77,14 @@ pub fn skills_url(tools_url: &str, run_id: &str, n: usize) -> String {
     format!("{}/runs/{run_id}/skills/{n}", server_base(tools_url))
 }
 
+/// Whether a run's commands are decided by the gateway before they run
+/// (RFC 0066): its agent's built-in tools are `guarded`, on a harness
+/// agent-workspace checks the commands of.
+fn guarded(settings: &agents::Settings, run: &Run) -> bool {
+    let harness = run.harness.as_deref().unwrap_or("pi");
+    settings.builtins.as_deref() == Some("guarded") && agents::GUARDED_HARNESSES.contains(&harness)
+}
+
 /// The server's `/v1`, beside the tool gateway at `/v1/tools`.
 fn server_base(tools_url: &str) -> &str {
     let base = tools_url.trim_end_matches('/');
@@ -104,6 +112,9 @@ pub fn manifest(
     }
     if let Some(effort) = &settings.effort {
         agent["effort"] = json!(effort);
+    }
+    if tools.is_some() && guarded(settings, run) {
+        agent["commands"] = json!({ "check": TOOL_SERVICE });
     }
     let short = run.id.split('-').next().unwrap_or(&run.id);
     let mut m = json!({
@@ -385,7 +396,11 @@ pub async fn start_with(
         )
         .await;
     }
-    let tools = if !given.is_empty() {
+    // A guarded agent's commands are decided by the gateway before they
+    // run (RFC 0066), so its session is given the gateway, tools or not.
+    let has_tools = !given.is_empty();
+    let guarded = guarded(&agent.settings, run);
+    let tools = if has_tools || guarded {
         let (token, hash) = gateway::new_token()?;
         let conn = pool.get().await?;
         conn.execute(
@@ -629,7 +644,7 @@ pub async fn start_with(
             &memory,
             &room.unwrap_or_else(|| conversation::text(&exchanges)),
             &task,
-            tools.is_some(),
+            has_tools,
         )
     };
     // Kept before the session is made, so a run with a session always has
