@@ -68,10 +68,12 @@ With `builtins: "guarded"` in its settings, each command a `claude-code` agent r
 | Decision | The command |
 |---|---|
 | Run | runs, and what it printed is kept with the run |
-| Wait | does not run; the agent reads why |
+| Wait | waits for a person, up to 10 minutes or the run's time left. Approved, it runs; declined or not decided in time, it does not run, and the agent reads why |
 | Refuse | does not run; the agent reads the rule's message |
 
 Default rules let reading and building run, and make deleting a folder or outside the workspace, `git push`, installing packages and sending data with `curl` wait. A script, such as `python3 totals.py`, waits too. A command whose text does not show what runs, such as one with `$VAR` or `sh -c`, waits. After a run reads outside content, every command waits. Each command is in the run's tool calls as `shell`.
+
+A command that waits is an approval of `shell` in the console's Approvals, and the people who may decide it are told at once. Deciding takes a passkey, as for every approval. A person whose grade names `shell` in `may_decide`, or `*`, may decide commands.
 
 Add rules of your own to the project's guardrail policy, before the defaults. A rule with a default's id replaces it:
 

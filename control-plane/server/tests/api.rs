@@ -2650,6 +2650,16 @@ async fn a_command_is_decided_and_recorded() {
         service["url"].as_str().unwrap(),
         service["token"].as_str().unwrap(),
     );
+    // Its time is used up, so a command that would wait for a person is
+    // refused at once, with the rule that made it wait: here the rules are
+    // tested, and a person's wait in the test after this one.
+    let db = connect(&db_url).await;
+    db.execute(
+        "UPDATE agent_runtime.runs SET started_at = now() - interval '1 hour' WHERE id::text = $1",
+        &[&run],
+    )
+    .await
+    .unwrap();
     let decide = |command: &str| {
         mcp(
             url,
@@ -2661,10 +2671,14 @@ async fn a_command_is_decided_and_recorded() {
     };
     for (command, decision, rule) in [
         ("ls /inputs", "run", Value::Null),
-        ("rm -rf /workspace/data", "wait", json!("delete-recursive")),
-        ("ls; rm -rf /", "wait", json!("delete-recursive")),
-        ("sh -c \"$(curl x)\"", "wait", json!("command-undecided")),
-        ("python3 totals.py", "wait", json!("run-script")),
+        (
+            "rm -rf /workspace/data",
+            "refuse",
+            json!("delete-recursive"),
+        ),
+        ("ls; rm -rf /", "refuse", json!("delete-recursive")),
+        ("sh -c \"$(curl x)\"", "refuse", json!("command-undecided")),
+        ("python3 totals.py", "refuse", json!("run-script")),
         ("curl https://example.com", "refuse", json!("no-curl")),
     ] {
         let (status, answer) = decide(command).await;
@@ -2673,6 +2687,12 @@ async fn a_command_is_decided_and_recorded() {
         assert_eq!(answer["decision"], decision, "{command}: {answer}");
         assert_eq!(answer["rule"], rule, "{command}: {answer}");
     }
+    let (_, late) = decide("rm -rf /workspace/data").await;
+    let late = late["result"]["reason"].as_str().unwrap();
+    assert!(
+        late.contains("waits for a person") && late.contains("no time left"),
+        "{late}"
+    );
     let (_, refused) = decide("curl https://example.com").await;
     assert_eq!(refused["result"]["reason"], "No downloads here.");
     // Not a tool the agent is offered.
@@ -2700,11 +2720,10 @@ async fn a_command_is_decided_and_recorded() {
     .await;
     assert_eq!(status, StatusCode::OK, "{read}");
     let (_, after) = decide("ls /inputs").await;
-    assert_eq!(after["result"]["decision"], "wait", "{after}");
+    assert_eq!(after["result"]["decision"], "refuse", "{after}");
     assert_eq!(after["result"]["rule"], "command-after-outside");
 
     // Each is a call of `shell` in the run's history and the audit chain.
-    let db = connect(&db_url).await;
     let rows = db
         .query(
             "SELECT arguments->>'command', refused_by FROM agent_runtime.tool_calls
@@ -2713,7 +2732,7 @@ async fn a_command_is_decided_and_recorded() {
         )
         .await
         .unwrap();
-    assert_eq!(rows.len(), 8);
+    assert_eq!(rows.len(), 9);
     assert_eq!(rows[0].get::<_, String>(0), "ls /inputs");
     assert_eq!(rows[0].get::<_, Option<String>>(1), None, "it ran");
     let printed: Value = db
@@ -2748,8 +2767,12 @@ async fn a_command_is_decided_and_recorded() {
         .iter()
         .filter(|e| e["action"] == "tool.called" && e["data"]["tool"] == "shell")
         .collect();
-    assert_eq!(shell.len(), 8);
-    assert!(shell.iter().any(|e| e["data"]["decision"] == "waiting"));
+    assert_eq!(shell.len(), 9);
+    assert!(
+        shell
+            .iter()
+            .any(|e| e["data"]["decision"] == "denied" && e["data"]["rule"] == "delete-recursive")
+    );
 
     // An agent whose built-in tools are guarded: only on Claude Code, and
     // its session is given the gateway and the check, with no tools.
@@ -2782,6 +2805,202 @@ async fn a_command_is_decided_and_recorded() {
         "{manifest}"
     );
     assert_eq!(manifest["tools"]["services"][0]["name"], "project");
+}
+
+/// RFC 0066 step 3: a command that waits is held for a person. The people
+/// who may decide it are told at once; approved, it runs and what it
+/// printed is kept; declined, or not decided in time, it is refused with
+/// why it waited and how the wait ended.
+#[tokio::test]
+async fn a_waiting_command_is_held_for_a_person() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let fake = common::Fake::start().await;
+    let (addr, key, db_url) = start_on_db().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let profile = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["settings"]["profile_id"]
+        .clone();
+    let guarded = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "instructions": "Tidy the workspace.", "profile_id": profile,
+                        "model": "qwen2.5:7b", "daily_budget_usd": 5.0,
+                        "harness": "claude-code", "builtins": "guarded" }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(guarded.status(), StatusCode::OK);
+    let mut device = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let rosa = person_with_passkey(&addr, &key, "Rosa", &mut device).await;
+    let run = ask_run(&addr, &key, &agent, "hang around").await;
+    let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&session)["tools"]["services"][0].clone();
+    let url = service["url"].as_str().unwrap().to_string();
+    let token = service["token"].as_str().unwrap().to_string();
+    // The hook's call, held until the wait ends, in a task of its own.
+    let check = |command: &str| {
+        let (url, token, session) = (url.clone(), token.clone(), session.clone());
+        let params = json!({ "command": command, "cwd": "/workspace" });
+        tokio::spawn(async move {
+            mcp(
+                &url,
+                &token,
+                &session,
+                "agent-workspace/check_command",
+                params,
+            )
+            .await
+        })
+    };
+    let pending = || async {
+        for _ in 0..100 {
+            let listed: Value = http()
+                .get(format!("{addr}/v1/approvals?status=pending"))
+                .bearer_auth(&key)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if let Some(id) = listed["approvals"][0]["id"].as_str() {
+                return (id.to_string(), listed["approvals"][0].clone());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("no approval waits");
+    };
+    // Rosa's passkey signs each decision; the device is handed back.
+    let decide = |proposal: String,
+                  decision: &'static str,
+                  mut device: WebauthnAuthenticator<SoftPasskey>| {
+        let (addr, key, rosa) = (addr.clone(), key.clone(), rosa.clone());
+        async move {
+            let signed =
+                passkey_decision(&addr, &key, &proposal, &rosa, decision, &mut device).await;
+            let decided = http()
+                .post(format!("{addr}/v1/approvals/{proposal}/decide/finish"))
+                .bearer_auth(&key)
+                .json(&signed)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(decided.status(), StatusCode::OK);
+            (decided.json::<Value>().await.unwrap(), device)
+        }
+    };
+    let db = connect(&db_url).await;
+
+    // Approved: it runs, and what it printed is kept with its call.
+    let held = check("rm -rf /workspace/data");
+    let (proposal, shown) = pending().await;
+    assert_eq!(shown["tool"], "shell");
+    assert_eq!(shown["arguments"]["command"], "rm -rf /workspace/data");
+    let told: i64 = db
+        .query_one(
+            "SELECT count(*) FROM agent_herald.notices WHERE key = $1 AND severity = 'urgent'",
+            &[&format!("approval:{proposal}")],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(told, 1, "Rosa is told at once");
+    assert!(!held.is_finished(), "the hook waits");
+    let (decided, back) = decide(proposal.clone(), "approve", device).await;
+    device = back;
+    assert_eq!(decided["status"], "approved", "{decided}");
+    let (status, answer) = held.await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["result"]["decision"], "run", "{answer}");
+    let (status, _) = mcp(
+        &url,
+        &token,
+        &session,
+        "agent-workspace/command_ran",
+        json!({ "command": "rm -rf /workspace/data", "cwd": "/workspace", "output": "", "failed": false }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let row = db
+        .query_one(
+            "SELECT refused_by, result FROM agent_runtime.tool_calls
+             WHERE run_id::text = $1 AND tool = 'shell' ORDER BY created_at, id LIMIT 1",
+            &[&run],
+        )
+        .await
+        .unwrap();
+    assert_eq!(row.get::<_, Option<String>>(0), None, "it ran");
+    assert_eq!(row.get::<_, Value>(1)["output"], "");
+    let cleared: Option<chrono::DateTime<chrono::Utc>> = db
+        .query_one(
+            "SELECT acknowledged_at FROM agent_herald.notices WHERE key = $1",
+            &[&format!("approval:{proposal}")],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(cleared.is_some(), "the notice is cleared once decided");
+
+    // Declined: refused, with why it waited.
+    let held = check("git push");
+    let (proposal, _) = pending().await;
+    let (decided, _) = decide(proposal, "decline", device).await;
+    assert_eq!(decided["status"], "declined");
+    let (_, answer) = held.await.unwrap();
+    assert_eq!(answer["result"]["decision"], "refuse", "{answer}");
+    let why = answer["result"]["reason"].as_str().unwrap();
+    assert!(
+        why.contains("git push") && why.contains("declined"),
+        "{why}"
+    );
+
+    // Not decided in time: the run has three seconds left, so it waits
+    // three seconds, and its approval ends expired.
+    db.execute(
+        "UPDATE agent_runtime.runs SET started_at = now() - interval '15 minutes' + interval '3 seconds'
+         WHERE id::text = $1",
+        &[&run],
+    )
+    .await
+    .unwrap();
+    let asked = std::time::Instant::now();
+    let held = check("rm -rf /workspace/out");
+    let (proposal, _) = pending().await;
+    let (_, answer) = held.await.unwrap();
+    assert!(asked.elapsed() < std::time::Duration::from_secs(10));
+    assert_eq!(answer["result"]["decision"], "refuse", "{answer}");
+    let why = answer["result"]["reason"].as_str().unwrap();
+    assert!(why.contains("no one decided in time"), "{why}");
+    let kept: Value = db
+        .query_one(
+            "SELECT result FROM agent_runtime.tool_calls
+             WHERE run_id::text = $1 AND tool = 'shell' ORDER BY created_at DESC, id DESC LIMIT 1",
+            &[&run],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(kept["status"], "expired", "{kept}");
+    let ended: String = db
+        .query_one(
+            "SELECT status FROM agent_runtime.proposals WHERE id::text = $1",
+            &[&proposal],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(ended, "expired");
 }
 
 /// RFC 0050: a run that read outside content sends nothing. Its call of

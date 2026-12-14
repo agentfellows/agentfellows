@@ -34,9 +34,11 @@ use crate::audit::{self, Actor, Entry};
 use crate::broker::{self, Perform};
 use crate::connectors;
 use crate::gateway;
+use crate::notices;
 use crate::outbound::Outbound;
 use crate::people::Person;
 use crate::runs::Run;
+use agent_herald::{Notice, Severity};
 
 /// A proposal.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -114,23 +116,102 @@ pub(crate) async fn create(
     arguments: &Value,
     untrusted: bool,
 ) -> Result<Proposal, Error> {
+    let seconds = f64::from(tool.approval_hours) * 3600.0;
+    insert(tx, run, &tool.name, arguments, untrusted, seconds).await
+}
+
+/// Keeps a command a run's harness is about to run as a proposal of the
+/// tool `shell` (RFC 0066), for `seconds`: the harness's call is held while
+/// it waits, so it waits minutes, not a tool's hours. The people who may
+/// decide it are told at once, as urgent: in ten minutes their quiet hours
+/// would not end. The notice holds no command, which a stranger may have
+/// written; the approval shows it.
+pub(crate) async fn create_for_command(
+    tx: &Transaction<'_>,
+    run: &Run,
+    arguments: &Value,
+    untrusted: bool,
+    seconds: f64,
+) -> Result<Proposal, Error> {
+    let p = insert(
+        tx,
+        run,
+        crate::gateway::SHELL_TOOL,
+        arguments,
+        untrusted,
+        seconds,
+    )
+    .await?;
+    let agent = crate::org::member(tx, &run.project_id, &run.agent_id).await?;
+    let minutes = (seconds / 60.0).ceil() as i64;
+    let notice = Notice::new(
+        "approval.command",
+        Severity::Urgent,
+        &format!("{} waits to run a command", agent.place.name),
+    )
+    .body(&format!(
+        "It runs only if a person approves it in the next {minutes} minutes."
+    ))
+    .key(&notice_key(&p.id))
+    .link("/approvals");
+    let people = deciders(tx, &run.project_id, crate::gateway::SHELL_TOOL).await?;
+    notices::tell(tx, &people, &notice).await?;
+    Ok(p)
+}
+
+/// The key of the notices that tell of a proposal, cleared once it is decided.
+fn notice_key(id: &str) -> String {
+    format!("approval:{id}")
+}
+
+/// The project's people who may decide `tool`: those whose grade names it
+/// or `*`, and those with no grade.
+async fn deciders<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    tool: &str,
+) -> Result<Vec<String>, Error> {
+    let rows = c
+        .query(
+            "SELECT p.id::text FROM agent_runtime.people p
+             LEFT JOIN agent_runtime.members m ON m.person_id = p.id
+             LEFT JOIN agent_runtime.grades g ON g.id = m.grade_id
+             WHERE p.project_id::text = $1
+               AND (g.id IS NULL OR '*' = ANY(g.may_decide) OR $2 = ANY(g.may_decide))
+             ORDER BY p.created_at",
+            &[&project_id, &tool],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| r.get(0)).collect())
+}
+
+/// Keeps a run's call as a pending proposal for `seconds`, recorded as
+/// `approval.made` by its agent.
+async fn insert(
+    tx: &Transaction<'_>,
+    run: &Run,
+    tool: &str,
+    arguments: &Value,
+    untrusted: bool,
+    seconds: f64,
+) -> Result<Proposal, Error> {
     let row = tx
         .query_one(
             &format!(
                 "INSERT INTO agent_runtime.proposals (project_id, run_id, member_id, tool, arguments,
                      untrusted, status, expires_at)
                  VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5, $6, 'pending',
-                     now() + make_interval(hours => $7))
+                     now() + make_interval(secs => $7))
                  RETURNING {COLUMNS}"
             ),
             &[
                 &run.project_id,
                 &run.id,
                 &run.agent_id,
-                &tool.name,
+                &tool,
                 arguments,
                 &untrusted,
-                &tool.approval_hours,
+                &seconds,
             ],
         )
         .await?;
@@ -357,6 +438,7 @@ pub async fn decide(
     )
     .await?;
     crate::escalations::after_proposal(tx, &person.project_id, &p.id, status).await?;
+    notices::acknowledge(tx, &notice_key(&p.id)).await?;
     // An approved one resumes the work once it is done.
     if !approve {
         resume(tx, &person.project_id, &p).await?;
@@ -402,6 +484,11 @@ async fn wake_proposer(tx: &Transaction<'_>, project_id: &str, p: &Proposal) -> 
     let Some(run_id) = &p.run_id else {
         return Ok(());
     };
+    // A command's run was held for the decision and hears it there; one
+    // that ended first is not woken to run it after.
+    if p.tool == gateway::SHELL_TOOL {
+        return Ok(());
+    }
     let run = crate::runs::get(tx, project_id, run_id).await?;
     if crate::memory::thread_of(&run).is_none() || !interrupts(&run, p.decided_at) {
         return Ok(());
@@ -499,6 +586,9 @@ pub async fn carry_out(
             .find(|t| t.name == p.tool)
     };
     let answer = match tool {
+        // A command: the harness held for this decision runs it, and
+        // reports what it printed on the command's call (RFC 0066).
+        _ if p.tool == gateway::SHELL_TOOL => Ok(json!({ "ran_by": "the agent's harness" })),
         // An application's: a connector's action, which the project need
         // not have added as a tool for agents.
         _ if p.run_id.is_none() => carry_out_for_application(pool, broker, project_id, &p).await?,
@@ -706,9 +796,46 @@ pub async fn expire(pool: &Pool) -> Result<usize, Error> {
         )
         .await?;
         crate::escalations::after_proposal(&tx, &project, &id, "expired").await?;
+        notices::acknowledge(&*tx, &notice_key(&id)).await?;
     }
     tx.commit().await?;
     Ok(rows.len())
+}
+
+/// Ends one pending proposal as `expired`, as [`expire`] does, even before
+/// its time: a held command's wait ended, so a decision now would come too
+/// late to matter. Answers the proposal, decided or not.
+pub(crate) async fn expire_one(pool: &Pool, project_id: &str, id: &str) -> Result<Proposal, Error> {
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    let ended = tx
+        .query_opt(
+            "UPDATE agent_runtime.proposals SET status = 'expired', decided_at = now()
+             WHERE project_id::text = $1 AND id::text = $2 AND status = 'pending'
+             RETURNING tool",
+            &[&project_id, &id],
+        )
+        .await?;
+    if let Some(r) = ended {
+        let tool: String = r.get(0);
+        audit::append(
+            &tx,
+            project_id,
+            Entry {
+                actor: crate::sessions::system(),
+                action: "approval.expired".into(),
+                target_kind: "approval".into(),
+                target_id: id.to_string(),
+                data: audit::data(&json!({ "tool": tool })),
+            },
+        )
+        .await?;
+        crate::escalations::after_proposal(&tx, project_id, id, "expired").await?;
+        notices::acknowledge(&*tx, &notice_key(id)).await?;
+    }
+    let p = get(&*tx, project_id, id).await?;
+    tx.commit().await?;
+    Ok(p)
 }
 
 #[cfg(test)]

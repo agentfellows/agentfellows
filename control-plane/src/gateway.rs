@@ -457,7 +457,7 @@ pub async fn call(
                 name,
                 &arguments,
                 answer,
-                Some((&tool, untrusted)),
+                Some(Wait::Tool(&tool, untrusted)),
             )
             .await;
         }
@@ -546,7 +546,18 @@ pub struct CommandAnswer {
     pub reason: Option<String>,
     /// The refusal stopped the run: a guardrail's circuit breaker.
     pub stopped: bool,
+    /// The approval a waiting command waits on, which [`hold_command`]
+    /// follows; none when no person was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval_id: Option<String>,
 }
+
+/// The longest a command is held for a person (RFC 0066): ten minutes, or
+/// the run's time left when that is less.
+pub const COMMAND_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// How often a held command's approval is read.
+const HOLD_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The project's guardrail policy with agent-guard's default command rules
 /// after its own (RFC 0066). A project replaces a default by giving one of
@@ -592,6 +603,7 @@ pub async fn decide_command(
             rule: Some(rule.to_string()),
             reason: Some(reason),
             stopped,
+            approval_id: None,
         };
     let decided = match policy.check(&history, SHELL_TOOL, &arguments) {
         Verdict::Deny { rule, reason, stop } => {
@@ -632,9 +644,27 @@ pub async fn decide_command(
                 rule: None,
                 reason: None,
                 stopped: false,
+                approval_id: None,
             },
         },
     };
+    // A command that waits is put to a person for as long as the run has
+    // left, at most COMMAND_WAIT; with no time left, it is refused.
+    let mut decided = decided;
+    let mut wait = None;
+    if decided.decision == "wait" {
+        let seconds = time_left(pool, run).await?.min(COMMAND_WAIT.as_secs_f64());
+        if seconds >= 1.0 {
+            let untrusted = read_outside(&history, &given);
+            wait = Some(Wait::Command { untrusted, seconds });
+        } else {
+            decided.decision = "refuse";
+            decided.reason = Some(format!(
+                "{}; this run has no time left to wait for a person",
+                decided.reason.unwrap_or_default()
+            ));
+        }
+    }
     let recorded = Answer {
         decision: match decided.decision {
             "run" => "allowed",
@@ -648,8 +678,125 @@ pub async fn decide_command(
         },
         stopped: decided.stopped,
     };
-    record(pool, run, SHELL_TOOL, &arguments, recorded, None).await?;
+    let recorded = record(pool, run, SHELL_TOOL, &arguments, recorded, wait).await?;
+    if decided.decision == "wait" {
+        decided.approval_id = recorded
+            .result
+            .ok()
+            .and_then(|r| r["approval_id"].as_str().map(String::from));
+    }
     Ok(decided)
+}
+
+/// Keeps how a held command's wait ended on its call, in place of the
+/// approval's pending answer: `declined` or `expired`.
+async fn ended_as(pool: &Pool, run: &Run, approval_id: &str, status: &str) -> Result<(), Error> {
+    let conn = pool.get().await?;
+    conn.execute(
+        "UPDATE agent_runtime.tool_calls
+         SET result = jsonb_build_object('decision', 'refuse', 'approval_id', $2::text, 'status', $3::text)
+         WHERE run_id::text = $1 AND tool = 'shell' AND result->>'approval_id' = $2",
+        &[&run.id, &approval_id, &status],
+    )
+    .await?;
+    Ok(())
+}
+
+/// The seconds a run has left before its time limit: its own, or else its
+/// agent's.
+async fn time_left(pool: &Pool, run: &Run) -> Result<f64, Error> {
+    let Some(started) = run.started_at else {
+        return Ok(0.0);
+    };
+    let minutes = match run.run_minutes {
+        Some(m) => m,
+        None => {
+            let conn = pool.get().await?;
+            let agent = crate::agents::get(&**conn, &run.project_id, &run.agent_id).await?;
+            i64::from(agent.settings.run_minutes)
+        }
+    };
+    let ends = started + chrono::Duration::minutes(minutes);
+    Ok((ends - chrono::Utc::now()).num_milliseconds() as f64 / 1000.0)
+}
+
+/// Holds a command [`decide_command`] answered `wait` until a person
+/// decides its approval or its time is up (RFC 0066): the harness's hook
+/// is waiting on this answer, and the command with it. Approved, it runs,
+/// and its call is marked allowed so what it prints is kept with it;
+/// declined, or not decided in time, or once its run has ended, it is
+/// refused. Any other answer is given back as it is.
+pub async fn hold_command(
+    pool: &Pool,
+    run: &Run,
+    answer: CommandAnswer,
+) -> Result<CommandAnswer, Error> {
+    let Some(id) = answer.approval_id.clone() else {
+        return Ok(answer);
+    };
+    // Why it waited, then how the wait ended.
+    let refuse = |ended: &str| CommandAnswer {
+        decision: "refuse",
+        reason: Some(format!(
+            "{}; {ended}",
+            answer.reason.as_deref().unwrap_or("")
+        )),
+        ..answer.clone()
+    };
+    loop {
+        let (status, expires, ended) = {
+            let conn = pool.get().await?;
+            let r = conn
+                .query_one(
+                    "SELECT p.status, p.expires_at, r.ended_at IS NOT NULL
+                     FROM agent_runtime.proposals p JOIN agent_runtime.runs r ON r.id = p.run_id
+                     WHERE p.project_id::text = $1 AND p.id::text = $2",
+                    &[&run.project_id, &id],
+                )
+                .await?;
+            let expires: chrono::DateTime<chrono::Utc> = r.get(1);
+            (r.get::<_, String>(0), expires, r.get::<_, bool>(2))
+        };
+        match status.as_str() {
+            "approved" => {
+                let conn = pool.get().await?;
+                conn.execute(
+                    "UPDATE agent_runtime.tool_calls
+                     SET refused_by = NULL, result = jsonb_build_object('decision', 'run', 'approval_id', $2::text)
+                     WHERE run_id::text = $1 AND tool = 'shell' AND result->>'approval_id' = $2",
+                    &[&run.id, &id],
+                )
+                .await?;
+                return Ok(CommandAnswer {
+                    decision: "run",
+                    reason: None,
+                    ..answer
+                });
+            }
+            "declined" => {
+                ended_as(pool, run, &id, "declined").await?;
+                return Ok(refuse("a person declined it, so it did not run"));
+            }
+            "pending" if !ended && expires > chrono::Utc::now() => {
+                tokio::time::sleep(HOLD_POLL).await;
+            }
+            // Past its time, its run ended, or expired already: it is ended
+            // here, so no decision can come after the harness stopped waiting.
+            _ => {
+                let p = proposals::expire_one(pool, &run.project_id, &id).await?;
+                // A person may have decided in the moment between.
+                if p.status != "expired" {
+                    continue;
+                }
+                ended_as(pool, run, &id, "expired").await?;
+                return Ok(refuse(if ended {
+                    "its run ended before a person decided, so it did not run"
+                } else {
+                    "no one decided in time, so it did not run"
+                }));
+            }
+        }
+    }
 }
 
 /// The most of a command's output kept with its call (RFC 0066).
@@ -955,6 +1102,13 @@ pub(crate) async fn post_signed(
         .map_err(|_| format!("{name} answered with something that is not JSON")))
 }
 
+/// What a call waits for a person as: a tool's proposal, marked untrusted
+/// or not, or a command's (RFC 0066), held for `seconds`.
+enum Wait<'a> {
+    Tool(&'a Tool, bool),
+    Command { untrusted: bool, seconds: f64 },
+}
+
 /// Keeps a call in the audit chain and, when the guardrails checked it, in
 /// its run's history; makes its proposal when it is to wait for one, and
 /// stops the run when the call tripped a breaker, all in one transaction.
@@ -967,12 +1121,19 @@ async fn record(
     name: &str,
     arguments: &Value,
     mut answer: Answer,
-    proposal: Option<(&Tool, bool)>,
+    proposal: Option<Wait<'_>>,
 ) -> Result<Answer, Error> {
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
-    if let Some((tool, untrusted)) = proposal {
-        let p = proposals::create(&tx, run, tool, arguments, untrusted).await?;
+    if let Some(wait) = proposal {
+        let p = match wait {
+            Wait::Tool(tool, untrusted) => {
+                proposals::create(&tx, run, tool, arguments, untrusted).await?
+            }
+            Wait::Command { untrusted, seconds } => {
+                proposals::create_for_command(&tx, run, arguments, untrusted, seconds).await?
+            }
+        };
         answer.result = Ok(json!({
             "approval_id": p.id,
             "status": p.status,
