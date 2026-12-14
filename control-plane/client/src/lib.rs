@@ -1604,16 +1604,16 @@ impl Client {
     }
 
     /// The project's limits: how many of its runs at once under each of
-    /// its keys, with how many hold a place now. Needs `wakes:read`.
+    /// its keys, with how many are going now. Needs `wakes:read`.
     pub async fn limits(&self) -> Result<Vec<Limit>, Error> {
         field(self.get("/v1/limits").await?, "limits")
     }
 
-    /// Holds the project's runs under `key` to `places` at once, such as
-    /// [`profile_key`] of a model on this machine to 1. Needs
+    /// Holds the project's runs under `key` to `max_concurrent` at once,
+    /// such as [`profile_key`] of a model on this machine to 1. Needs
     /// `wakes:write`.
-    pub async fn set_limit(&self, key: &str, places: i32) -> Result<Limit, Error> {
-        let body = json!({ "places": places });
+    pub async fn set_limit(&self, key: &str, max_concurrent: i32) -> Result<Limit, Error> {
+        let body = json!({ "max_concurrent": max_concurrent });
         self.with_body(Method::PUT, &format!("/v1/limits/{key}"), &body)
             .await
     }

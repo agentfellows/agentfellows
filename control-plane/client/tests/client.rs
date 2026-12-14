@@ -305,7 +305,7 @@ async fn every_method_reads_its_answer() {
     assert_eq!(fella.profiles().await.unwrap().len(), 1);
     let key = agentfellows_client::profile_key(&profile.id);
     let limit = fella.set_limit(&key, 1).await.unwrap();
-    assert_eq!((limit.places, limit.running), (1, 0));
+    assert_eq!((limit.max_concurrent, limit.running), (1, 0));
     assert_eq!(fella.limits().await.unwrap(), vec![limit]);
     fella.remove_limit(&key).await.unwrap();
     assert!(fella.limits().await.unwrap().is_empty());

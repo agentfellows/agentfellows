@@ -1410,18 +1410,20 @@ class Client(SyncBase):
 
         `GET /v1/limits`
 
-        Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many hold a place now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
+        Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many are going now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
         """
         return self._request("GET", "/v1/limits")
 
-    def set_limit(self, key: str, *, places: int) -> t.Limit:
+    def set_limit(self, key: str, *, max_concurrent: int) -> t.Limit:
         """Set a concurrency limit.
 
         `PUT /v1/limits/{key}`
 
-        Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.
+        Needs the scope `wakes:write`, or a person's session. At most `max_concurrent` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.
         """
-        return self._request("PUT", f"/v1/limits/{segment(key)}", fields={"places": places})
+        return self._request(
+            "PUT", f"/v1/limits/{segment(key)}", fields={"max_concurrent": max_concurrent}
+        )
 
     def remove_limit(self, key: str) -> None:
         """Remove a concurrency limit.
@@ -4514,18 +4516,20 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/limits`
 
-        Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many hold a place now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
+        Needs the scope `wakes:read`, or a person's session. How many of the project's runs may run at once under each of its keys, and how many are going now. Every run falls under its project's key, its agent's, and its provider profile's when it has one; a key with no limit holds nothing back, except an agent's, which the server may give a default.
         """
         return await self._request("GET", "/v1/limits")
 
-    async def set_limit(self, key: str, *, places: int) -> t.Limit:
+    async def set_limit(self, key: str, *, max_concurrent: int) -> t.Limit:
         """Set a concurrency limit.
 
         `PUT /v1/limits/{key}`
 
-        Needs the scope `wakes:write`, or a person's session. At most `places` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.
+        Needs the scope `wakes:write`, or a person's session. At most `max_concurrent` of the project's runs at once under the key, such as `profile:<id>` held to 1 for a model on this machine that takes one request at a time. Runs already going carry on; a run that does not fit waits, naming the limit. Recorded as `limit.set`. A person's session needs an admin's role.
         """
-        return await self._request("PUT", f"/v1/limits/{segment(key)}", fields={"places": places})
+        return await self._request(
+            "PUT", f"/v1/limits/{segment(key)}", fields={"max_concurrent": max_concurrent}
+        )
 
     async def remove_limit(self, key: str) -> None:
         """Remove a concurrency limit.
