@@ -1,6 +1,6 @@
 # RFC 0001: Message model and guarantees
 
-- **Status:** Draft
+- **Status:** Draft; built, except the `expired` state and retention, which stay open
 - **Created:** 2026-10-03
 - **Component:** `server/src/model.rs`, `server/src/store.rs`
 - **Related:** [ADR 0003](../decisions/0003-server-with-an-api-first.md), [ADR 0004](../decisions/0004-governance-through-hooks.md), [ADR 0005](../decisions/0005-store-interface-sqlite-and-postgres.md), [ADR 0006](../decisions/0006-built-to-be-hosted.md)

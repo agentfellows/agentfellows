@@ -1,6 +1,6 @@
 # RFC 0001: The server, its model and its API
 
-- **Status:** Accepted on 2026-10-24
+- **Status:** Accepted on 2026-10-24; steps 1 to 5 built, step 6 (templates and trackers) not yet
 - **Date:** 2026-10-24
 
 ## Summary

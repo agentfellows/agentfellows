@@ -1,6 +1,6 @@
 # RFC 0002: Running on a server
 
-- **Status:** Accepted, 2026-12-05: build every way to run it, self-hosted only, each question as recommended
+- **Status:** Accepted, 2026-12-05: build every way to run it, self-hosted only, each question as recommended. Steps 1 to 4 built; step 5 (one-click templates for hosted platforms) not planned, and step 6 open.
 - **Date:** 2026-12-05
 
 ## Summary

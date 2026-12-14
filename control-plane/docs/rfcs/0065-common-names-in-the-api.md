@@ -1,6 +1,6 @@
 # RFC 0065: Common names in the API
 
-**Status:** Accepted, 2026-12-14. Being built: see Steps.
+**Status:** Accepted, 2026-12-14; built, and released in 0.2.0.
 
 ## In one paragraph
 

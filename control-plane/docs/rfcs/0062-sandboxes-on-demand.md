@@ -1,6 +1,6 @@
 # RFC 0062: Sandboxes on demand
 
-**Status:** Accepted, 2026-12-11, every question answered as recommended; steps 1 and 2 built on 2026-12-11 and 2026-12-12; step 4 built on 2026-12-12 against a stand-in for Hetzner's API, tried against Hetzner on 2026-12-12; amended on 2026-12-12 with the model relay (section 4b).
+**Status:** Accepted, 2026-12-11, and built (step 3 in agent-workspace), every question answered as recommended; steps 1 and 2 built on 2026-12-11 and 2026-12-12; step 4 built on 2026-12-12 against a stand-in for Hetzner's API, tried against Hetzner on 2026-12-12; amended on 2026-12-12 with the model relay (section 4b).
 
 ## In one paragraph
 
