@@ -1231,6 +1231,7 @@ class SkillVersion(TypedDict):
     source: str | None
     created_at: str
     unchanged: bool
+    agents: list[SkillAgent]
 
 
 class SkillListed(TypedDict):
@@ -1242,6 +1243,7 @@ class SkillListed(TypedDict):
     updated_at: str
     description: str | None
     plugin: str | None
+    agents: list[SkillAgent]
 
 
 class PluginSource(TypedDict):
@@ -1438,6 +1440,13 @@ class RelayError(TypedDict):
 class RelayErrorError(TypedDict):
     type: str
     message: str
+
+
+class SkillAgent(TypedDict):
+    """An agent whose current settings name a skill."""
+
+    id: str
+    name: str
 
 
 class HealthAnswer(TypedDict):

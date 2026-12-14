@@ -4,6 +4,14 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Added
+
+- **Which agents use a skill:** `GET /v1/skills` and `GET /v1/skills/{name}` answer `agents`, each agent whose current settings name the skill, as `{id, name}` (RFC 0064).
+
+### Changed
+
+- **Applying a plugin's plan with a person's session** needs a sign-in from the last 10 minutes, as inviting a person does; an older one is refused with `sign_in_again`. A key applies as before (RFC 0064).
+
 ## 0.2.0
 
 The API takes the names other job and approval systems use, in one break with no aliases: read the table below before upgrading. Migrating the database renames what it already holds, so keys, runs and escalations carry on.

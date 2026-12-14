@@ -13083,7 +13083,7 @@
         ],
         "operationId": "applyPluginPlan",
         "summary": "Apply a plugin plan",
-        "description": "Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`.",
+        "description": "Needs the scope `plugins:write`, or a person's session. The source is planned again; Tuff applies it only when the new plan's fingerprint is the one given. The skills left installed are saved to the skill library as one change, each with the source `plugin:<name>@<version>`, and those taken away are removed. Otherwise 409 with `code` `changed` and the new plan, which replaces this one. Recorded as `plugin.installed`, `plugin.updated` or `plugin.removed`. A git source on a machine without git is rejected with 409, code `git_missing`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`. A key applies without one.",
         "parameters": [
           {
             "name": "id",
@@ -18411,7 +18411,8 @@
           "files",
           "source",
           "created_at",
-          "unchanged"
+          "unchanged",
+          "agents"
         ],
         "properties": {
           "name": {
@@ -18441,6 +18442,13 @@
           "unchanged": {
             "type": "boolean",
             "description": "True when this save made no version, its files and source being the current version's."
+          },
+          "agents": {
+            "type": "array",
+            "description": "The agents whose current settings name the skill, whatever version was asked for: settings name a skill, not a version.",
+            "items": {
+              "$ref": "#/components/schemas/SkillAgent"
+            }
           }
         }
       },
@@ -18454,7 +18462,8 @@
           "source",
           "updated_at",
           "description",
-          "plugin"
+          "plugin",
+          "agents"
         ],
         "properties": {
           "name": {
@@ -18493,6 +18502,13 @@
               "null"
             ],
             "description": "The installed plugin it belongs to, when one holds it."
+          },
+          "agents": {
+            "type": "array",
+            "description": "The agents whose current settings name the skill.",
+            "items": {
+              "$ref": "#/components/schemas/SkillAgent"
+            }
           }
         }
       },
@@ -19238,6 +19254,22 @@
             }
           }
         }
+      },
+      "SkillAgent": {
+        "type": "object",
+        "description": "An agent whose current settings name a skill.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
       }
     },
     "parameters": {
