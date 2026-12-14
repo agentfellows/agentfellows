@@ -1,6 +1,6 @@
 # RFC 0065: Common names in the API
 
-**Status:** Proposed, 2026-12-13.
+**Status:** Accepted, 2026-12-14. Being built: see Steps.
 
 ## In one paragraph
 
@@ -100,3 +100,6 @@ The same release rewrites the operation summaries that read as prose ("The agent
 2. **`done` stays** as the outcome of a run that finished well.
 3. **Wake, shift, lane, member and `reviseAgent` stay** as they are, defined in the glossary.
 4. **The tags take their pages' titles,** and the reference pages' addresses with them.
+5. **Scopes follow the paths:** `notices:read` and `notices:write` become `notifications:read` and `notifications:write`, and a migration renames them on the keys that hold them, so those keys keep working.
+6. **The new names go everywhere in `/v1`,** beyond paths and records: fields such as `proposal_id` become `approval_id`, the AG-UI `CUSTOM` event `proposal` becomes `approval`, and new audit records take `approval.*` and `notification.*` kinds.
+7. **Built one rename at a time:** each pull request changes the server, the Rust client, both SDKs, the console and the guide together, so `main` works after each. In order: `max_concurrent` and `FELLA_AGENT_MAX_RUNS`; the run outcomes; approvals; notifications; the tags; Compose's `FELLA_` settings.
