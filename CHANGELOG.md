@@ -4,6 +4,15 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Changed, breaking: common names in the API (control-plane RFC 0065)
+
+Old names stop working in this release, with no grace period. Rename each one below.
+
+| Before | Now |
+|---|---|
+| `places` on `PUT /v1/limits/{key}` and in each limit | `max_concurrent` |
+| `FELLA_AGENT_PLACES` | `FELLA_AGENT_MAX_RUNS`. The server refuses to start while the old name is set |
+
 ## 0.1.0
 
 The first release: the server, its API `/v1`, `fella`, and the SDKs for TypeScript and Python. [docs/features.md](docs/features.md) describes each feature.
