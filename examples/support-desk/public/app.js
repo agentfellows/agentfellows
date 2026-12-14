@@ -121,7 +121,7 @@ function workOf(s, ticket) {
   const work = ticket.work;
   // One refund a ticket: a model may ask twice, and the tool pays once. The
   // newest request is shown, and none once the refund is paid.
-  const waiting = work.refunded_at ? [] : s.proposals.filter((p) => mine(p) && p.status === "pending");
+  const waiting = work.refunded_at ? [] : s.approvals.filter((p) => mine(p) && p.status === "pending");
   for (const p of waiting.slice(0, 1)) {
     const decide = me.session
       ? [
@@ -147,7 +147,7 @@ function workOf(s, ticket) {
       h("p", { class: "good" }, `Refunded ${usd(work.refunded_usd)} at ${time(work.refunded_at)}${by ? `, approved by ${by}` : ""}.`),
     );
   }
-  const declined = s.proposals.find((p) => mine(p) && p.status === "declined");
+  const declined = s.approvals.find((p) => mine(p) && p.status === "declined");
   if (declined && !work.refunded_at) {
     parts.push(h("p", { class: "muted" }, `A refund of ${usd(declined.arguments.amount_usd)} was declined.`));
   }
@@ -225,7 +225,7 @@ let ticketsKey = "";
 
 function draw(s) {
   drawYou(s);
-  const key = JSON.stringify([s.tickets, s.runs, s.proposals, s.people, Boolean(me.session)]);
+  const key = JSON.stringify([s.tickets, s.runs, s.approvals, s.people, Boolean(me.session)]);
   if (key !== ticketsKey) {
     ticketsKey = key;
     drawTickets(s);
@@ -261,10 +261,10 @@ async function signIn(person) {
 
 /** A decision is signed by the person's passkey, for this refund and this decision alone. */
 async function decide(id, decision) {
-  const started = await api("POST", "/api/decide", { proposal_id: id, decision });
+  const started = await api("POST", "/api/decide", { approval_id: id, decision });
   const credential = await usePasskey(started.options);
   await api("POST", "/api/decide/finish", {
-    proposal_id: id,
+    approval_id: id,
     ceremony: started.ceremony,
     credential,
     decision,

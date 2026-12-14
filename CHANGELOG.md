@@ -16,8 +16,15 @@ Old names stop working in this release, with no grace period. Rename each one be
 | Audit kinds `run.error`, `run.stopped` and the rest, for new records | `run.failed`, `run.cancelled` and the rest. Records already in the chain keep theirs |
 | Metric `fella_runs_refused_total` | `fella_runs_blocked_total` |
 | Rust client `Outcome::Error`, `Stopped`, `Refused`, `Breaker`, `Budget`, `Lost`, `Time` | `Outcome::Failed`, `Cancelled`, `Blocked`, `Guardrail`, `BudgetExceeded`, `Interrupted`, `TimedOut` |
+| `/v1/proposals`, `listProposals`, `getProposal`, `decideProposal` and the `Proposal` record | `/v1/approvals`, `listApprovals`, `getApproval`, `decideApproval` and `Approval`; a list answers `approvals` |
+| The scope `proposals:read` | `approvals:read`. Keys that hold it are given the new name when the database is migrated |
+| `proposal_id` in a tool's result, the webhook body and wake data; `proposed_by` | `approval_id`; `requested_by` |
+| `propose: true` on `POST /v1/connections/{name}/calls`; a connection's `application_proposed` | `request_approval: true`; `application_needs_approval` |
+| `proposal_hours` in the escalation limits; the escalation kind `proposal` | `approval_hours`; `approval`, renamed in open escalations and in the rules that choose a policy |
+| AG-UI `CUSTOM` event `proposal`; audit kinds `proposal.made` and the rest, for new records | `approval`; `approval.made` and the rest. Records already in the chain keep theirs |
+| Rust client `proposals`, `proposal`, `propose_connection`, `dry_run_proposal`, `Proposal`, `ProposalStatus` | `approvals`, `approval`, `request_connection_approval`, `dry_run_approval_request`, `Approval`, `ApprovalStatus` |
 
-**Going back:** this release migrates the database to schema version 61, which renames the stored outcomes. A release before it cannot run on that database, so `fella update` cannot roll back past it.
+**Going back:** this release migrates the database to schema version 62, which renames the stored outcomes, scopes and escalation kinds. A release before it cannot run on that database, so `fella update` cannot roll back past it.
 
 ## 0.1.0
 

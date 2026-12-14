@@ -418,7 +418,7 @@ mod tests {
     #[test]
     fn prefixes_are_plain_words() {
         assert!(prefix_ok("run."));
-        assert!(prefix_ok("proposal.decided"));
+        assert!(prefix_ok("approval.decided"));
         assert!(!prefix_ok(""));
         assert!(!prefix_ok("Run."));
         assert!(!prefix_ok("run.*"));

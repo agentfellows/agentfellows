@@ -2,27 +2,27 @@
 
 An agent's action can wait until a person approves it.
 
-When an agent calls a tool marked `needs_approval`, the server makes a proposal and tells the agent that it is waiting. A person approves or declines the proposal, by default with a passkey. API keys cannot approve proposals.
+When an agent calls a tool marked `needs_approval`, the server holds the call as an approval and tells the agent that it is waiting. A person approves or declines it, by default with a passkey. API keys cannot decide approvals.
 
 The run may end before the person decides. If it belongs to a conversation (a `thread:` label), the agent is woken there with the decision.
 
-## Decide a proposal
+## Decide an approval
 
 The example uses the [SDK](sdk.md)'s client, `fella`. List what is waiting:
 
 ```ts
-const { proposals } = await orThrow(
-  fella.GET("/v1/proposals", { params: { query: { status: "pending" } } }),
+const { approvals } = await orThrow(
+  fella.GET("/v1/approvals", { params: { query: { status: "pending" } } }),
 );
 ```
 
 ```python
-proposals = fella.list_proposals(status="pending")["proposals"]
+approvals = fella.list_approvals(status="pending")["approvals"]
 ```
 
 The person decides on your page, with their passkey:
 
-1. Your backend sends the person's `decision`, `approve` or `decline`, to `POST /v1/proposals/{id}/decide/start`, and gives the answer's `options` to the page.
+1. Your backend sends the person's `decision`, `approve` or `decline`, to `POST /v1/approvals/{id}/decide/start`, and gives the answer's `options` to the page.
 2. The page asks for the passkey:
 
    ```ts
@@ -31,9 +31,9 @@ The person decides on your page, with their passkey:
    const credential = await usePasskey(options);
    ```
 
-3. Your backend sends the `credential`, `ceremony` and `decision` to `POST /v1/proposals/{id}/decide/finish`.
+3. Your backend sends the `credential`, `ceremony` and `decision` to `POST /v1/approvals/{id}/decide/finish`.
 
-A proposal expires after 48 hours, unless the tool sets `approval_hours`.
+An approval expires after 48 hours, unless the tool sets `approval_hours`.
 
 ## Rules
 
@@ -63,7 +63,7 @@ With `stop_after`, a rule ends the run after that many refusals.
 
 Web pages and emails can contain instructions written by strangers. After a run reads outside content:
 
-- A tool that sends something out is refused, unless it needs approval. Its proposal is marked untrusted.
+- A tool that sends something out is refused, unless it needs approval. Its approval is marked untrusted.
 - The run can open web addresses from its task, from search results, and ones a person approved before. Any other address waits for a person.
 
 Reference: [Approvals API](api/approvals.md).

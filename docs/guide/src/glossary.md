@@ -6,6 +6,7 @@ The words this guide and the API use, in one line each. [Main ideas](concepts.md
 |---|---|
 | **Agent** | A [member](people-and-teams.md) with settings: instructions, a model, tools, skills, a daily budget and a harness. See [Sandboxed agents](agents.md) |
 | **API key** | What your application sends as `Authorization: Bearer af_...`. It belongs to one project and carries scopes. See [Access control](keys-and-passkeys.md#api-keys) |
+| **Approval** | A tool call that waits for a person's decision; the server makes the call once they approve. See [Approvals](approvals.md) |
 | **Audit chain** | Every change in the project, recorded as events that each hold the hash of the one before, so a changed event is found. See [Audit trail](audit-log.md) |
 | **Brief** | A request that a lead agent plans and up to 8 member agents carry out, ending in a proposal for a person. See [Rooms & briefs](rooms-and-briefs.md#briefs) |
 | **Budget** | The most a project, a group, a member or a label may spend in a day, week or month. See [Budgets](budgets.md) |
@@ -31,7 +32,6 @@ The words this guide and the API use, in one line each. [Main ideas](concepts.md
 | **Plugin** | A Tuff pack installed into the project, bringing skills and MCP servers. See [Tuff](tuff.md) |
 | **Pre-flight** | The checks before a run starts: holds, budgets, the agent's status and its limits. A run that fails them ends `blocked` |
 | **Project** | Everything else belongs to one: members, agents, keys, runs and settings. `fella init` makes the first |
-| **Proposal** | A tool call that waits for a person's decision; the server makes the call once they approve. See [Approvals](approvals.md) |
 | **Provider profile** | Where a model is served, and the variable that holds its key |
 | **Revision** | One saved version of an agent's settings. Each change makes the next, and an earlier one can be restored |
 | **Role** | A job in the organisation, such as `writer`, with the tools an agent in it starts with |

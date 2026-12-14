@@ -14,7 +14,7 @@ sequenceDiagram
     A->>S: tickets.read
     S->>D: webhook, signed
     A->>S: refunds.issue
-    S-->>P: a proposal waits
+    S-->>P: an approval waits
     A->>S: replies.draft
     S->>D: webhook, signed
     P->>S: approve, signed by your passkey

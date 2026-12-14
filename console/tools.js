@@ -464,7 +464,7 @@ export async function tool(main, { signal, go, params }) {
   const hours = /** @type {HTMLInputElement} */ (
     h("input", { id: "tool-hours", name: "approval_hours", type: "number", min: "1", step: "1", value: String(t?.approval_hours || 48) })
   );
-  const hoursField = field("tool-hours", "A proposal waits, in hours", hours, "Then it expires, and the agent is told.");
+  const hoursField = field("tool-hours", "An approval waits, in hours", hours, "Then it expires, and the agent is told.");
   const showHours = () => {
     hoursField.hidden = !needsApproval.checked;
   };
@@ -507,7 +507,7 @@ export async function tool(main, { signal, go, params }) {
             h(
               "div",
               { class: "fields" },
-              h("label", { class: "inline-check" }, needsApproval, h("span", {}, "A person approves each call", h("span", { class: "help" }, "The call waits as a proposal on Approvals."))),
+              h("label", { class: "inline-check" }, needsApproval, h("span", {}, "A person approves each call", h("span", { class: "help" }, "The call waits on Approvals."))),
               hoursField,
               h("label", { class: "inline-check" }, sends, h("span", {}, "It sends something out", h("span", { class: "help" }, "As posting or emailing does. After a run reads outside content, it waits for a person."))),
               h("label", { class: "inline-check" }, outside, h("span", {}, "It reaches outside the project", h("span", { class: "help" }, "An agent is given it only when its settings name it."))),
@@ -572,7 +572,7 @@ export async function tool(main, { signal, go, params }) {
 }
 
 /**
- * How a tool's proposals are decided. Asking more, a passkey, needs
+ * How a tool's approvals are decided. Asking more, a passkey, needs
  * nothing more; asking less, any session, needs the person's passkey
  * now, so a stolen session cannot lower it.
  * @param {any} t

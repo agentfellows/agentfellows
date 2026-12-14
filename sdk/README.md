@@ -83,7 +83,7 @@ A signature older than five minutes is refused. `signWebhook(secret, body)` sign
 
 ## Passkeys
 
-**`@agentfellows/sdk/passkeys`** is the browser's half of a person's passkey. `createPasskey(options)` and `usePasskey(options)` take the options a `/start` step answers and give what its `/finish` takes, for registering, signing in and deciding a proposal. It has no imports, so a page can load it once its types are stripped.
+**`@agentfellows/sdk/passkeys`** is the browser's half of a person's passkey. `createPasskey(options)` and `usePasskey(options)` take the options a `/start` step answers and give what its `/finish` takes, for registering, signing in and deciding an approval. It has no imports, so a page can load it once its types are stripped.
 
 ## Working on it
 

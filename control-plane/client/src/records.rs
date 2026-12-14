@@ -100,17 +100,17 @@ words! {
 }
 
 words! {
-    /// Where a proposal is.
-    ProposalStatus { Pending, Approved, Declined, Expired }
+    /// Where an approval request is.
+    ApprovalStatus { Pending, Approved, Declined, Expired }
 }
 
 words! {
-    /// A person's decision on a proposal.
+    /// A person's decision on an approval request.
     Decision { Approve, Decline }
 }
 
 words! {
-    /// How a tool's proposals are decided (RFC 0011).
+    /// How a tool's approval requests are decided (RFC 0011).
     DecideWith {
         /// The person's passkey signs each decision.
         Passkey,
@@ -651,15 +651,15 @@ pub struct Tool {
     pub needs_approval: bool,
     /// It sends something out of the project, as posting or emailing does:
     /// a run that read outside content may not call it unasked (RFC 0050):
-    /// refused, or a proposal marked untrusted when it needs approval. Set by
+    /// refused, or an approval request marked untrusted when it needs approval. Set by
     /// the application for a webhook tool; a connector action sends when
     /// it can write, whatever is sent.
     #[serde(default)]
     pub sends: bool,
-    /// How long a proposal of it waits; 0 sends the server's default.
+    /// How long an approval request of it waits; 0 sends the server's default.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub approval_hours: i64,
-    /// How its proposals are decided, as the server answers it; never
+    /// How its approval requests are decided, as the server answers it; never
     /// sent, as only a person changes it
     /// ([`Client::start_decide_with`](crate::Client::start_decide_with)).
     #[serde(default, skip_serializing)]
@@ -718,7 +718,7 @@ impl Tool {
         self
     }
 
-    /// Each call waits as a proposal until a person approves it, for at
+    /// Each call waits as an approval request until a person approves it, for at
     /// most `hours` before it expires.
     pub fn needs_approval(mut self, hours: i64) -> Tool {
         self.needs_approval = true;
@@ -782,7 +782,7 @@ pub struct Settings {
     /// `off` keeps nothing between its runs; None or `on` is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
-    /// The daily pass's proposals made from nothing outside are carried
+    /// The daily pass's approval requests made from nothing outside are carried
     /// out at once instead of waiting for a person (RFC 0034 step 4).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub memory_auto: bool,
@@ -1157,21 +1157,21 @@ impl NewHold {
 
 /// A tool call waiting for a person.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct Proposal {
+pub struct Approval {
     pub id: String,
-    /// The run that proposed it; none when an application did.
+    /// The run that requested it; none when an application did.
     #[serde(default)]
     pub run_id: Option<String>,
-    /// The agent that proposed it; none when an application did.
+    /// The agent that requested it; none when an application did.
     #[serde(default)]
     pub agent_id: Option<String>,
-    /// Who proposed it: an `agent`, or the `key` of an application.
-    pub proposed_by: Actor,
+    /// Who requested it: an `agent`, or the `key` of an application.
+    pub requested_by: Actor,
     pub tool: String,
     pub arguments: Value,
-    /// The run had read something from outside before it proposed this.
+    /// The run had read something from outside before it requested this.
     pub untrusted: bool,
-    pub status: ProposalStatus,
+    pub status: ApprovalStatus,
     pub expires_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     #[serde(default)]
@@ -1392,9 +1392,9 @@ pub struct Connection {
     /// them, and there are none at first.
     pub application_actions: Vec<String>,
     /// Those of them that need a person's approval: an application only
-    /// proposes them (RFC 0027), and a person decides.
+    /// requests approval for them (RFC 0027), and a person decides.
     #[serde(default)]
-    pub application_proposed: Vec<String>,
+    pub application_needs_approval: Vec<String>,
     /// Its actions as tools, each with what it can do.
     #[serde(default)]
     pub actions: Vec<ConnectionAction>,
@@ -1687,7 +1687,7 @@ pub struct RunTime {
     pub p90_seconds: f64,
 }
 
-/// The proposals decided one way in one day.
+/// The approval requests decided one way in one day.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct DayDecisions {
     pub day: String,
@@ -1835,8 +1835,8 @@ pub struct EscalationPolicies {
 pub struct EscalationLimits {
     /// An agent's runs ending in error in a row.
     pub errors: i64,
-    /// Hours a proposal may wait.
-    pub proposal_hours: i64,
+    /// Hours an approval request may wait.
+    pub approval_hours: i64,
 }
 
 /// Something to tell the project's people, from the application.
@@ -2532,7 +2532,7 @@ pub struct RoomPost {
     pub note: bool,
 }
 
-/// A request a team of agents carries to a proposal (RFC 0025).
+/// A request a team of agents carries to an approval request (RFC 0025).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Brief {
     pub id: String,

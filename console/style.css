@@ -1465,12 +1465,12 @@ pre.result {
 
 /* Approvals. */
 
-.proposals {
+.approvals {
   display: grid;
   gap: 1rem;
 }
 
-.proposal {
+.approval {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1480,23 +1480,23 @@ pre.result {
   gap: 0.75rem;
 }
 
-.proposal > header {
+.approval > header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
 }
 
-.proposal > header > div {
+.approval > header > div {
   display: grid;
   gap: 0.3rem;
 }
 
-.proposal .tool-name {
+.approval .tool-name {
   font-size: 1rem;
 }
 
-.proposal .from {
+.approval .from {
   display: flex;
   align-items: center;
   gap: 0.3rem;
@@ -1505,21 +1505,21 @@ pre.result {
   font-size: 0.85rem;
 }
 
-.proposal .from .avatar {
+.approval .from .avatar {
   width: 1.25rem;
   height: 1.25rem;
   font-size: 0.65rem;
 }
 
-.proposal .from .who-is {
+.approval .from .who-is {
   gap: 0.35rem;
 }
 
-.proposal pre.args {
+.approval pre.args {
   margin: 0;
 }
 
-.proposal footer {
+.approval footer {
   display: flex;
   align-items: center;
   justify-content: space-between;

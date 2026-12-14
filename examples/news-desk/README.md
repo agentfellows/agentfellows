@@ -17,7 +17,7 @@ sequenceDiagram
     A->>S: posts.draft
     S->>D: webhook, signed
     A->>S: posts.publish
-    S-->>P: a proposal waits
+    S-->>P: an approval waits
     P->>S: approve, signed by your passkey
     S->>D: posts.publish, signed, with who approved
 ```
@@ -26,7 +26,7 @@ sequenceDiagram
 
 - **One agent, Ada,** with a daily budget of $1, on `qwen3.5:9b` through Ollama: free, and on your own machine.
 - **Three tools:** `web.search`, the web connector through Brave Search, with its key kept by `fella-broker`; `posts.draft`, this app's webhook, which keeps the draft; and `posts.publish`, a webhook that needs a person's approval.
-- **A person** who joins with a passkey. Only they can give the project the Brave key or decide a proposal; the app's own API key cannot. The app's key can invite only this first person.
+- **A person** who joins with a passkey. Only they can give the project the Brave key or decide an approval; the app's own API key cannot. The app's key can invite only this first person.
 - **The audit log,** where every step is recorded as who did it: the app's key, Ada, the person or the server.
 
 The app is one Node process with no framework and no build step (`src/server.ts`, `src/setup.ts`, `src/tools.ts`), and one page (`public/index.html`, `public/app.ts`, served with their types stripped). It sets up its project through the API on its first start, and does nothing again that is already there. Drafts are kept in `.data/drafts.json`.
@@ -45,7 +45,7 @@ cargo run -p fella -- up --foreground -c examples/news-desk/fella.toml
 
 To run the parts yourself instead, run each part's command from `fella.toml` in a terminal of its own, with its `[env]` set.
 
-Open <http://localhost:7090> (localhost, not 127.0.0.1: browsers refuse passkeys on an IP address). Make a passkey, give Ada web search with a [Brave Search API](https://brave.com/search/api/) key if you have one, and ask for a post. Without the key, Ada's search fails and she writes from what she knows. Her draft appears, then the proposal to publish it: approve it with your passkey, and the draft is published, with every step in the audit log.
+Open <http://localhost:7090> (localhost, not 127.0.0.1: browsers refuse passkeys on an IP address). Make a passkey, give Ada web search with a [Brave Search API](https://brave.com/search/api/) key if you have one, and ask for a post. Without the key, Ada's search fails and she writes from what she knows. Her draft appears, then the approval to publish it: approve it with your passkey, and the draft is published, with every step in the audit log.
 
 A small local model does not always use its tools: in about one run of four, Ada writes from what she knows without drafting, or tries a tool by the wrong name. Ask again, or give her a larger model through another provider profile: the app is the same.
 

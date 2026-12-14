@@ -267,10 +267,10 @@ function feedDrawer(feed) {
         break;
       }
       case "CUSTOM":
-        if (e.name === "proposal") {
+        if (e.name === "approval") {
           item(
             "moment",
-            `${e.value.tool} proposed: ${e.value.status}. `,
+            `${e.value.tool} approval: ${e.value.status}. `,
             e.value.status === "pending" ? h("a", { href: "/approvals" }, "Decide it") : null,
           );
         } else if (e.name === "cost") {

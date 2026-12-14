@@ -20,9 +20,9 @@ A signed-in person invites others from the People page.
 |---|---|
 | `/join` | Joining with an invite |
 | `/sign-in` | Signing in with a passkey or a recovery code |
-| `/` | The overview: runs going, proposals waiting, open escalations; how it is going over 7 or 30 days, charts of spend, runs, decisions and run time from `/v1/insights` with sentences for what stands out; recent runs, budgets and the server's parts |
+| `/` | The overview: runs going, approvals waiting, open escalations; how it is going over 7 or 30 days, charts of spend, runs, decisions and run time from `/v1/insights` with sentences for what stands out; recent runs, budgets and the server's parts |
 | `/runs` | The runs, newest first, by state |
-| `/runs/ID` | One run: its facts, what it does as it happens (its text, tool calls and proposals, from `/v1/runs/{id}/ag-ui`), its answer, and a button to stop it |
+| `/runs/ID` | One run: its facts, what it does as it happens (its text, tool calls and approvals, from `/v1/runs/{id}/ag-ui`), its answer, and a button to stop it |
 | `/approvals` | What waits for a person's decision, each approved or declined with the session or the passkey its tool asks for, and what was decided lately |
 | `/agents` | The project's agents and their status |
 | `/agents/ID` | One agent: its settings, its instructions, its runs and revisions; paused, resumed, given a task to start a run, or an earlier revision restored |
@@ -33,7 +33,7 @@ A signed-in person invites others from the People page.
 | `/memory/agents/ID` | One agent's records, searched by words and kind; each opened to see its versions and other agents' records like it, marked trusted or untrusted, shared with its group or the project, or forgotten. Its core notes, and a record written into it |
 | `/tools` | The tool catalog: each tool, its kind, how its calls are approved and whether it sends or reaches outside. The MCP servers: each signed in to, its tools listed again or switched on and off (a tool that writes or deletes is switched on needing approval), or removed; a server added at an address, then signed in to, or as a program on this machine with the folders it may read and change |
 | `/tools/new` | A webhook tool added: its name, what it does, its address, its arguments' schema, and whether a person approves each call |
-| `/tools/NAME` | One tool changed: a webhook tool's description, address and schema, and for any tool its approval, how long a proposal waits and what it does outside; how its calls are decided, lowered to any signed-in person with the person's passkey; or removed from the catalog |
+| `/tools/NAME` | One tool changed: a webhook tool's description, address and schema, and for any tool its approval, how long an approval waits and what it does outside; how its calls are decided, lowered to any signed-in person with the person's passkey; or removed from the catalog |
 | `/connections` | The connections: each built-in connector set up under a name, its kind, and whether it is ready, needs a key, a setting or a sign-in, or its sign-in stopped working; a connector set up again under a name of its own, such as a second account |
 | `/connections/NAME` | One connection: its keys given (never shown again), checked against the service or removed, or its sign-in on the service's own page and what it needs made after; its actions switched on into the catalog or off; its settings; its limits on calls, a run's and a day's; the actions the project's applications may call; removed when it was added |
 | `/budgets` | Budgets: what the project, a member, a group or runs with a label may spend in a UTC day, week or month, each spent against its limit since its period began, set or removed. Limits on runs at once under the project, an agent or a provider profile, with how many run now, each changed or removed |
@@ -65,7 +65,7 @@ Plain JavaScript modules, with no framework and no build step:
 - `pages.js`: joining, signing in and the overview
 - `insights.js`: the overview's charts and sentences
 - `runs.js`: the runs, and one run followed live
-- `approvals.js`: deciding proposals
+- `approvals.js`: deciding approvals
 - `agents.js`: the agents, paused, resumed and given tasks, revisions restored
 - `agent-settings.js`: an agent's settings, edited
 - `tools.js`: the tool catalog and MCP servers

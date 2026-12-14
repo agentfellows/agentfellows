@@ -416,6 +416,93 @@ async fn a_database_past_a_version_gets_what_was_added_after() {
     assert_eq!(found.as_deref(), Some("agent_runtime.shift_hooks"));
 }
 
+/// RFC 0065: version 62 gives keys holding `proposals:read` the scope
+/// `approvals:read`, and escalations of kind `proposal`, and the rules
+/// choosing their policy, the kind `approval`.
+#[tokio::test]
+async fn migrating_renames_proposals_to_approvals() {
+    let url = fresh_runtime_db().await;
+    let mut c = connect(&url).await;
+    let owner = Actor::owner();
+    let tx = c.transaction().await.unwrap();
+    let project = keys::create_project(&tx, &owner, "Desk").await.unwrap();
+    let made = keys::create_key(
+        &tx,
+        &owner,
+        &project.id,
+        "reviewer",
+        &scopes(&["runs:read", "approvals:read"]),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // The database as version 61 left it, with the old words.
+    let base = url.split('?').next().unwrap().to_string();
+    let mut db = connect(&base).await;
+    db.batch_execute("DELETE FROM agent_runtime.schema_version WHERE version > 61;")
+        .await
+        .unwrap();
+    db.execute(
+        "UPDATE agent_runtime.api_keys SET scopes = ARRAY['runs:read', 'proposals:read']
+         WHERE id = $1::text::uuid",
+        &[&made.key.id],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "INSERT INTO agent_runtime.escalations
+             (project_id, kind, subject_kind, subject_id, title, reason, policy)
+         VALUES ($1::text::uuid, 'proposal', 'proposal', 'p1', 'Waiting', 'A day', 'default')",
+        &[&project.id],
+    )
+    .await
+    .unwrap();
+    let rules = serde_json::json!({
+        "policies": [], "default": "default",
+        "rules": [{ "kind": "errors", "policy": "a" }, { "kind": "proposal", "policy": "b" }],
+    });
+    db.execute(
+        "INSERT INTO agent_runtime.escalation_settings (project_id, policies)
+         VALUES ($1::text::uuid, $2)",
+        &[&project.id, &rules],
+    )
+    .await
+    .unwrap();
+
+    schema::migrate(&mut db).await.unwrap();
+    let key: Vec<String> = db
+        .query_one(
+            "SELECT scopes FROM agent_runtime.api_keys WHERE id = $1::text::uuid",
+            &[&made.key.id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(key, scopes(&["runs:read", "approvals:read"]));
+    let row = db
+        .query_one(
+            "SELECT kind, subject_kind FROM agent_runtime.escalations",
+            &[],
+        )
+        .await
+        .unwrap();
+    let (kind, subject): (String, String) = (row.get(0), row.get(1));
+    assert_eq!((kind.as_str(), subject.as_str()), ("approval", "approval"));
+    let policies: serde_json::Value = db
+        .query_one(
+            "SELECT policies FROM agent_runtime.escalation_settings",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        policies["rules"],
+        serde_json::json!([{ "kind": "errors", "policy": "a" }, { "kind": "approval", "policy": "b" }])
+    );
+}
+
 /// SHA-256 of each released migration, version 1 first. A database past a
 /// version never runs it again, so a change to one reaches only new
 /// databases; a change belongs in a new version, with its hash added here.
@@ -481,6 +568,7 @@ const RELEASED: &[&str] = &[
     "c71d6893f3bb2342964846693ebfdc1088fe3ce2cdbe5d784cfd4baf2dfd1419",
     "37f8f19451d546a1be030051dbb33d5f304d1337eabdc4561089775cabbf313c",
     "31fdf50f3c7cbf672b611488fb746c1e3a9ac8f9d079a864fe00ef6548cf56b9",
+    "4ee5c6d410a6296ccde8a073c675bb21df68b6d45e7fbcfb97506485e1d6ef39",
 ];
 
 #[test]
@@ -561,7 +649,10 @@ fn every_column_the_server_updates_is_granted() {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 dirs.push(path);
-            } else if path.extension().is_some_and(|e| e == "rs") {
+            } else if path.extension().is_some_and(|e| e == "rs")
+                // Migrations run as the schema's owner, not the server's role.
+                && !path.ends_with("src/schema.rs")
+            {
                 files.push(path);
             }
         }

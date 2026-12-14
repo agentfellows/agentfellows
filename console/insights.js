@@ -482,7 +482,7 @@ function draw(all, weeks, who, budgets) {
     String(decided),
     decided === 0 ? `in ${shown} days` : `typically after ${duration(typical)}${late ? `, ${late} after more than an hour` : ""}`,
     stackedBars(
-      "Proposals decided per day: approved, declined and expired",
+      "Approvals decided per day: approved, declined and expired",
       days,
       (d) =>
         ["approved", "declined", "expired"].map((st) => ({

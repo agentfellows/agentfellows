@@ -1026,52 +1026,52 @@ class Client(SyncBase):
         """
         return self._request("POST", "/v1/webhook-secret")
 
-    def list_proposals(
+    def list_approvals(
         self,
         *,
         status: Literal["pending", "approved", "declined", "expired"] | Omit = OMIT,
         limit: int | Omit = OMIT,
-    ) -> t.ListProposalsAnswer:
-        """List proposals.
+    ) -> t.ListApprovalsAnswer:
+        """List approval requests.
 
-        `GET /v1/proposals`
+        `GET /v1/approvals`
 
-        Needs the scope `proposals:read`, or a person's session.
+        Needs the scope `approvals:read`, or a person's session.
         """
-        return self._request("GET", "/v1/proposals", query={"status": status, "limit": limit})
+        return self._request("GET", "/v1/approvals", query={"status": status, "limit": limit})
 
-    def get_proposal(self, id: str) -> t.Proposal:
-        """Get a proposal.
+    def get_approval(self, id: str) -> t.Approval:
+        """Get an approval request.
 
-        `GET /v1/proposals/{id}`
+        `GET /v1/approvals/{id}`
 
-        Needs the scope `proposals:read`, or a person's session.
+        Needs the scope `approvals:read`, or a person's session.
         """
-        return self._request("GET", f"/v1/proposals/{segment(id)}")
+        return self._request("GET", f"/v1/approvals/{segment(id)}")
 
-    def decide_proposal(self, id: str, *, decision: Literal["approve", "decline"]) -> t.Proposal:
-        """Decide a proposal with a session.
+    def decide_approval(self, id: str, *, decision: Literal["approve", "decline"]) -> t.Approval:
+        """Decide an approval request with a session.
 
-        `POST /v1/proposals/{id}/decide`
+        `POST /v1/approvals/{id}/decide`
 
-        Needs a person's session, a passkey's or a device's; an API key is rejected. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is rejected with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
+        Needs a person's session, a passkey's or a device's; an API key is rejected. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is rejected with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `approval.approved` or `approval.declined` by the person, with `with`: `session` or `device`. An approved request is then done, as with a passkey.
         """
         return self._request(
-            "POST", f"/v1/proposals/{segment(id)}/decide", fields={"decision": decision}
+            "POST", f"/v1/approvals/{segment(id)}/decide", fields={"decision": decision}
         )
 
     def start_decision(
         self, id: str, *, decision: Literal["approve", "decline"], person_id: str | Omit = OMIT
     ) -> t.Ceremony:
-        """Start deciding a proposal with a passkey.
+        """Start deciding an approval request with a passkey.
 
-        `POST /v1/proposals/{id}/decide/start`
+        `POST /v1/approvals/{id}/decide/start`
 
-        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its response to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Rejected when the proposal is not pending, has expired, or the person's grade may not decide its tool.
+        Needs the scope `approvals:read`, or a person's session. Starts a passkey assertion for one person, this approval request and this decision; give `options` to the browser's `navigator.credentials.get` and send its response to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Rejected when the approval request is not pending, has expired, or the person's grade may not decide its tool.
         """
         return self._request(
             "POST",
-            f"/v1/proposals/{segment(id)}/decide/start",
+            f"/v1/approvals/{segment(id)}/decide/start",
             fields={"person_id": person_id, "decision": decision},
         )
 
@@ -1082,16 +1082,16 @@ class Client(SyncBase):
         ceremony: str,
         credential: dict[str, Any],
         decision: Literal["approve", "decline"],
-    ) -> t.Proposal:
-        """Finish deciding a proposal with a passkey.
+    ) -> t.Approval:
+        """Finish deciding an approval request with a passkey.
 
-        `POST /v1/proposals/{id}/decide/finish`
+        `POST /v1/approvals/{id}/decide/finish`
 
-        Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its response kept in `result` (`proposal.done`).
+        Needs the scope `approvals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `approval.approved` or `approval.declined` by the person. An approved webhook tool is then posted the call, signed, with `approval_id` and `approved_by`, and its response kept in `result` (`approval.done`).
         """
         return self._request(
             "POST",
-            f"/v1/proposals/{segment(id)}/decide/finish",
+            f"/v1/approvals/{segment(id)}/decide/finish",
             fields={"ceremony": ceremony, "credential": credential, "decision": decision},
         )
 
@@ -1809,11 +1809,11 @@ class Client(SyncBase):
 
         `GET /v1/escalation-limits`
 
-        Needs the scope `policy:read`, or a person's session. Two errors in a row, and a proposal waiting 24 hours, until set.
+        Needs the scope `policy:read`, or a person's session. Two errors in a row, and an approval request waiting 24 hours, until set.
         """
         return self._request("GET", "/v1/escalation-limits")
 
-    def set_escalation_limits(self, *, errors: int, proposal_hours: int) -> t.EscalationLimits:
+    def set_escalation_limits(self, *, errors: int, approval_hours: int) -> t.EscalationLimits:
         """Set when the server raises its own escalations.
 
         `PUT /v1/escalation-limits`
@@ -1823,7 +1823,7 @@ class Client(SyncBase):
         return self._request(
             "PUT",
             "/v1/escalation-limits",
-            fields={"errors": errors, "proposal_hours": proposal_hours},
+            fields={"errors": errors, "approval_hours": approval_hours},
         )
 
     def set_connector_settings(self, name: str, *, body: dict[str, str]) -> dict[str, str]:
@@ -1851,7 +1851,7 @@ class Client(SyncBase):
 
         `PUT /v1/connections/{name}/application-actions`
 
-        A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only proposes it (`propose: true`), never calls it, and a person decides each proposal. Recorded as `connection.application_actions_set`, with the list.
+        A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only requests approval for it (`request_approval: true`), never calls it, and a person decides each approval request. Recorded as `connection.application_actions_set`, with the list.
         """
         return self._request(
             "PUT",
@@ -1866,18 +1866,23 @@ class Client(SyncBase):
         action: str,
         input: dict[str, Any] | Omit = OMIT,
         dry_run: bool | Omit = OMIT,
-        propose: bool | Omit = OMIT,
+        request_approval: bool | Omit = OMIT,
     ) -> Any:
         """Call a connection's action.
 
         `POST /v1/connections/{name}/calls`
 
-        Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or response, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It returns what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and returns `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
+        Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only requested, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or response, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no approval request. It returns what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `request_approval: true` the call is not made but its approval requested: it waits as an approval request for a person, with no run and no agent and the key as `requested_by`, and returns `202` with the approval request. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any approval request (`/v1/approvals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an agent's approved request, recorded as `connector.called` by the key with the approval request's id; it then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/approvals/{id}` (scope `approvals:read`). Both flags together dry-run the request.
         """
         return self._request(
             "POST",
             f"/v1/connections/{segment(name)}/calls",
-            fields={"action": action, "input": input, "dry_run": dry_run, "propose": propose},
+            fields={
+                "action": action,
+                "input": input,
+                "dry_run": dry_run,
+                "request_approval": request_approval,
+            },
         )
 
     def list_event_subscriptions(self, name: str) -> t.ListEventSubscriptionsAnswer:
@@ -2274,7 +2279,7 @@ class Client(SyncBase):
         return self._request("DELETE", f"/v1/tools/{segment(name)}")
 
     def require_passkey(self, name: str, *, decide_with: Literal["passkey", "session"]) -> t.Tool:
-        """Require a passkey for a tool's proposals.
+        """Require a passkey for a tool's approval requests.
 
         `PUT /v1/tools/{name}/decide-with`
 
@@ -2287,7 +2292,7 @@ class Client(SyncBase):
     def start_decide_with(
         self, name: str, *, decide_with: Literal["passkey", "session"]
     ) -> t.Ceremony:
-        """Start changing how a tool's proposals are decided, with a passkey.
+        """Start changing how a tool's approval requests are decided, with a passkey.
 
         `POST /v1/tools/{name}/decide-with/start`
 
@@ -2307,7 +2312,7 @@ class Client(SyncBase):
         credential: dict[str, Any],
         decide_with: Literal["passkey", "session"],
     ) -> t.Tool:
-        """Finish changing how a tool's proposals are decided, with a passkey.
+        """Finish changing how a tool's approval requests are decided, with a passkey.
 
         `POST /v1/tools/{name}/decide-with/finish`
 
@@ -2384,7 +2389,7 @@ class Client(SyncBase):
 
         `POST /v1/confirm/start`
 
-        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's response to `/finish` within five minutes.
+        Needs the scope `approvals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's response to `/finish` within five minutes.
         """
         return self._request(
             "POST", "/v1/confirm/start", fields={"person_id": person_id, "what": what}
@@ -2397,7 +2402,7 @@ class Client(SyncBase):
 
         `POST /v1/confirm/finish`
 
-        Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the response.
+        Needs the scope `approvals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the response.
         """
         return self._request(
             "POST",
@@ -2638,7 +2643,7 @@ class Client(SyncBase):
 
         `GET /v1/runs/{id}/ag-ui`
 
-        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
+        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
         """
         return self._request(
             "GET", f"/v1/runs/{segment(id)}/ag-ui", query={"known": known, "wait": wait}, wait=wait
@@ -3083,7 +3088,7 @@ class Client(SyncBase):
 
         `POST /v1/plugins/plans`
 
-        Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and returns 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is rejected with 409. Recorded as `plugin.planned`. A git source on a machine without git is rejected with 409, code `git_missing`.
+        Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and returns 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its approval requests marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is rejected with 409. Recorded as `plugin.planned`. A git source on a machine without git is rejected with 409, code `git_missing`.
         """
         return self._request(
             "POST",
@@ -4129,54 +4134,54 @@ class AsyncClient(AsyncBase):
         """
         return await self._request("POST", "/v1/webhook-secret")
 
-    async def list_proposals(
+    async def list_approvals(
         self,
         *,
         status: Literal["pending", "approved", "declined", "expired"] | Omit = OMIT,
         limit: int | Omit = OMIT,
-    ) -> t.ListProposalsAnswer:
-        """List proposals.
+    ) -> t.ListApprovalsAnswer:
+        """List approval requests.
 
-        `GET /v1/proposals`
+        `GET /v1/approvals`
 
-        Needs the scope `proposals:read`, or a person's session.
+        Needs the scope `approvals:read`, or a person's session.
         """
-        return await self._request("GET", "/v1/proposals", query={"status": status, "limit": limit})
+        return await self._request("GET", "/v1/approvals", query={"status": status, "limit": limit})
 
-    async def get_proposal(self, id: str) -> t.Proposal:
-        """Get a proposal.
+    async def get_approval(self, id: str) -> t.Approval:
+        """Get an approval request.
 
-        `GET /v1/proposals/{id}`
+        `GET /v1/approvals/{id}`
 
-        Needs the scope `proposals:read`, or a person's session.
+        Needs the scope `approvals:read`, or a person's session.
         """
-        return await self._request("GET", f"/v1/proposals/{segment(id)}")
+        return await self._request("GET", f"/v1/approvals/{segment(id)}")
 
-    async def decide_proposal(
+    async def decide_approval(
         self, id: str, *, decision: Literal["approve", "decline"]
-    ) -> t.Proposal:
-        """Decide a proposal with a session.
+    ) -> t.Approval:
+        """Decide an approval request with a session.
 
-        `POST /v1/proposals/{id}/decide`
+        `POST /v1/approvals/{id}/decide`
 
-        Needs a person's session, a passkey's or a device's; an API key is rejected. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is rejected with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `proposal.approved` or `proposal.declined` by the person, with `with`: `session` or `device`. An approved proposal is then done, as with a passkey.
+        Needs a person's session, a passkey's or a device's; an API key is rejected. Only for a tool whose `decide_with` is `session`: a tool that decides with a passkey is rejected with 403 `passkey`, so the application can ask for `/decide/start` and `/decide/finish` instead. Recorded as `approval.approved` or `approval.declined` by the person, with `with`: `session` or `device`. An approved request is then done, as with a passkey.
         """
         return await self._request(
-            "POST", f"/v1/proposals/{segment(id)}/decide", fields={"decision": decision}
+            "POST", f"/v1/approvals/{segment(id)}/decide", fields={"decision": decision}
         )
 
     async def start_decision(
         self, id: str, *, decision: Literal["approve", "decline"], person_id: str | Omit = OMIT
     ) -> t.Ceremony:
-        """Start deciding a proposal with a passkey.
+        """Start deciding an approval request with a passkey.
 
-        `POST /v1/proposals/{id}/decide/start`
+        `POST /v1/approvals/{id}/decide/start`
 
-        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion for one person, this proposal and this decision; give `options` to the browser's `navigator.credentials.get` and send its response to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Rejected when the proposal is not pending, has expired, or the person's grade may not decide its tool.
+        Needs the scope `approvals:read`, or a person's session. Starts a passkey assertion for one person, this approval request and this decision; give `options` to the browser's `navigator.credentials.get` and send its response to `/finish` within five minutes. A key relays the person's passkey from the application's page and must name the person; a signed-in person decides only as themselves. Rejected when the approval request is not pending, has expired, or the person's grade may not decide its tool.
         """
         return await self._request(
             "POST",
-            f"/v1/proposals/{segment(id)}/decide/start",
+            f"/v1/approvals/{segment(id)}/decide/start",
             fields={"person_id": person_id, "decision": decision},
         )
 
@@ -4187,16 +4192,16 @@ class AsyncClient(AsyncBase):
         ceremony: str,
         credential: dict[str, Any],
         decision: Literal["approve", "decline"],
-    ) -> t.Proposal:
-        """Finish deciding a proposal with a passkey.
+    ) -> t.Approval:
+        """Finish deciding an approval request with a passkey.
 
-        `POST /v1/proposals/{id}/decide/finish`
+        `POST /v1/approvals/{id}/decide/finish`
 
-        Needs the scope `proposals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `proposal.approved` or `proposal.declined` by the person. An approved webhook tool is then posted the call, signed, with `proposal_id` and `approved_by`, and its response kept in `result` (`proposal.done`).
+        Needs the scope `approvals:read`, or a person's session, and the person's passkey assertion from `/start` for the same decision: an API key alone can never decide. Recorded as `approval.approved` or `approval.declined` by the person. An approved webhook tool is then posted the call, signed, with `approval_id` and `approved_by`, and its response kept in `result` (`approval.done`).
         """
         return await self._request(
             "POST",
-            f"/v1/proposals/{segment(id)}/decide/finish",
+            f"/v1/approvals/{segment(id)}/decide/finish",
             fields={"ceremony": ceremony, "credential": credential, "decision": decision},
         )
 
@@ -4924,12 +4929,12 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/escalation-limits`
 
-        Needs the scope `policy:read`, or a person's session. Two errors in a row, and a proposal waiting 24 hours, until set.
+        Needs the scope `policy:read`, or a person's session. Two errors in a row, and an approval request waiting 24 hours, until set.
         """
         return await self._request("GET", "/v1/escalation-limits")
 
     async def set_escalation_limits(
-        self, *, errors: int, proposal_hours: int
+        self, *, errors: int, approval_hours: int
     ) -> t.EscalationLimits:
         """Set when the server raises its own escalations.
 
@@ -4940,7 +4945,7 @@ class AsyncClient(AsyncBase):
         return await self._request(
             "PUT",
             "/v1/escalation-limits",
-            fields={"errors": errors, "proposal_hours": proposal_hours},
+            fields={"errors": errors, "approval_hours": approval_hours},
         )
 
     async def set_connector_settings(self, name: str, *, body: dict[str, str]) -> dict[str, str]:
@@ -4968,7 +4973,7 @@ class AsyncClient(AsyncBase):
 
         `PUT /v1/connections/{name}/application-actions`
 
-        A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only proposes it (`propose: true`), never calls it, and a person decides each proposal. Recorded as `connection.application_actions_set`, with the list.
+        A person's session only. Replaces the list of actions of this connection that the project's applications may call with `POST /v1/connections/{name}/calls`, by the manifest's names such as `github.issues`. The list is empty until a person sets it, so an API key that leaks reaches only what a person allowed. An action that needs approval, such as `bluesky.post`, may be listed: an application then only requests approval for it (`request_approval: true`), never calls it, and a person decides each approval request. Recorded as `connection.application_actions_set`, with the list.
         """
         return await self._request(
             "PUT",
@@ -4983,18 +4988,23 @@ class AsyncClient(AsyncBase):
         action: str,
         input: dict[str, Any] | Omit = OMIT,
         dry_run: bool | Omit = OMIT,
-        propose: bool | Omit = OMIT,
+        request_approval: bool | Omit = OMIT,
     ) -> Any:
         """Call a connection's action.
 
         `POST /v1/connections/{name}/calls`
 
-        Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only proposed, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or response, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no proposal. It returns what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `propose: true` the call is not made but proposed: it waits as a proposal for a person, with no run and no agent and the key as `proposed_by`, and returns `202` with the proposal. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any proposal (`/v1/proposals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an approved agent's proposal, recorded as `connector.called` by the key with the proposal's id; the proposal then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/proposals/{id}` (scope `proposals:read`). Both flags together dry-run a proposal.
+        Needs the scope `connectors:call`. The application does one action of a connection with its own key, for work no agent does, such as keeping a repository's issues in step with its records. Only an action a person allowed for applications (`PUT .../application-actions`) can be called, and one that needs approval is only requested, never called. The input is checked against the action's schema as an agent's call is. The server grants the key the action's keys for one minute, asks the broker, and revokes the grant when the call ends. Each call is recorded as `connector.called` with the key as actor, the connection, the action and whether it worked, never its input or response, and the broker records `secret.used`. Applications' and agents' calls count together against the connection's limits. With `dry_run: true` everything is checked as for a real call (the action exists, a person allowed it for applications, the input fits its schema, the connection is within its limits) and nothing is done: no grant, no request, no approval request. It returns what it would do, and is recorded as `connector.dry_run` with the action, never the input, which does not count against the limits. With `request_approval: true` the call is not made but its approval requested: it waits as an approval request for a person, with no run and no agent and the key as `requested_by`, and returns `202` with the approval request. It is allowed for any action a person allowed for applications, one that needs approval included. A person decides it as any approval request (`/v1/approvals/{id}/decide`, or the passkey ceremony), and when approved the server does the call as it does an agent's approved request, recorded as `connector.called` by the key with the approval request's id; it then holds `result` or `failure` and `done_at`, which the application reads with `GET /v1/approvals/{id}` (scope `approvals:read`). Both flags together dry-run the request.
         """
         return await self._request(
             "POST",
             f"/v1/connections/{segment(name)}/calls",
-            fields={"action": action, "input": input, "dry_run": dry_run, "propose": propose},
+            fields={
+                "action": action,
+                "input": input,
+                "dry_run": dry_run,
+                "request_approval": request_approval,
+            },
         )
 
     async def list_event_subscriptions(self, name: str) -> t.ListEventSubscriptionsAnswer:
@@ -5393,7 +5403,7 @@ class AsyncClient(AsyncBase):
     async def require_passkey(
         self, name: str, *, decide_with: Literal["passkey", "session"]
     ) -> t.Tool:
-        """Require a passkey for a tool's proposals.
+        """Require a passkey for a tool's approval requests.
 
         `PUT /v1/tools/{name}/decide-with`
 
@@ -5406,7 +5416,7 @@ class AsyncClient(AsyncBase):
     async def start_decide_with(
         self, name: str, *, decide_with: Literal["passkey", "session"]
     ) -> t.Ceremony:
-        """Start changing how a tool's proposals are decided, with a passkey.
+        """Start changing how a tool's approval requests are decided, with a passkey.
 
         `POST /v1/tools/{name}/decide-with/start`
 
@@ -5426,7 +5436,7 @@ class AsyncClient(AsyncBase):
         credential: dict[str, Any],
         decide_with: Literal["passkey", "session"],
     ) -> t.Tool:
-        """Finish changing how a tool's proposals are decided, with a passkey.
+        """Finish changing how a tool's approval requests are decided, with a passkey.
 
         `POST /v1/tools/{name}/decide-with/finish`
 
@@ -5503,7 +5513,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/confirm/start`
 
-        Needs the scope `proposals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's response to `/finish` within five minutes.
+        Needs the scope `approvals:read`, or a person's session. Starts a passkey assertion over `what`, 1 to 200 characters, the words the application shows the person, such as `Hire Rosa as a writer`. A key names the person; a signed-in person confirms only as themselves. Send the browser's response to `/finish` within five minutes.
         """
         return await self._request(
             "POST", "/v1/confirm/start", fields={"person_id": person_id, "what": what}
@@ -5516,7 +5526,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/confirm/finish`
 
-        Needs the scope `proposals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the response.
+        Needs the scope `approvals:read`, or the same person's session, and the passkey's assertion from `/start` over the same words. Recorded as `person.confirmed` with `what`; it changes nothing else, and the application acts on the response.
         """
         return await self._request(
             "POST",
@@ -5763,7 +5773,7 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/runs/{id}/ag-ui`
 
-        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each proposal's status as a `CUSTOM` event named `proposal`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with proposals waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the proposal's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
+        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
         """
         return await self._request(
             "GET", f"/v1/runs/{segment(id)}/ag-ui", query={"known": known, "wait": wait}, wait=wait
@@ -6224,7 +6234,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/plugins/plans`
 
-        Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and returns 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its proposals marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is rejected with 409. Recorded as `plugin.planned`. A git source on a machine without git is rejected with 409, code `git_missing`.
+        Needs the scope `plugins:write`, or a person's session. The server downloads the source, checks the archive's fingerprint, and asks Tuff what the change would do; the plan is kept an hour and applied only by its fingerprint. An install names its source; an update and a removal name the plugin. An update with no source, or the source installed, or to the release installed, makes no plan and returns 200 with `unchanged`; the source installed with another `trusted` is a plan that changes only the plugin's trust. A plugin from a repository may be trusted only at a commit named in full: the commit it is installed at, which changes only its trust. An untrusted plugin's skills are outside content: a run given one sends only through a person's approval, its approval requests marked untrusted. A plugin or skill name the project uses already, or a skill taken away that an agent names, is rejected with 409. Recorded as `plugin.planned`. A git source on a machine without git is rejected with 409, code `git_missing`.
         """
         return await self._request(
             "POST",

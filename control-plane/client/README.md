@@ -18,8 +18,8 @@ if run.outcome == Some(Outcome::Blocked) {
 fella.set_member_status(&agent_id, MemberStatus::Paused, "a review first").await?;
 ```
 
-- **One method an operation,** named for what it does (`request_run`, `set_member_status`, `set_budget`), each answering the API's record from [`records`](src/records.rs): `Run`, `Member`, `Agent`, `Proposal`, `Budget` and the rest, times as `chrono` times.
-- **Typed words:** what the API fixes to a few words is an enum (`MemberStatus`, `RunStatus`, `Outcome`, `ToolKind`, `HoldKind`, `ProposalStatus`, `Decision`, `Period`, and `Scope::Label("story:42")`), each with an `Unknown` case so a newer server's new word does not break an older client.
+- **One method an operation,** named for what it does (`request_run`, `set_member_status`, `set_budget`), each answering the API's record from [`records`](src/records.rs): `Run`, `Member`, `Agent`, `Approval`, `Budget` and the rest, times as `chrono` times.
+- **Typed words:** what the API fixes to a few words is an enum (`MemberStatus`, `RunStatus`, `Outcome`, `ToolKind`, `HoldKind`, `ApprovalStatus`, `Decision`, `Period`, and `Scope::Label("story:42")`), each with an `Unknown` case so a newer server's new word does not break an older client.
 - **Made to build:** `NewMember::agent("Ada").in_group(&id)`, `Tool::webhook(name, url).needs_approval(24)`, `Tool::connector("web.search")`, `NewHold::stop_all(reason)`, `NewRun::new(agent, task).label("story:42")`.
 - **Retries:** `with_idempotency_key(key)` sends it with the next creates, which the server then does once however often they are sent.
 - **Time limits:** every request within 30 seconds (`TIMEOUT`), or over a `reqwest::Client` of your own with `Client::with_http`.

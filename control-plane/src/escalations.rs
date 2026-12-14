@@ -33,7 +33,7 @@ use crate::wakes::{self, NewWake};
 /// The kinds the server raises.
 pub const ERRORS: &str = "errors";
 pub const BREAKER: &str = "breaker";
-pub const PROPOSAL: &str = "proposal";
+pub const PROPOSAL: &str = "approval";
 
 /// Who raises, steps and ends escalations the server notices itself.
 pub fn actor() -> Actor {
@@ -228,15 +228,15 @@ impl Policies {
 pub struct Limits {
     /// Runs in a row ending in error before an agent is stuck.
     pub errors: i16,
-    /// Hours a proposal may wait before it is stuck.
-    pub proposal_hours: i16,
+    /// Hours an approval may wait before it is stuck.
+    pub approval_hours: i16,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
         Limits {
             errors: 2,
-            proposal_hours: 24,
+            approval_hours: 24,
         }
     }
 }
@@ -260,7 +260,7 @@ pub async fn settings<C: GenericClient>(
                 .map_err(|e| Error::Invalid(format!("stored policies: {e}")))?,
             Limits {
                 errors: r.get(1),
-                proposal_hours: r.get(2),
+                approval_hours: r.get(2),
             },
         ),
     })
@@ -296,7 +296,7 @@ pub async fn set_limits(
     project_id: &str,
     l: Limits,
 ) -> Result<Limits, Error> {
-    if !(1..=20).contains(&l.errors) || !(1..=720).contains(&l.proposal_hours) {
+    if !(1..=20).contains(&l.errors) || !(1..=720).contains(&l.approval_hours) {
         return Err(Error::Invalid(
             "errors in a row are 1 to 20, and a proposal waits 1 to 720 hours".into(),
         ));
@@ -328,7 +328,7 @@ async fn save(
          VALUES ($1::text::uuid, $2, $3, $4)
          ON CONFLICT (project_id) DO UPDATE SET policies = EXCLUDED.policies,
              errors = EXCLUDED.errors, proposal_hours = EXCLUDED.proposal_hours, updated_at = now()",
-        &[&project_id, &doc, &l.errors, &l.proposal_hours],
+        &[&project_id, &doc, &l.errors, &l.approval_hours],
     )
     .await?;
     Ok(())
@@ -728,7 +728,7 @@ async fn reach(
             m.place.name
         )));
     }
-    if e.subject_kind == "proposal" {
+    if e.subject_kind == "approval" {
         return Ok(Err("only a person decides a proposal".into()));
     }
     let agent = agents::get(tx, project_id, &m.id).await?;
@@ -1231,7 +1231,7 @@ pub async fn check(pool: &Pool, now: DateTime<Utc>) -> Result<Checked, Error> {
             .map_or("An application".to_string(), |m| m.place.name.clone());
         let s = Stuck {
             kind: PROPOSAL.into(),
-            subject_kind: "proposal".into(),
+            subject_kind: "approval".into(),
             subject_id: id,
             title: format!("{who} asks to use {tool}, and waits"),
             reason: format!(

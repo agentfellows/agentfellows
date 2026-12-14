@@ -1,5 +1,5 @@
 // A person's passkey, the browser's half. fella-server starts each
-// ceremony (registering a passkey, signing in, deciding a proposal) with
+// ceremony (registering a passkey, signing in, deciding an approval) with
 // options in WebAuthn's JSON form, where binary values are base64url
 // text; the browser's `navigator.credentials` wants them as bytes, and
 // answers with bytes the server wants as text again. These functions do
@@ -138,7 +138,7 @@ export async function createPasskey(options: CeremonyOptions): Promise<Record<st
 
 /**
  * Signs with a passkey in the browser: `options` from a `/start` step (signing
- * in or deciding a proposal), the answer for its `/finish`.
+ * in or deciding an approval), the answer for its `/finish`.
  */
 export async function usePasskey(options: CeremonyOptions): Promise<Record<string, unknown>> {
   const c = await navigator.credentials.get({ publicKey: requestOptions(options) });

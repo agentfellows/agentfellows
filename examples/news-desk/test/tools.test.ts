@@ -37,7 +37,7 @@ test("a draft is kept, and published once when approved", async () => {
   const publish = call(
     "posts.publish",
     { draft_id: "d1" },
-    { proposal_id: "p1", approved_by: { kind: "person", id: "rosa" } },
+    { approval_id: "p1", approved_by: { kind: "person", id: "rosa" } },
   );
   const [s1] = await handle("posts.publish", secret, await signWebhook(secret, publish), publish);
   assert.equal(s1, 200);

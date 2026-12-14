@@ -2680,7 +2680,7 @@ async fn a_run_that_read_outside_content_sends_nothing() {
     );
     assert_eq!(done.load(Ordering::Relaxed), 2, "the second read alone");
     let listed: Value = http()
-        .get(format!("{addr}/v1/proposals?status=pending"))
+        .get(format!("{addr}/v1/approvals?status=pending"))
         .bearer_auth(&key)
         .send()
         .await
@@ -2688,7 +2688,7 @@ async fn a_run_that_read_outside_content_sends_nothing() {
         .json()
         .await
         .unwrap();
-    assert_eq!(listed["proposals"][0]["untrusted"], true, "{listed}");
+    assert_eq!(listed["approvals"][0]["untrusted"], true, "{listed}");
 
     // A run that read nothing sends.
     let (_, url, token, session) = start("hang around, sending").await;
@@ -2713,7 +2713,7 @@ async fn a_run_that_read_outside_content_sends_nothing() {
     );
     assert_eq!(done.load(Ordering::Relaxed), 3, "not done before a yes");
     let listed: Value = http()
-        .get(format!("{addr}/v1/proposals?status=pending"))
+        .get(format!("{addr}/v1/approvals?status=pending"))
         .bearer_auth(&key)
         .send()
         .await
@@ -2721,7 +2721,7 @@ async fn a_run_that_read_outside_content_sends_nothing() {
         .json()
         .await
         .unwrap();
-    assert_eq!(listed["proposals"][0]["untrusted"], true, "{listed}");
+    assert_eq!(listed["approvals"][0]["untrusted"], true, "{listed}");
 }
 
 /// Starts deciding a proposal, relayed by the key, and has the person's
@@ -2737,7 +2737,7 @@ async fn passkey_decision(
     >,
 ) -> Value {
     let started = http()
-        .post(format!("{addr}/v1/proposals/{proposal}/decide/start"))
+        .post(format!("{addr}/v1/approvals/{proposal}/decide/start"))
         .bearer_auth(key)
         .json(&json!({ "person_id": person, "decision": decision }))
         .send()
@@ -2834,10 +2834,10 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
     let (_, proposed) = call("posts.publish", "Launch day").await;
     let waiting = &proposed["result"]["structuredContent"];
     assert_eq!(waiting["status"], "pending", "{proposed}");
-    let proposal = waiting["proposal_id"].as_str().unwrap().to_string();
+    let proposal = waiting["approval_id"].as_str().unwrap().to_string();
     assert_eq!(done.load(Ordering::Relaxed), 1, "only the read was done");
     let listed: Value = http()
-        .get(format!("{addr}/v1/proposals?status=pending"))
+        .get(format!("{addr}/v1/approvals?status=pending"))
         .bearer_auth(&key)
         .send()
         .await
@@ -2845,14 +2845,14 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
         .json()
         .await
         .unwrap();
-    assert_eq!(listed["proposals"][0]["id"], proposal.as_str());
-    assert_eq!(listed["proposals"][0]["untrusted"], true);
-    assert_eq!(listed["proposals"][0]["arguments"]["text"], "Launch day");
+    assert_eq!(listed["approvals"][0]["id"], proposal.as_str());
+    assert_eq!(listed["approvals"][0]["untrusted"], true);
+    assert_eq!(listed["approvals"][0]["arguments"]["text"], "Launch day");
 
     // A key alone cannot decide: it must name a person, and finishing takes
     // their passkey's assertion for this very decision.
     let unnamed = http()
-        .post(format!("{addr}/v1/proposals/{proposal}/decide/start"))
+        .post(format!("{addr}/v1/approvals/{proposal}/decide/start"))
         .bearer_auth(&key)
         .json(&json!({ "decision": "approve" }))
         .send()
@@ -2863,7 +2863,7 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
     let mut switched = approve.clone();
     switched["decision"] = json!("decline");
     let refused = http()
-        .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+        .post(format!("{addr}/v1/approvals/{proposal}/decide/finish"))
         .bearer_auth(&key)
         .json(&switched)
         .send()
@@ -2875,7 +2875,7 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
         "signed to approve, not decline"
     );
     let refused = http()
-        .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+        .post(format!("{addr}/v1/approvals/{proposal}/decide/finish"))
         .bearer_auth(&key)
         .json(&approve)
         .send()
@@ -2890,7 +2890,7 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
 
     let approve = passkey_decision(&addr, &key, &proposal, &rosa, "approve", &mut device).await;
     let decided = http()
-        .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+        .post(format!("{addr}/v1/approvals/{proposal}/decide/finish"))
         .bearer_auth(&key)
         .json(&approve)
         .send()
@@ -2927,12 +2927,12 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
         .unwrap();
     assert_eq!(member.status(), StatusCode::CREATED);
     let (_, again) = call("posts.publish", "Day two").await;
-    let second = again["result"]["structuredContent"]["proposal_id"]
+    let second = again["result"]["structuredContent"]["approval_id"]
         .as_str()
         .unwrap()
         .to_string();
     let forbidden = http()
-        .post(format!("{addr}/v1/proposals/{second}/decide/start"))
+        .post(format!("{addr}/v1/approvals/{second}/decide/start"))
         .bearer_auth(&key)
         .json(&json!({ "person_id": rosa, "decision": "approve" }))
         .send()
@@ -2960,7 +2960,7 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
     let mut expired = Value::Null;
     for _ in 0..250 {
         expired = http()
-            .get(format!("{addr}/v1/proposals/{second}"))
+            .get(format!("{addr}/v1/approvals/{second}"))
             .bearer_auth(&key)
             .send()
             .await
@@ -2996,10 +2996,10 @@ async fn a_proposal_is_decided_only_with_a_persons_passkey() {
         })
         .collect();
     for (action, by) in [
-        ("proposal.made", "agent"),
-        ("proposal.approved", "person"),
-        ("proposal.done", "system"),
-        ("proposal.expired", "system"),
+        ("approval.made", "agent"),
+        ("approval.approved", "person"),
+        ("approval.done", "system"),
+        ("approval.expired", "system"),
     ] {
         assert!(
             seen.contains(&(action.to_string(), by.to_string())),
@@ -3134,7 +3134,7 @@ async fn a_tool_decided_with_a_session_is_approved_from_a_device() {
                 json!({ "name": "posts.publish", "arguments": { "text": text } }),
             )
             .await;
-            proposed["result"]["structuredContent"]["proposal_id"]
+            proposed["result"]["structuredContent"]["approval_id"]
                 .as_str()
                 .unwrap()
                 .to_string()
@@ -3152,7 +3152,7 @@ async fn a_tool_decided_with_a_session_is_approved_from_a_device() {
     // While the tool decides with a passkey, a session cannot decide.
     let first = propose("Launch day").await;
     let refused = post(
-        format!("/v1/proposals/{first}/decide"),
+        format!("/v1/approvals/{first}/decide"),
         device.clone(),
         json!({ "decision": "approve" }),
     )
@@ -3234,14 +3234,14 @@ async fn a_tool_decided_with_a_session_is_approved_from_a_device() {
 
     // The key still cannot decide; the device can, and the post is done.
     let r = post(
-        format!("/v1/proposals/{first}/decide"),
+        format!("/v1/approvals/{first}/decide"),
         key.clone(),
         json!({ "decision": "approve" }),
     )
     .await;
     assert_eq!(r.status(), StatusCode::FORBIDDEN);
     let decided = post(
-        format!("/v1/proposals/{first}/decide"),
+        format!("/v1/approvals/{first}/decide"),
         device.clone(),
         json!({ "decision": "approve" }),
     )
@@ -3270,7 +3270,7 @@ async fn a_tool_decided_with_a_session_is_approved_from_a_device() {
     assert_eq!(raised["decide_with"], "passkey");
     let second = propose("Day two").await;
     let r = post(
-        format!("/v1/proposals/{second}/decide"),
+        format!("/v1/approvals/{second}/decide"),
         session.clone(),
         json!({ "decision": "decline" }),
     )
@@ -3332,7 +3332,7 @@ async fn a_tool_decided_with_a_session_is_approved_from_a_device() {
             .map(data_of)
             .collect()
     };
-    assert_eq!(find("proposal.approved")[0]["with"], "device");
+    assert_eq!(find("approval.approved")[0]["with"], "device");
     let set = find("tool.decide_with_set");
     assert!(
         set.contains(&json!({ "tool": "posts.publish", "from": "passkey", "to": "session" })),
@@ -5697,7 +5697,7 @@ async fn a_proposal_waiting_too_long_goes_to_a_person() {
         json!({ "name": "posts.publish", "arguments": { "text": "Hello" } }),
     )
     .await;
-    let proposal = proposed["result"]["structuredContent"]["proposal_id"]
+    let proposal = proposed["result"]["structuredContent"]["approval_id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -5706,7 +5706,7 @@ async fn a_proposal_waiting_too_long_goes_to_a_person() {
     let open = d.open().await;
     let e = open
         .iter()
-        .find(|e| e["kind"] == "proposal")
+        .find(|e| e["kind"] == "approval")
         .expect("raised");
     assert_eq!(e["subject_id"], proposal.as_str());
     let steps = d.steps(e["id"].as_str().unwrap()).await;
@@ -6003,16 +6003,16 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
     call("web.search", json!({ "query": leak })).await;
     let held = call("web.fetch", json!({ "url": leak })).await;
     assert!(
-        held["result"]["structuredContent"]["proposal_id"].is_string(),
+        held["result"]["structuredContent"]["approval_id"].is_string(),
         "{held}"
     );
     // Approved, it opens when the agent asks again.
-    let id = held["result"]["structuredContent"]["proposal_id"]
+    let id = held["result"]["structuredContent"]["approval_id"]
         .as_str()
         .unwrap();
     let body = passkey_decision(addr, key, id, &rosa, "approve", &mut device).await;
     let decided = http()
-        .post(format!("{addr}/v1/proposals/{id}/decide/finish"))
+        .post(format!("{addr}/v1/approvals/{id}/decide/finish"))
         .bearer_auth(key)
         .json(&body)
         .send()
@@ -6036,7 +6036,7 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
     task_outside(true).await;
     let held = call("web.fetch", json!({ "url": svc.page })).await;
     assert!(
-        held["result"]["structuredContent"]["proposal_id"].is_string(),
+        held["result"]["structuredContent"]["approval_id"].is_string(),
         "{held}"
     );
     task_outside(false).await;
@@ -6053,7 +6053,7 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
         json!({ "text": "Rust 2.0 is out: faster builds.", "url": svc.page }),
     )
     .await;
-    let proposal = proposed["result"]["structuredContent"]["proposal_id"]
+    let proposal = proposed["result"]["structuredContent"]["approval_id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -6063,7 +6063,7 @@ async fn an_agent_searches_reads_and_posts_through_the_connectors() {
     );
     let body = passkey_decision(addr, key, &proposal, &rosa, "approve", &mut device).await;
     let done: Value = http()
-        .post(format!("{addr}/v1/proposals/{proposal}/decide/finish"))
+        .post(format!("{addr}/v1/approvals/{proposal}/decide/finish"))
         .bearer_auth(key)
         .json(&body)
         .send()
@@ -6173,7 +6173,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
         addr,
         key,
         "sync",
-        &["connectors:call", "proposals:read", "connectors:read"],
+        &["connectors:call", "approvals:read", "connectors:read"],
     )
     .await;
     let (blind, _) = key_with(addr, key, "blind", &["connectors:call"]).await;
@@ -6193,7 +6193,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     // Not yet allowed for applications: a dry run says so too.
     let (status, why) = post(
         &caller,
-        json!({ "action": "bluesky.post", "input": hello, "dry_run": true, "propose": true }),
+        json!({ "action": "bluesky.post", "input": hello, "dry_run": true, "request_approval": true }),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{why}");
@@ -6230,7 +6230,10 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
         .find(|c| c["name"] == "bluesky")
         .unwrap();
     assert_eq!(bluesky["application_actions"], json!(["bluesky.post"]));
-    assert_eq!(bluesky["application_proposed"], json!(["bluesky.post"]));
+    assert_eq!(
+        bluesky["application_needs_approval"],
+        json!(["bluesky.post"])
+    );
 
     // A call that is not a proposal is refused, saying how.
     let (status, why) = post(&caller, json!({ "action": "bluesky.post", "input": hello })).await;
@@ -6246,7 +6249,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     // The dry run checks as a call does, and does nothing.
     let (status, dry) = post(
         &caller,
-        json!({ "action": "bluesky.post", "input": hello, "dry_run": true, "propose": true }),
+        json!({ "action": "bluesky.post", "input": hello, "dry_run": true, "request_approval": true }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{dry}");
@@ -6263,19 +6266,19 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     );
     let (status, bad) = post(
         &caller,
-        json!({ "action": "bluesky.post", "input": { "words": "x" }, "dry_run": true, "propose": true }),
+        json!({ "action": "bluesky.post", "input": { "words": "x" }, "dry_run": true, "request_approval": true }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
     let (status, _) = post(
         &caller,
-        json!({ "action": "bluesky.nothing", "dry_run": true, "propose": true }),
+        json!({ "action": "bluesky.nothing", "dry_run": true, "request_approval": true }),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = post(
         &blind,
-        json!({ "action": "bluesky.post", "input": hello, "propose": true }),
+        json!({ "action": "bluesky.post", "input": hello, "request_approval": true }),
     )
     .await;
     assert_eq!(status, StatusCode::ACCEPTED, "connectors:call is the scope");
@@ -6284,7 +6287,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
         "a dry run posts nothing"
     );
     let none: Value = http()
-        .get(format!("{addr}/v1/proposals"))
+        .get(format!("{addr}/v1/approvals"))
         .bearer_auth(key)
         .send()
         .await
@@ -6293,15 +6296,15 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
         .await
         .unwrap();
     assert_eq!(
-        none["proposals"].as_array().unwrap().len(),
+        none["approvals"].as_array().unwrap().len(),
         1,
         "only the one proposed by the blind key, none by a dry run"
     );
     // The blind key may not read what it proposed.
     let unread = http()
         .get(format!(
-            "{addr}/v1/proposals/{}",
-            none["proposals"][0]["id"].as_str().unwrap()
+            "{addr}/v1/approvals/{}",
+            none["approvals"][0]["id"].as_str().unwrap()
         ))
         .bearer_auth(&blind)
         .send()
@@ -6312,7 +6315,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     // Proposing: nothing is posted, the proposal has no run and no agent.
     let (status, made) = post(
         &caller,
-        json!({ "action": "bluesky.post", "input": hello, "propose": true }),
+        json!({ "action": "bluesky.post", "input": hello, "request_approval": true }),
     )
     .await;
     assert_eq!(status, StatusCode::ACCEPTED, "{made}");
@@ -6323,13 +6326,13 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     assert_eq!(made["run_id"], Value::Null);
     assert_eq!(made["agent_id"], Value::Null);
     assert_eq!(
-        made["proposed_by"],
+        made["requested_by"],
         json!({ "kind": "key", "id": caller_id })
     );
     assert_eq!(made["untrusted"], false);
     assert!(svc.posted.lock().unwrap().is_empty());
     let read: Value = http()
-        .get(format!("{addr}/v1/proposals/{id}"))
+        .get(format!("{addr}/v1/approvals/{id}"))
         .bearer_auth(&caller)
         .send()
         .await
@@ -6339,7 +6342,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
         .unwrap();
     assert_eq!(read["status"], "pending");
     let pending: Value = http()
-        .get(format!("{addr}/v1/proposals?status=pending"))
+        .get(format!("{addr}/v1/approvals?status=pending"))
         .bearer_auth(&caller)
         .send()
         .await
@@ -6348,7 +6351,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
         .await
         .unwrap();
     assert!(
-        pending["proposals"]
+        pending["approvals"]
             .as_array()
             .unwrap()
             .iter()
@@ -6365,7 +6368,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     .unwrap();
     assert_eq!(checked.raised, 2, "the blind key's proposal and this one");
     let stuck: Value = http()
-        .get(format!("{addr}/v1/escalations?kind=proposal"))
+        .get(format!("{addr}/v1/escalations?kind=approval"))
         .bearer_auth(key)
         .send()
         .await
@@ -6385,7 +6388,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
 
     // A key never decides it.
     let by_key = http()
-        .post(format!("{addr}/v1/proposals/{id}/decide"))
+        .post(format!("{addr}/v1/approvals/{id}/decide"))
         .bearer_auth(key)
         .json(&json!({ "decision": "approve" }))
         .send()
@@ -6396,7 +6399,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     // A person approves with their passkey; the post is made.
     let body = passkey_decision(addr, key, &id, &rosa, "approve", &mut device).await;
     let done: Value = http()
-        .post(format!("{addr}/v1/proposals/{id}/decide/finish"))
+        .post(format!("{addr}/v1/approvals/{id}/decide/finish"))
         .bearer_auth(key)
         .json(&body)
         .send()
@@ -6412,7 +6415,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     );
     assert_eq!(svc.posted.lock().unwrap().len(), 1);
     let outcome: Value = http()
-        .get(format!("{addr}/v1/proposals/{id}"))
+        .get(format!("{addr}/v1/approvals/{id}"))
         .bearer_auth(&caller)
         .send()
         .await
@@ -6428,13 +6431,13 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     // A declined proposal is never done, and nothing is in its result.
     let (_, second) = post(
         &caller,
-        json!({ "action": "bluesky.post", "input": { "text": "Not this." }, "propose": true }),
+        json!({ "action": "bluesky.post", "input": { "text": "Not this." }, "request_approval": true }),
     )
     .await;
     let second = second["id"].as_str().unwrap().to_string();
     let body = passkey_decision(addr, key, &second, &rosa, "decline", &mut device).await;
     let declined: Value = http()
-        .post(format!("{addr}/v1/proposals/{second}/decide/finish"))
+        .post(format!("{addr}/v1/approvals/{second}/decide/finish"))
         .bearer_auth(key)
         .json(&body)
         .send()
@@ -6451,7 +6454,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     // recorded and the proposal says why it was not done.
     let (_, third) = post(
         &caller,
-        json!({ "action": "bluesky.post", "input": { "text": "Too late." }, "propose": true }),
+        json!({ "action": "bluesky.post", "input": { "text": "Too late." }, "request_approval": true }),
     )
     .await;
     let third = third["id"].as_str().unwrap().to_string();
@@ -6465,7 +6468,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     assert_eq!(none_allowed.status(), StatusCode::OK);
     let body = passkey_decision(addr, key, &third, &rosa, "approve", &mut device).await;
     let late: Value = http()
-        .post(format!("{addr}/v1/proposals/{third}/decide/finish"))
+        .post(format!("{addr}/v1/approvals/{third}/decide/finish"))
         .bearer_auth(key)
         .json(&body)
         .send()
@@ -6504,15 +6507,15 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
             .find(|e| e["action"] == action && e["target_id"] == target)
             .unwrap_or_else(|| panic!("{action} for {target} in {events:?}"))
     };
-    assert_eq!(of("proposal.made", &id)["actor"]["id"], caller_id.as_str());
-    assert_eq!(of("proposal.approved", &id)["actor"]["kind"], "person");
-    assert_eq!(of("proposal.done", &id)["actor"]["kind"], "system");
-    assert_eq!(of("proposal.declined", &second)["actor"]["kind"], "person");
+    assert_eq!(of("approval.made", &id)["actor"]["id"], caller_id.as_str());
+    assert_eq!(of("approval.approved", &id)["actor"]["kind"], "person");
+    assert_eq!(of("approval.done", &id)["actor"]["kind"], "system");
+    assert_eq!(of("approval.declined", &second)["actor"]["kind"], "person");
     let called = of("connector.called", "bluesky");
     assert_eq!(called["actor"]["id"], caller_id.as_str());
     assert_eq!(
         data_of(called),
-        json!({ "action": "bluesky.post", "ok": true, "proposal": id })
+        json!({ "action": "bluesky.post", "ok": true, "approval": id })
     );
     let dry_runs = events
         .iter()
@@ -6521,7 +6524,7 @@ async fn an_application_proposes_a_call_and_reads_its_outcome() {
     assert_eq!(dry_runs, 1, "only the dry run that passed its checks");
     assert_eq!(
         data_of(of("connector.dry_run", "bluesky")),
-        json!({ "action": "bluesky.post", "propose": true })
+        json!({ "action": "bluesky.post", "request_approval": true })
     );
 }
 
@@ -7019,11 +7022,11 @@ async fn two_bluesky_accounts_live_side_by_side() {
         json!({ "name": "founder_bluesky.post", "arguments": { "text": "As the founder." } }),
     )
     .await;
-    let proposal = proposed["result"]["structuredContent"]["proposal_id"]
+    let proposal = proposed["result"]["structuredContent"]["approval_id"]
         .as_str()
         .unwrap();
     let shown: Value = http()
-        .get(format!("{addr}/v1/proposals/{proposal}"))
+        .get(format!("{addr}/v1/approvals/{proposal}"))
         .bearer_auth(key)
         .send()
         .await
@@ -7355,7 +7358,7 @@ async fn an_application_calls_only_what_a_person_allowed() {
         json!(["bluesky.post"])
     );
     assert_eq!(
-        listed["connections"][1]["application_proposed"],
+        listed["connections"][1]["application_needs_approval"],
         json!(["bluesky.post"])
     );
     let db = connect(&s.url).await;
@@ -11693,7 +11696,7 @@ async fn a_proposal_interrupts_a_run_and_deciding_it_resumes_the_work() {
                 json!({ "name": "posts.publish", "arguments": { "text": text } }),
             )
             .await;
-            let id = proposed["result"]["structuredContent"]["proposal_id"].as_str();
+            let id = proposed["result"]["structuredContent"]["approval_id"].as_str();
             proposals.push(id.unwrap().to_string());
         }
         let ended = wait_run(addr, key, &run, |r| r["status"] == "ended").await;
@@ -11741,7 +11744,7 @@ async fn a_proposal_interrupts_a_run_and_deciding_it_resumes_the_work() {
         let signed = passkey_decision(addr, key, id, &rosa, decision, &mut device).await;
         send(
             reqwest::Method::POST,
-            format!("/v1/proposals/{id}/decide/finish"),
+            format!("/v1/approvals/{id}/decide/finish"),
             signed,
         )
         .await;
@@ -13165,7 +13168,7 @@ async fn a_projects_settings_move_as_one_document_without_its_keys() {
         (
             Method::PUT,
             "/v1/escalation-limits",
-            json!({ "errors": 4, "proposal_hours": 36 }),
+            json!({ "errors": 4, "approval_hours": 36 }),
         ),
         (
             Method::PUT,
@@ -14939,8 +14942,8 @@ async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
     let own = proposed["result"]["structuredContent"].clone();
     assert_eq!(own["status"], "pending", "{proposed}");
     let waiting = get(format!(
-        "/v1/proposals/{}",
-        own["proposal_id"].as_str().unwrap()
+        "/v1/approvals/{}",
+        own["approval_id"].as_str().unwrap()
     ))
     .await;
     assert_eq!(waiting["untrusted"], true, "{waiting}");
@@ -14953,14 +14956,14 @@ async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
     // never decides, Rosa's session may, as it may write the notes itself.
     let session = sign_in(&addr, &rosa, &mut device).await;
     for (proposal, before) in [
-        (about["proposal_id"].as_str().unwrap(), ""),
+        (about["approval_id"].as_str().unwrap(), ""),
         (
-            own["proposal_id"].as_str().unwrap(),
+            own["approval_id"].as_str().unwrap(),
             "Rosa likes short answers.",
         ),
     ] {
         let by_key = http()
-            .post(format!("{addr}/v1/proposals/{proposal}/decide"))
+            .post(format!("{addr}/v1/approvals/{proposal}/decide"))
             .bearer_auth(&key)
             .json(&json!({ "decision": "approve" }))
             .send()
@@ -14968,7 +14971,7 @@ async fn a_change_to_notes_waits_for_a_person_and_is_made_on_approval() {
             .unwrap();
         assert_eq!(by_key.status(), StatusCode::FORBIDDEN);
         let decided: Value = http()
-            .post(format!("{addr}/v1/proposals/{proposal}/decide"))
+            .post(format!("{addr}/v1/approvals/{proposal}/decide"))
             .bearer_auth(&session)
             .json(&json!({ "decision": "approve" }))
             .send()
@@ -15172,10 +15175,10 @@ async fn an_agents_notes_are_files_it_keeps_and_is_shown() {
     .await;
     assert!(!refused, "{said}");
     assert_eq!(waiting["status"], "pending", "{waiting}");
-    let proposal = waiting["proposal_id"].as_str().unwrap();
+    let proposal = waiting["approval_id"].as_str().unwrap();
     let (status, decided) = send(
         Method::POST,
-        &format!("/v1/proposals/{proposal}/decide"),
+        &format!("/v1/approvals/{proposal}/decide"),
         &session,
         Some(json!({ "decision": "approve" })),
     )
@@ -15510,9 +15513,9 @@ async fn a_private_run_and_memory_off_keep_nothing() {
         assert_eq!(said["isError"], true, "{said}");
         assert!(said.to_string().contains("private"), "{said}");
     }
-    let proposals = get("/v1/proposals?status=pending".into()).await;
+    let proposals = get("/v1/approvals?status=pending".into()).await;
     assert_eq!(
-        proposals["proposals"].as_array().unwrap().len(),
+        proposals["approvals"].as_array().unwrap().len(),
         0,
         "{proposals}"
     );
@@ -15680,10 +15683,10 @@ async fn a_daily_pass_proposes_changes_to_memory() {
     let note = json!({ "name": "customers", "text": "# Customers\n- Acme wants drafts by Friday\n", "why": "Said twice." });
     let waiting = call(url.clone(), token.clone(), sid.clone(), "note_save", note).await;
     assert_eq!(waiting["status"], "pending", "{waiting}");
-    let proposal = waiting["proposal_id"].as_str().unwrap();
+    let proposal = waiting["approval_id"].as_str().unwrap();
     let (status, decided) = send(
         Method::POST,
-        &format!("/v1/proposals/{proposal}/decide"),
+        &format!("/v1/approvals/{proposal}/decide"),
         &session,
         Some(json!({ "decision": "approve" })),
     )
@@ -17180,7 +17183,7 @@ async fn an_untrusted_plugins_skills_are_outside_content() {
     );
     assert_eq!(done.load(Ordering::Relaxed), 0, "not done before a yes");
     let listed: Value = http()
-        .get(format!("{addr}/v1/proposals?status=pending"))
+        .get(format!("{addr}/v1/approvals?status=pending"))
         .bearer_auth(key)
         .send()
         .await
@@ -17188,7 +17191,7 @@ async fn an_untrusted_plugins_skills_are_outside_content() {
         .json()
         .await
         .unwrap();
-    assert_eq!(listed["proposals"][0]["untrusted"], true, "{listed}");
+    assert_eq!(listed["approvals"][0]["untrusted"], true, "{listed}");
     let audit: Value = http()
         .get(format!("{addr}/v1/audit?limit=200"))
         .bearer_auth(key)

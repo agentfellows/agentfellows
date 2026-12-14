@@ -32,7 +32,7 @@ From a clone of the repository, `pnpm add ../agentfellows/sdk` or `uv add ../age
 | Wait for a run to end and read its answer | [Wait for it to end](agents.md#wait-for-it-to-end) |
 | Show a run's progress on a page | [Run events](show-runs.md) |
 | Stop a run | [Follow it](agents.md#follow-it) |
-| Let a person approve or decline a tool call | [Decide a proposal](approvals.md#decide-a-proposal) |
+| Let a person approve or decline a tool call | [Decide an approval](approvals.md#decide-an-approval) |
 | Start an agent from an event or on a schedule | [Durable runs](durable-runs.md) |
 | Give an agent a tool of your application | [Tools & MCP](tools.md) |
 | Keep spend within a limit | [Budgets](budgets.md) |
@@ -104,7 +104,7 @@ In Python:
 
 ## List in pages
 
-Lists of runs, proposals, notices and audit events answer the newest first, 50 at a time unless `limit` says otherwise, up to 200. Two answer where their next page starts: the audit trail going back, a run's events going forward, oldest first:
+Lists of runs, approvals, notices and audit events answer the newest first, 50 at a time unless `limit` says otherwise, up to 200. Two answer where their next page starts: the audit trail going back, a run's events going forward, oldest first:
 
 | Operation | Pass for the next page | The answer gives it as | On the last page |
 |---|---|---|---|

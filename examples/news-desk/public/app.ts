@@ -14,7 +14,7 @@ interface Run {
   answer: string;
   created_at: string;
 }
-interface Proposal {
+interface Approval {
   id: string;
   tool: string;
   arguments: Record<string, unknown>;
@@ -37,7 +37,7 @@ interface Event {
 }
 interface State {
   runs: Run[];
-  proposals: Proposal[];
+  approvals: Approval[];
   drafts: Draft[];
   audit: Event[];
   brave_key_set: boolean | null;
@@ -135,9 +135,9 @@ function drawYou(s: State): void {
   you.innerHTML = `<h2>You</h2><p>Signed in as ${esc(name)}.</p>${key}`;
 }
 
-function drawProposals(s: State): void {
-  const waiting = s.proposals.filter((p) => p.status === "pending");
-  const decided = s.proposals
+function drawApprovals(s: State): void {
+  const waiting = s.approvals.filter((p) => p.status === "pending");
+  const decided = s.approvals
     .filter((p) => p.status !== "pending")
     .slice(0, 3)
     .map((p) => {
@@ -146,7 +146,7 @@ function drawProposals(s: State): void {
     })
     .join("");
   $("decided").innerHTML = decided ? `<h2>Decided</h2>${decided}` : "";
-  $("proposals").innerHTML =
+  $("approvals").innerHTML =
     waiting
       .map((p) => {
         const draft = s.drafts.find((d) => d.id === p.arguments.draft_id);
@@ -209,7 +209,7 @@ function draw(s: State): void {
   if (!typing && (youChanged || !$("you").innerHTML)) {
     drawYou(s);
   }
-  drawProposals(s);
+  drawApprovals(s);
   drawRuns(s);
   drawDrafts(s);
   drawAudit(s);
@@ -254,15 +254,15 @@ async function signIn(): Promise<void> {
   me.session = done.session;
 }
 
-/** A decision is signed by the person's passkey, for this proposal and this decision alone. */
+/** A decision is signed by the person's passkey, for this approval and this decision alone. */
 async function decide(id: string, decision: string): Promise<void> {
   const started = await api<{ ceremony: string; options: CeremonyOptions }>("POST", "/api/decide", {
-    proposal_id: id,
+    approval_id: id,
     decision,
   });
   const credential = await usePasskey(started.options);
   await api("POST", "/api/decide/finish", {
-    proposal_id: id,
+    approval_id: id,
     ceremony: started.ceremony,
     credential,
     decision,
