@@ -34,7 +34,7 @@ export function createClient(options: ClientOptions): Client {
 export class ApiError extends Error {
   /** The HTTP status, such as 403. */
   readonly status: number;
-  /** The server's code: `invalid`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `internal`. */
+  /** The server's code: `invalid`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `limit`, `too_many_requests`, `broker` or `internal`. */
   readonly code: string;
   /** The `X-Request-Id` the answer carried, to find the request in the server's log. */
   readonly requestId: string | null;
