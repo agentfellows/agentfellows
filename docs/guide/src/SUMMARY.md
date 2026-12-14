@@ -87,3 +87,4 @@
   - [Your project](api/project.md)
 - [Commands](commands.md)
 - [Configuration](settings.md)
+- [Glossary](glossary.md)
