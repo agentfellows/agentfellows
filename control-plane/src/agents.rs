@@ -18,6 +18,10 @@ use crate::audit::{self, Actor, Entry};
 use crate::org::{self, Grade, Member};
 use crate::tiers::HARNESSES;
 
+/// The harnesses whose commands agent-workspace has checked by the gateway
+/// (its RFC 0027): an agent with `builtins: guarded` runs on one of them.
+pub const GUARDED_HARNESSES: &[&str] = &["claude-code"];
+
 /// How hard a model may be asked to think, from the least to the most: the
 /// words of the Messages API's `output_config.effort` (RFC 0030).
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -38,6 +42,11 @@ pub struct Settings {
     pub tier: Option<i16>,
     #[serde(default)]
     pub harness: String,
+    /// What its harness's own tools may do (RFC 0026, RFC 0066): `shell`,
+    /// any command, or `guarded`, each command decided by the gateway
+    /// before it runs. None is `shell`. `guarded` needs Claude Code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtins: Option<String>,
     /// How hard its model thinks: low, medium, high, xhigh or max, the
     /// Messages API's `output_config.effort` (RFC 0030). None leaves it to
     /// the harness. Sent to agent-workspace, whose gateway gives it only
@@ -141,6 +150,15 @@ pub async fn check_settings<C: GenericClient>(
     }
     if s.harness.is_empty() {
         s.harness = "pi".into();
+    }
+    match s.builtins.as_deref() {
+        None | Some("shell") => {}
+        Some("guarded") if GUARDED_HARNESSES.contains(&s.harness.as_str()) => {}
+        Some("guarded") => problems.push(format!(
+            "guarded built-in tools need the harness {}",
+            GUARDED_HARNESSES.join(" or ")
+        )),
+        Some(_) => problems.push("built-in tools are shell or guarded".into()),
     }
     if !HARNESSES.contains(&s.harness.as_str()) {
         problems.push(format!("the harness is one of {}", HARNESSES.join(", ")));

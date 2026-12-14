@@ -1093,7 +1093,7 @@ export interface paths {
     put?: never;
     /**
      * MCP endpoint for agents' tool calls
-     * @description A stateless MCP server: one JSON-RPC message a request (`initialize`, `ping`, `tools/list`, `tools/call`), one JSON response. `agentfellows/decide_command`, with `command` and `folder`, is not a tool: a harness's hook asks it before the harness's shell runs a command, and it answers `decision` (`run`, `refuse` or `wait`), `rule`, `reason` and `stopped`, recording the command as a call of `shell` (RFC 0066). Only a running run's calls are taken: its gateway token as `Authorization: Bearer ft_...` and its session in `X-Agent-Workspace-Session`, both added by agent-workspace outside the sandbox. Every call is checked (the agent's tools, the arguments' schema, the guardrail policy) and recorded as `tool.called` by the agent. An error or a tool's failure is a response with `isError`.
+     * @description A stateless MCP server: one JSON-RPC message a request (`initialize`, `ping`, `tools/list`, `tools/call`), one JSON response. Two methods are not tools, and a harness's hooks call them (RFC 0066, agent-workspace's RFC 0027): `agent-workspace/check_command`, with `command` and `cwd`, before the harness's shell runs a command, answers `decision` (`run`, `refuse` or `wait`), `rule`, `reason` and `stopped`, and records the command as a call of `shell`; `agent-workspace/command_ran`, with `command`, `output` and `failed`, keeps what an allowed command printed, at most 16 KB. Only a running run's calls are taken: its gateway token as `Authorization: Bearer ft_...` and its session in `X-Agent-Workspace-Session`, both added by agent-workspace outside the sandbox. Every call is checked (the agent's tools, the arguments' schema, the guardrail policy) and recorded as `tool.called` by the agent. An error or a tool's failure is a response with `isError`.
      */
     post: operations["toolsMcp"];
     delete?: never;
@@ -4192,6 +4192,11 @@ export interface components {
        * @enum {string}
        */
       harness?: "pi" | "opencode" | "claude-code" | "kodelet" | "talk";
+      /**
+       * @description What the harness's own tools may do: `shell`, any command, or `guarded`, each command decided by the gateway before it runs, by the project's command rules (RFC 0066). Absent is `shell`. `guarded` needs the harness `claude-code`.
+       * @enum {string}
+       */
+      builtins?: "shell" | "guarded";
       /**
        * @description How hard its model thinks, as the Messages API's output_config.effort. Given only to a model that takes it; null leaves it to the harness.
        * @enum {string|null}

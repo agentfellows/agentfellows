@@ -652,6 +652,39 @@ pub async fn decide_command(
     Ok(decided)
 }
 
+/// The most of a command's output kept with its call (RFC 0066).
+pub const MAX_COMMAND_OUTPUT: usize = 16 << 10;
+
+/// Keeps what a command printed with its call in the run's history, after
+/// the harness ran it (RFC 0066): the latest call of `shell` for `command`
+/// that was allowed and has no output yet. A report for no such call, as
+/// one for a command never checked, changes nothing.
+pub async fn command_ran(
+    pool: &Pool,
+    run: &Run,
+    command: &str,
+    output: &str,
+    failed: bool,
+) -> Result<(), Error> {
+    // Cut on a character's boundary, at most MAX_COMMAND_OUTPUT bytes.
+    let mut end = output.len().min(MAX_COMMAND_OUTPUT);
+    while !output.is_char_boundary(end) {
+        end -= 1;
+    }
+    let result = json!({ "decision": "run", "output": &output[..end], "failed": failed });
+    let conn = pool.get().await?;
+    conn.execute(
+        "UPDATE agent_runtime.tool_calls SET result = $3
+         WHERE id = (SELECT id FROM agent_runtime.tool_calls
+                     WHERE run_id::text = $1 AND tool = 'shell' AND refused_by IS NULL
+                       AND arguments->>'command' = $2 AND result->>'output' IS NULL
+                     ORDER BY created_at DESC, id DESC LIMIT 1)",
+        &[&run.id, &command, &result],
+    )
+    .await?;
+    Ok(())
+}
+
 /// Whether a library tool's answer holds text it does not mark as trusted.
 /// A list of files gives names and no text, so it does not count.
 pub(crate) fn holds_untrusted_text(answer: &Value) -> bool {

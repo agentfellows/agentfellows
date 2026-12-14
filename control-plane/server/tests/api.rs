@@ -2655,8 +2655,8 @@ async fn a_command_is_decided_and_recorded() {
             url,
             token,
             session,
-            "agentfellows/decide_command",
-            json!({ "command": command, "folder": "/workspace" }),
+            "agent-workspace/check_command",
+            json!({ "command": command, "cwd": "/workspace" }),
         )
     };
     for (command, decision, rule) in [
@@ -2677,7 +2677,17 @@ async fn a_command_is_decided_and_recorded() {
     assert_eq!(refused["result"]["reason"], "No downloads here.");
     // Not a tool the agent is offered.
     let (_, listed) = mcp(url, token, session, "tools/list", json!({})).await;
-    assert!(!listed.to_string().contains("decide_command"), "{listed}");
+    assert!(!listed.to_string().contains("check_command"), "{listed}");
+    // What an allowed command printed is kept with its call.
+    let (status, _) = mcp(
+        url,
+        token,
+        session,
+        "agent-workspace/command_ran",
+        json!({ "command": "ls /inputs", "cwd": "/workspace", "output": "sales.csv\n", "failed": false }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 
     // After reading outside content, what would run waits.
     let (status, read) = mcp(
@@ -2706,6 +2716,19 @@ async fn a_command_is_decided_and_recorded() {
     assert_eq!(rows.len(), 8);
     assert_eq!(rows[0].get::<_, String>(0), "ls /inputs");
     assert_eq!(rows[0].get::<_, Option<String>>(1), None, "it ran");
+    let printed: Value = db
+        .query_one(
+            "SELECT result FROM agent_runtime.tool_calls
+             WHERE run_id::text = $1 AND tool = 'shell' ORDER BY created_at, id LIMIT 1",
+            &[&run],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        printed,
+        json!({ "decision": "run", "output": "sales.csv\n", "failed": false })
+    );
     assert_eq!(
         rows[1].get::<_, Option<String>>(1).as_deref(),
         Some("delete-recursive")
@@ -2727,6 +2750,38 @@ async fn a_command_is_decided_and_recorded() {
         .collect();
     assert_eq!(shell.len(), 8);
     assert!(shell.iter().any(|e| e["data"]["decision"] == "waiting"));
+
+    // An agent whose built-in tools are guarded: only on Claude Code, and
+    // its session is given the gateway and the check, with no tools.
+    let settings = |harness: &str| {
+        json!({ "instructions": "Sum the sales.", "profile_id": profile, "model": "qwen2.5:7b",
+                "daily_budget_usd": 5.0, "tools": [], "harness": harness, "builtins": "guarded" })
+    };
+    let on_pi = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(&settings("pi"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(on_pi.status(), StatusCode::BAD_REQUEST);
+    assert!(on_pi.text().await.unwrap().contains("claude-code"));
+    let on_claude = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(&settings("claude-code"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(on_claude.status(), StatusCode::OK);
+    let guarded = ask_run(&addr, &key, &agent, "sum the sales").await;
+    let started = wait_run(&addr, &key, &guarded, |r| r["session_id"].is_string()).await;
+    let manifest = fake.manifest(started["session_id"].as_str().unwrap());
+    assert_eq!(
+        manifest["agent"]["commands"]["check"], "project",
+        "{manifest}"
+    );
+    assert_eq!(manifest["tools"]["services"][0]["name"], "project");
 }
 
 /// RFC 0050: a run that read outside content sends nothing. Its call of
