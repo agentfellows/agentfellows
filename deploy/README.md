@@ -8,6 +8,7 @@ The ways to run a whole system somewhere other than a laptop ([RFC 0002](../docs
 |---|---|---|
 | `ghcr.io/agentfellows/agentfellows` | `fella-server`, `fella-broker`, `fella-fs` and `git` | A user of its own, in `/data` |
 | `ghcr.io/agentfellows/aw` | agent-workspace's `aw` and the Docker client | root, since it drives the host's Docker |
+| `ghcr.io/agentfellows/fella-judge` | llama.cpp's server and a start script that fetches the command judge's model, Qwen3.5 9B, into `/models` the first time and checks its SHA-256 (RFC 0066). Optional: `--profile judge` | A user of its own, in `/models` |
 | `ghcr.io/agentfellows/sandbox-edge` | The edge: a sandbox's only way out | Its own user, with nothing else |
 | `ghcr.io/agentfellows/sandbox-<agent>` | One agent, for `claude-code`, `opencode`, `pi` and `kodelet`, with `aw-tool` | The agent's user |
 

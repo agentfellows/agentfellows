@@ -22,7 +22,7 @@ trap 'rm -rf "$unpacked"' EXIT
 mkdir "$unpacked/$arch"
 tar -C "$unpacked/$arch" -xzf "$package" --strip-components 1
 
-for image in agentfellows aw; do
+for image in agentfellows aw fella-judge; do
 	docker build -q --load -f "deploy/images/$image.Dockerfile" --build-context "dist=$unpacked" \
 		-t "$prefix/$image:$version" .
 	echo "$prefix/$image:$version"

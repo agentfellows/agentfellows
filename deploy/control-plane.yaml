@@ -151,7 +151,23 @@ services:
     restart: unless-stopped
 
 
+  # The bundled command judge (RFC 0066): --profile judge. It fetches its
+  # model, 5.7 GB, the first time, and answers once it is loaded; until
+  # then a judged command waits for a person. Set the project's judge
+  # connection to way openai, url http://127.0.0.1:${FELLA_JUDGE_PORT:-7272}/v1
+  # (the address below), model qwen3.5-9b.
+  judge:
+    image: ${FELLA_REGISTRY:-ghcr.io/agentfellows}/fella-judge:${FELLA_VERSION}
+    network_mode: host
+    profiles: [judge]
+    environment:
+      JUDGE_LISTEN: 127.0.0.1:${FELLA_JUDGE_PORT:-7272}
+    volumes:
+      - judge:/models
+    restart: unless-stopped
+
 volumes:
   postgres:
   data:
   ollama:
+  judge:
