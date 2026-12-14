@@ -93,6 +93,7 @@ A rule may leave a command to a judge, as the default rule does for running a sc
 | `way` | `openai` for a model behind chat completions, as Ollama, llama.cpp and vLLM serve; `anthropic`; or `api`, a judge service of your own, sent `{command, folder, task, scripts}` and answering `{verdict, reason}` |
 | `url` | Its address, such as `http://127.0.0.1:11434/v1` for Ollama |
 | `model` | The model, for `openai` and `anthropic` |
+| `thinking` | `off`, unless set to `on`: whether the model may think before it answers. Off is several times faster for the same verdicts. An `openai` judge is sent `reasoning_effort: "none"`, and asked again without it if it refuses the field |
 | `provider_key` | To use a model provider's key your project has, such as `anthropic_api_key`, in place of the connection's own `api_key` |
 
 The judge reads the command, the run's task and the scripts the command names, up to 64 KB. It answers `safe`, and the command runs, or `risky` or `unclear`, and a person decides. It never refuses. Deleting, pushing and installing are never a judge's. A run that read outside content asks no judge. The same command and scripts are judged once. The judge's answer is kept with the command.

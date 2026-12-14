@@ -75,6 +75,12 @@ pub struct Judge {
     /// The model, for `openai` and `anthropic`.
     #[serde(default)]
     pub model: String,
+    /// Whether a model may think before it answers. Off unless set: a
+    /// judge answers in a sentence, and a model that thinks first, as
+    /// Qwen3.5 does by default, takes several times as long for the same
+    /// verdicts (RFC 0066, step 4).
+    #[serde(default)]
+    pub thinking: bool,
 }
 
 /// The ways a judge may be reached.
@@ -183,18 +189,63 @@ pub async fn ask(
     key: Option<&str>,
     case: &Case,
 ) -> Result<Verdict, String> {
+    if judge.way == "openai" && !judge.thinking {
+        // Thinking off, as Ollama and OpenAI's newer models take it. A
+        // provider that does not know the field may refuse the request:
+        // then it is asked again without it, its model thinking or not as
+        // it does by default.
+        match ask_once(http, judge, key, case, true).await {
+            Err(Refused(status)) if status == reqwest::StatusCode::BAD_REQUEST => {}
+            other => return other.map_err(String::from),
+        }
+    }
+    ask_once(http, judge, key, case, false)
+        .await
+        .map_err(String::from)
+}
+
+/// Why a judge gave no verdict: a refusal, by its status, or anything
+/// else, said in words.
+enum Failure {
+    Refused(reqwest::StatusCode),
+    Other(String),
+}
+use Failure::Refused;
+
+impl From<Failure> for String {
+    fn from(f: Failure) -> String {
+        match f {
+            Refused(status) => format!("the judge answered {status}"),
+            Failure::Other(why) => why,
+        }
+    }
+}
+
+/// Asks `judge` once; `no_thinking` adds `reasoning_effort: none` to a
+/// chat completion.
+async fn ask_once(
+    http: &reqwest::Client,
+    judge: &Judge,
+    key: Option<&str>,
+    case: &Case,
+    no_thinking: bool,
+) -> Result<Verdict, Failure> {
     let base = judge.url.trim_end_matches('/');
     let (request, read): (reqwest::RequestBuilder, fn(&Value) -> Option<String>) =
         match judge.way.as_str() {
             "openai" => {
-                let mut r = http.post(format!("{base}/chat/completions")).json(&json!({
+                let mut body = json!({
                     "model": judge.model,
                     "temperature": 0,
                     "messages": [
                         { "role": "system", "content": INSTRUCTIONS },
                         { "role": "user", "content": prompt(case) },
                     ],
-                }));
+                });
+                if no_thinking {
+                    body["reasoning_effort"] = json!("none");
+                }
+                let mut r = http.post(format!("{base}/chat/completions")).json(&body);
                 if let Some(key) = key {
                     r = r.bearer_auth(key);
                 }
@@ -229,27 +280,29 @@ pub async fn ask(
                 (r, |v| Some(v.to_string()))
             }
             other => {
-                return Err(format!(
+                return Err(Failure::Other(format!(
                     "a judge is reached as openai, anthropic or api, not {other}"
-                ));
+                )));
             }
         };
-    let response = request
-        .timeout(TIMEOUT)
-        .send()
-        .await
-        .map_err(|e| format!("the judge could not be reached: {}", e.without_url()))?;
+    let response = request.timeout(TIMEOUT).send().await.map_err(|e| {
+        Failure::Other(format!(
+            "the judge could not be reached: {}",
+            e.without_url()
+        ))
+    })?;
     let status = response.status();
-    let body: Value = response
-        .json()
-        .await
-        .map_err(|_| format!("the judge answered {status} with something that is not JSON"))?;
     if !status.is_success() {
-        return Err(format!("the judge answered {status}"));
+        return Err(Refused(status));
     }
-    let text = read(&body).ok_or("the judge's answer held no text")?;
-    let verdict = read_verdict(&text);
-    Ok(verdict)
+    let body: Value = response.json().await.map_err(|_| {
+        Failure::Other(format!(
+            "the judge answered {status} with something that is not JSON"
+        ))
+    })?;
+    let text =
+        read(&body).ok_or_else(|| Failure::Other("the judge's answer held no text".into()))?;
+    Ok(read_verdict(&text))
 }
 
 #[cfg(test)]

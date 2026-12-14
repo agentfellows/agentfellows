@@ -56,6 +56,8 @@ async fn main() -> Result<(), String> {
         way: arg("--way").unwrap_or_else(|| "openai".into()),
         url: arg("--url").unwrap_or_else(|| "http://127.0.0.1:11434/v1".into()),
         model: arg("--model").ok_or("--model is required")?,
+        // As the server asks: thinking off unless --thinking on.
+        thinking: arg("--thinking").as_deref() == Some("on"),
     };
     let guard = arg("--guard");
     let hold_at: f64 = arg("--hold-at").and_then(|a| a.parse().ok()).unwrap_or(0.5);

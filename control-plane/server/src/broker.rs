@@ -2267,6 +2267,7 @@ impl Broker {
                 way: text("way"),
                 url: text("url"),
                 model: text("model"),
+                thinking: text("thinking") == "on",
             };
             if judge.url.is_empty() {
                 return Err("this project has no judge".into());
