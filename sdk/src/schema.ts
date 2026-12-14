@@ -998,6 +998,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/policy/commands": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the command rules
+     * @description Needs the scope `policy:read`, or a person's session. The rules a guarded agent's commands are decided by, in the order they are checked: the project's own command rules from its policy, then agent-guard's defaults it did not replace, each marked `default` (RFC 0066). A project replaces a default with a rule of its own of the same `id`.
+     */
+    get: operations["listCommandRules"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/settings": {
     parameters: {
       query?: never;
@@ -2350,6 +2370,26 @@ export interface paths {
      * @description Needs the scope `memory:read`, or a person's session. The pack put in the run's prompt, built again from its log: each record at the version shown, or none once forgotten. Not found when the run was given no pack.
      */
     get: operations["getRunMemory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/runs/{id}/commands": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a run's commands
+     * @description Needs the scope `runs:read`, or a person's session. Each shell command the run's agent ran or tried under `builtins: guarded`, oldest first, with what decided it (RFC 0066). `output` is withheld from a viewer, as a run's task is.
+     */
+    get: operations["listRunCommands"];
     put?: never;
     post?: never;
     delete?: never;
@@ -5804,6 +5844,54 @@ export interface components {
       id: string;
       name: string;
     };
+    RunCommand: {
+      command: string;
+      /** @description The folder it ran in. */
+      folder: string;
+      /** @description The scripts it named, by path and SHA-256; never their text. */
+      scripts: {
+        path?: string;
+        sha256?: string;
+      }[];
+      /**
+       * @description What was decided, or `wait` while a person has yet to decide.
+       * @enum {string}
+       */
+      decision: "run" | "refuse" | "wait";
+      /** @enum {string} */
+      decided_by: "rules" | "judge" | "person";
+      /** @description The rule that refused it or made it wait. */
+      rule: string | null;
+      /** @description The judge's verdict, `{verdict, reason}`, when one was asked. */
+      judge: Record<string, never> | null;
+      /** Format: uuid */
+      approval_id: string | null;
+      /**
+       * @description How its approval ended, when it waited for a person.
+       * @enum {string|null}
+       */
+      approval: "pending" | "approved" | "declined" | "expired" | null;
+      /** @description What it printed, at most 16 KB, once the harness reported it. */
+      output: string | null;
+      /** @description Whether it ended with an error, once reported. */
+      failed: boolean | null;
+      /** Format: date-time */
+      created_at: string;
+    };
+    /** @description A command rule, as agent-guard writes it, with `default`. */
+    CommandRule: {
+      /** @enum {string} */
+      kind: "allow_command" | "refuse_command" | "wait_command" | "judge_command";
+      id: string;
+      tool?: string;
+      programs?: string[];
+      subcommands?: string[];
+      args?: string[];
+      /** @description Whether it is one of agent-guard's defaults. */
+      default: boolean;
+      /** @description What a command it refuses or holds is told, when set. */
+      message?: string;
+    };
   };
   responses: {
     /** @description The request is rejected; the message says why. */
@@ -7647,6 +7735,30 @@ export interface operations {
         };
       };
       400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  listCommandRules: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The rules. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            rules: components["schemas"]["CommandRule"][];
+          };
+        };
+      };
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
     };
@@ -10398,6 +10510,33 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MemoryPack"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listRunCommands: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The commands. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            commands: components["schemas"]["RunCommand"][];
+          };
         };
       };
       401: components["responses"]["Unauthenticated"];

@@ -18,6 +18,7 @@
 
 - [Credential broker](credentials.md)
 - [Approvals](approvals.md)
+- [Command rules](command-rules.md)
 - [Budgets](budgets.md)
 - [Audit trail](audit-log.md)
 - [Access control](keys-and-passkeys.md)

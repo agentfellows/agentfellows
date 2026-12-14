@@ -8,6 +8,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 - **A judge's thinking off** (RFC 0066): the `judge` connection's setting `thinking`, `off` unless set to `on`. Off sends an `openai` judge `reasoning_effort: "none"`, and asks again without it if the judge refuses the field. Qwen3.5 9B through Ollama answers in 1.7 s a command, not about 12, with the same verdicts.
 - **The bundled judge on Kubernetes** (RFC 0066): the Helm chart's `judge.enabled` runs `fella-judge` at the Service `<release>-judge`, port 8080, its model in a volume of its own kept on `helm uninstall`.
+- **Commands in the console** (RFC 0066 step 7): Govern › Command rules shows the rules in order with the defaults marked, lets an admin change the project's own and choose its judge; an agent's settings choose what it may run; a run's page lists its commands with what decided each; a held command's approval shows its scripts in full. `GET /v1/policy/commands` and `GET /v1/runs/{id}/commands`; the judge's settings `{}` remove the judge.
 - **Guarded commands on OpenCode and Kodelet** (RFC 0066 step 6): `builtins: "guarded"` now takes the harnesses `opencode` and `kodelet` as well as `claude-code`. agent-workspace turns their own shell off and gives them a `shell` tool that asks the gateway before each command (agent-workspace's RFC 0028). pi stays `shell`.
 - **The bundled command judge** (RFC 0066): the image `fella-judge`, llama.cpp's server with Qwen3.5 9B, its thinking off, fetched into `/models` the first time and loaded only if its SHA-256 is the one expected; the image holds no model. The compose file runs it with `--profile judge`, at `127.0.0.1:7272`, for a project's `judge` connection.
 - **Which agents use a skill:** `GET /v1/skills` and `GET /v1/skills/{name}` answer `agents`, each agent whose current settings name the skill, as `{id, name}` (RFC 0064).
@@ -18,6 +19,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 ### Changed
 
 - **Applying a plugin's plan with a person's session** needs a sign-in from the last 10 minutes, as inviting a person does; an older one is refused with `sign_in_again`. A key applies as before (RFC 0064).
+
+### Fixed
+
+- **The console keeps `builtins`:** saving an agent's settings in the console set it back to `shell`; the form now has the setting.
 
 ## 0.2.0
 

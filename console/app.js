@@ -8,6 +8,7 @@ import { agentSettings } from "./agent-settings.js";
 import { access, api, onSessionEnded, session } from "./api.js";
 import { approvals } from "./approvals.js";
 import { budgets } from "./budgets.js";
+import { commandRules } from "./commands.js";
 import { file, files } from "./files.js";
 import { agentMemory, memory } from "./memory.js";
 import { connection, connections } from "./connections.js";
@@ -91,6 +92,7 @@ const PAGES = [
   { path: /^\/people$/, label: "People", href: "/people", group: "Govern", icon: "people", draw: people },
   { path: /^\/me$/, draw: yourSignIn },
   { path: /^\/keys$/, label: "API keys", href: "/keys", group: "Govern", icon: "key", needs: "keys:write", draw: keys },
+  { path: /^\/commands$/, label: "Command rules", href: "/commands", group: "Govern", icon: "terminal", needs: "policy:read", draw: commandRules },
   { path: /^\/audit$/, label: "Audit log", href: "/audit", group: "Govern", icon: "audit", draw: audit },
   { path: /^\/events-out$/, label: "Events out", href: "/events-out", group: "Govern", icon: "send", needs: "events:read", setup: true, draw: eventsOut },
   { path: /^\/health$/, label: "Health", href: "/health", group: "Server", icon: "pulse", draw: health },

@@ -788,10 +788,17 @@ pub async fn set_settings(
     {
         problems.push("repo is owner/name, such as agentfellows/desk".to_string());
     }
-    if connector.name == JUDGE {
+    // A judge's settings left empty are no judge: what a rule leaves to
+    // one goes to a person (RFC 0066).
+    let no_judge = connector.name == JUDGE && settings.is_empty();
+    if connector.name == JUDGE && !no_judge {
         problems.extend(judge_problems(settings));
     }
-    for s in connector.settings.iter().filter(|s| s.required) {
+    for s in connector
+        .settings
+        .iter()
+        .filter(|s| s.required && !no_judge)
+    {
         if !settings.contains_key(s.name) {
             problems.push(format!(
                 "{} needs {}: {}",

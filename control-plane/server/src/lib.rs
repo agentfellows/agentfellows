@@ -336,6 +336,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}", get(get_run))
         .route("/v1/runs/{id}/stop", post(stop_run))
         .route("/v1/runs/{id}/memory", get(run_memory))
+        .route("/v1/runs/{id}/commands", get(run_commands))
         .route("/v1/runs/{id}/prompt", get(run_prompt))
         .route("/v1/runs/{id}/events", get(run_events))
         .route("/v1/runs/{id}/output", get(run_output))
@@ -442,6 +443,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/briefs/{id}/stop", post(stop_brief))
         .route("/v1/notifications/{id}/seen", post(notice_seen))
         .route("/v1/policy", get(get_policy).put(set_policy))
+        .route("/v1/policy/commands", get(get_command_rules))
         .route("/v1/settings", get(get_settings).put(check_settings))
         .route("/v1/settings/start", post(start_settings))
         .route("/v1/settings/finish", post(finish_settings))
@@ -3288,6 +3290,15 @@ async fn get_policy(State(api): State<Api>, caller: Caller) -> Answer {
     caller.needs("policy:read")?;
     let conn = api.pool.get().await.map_err(Error::from)?;
     Ok(Json(gateway::policy(&**conn, caller.project_id()).await?).into_response())
+}
+
+/// The command rules a project's commands are decided by (RFC 0066): its
+/// own, then agent-guard's defaults it did not replace.
+async fn get_command_rules(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("policy:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let rules = gateway::command_rules(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "rules": rules })).into_response())
 }
 
 async fn set_policy(State(api): State<Api>, caller: Caller, Json(policy): Json<Value>) -> Answer {
@@ -6411,6 +6422,22 @@ async fn run_memory(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
         Some(given) => Ok(Json(given).into_response()),
         None => Err(Error::NotFound("a memory pack for this run".into()).into()),
     }
+}
+
+/// The commands a run's agent ran or tried, with what decided each (RFC
+/// 0066). What they printed is a run's content: a viewer reads the
+/// commands without it.
+async fn run_commands(State(api): State<Api>, caller: Caller, Path(id): Path<String>) -> Answer {
+    caller.needs("runs:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let run = runs::get(&**conn, caller.project_id(), &id).await?;
+    let mut commands = gateway::commands(&**conn, caller.project_id(), &run.id).await?;
+    if !caller.reads_content() {
+        for c in &mut commands {
+            c.output = None;
+        }
+    }
+    Ok(Json(json!({ "commands": commands })).into_response())
 }
 
 /// The prompt a run's session was started with, exactly as it was given.

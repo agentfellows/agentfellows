@@ -947,6 +947,15 @@ class Client(SyncBase):
         """
         return self._request("PUT", "/v1/policy", fields={"rules": rules})
 
+    def list_command_rules(self) -> t.ListCommandRulesAnswer:
+        """List the command rules.
+
+        `GET /v1/policy/commands`
+
+        Needs the scope `policy:read`, or a person's session. The rules a guarded agent's commands are decided by, in the order they are checked: the project's own command rules from its policy, then agent-guard's defaults it did not replace, each marked `default` (RFC 0066). A project replaces a default with a rule of its own of the same `id`.
+        """
+        return self._request("GET", "/v1/policy/commands")
+
     def get_settings(self) -> t.SettingsDocument:
         """Export the project's settings.
 
@@ -2117,6 +2126,15 @@ class Client(SyncBase):
         Needs the scope `memory:read`, or a person's session. The pack put in the run's prompt, built again from its log: each record at the version shown, or none once forgotten. Not found when the run was given no pack.
         """
         return self._request("GET", f"/v1/runs/{segment(id)}/memory")
+
+    def list_run_commands(self, id: str) -> t.ListRunCommandsAnswer:
+        """List a run's commands.
+
+        `GET /v1/runs/{id}/commands`
+
+        Needs the scope `runs:read`, or a person's session. Each shell command the run's agent ran or tried under `builtins: guarded`, oldest first, with what decided it (RFC 0066). `output` is withheld from a viewer, as a run's task is.
+        """
+        return self._request("GET", f"/v1/runs/{segment(id)}/commands")
 
     def get_event_endpoint(self) -> t.EventEndpoint:
         """Get the event webhook.
@@ -4057,6 +4075,15 @@ class AsyncClient(AsyncBase):
         """
         return await self._request("PUT", "/v1/policy", fields={"rules": rules})
 
+    async def list_command_rules(self) -> t.ListCommandRulesAnswer:
+        """List the command rules.
+
+        `GET /v1/policy/commands`
+
+        Needs the scope `policy:read`, or a person's session. The rules a guarded agent's commands are decided by, in the order they are checked: the project's own command rules from its policy, then agent-guard's defaults it did not replace, each marked `default` (RFC 0066). A project replaces a default with a rule of its own of the same `id`.
+        """
+        return await self._request("GET", "/v1/policy/commands")
+
     async def get_settings(self) -> t.SettingsDocument:
         """Export the project's settings.
 
@@ -5243,6 +5270,15 @@ class AsyncClient(AsyncBase):
         Needs the scope `memory:read`, or a person's session. The pack put in the run's prompt, built again from its log: each record at the version shown, or none once forgotten. Not found when the run was given no pack.
         """
         return await self._request("GET", f"/v1/runs/{segment(id)}/memory")
+
+    async def list_run_commands(self, id: str) -> t.ListRunCommandsAnswer:
+        """List a run's commands.
+
+        `GET /v1/runs/{id}/commands`
+
+        Needs the scope `runs:read`, or a person's session. Each shell command the run's agent ran or tried under `builtins: guarded`, oldest first, with what decided it (RFC 0066). `output` is withheld from a viewer, as a run's task is.
+        """
+        return await self._request("GET", f"/v1/runs/{segment(id)}/commands")
 
     async def get_event_endpoint(self) -> t.EventEndpoint:
         """Get the event webhook.

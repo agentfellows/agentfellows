@@ -133,6 +133,7 @@ pub const OPERATIONS: &[&str] = &[
     "listRevisions",
     "restoreAgent",
     "listRuns",
+    "listRunCommands",
     "requestRun",
     "getRun",
     "stopRun",
@@ -144,6 +145,7 @@ pub const OPERATIONS: &[&str] = &[
     "removeBudget",
     "getInsights",
     "getPolicy",
+    "listCommandRules",
     "getSettings",
     "checkSettings",
     "startSettings",
@@ -1494,6 +1496,16 @@ impl Client {
             .await
     }
 
+    /// The shell commands a run's agent ran or tried under `builtins:
+    /// guarded`, oldest first, each with what decided it (RFC 0066). Each
+    /// is JSON as `RunCommand` in the description.
+    pub async fn run_commands(&self, id: &str) -> Result<Vec<Value>, Error> {
+        field(
+            self.get(&format!("/v1/runs/{id}/commands")).await?,
+            "commands",
+        )
+    }
+
     /// What a run's harness printed: the agent's own account.
     pub async fn run_output(&self, id: &str) -> Result<String, Error> {
         let response = refused(
@@ -1761,6 +1773,12 @@ impl Client {
     /// The guardrail policy, agent-guard's `{"rules": [...]}`.
     pub async fn policy(&self) -> Result<Value, Error> {
         self.get("/v1/policy").await
+    }
+
+    /// The command rules a command meets, in order: the project's own,
+    /// then agent-guard's defaults, each marked with `default` (RFC 0066).
+    pub async fn command_rules(&self) -> Result<Vec<Value>, Error> {
+        field(self.get("/v1/policy/commands").await?, "rules")
     }
 
     pub async fn set_policy(&self, policy: &Value) -> Result<Value, Error> {
