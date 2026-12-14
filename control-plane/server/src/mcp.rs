@@ -157,6 +157,11 @@ async fn dispatch(
             let answer = gateway::decide_command(&api.pool, run, command, folder)
                 .await
                 .map_err(internal)?;
+            // A command that waits is held here for a person's decision:
+            // the hook waits on this answer, up to ten minutes.
+            let answer = gateway::hold_command(&api.pool, run, answer)
+                .await
+                .map_err(internal)?;
             Ok(json!(answer))
         }
         COMMAND_RAN => {
