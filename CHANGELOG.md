@@ -18,6 +18,8 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ### Changed
 
+- **Agents on Claude Code, OpenCode and Kodelet are guarded unless set otherwise** (RFC 0066 step 5): with no `builtins`, each command such an agent runs is decided first, by the project's command rules, its judge or a person. Before, it ran every command. This holds for agents that already exist and set nothing; to keep the old way, set `builtins: "shell"`. pi stays `shell`. `builtins` also takes `none`, the project's tools only, and `files`, files but no commands. Every session now loads only the project's MCP service and no settings of the harness's own. Needs an agent-workspace with its RFC 0029.
+- **Kodelet reaches the project's tools as its own,** `project_<tool>`, from agent-workspace's extension, in place of `aw-tool` from its shell.
 - **Applying a plugin's plan with a person's session** needs a sign-in from the last 10 minutes, as inviting a person does; an older one is refused with `sign_in_again`. A key applies as before (RFC 0064).
 
 ### Fixed

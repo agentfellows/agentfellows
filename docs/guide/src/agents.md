@@ -61,9 +61,22 @@ The sandboxed harnesses need images. Build them once, in your `agent-workspace` 
 
 An agent in a sandbox reaches only the hosts in its `hosts` setting, such as `github.com` or `*.example.com`.
 
+### Choose what its harness may do
+
+`builtins` sets what an agent's harness may do besides calling your project's tools:
+
+| `builtins` | The harness may |
+|---|---|
+| `none` | call the project's tools only |
+| `files` | also read and write files in its workspace |
+| `guarded` | also run commands, each decided first |
+| `shell` | also run any command, recorded but never stopped |
+
+Absent, it is `guarded` on `claude-code`, `opencode` and `kodelet`, and `shell` on `pi`, which reaches the project's tools through its shell and takes only `shell`. At every level the harness loads only the project's MCP service and no settings of its own.
+
 ### Check the commands it runs
 
-With `builtins: "guarded"` in its settings, each command a `claude-code`, `opencode` or `kodelet` agent runs in its sandbox is decided first, by your project's command rules:
+With `builtins: "guarded"`, each command a `claude-code`, `opencode` or `kodelet` agent runs in its sandbox is decided first, by your project's command rules:
 
 | Decision | The command |
 |---|---|
@@ -114,7 +127,7 @@ With the compose file, start it with `docker compose -f deploy/compose.yaml --pr
 
 It needs about 7 GB of memory. It runs on the CPU, so a judged command waits a few seconds; the same command and scripts are judged once. Another model: set `JUDGE_MODEL_URL`, `JUDGE_MODEL_SHA256` and `JUDGE_MODEL_NAME`. A machine with no way out: put the file in the `/models` volume yourself.
 
-`builtins` is `shell` when absent: every command runs. Guarded commands need an agent-workspace that checks commands, from its RFC 0027.
+Guarded commands need an agent-workspace that checks commands (its RFC 0027), and the levels one that has its RFC 0029.
 
 ## Ask for a run
 

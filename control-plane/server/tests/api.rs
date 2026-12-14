@@ -2859,6 +2859,71 @@ async fn a_command_is_decided_and_recorded() {
         "{manifest}"
     );
     assert_eq!(manifest["tools"]["services"][0]["name"], "project");
+    assert_eq!(manifest["agent"]["builtins"], "shell", "{manifest}");
+
+    // Step 5: with no level, an agent on Claude Code is guarded; `files`
+    // and `none` reach agent-workspace as they are, with no check; pi
+    // takes only `shell`.
+    let level = |harness: &str, builtins: Option<&str>| {
+        let mut s = settings(harness);
+        match builtins {
+            Some(b) => s["builtins"] = json!(b),
+            None => {
+                s.as_object_mut().unwrap().remove("builtins");
+            }
+        }
+        s
+    };
+    let put = |body: Value| {
+        let (addr, key, agent) = (addr.clone(), key.clone(), agent.clone());
+        async move {
+            http()
+                .put(format!("{addr}/v1/agents/{agent}/settings"))
+                .bearer_auth(&key)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    for (harness, builtins, status) in [
+        ("pi", "files", StatusCode::BAD_REQUEST),
+        ("pi", "none", StatusCode::BAD_REQUEST),
+        ("pi", "shell", StatusCode::OK),
+        ("claude-code", "sometimes", StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(
+            put(level(harness, Some(builtins))).await.status(),
+            status,
+            "{harness} {builtins}"
+        );
+    }
+    for (builtins, sent, checked) in [
+        (None, "shell", true),
+        (Some("files"), "files", false),
+        (Some("none"), "none", false),
+        (Some("shell"), "shell", false),
+    ] {
+        assert_eq!(
+            put(level("claude-code", builtins)).await.status(),
+            StatusCode::OK
+        );
+        // Each its own task: the same task is the same request, and the
+        // same run.
+        let task = format!("sum the sales, {builtins:?}");
+        let run = ask_run(&addr, &key, &agent, &task).await;
+        let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+        let manifest = fake.manifest(started["session_id"].as_str().unwrap());
+        assert_eq!(
+            manifest["agent"]["builtins"], sent,
+            "{builtins:?} {manifest}"
+        );
+        assert_eq!(
+            manifest["agent"]["commands"]["check"].is_string(),
+            checked,
+            "{builtins:?} {manifest}"
+        );
+    }
 }
 
 /// RFC 0066 step 3: a command that waits is held for a person. The people

@@ -77,12 +77,16 @@ pub fn skills_url(tools_url: &str, run_id: &str, n: usize) -> String {
     format!("{}/runs/{run_id}/skills/{n}", server_base(tools_url))
 }
 
+/// The level of a run's built-in tools (RFC 0066), from its agent's
+/// settings and the harness it runs on.
+fn builtins<'a>(settings: &'a agents::Settings, run: &Run) -> &'a str {
+    agents::builtins(settings, run.harness.as_deref().unwrap_or("pi"))
+}
+
 /// Whether a run's commands are decided by the gateway before they run
-/// (RFC 0066): its agent's built-in tools are `guarded`, on a harness
-/// agent-workspace checks the commands of.
+/// (RFC 0066): its built-in tools are `guarded`.
 fn guarded(settings: &agents::Settings, run: &Run) -> bool {
-    let harness = run.harness.as_deref().unwrap_or("pi");
-    settings.builtins.as_deref() == Some("guarded") && agents::GUARDED_HARNESSES.contains(&harness)
+    builtins(settings, run) == agents::GUARDED
 }
 
 /// The server's `/v1`, beside the tool gateway at `/v1/tools`.
@@ -112,6 +116,20 @@ pub fn manifest(
     }
     if let Some(effort) = &settings.effort {
         agent["effort"] = json!(effort);
+    }
+    // agent-workspace's own level (its RFC 0029): `guarded` is its
+    // `shell` with each command checked. Any level loads only the
+    // session's MCP services and no settings of the harness's own (RFC
+    // 0026 step 1). pi takes only `shell`, and a talk session has no
+    // harness.
+    let harness = run.harness.as_deref().unwrap_or("pi");
+    if harness != TALK {
+        let level = builtins(settings, run);
+        agent["builtins"] = json!(if level == agents::GUARDED {
+            agents::SHELL
+        } else {
+            level
+        });
     }
     if tools.is_some() && guarded(settings, run) {
         agent["commands"] = json!({ "check": TOOL_SERVICE });
@@ -860,9 +878,11 @@ pub async fn step(
 }
 
 /// The harnesses that reach the tool service through `aw-tool` from their
-/// bash tool rather than as MCP servers of their own: pi has no MCP client,
-/// and Kodelet's comes as an extension not set up in a session.
-const SHELL_TOOLS: &[&str] = &["pi", "kodelet"];
+/// bash tool rather than as tools of their own: pi has no MCP client.
+/// Kodelet is given the tools by agent-workspace's extension once its
+/// built-in tools have a level (agent-workspace's RFC 0029), which every
+/// session now sets.
+const SHELL_TOOLS: &[&str] = &["pi"];
 
 /// The harness of a talk session (agent-workspace's RFC 0019): no sandbox
 /// and no harness, for an agent that only talks and uses tools.
