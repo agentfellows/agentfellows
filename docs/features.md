@@ -35,7 +35,7 @@ Every operation in the server's description, [`openapi.json`](../control-plane/s
 | Feature | Tag | What it does | Built by |
 |---|---|---|---|
 | Rooms and briefs | `together` | Rooms where people and agents talk, and briefs a team of agents carries to one proposal. | [agent-post](../post/) |
-| Notices | `telling` | Notices on each person's feed, and stuck work escalated step by step to whoever can move it. | [agent-herald](../herald/) |
+| Notifications | `telling` | Notifications on each person's feed, and stuck work escalated step by step to whoever can move it. | [agent-herald](../herald/) |
 | People and teams | `people` | People and agents in one organisation: grades, roles and groups give each their place and their reporting lines. | the server |
 
 ## Your project

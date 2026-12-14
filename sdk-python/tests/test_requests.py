@@ -84,13 +84,13 @@ def test_a_query_is_written_as_the_server_reads_it() -> None:
 
 
 def test_a_request_that_waits_is_given_longer() -> None:
-    seen = Seen({"notices": []})
+    seen = Seen({"notifications": []})
     af = seen.client()
-    af.notice_feed(after=3, wait=30)
+    af.notification_feed(after=3, wait=30)
     assert dict(seen.last.url.params) == {"after": "3", "wait": "30"}
     # The server may hold it 30 seconds: the client allows 10 more.
     assert seen.last.extensions["timeout"]["read"] == 40.0
-    af.notice_feed()
+    af.notification_feed()
     assert seen.last.extensions["timeout"]["read"] == 5.0  # httpx's own, of the client handed in
 
 

@@ -12,10 +12,11 @@ use agentfellows_client::{
     ApprovalStatus, AuditQuery, Client, Decision, Error, EscalationLimits, EscalationStatus,
     GradeInput, GroupInput, MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewAuditEvent,
     NewBudget, NewEventEndpoint, NewEventSubscription, NewHold, NewMember, NewMemoryRecord,
-    NewNotice, NewRun, NewSchedule, NewTimer, NewWait, NewWake, NoticeSettings, OPERATIONS,
-    Outcome, PartStatus, PastLedgerEntry, PastMemoryRecord, PastRun, PastToolCall, Period, Place,
-    Profile, RoleInput, RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo, Shift, ShiftGate,
-    ShiftStatus, StepOutcome, Stuck, Target, Tier, Tool, Trust, WaitStatus, webhook,
+    NewNotification, NewRun, NewSchedule, NewTimer, NewWait, NewWake, NotificationSettings,
+    OPERATIONS, Outcome, PartStatus, PastLedgerEntry, PastMemoryRecord, PastRun, PastToolCall,
+    Period, Place, Profile, RoleInput, RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo,
+    Shift, ShiftGate, ShiftStatus, StepOutcome, Stuck, Target, Tier, Tool, Trust, WaitStatus,
+    webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -1090,25 +1091,32 @@ async fn every_method_reads_its_answer() {
     assert_eq!(code(fella.run_memory(&run.id).await), "not_found");
 
     let feed = as_rosa
-        .notice_feed(None, std::time::Duration::ZERO)
+        .notification_feed(None, std::time::Duration::ZERO)
         .await
         .unwrap();
     assert!(feed.messages.is_empty());
     let empty = as_rosa
-        .notice_feed(Some(feed.cursor), std::time::Duration::from_secs(1))
+        .notification_feed(Some(feed.cursor), std::time::Duration::from_secs(1))
         .await
         .unwrap();
     assert_eq!(empty.cursor, feed.cursor, "nothing yet");
     assert_eq!(
-        code(fella.notice_feed(None, std::time::Duration::ZERO).await),
+        code(
+            fella
+                .notification_feed(None, std::time::Duration::ZERO)
+                .await
+        ),
         "forbidden"
     );
-    assert_eq!(code(as_rosa.mark_notice_seen(999_999).await), "not_found");
+    assert_eq!(
+        code(as_rosa.mark_notification_seen(999_999).await),
+        "not_found"
+    );
 
     // The application's own notices (RFC 0007).
     let told = fella
-        .send_notice(
-            &NewNotice::new("budget.near", Severity::Action, "90% of the month")
+        .send_notification(
+            &NewNotification::new("budget.near", Severity::Action, "90% of the month")
                 .body("Runs stop at the cap.")
                 .link("/budget")
                 .key("budget:oct")
@@ -1120,44 +1128,50 @@ async fn every_method_reads_its_answer() {
     assert_eq!(
         code(
             fella
-                .send_notice(&NewNotice::new("escalation.x", Severity::Info, "no"))
+                .send_notification(&NewNotification::new("escalation.x", Severity::Info, "no"))
                 .await
         ),
         "invalid"
     );
-    let mine = as_rosa.notices(None, Some(10)).await.unwrap();
+    let mine = as_rosa.notifications(None, Some(10)).await.unwrap();
     assert_eq!((mine.unacknowledged, mine.urgent), (1, 0));
     assert_eq!(
         (
-            mine.notices[0].id,
-            mine.notices[0].severity,
-            mine.notices[0].link.as_deref()
+            mine.notifications[0].id,
+            mine.notifications[0].severity,
+            mine.notifications[0].link.as_deref()
         ),
         (told[0], Severity::Action, Some("/budget"))
     );
-    assert_eq!(mine.notices[0].acknowledged_at, None);
-    assert_eq!(fella.acknowledge_notices("budget:oct").await.unwrap(), 1);
-    let cleared = as_rosa.notices(Some(told[0] + 1), None).await.unwrap();
+    assert_eq!(mine.notifications[0].acknowledged_at, None);
+    assert_eq!(
+        fella.acknowledge_notifications("budget:oct").await.unwrap(),
+        1
+    );
+    let cleared = as_rosa
+        .notifications(Some(told[0] + 1), None)
+        .await
+        .unwrap();
     assert_eq!(cleared.unacknowledged, 0);
-    assert!(cleared.notices[0].acknowledged_at.is_some());
-    assert_eq!(code(fella.notices(None, None).await), "forbidden");
-    let settings = NoticeSettings {
+    assert!(cleared.notifications[0].acknowledged_at.is_some());
+    assert_eq!(code(fella.notifications(None, None).await), "forbidden");
+    let settings = NotificationSettings {
         time_zone: "Europe/London".into(),
         quiet_from: Some("22:00".into()),
         quiet_to: Some("07:00".into()),
         digest_at: "09:00".into(),
     };
     assert_eq!(
-        as_rosa.set_notice_settings(&settings).await.unwrap(),
+        as_rosa.set_notification_settings(&settings).await.unwrap(),
         settings
     );
-    assert_eq!(as_rosa.notice_settings().await.unwrap(), settings);
-    let lopsided = NoticeSettings {
+    assert_eq!(as_rosa.notification_settings().await.unwrap(), settings);
+    let lopsided = NotificationSettings {
         quiet_to: None,
         ..settings
     };
     assert_eq!(
-        code(as_rosa.set_notice_settings(&lopsided).await),
+        code(as_rosa.set_notification_settings(&lopsided).await),
         "invalid"
     );
     as_rosa.sign_out().await.unwrap();

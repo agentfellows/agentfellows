@@ -37,7 +37,7 @@ Agent workspace is a project of its own, which runs without AgentFellows too: se
 <div><div><b>Execute</b><small>Start work, now or later.</small></div><nav><a href="agents.html">Sandboxed agents</a><a href="durable-runs.html">Durable runs</a><a href="runs-at-once.html">Concurrent runs</a></nav></div>
 <div><div><b>Govern</b><small>Set what agents may do.</small></div><nav><a href="credentials.html">Credential broker</a><a href="approvals.html">Approvals</a><a href="budgets.html">Budgets</a><a href="audit-log.html">Audit trail</a><a href="keys-and-passkeys.html">Access control</a></nav></div>
 <div><div><b>Equip</b><small>Give them what they need.</small></div><nav><a href="tools.html">Tools &amp; MCP</a><a href="memory.html">Memory</a><a href="files.html">Files</a></nav></div>
-<div><div><b>Collaborate</b><small>Bring people and agents together.</small></div><nav><a href="rooms-and-briefs.html">Rooms &amp; briefs</a><a href="notices.html">Notifications</a><a href="people-and-teams.html">People &amp; teams</a></nav></div>
+<div><div><b>Collaborate</b><small>Bring people and agents together.</small></div><nav><a href="rooms-and-briefs.html">Rooms &amp; briefs</a><a href="notifications.html">Notifications</a><a href="people-and-teams.html">People &amp; teams</a></nav></div>
 <div><div><b>Infrastructure</b><small>Open source, and usable alone.</small></div><nav><a href="workspace/introduction.html">Agent Workspace</a><a href="agent-top.html">agent-top</a><a href="tuff.html">Tuff</a></nav></div>
 </div>
 

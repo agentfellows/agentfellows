@@ -121,10 +121,10 @@ async fn a_person_marks_one_seen_and_sets_their_hours() {
         .unwrap();
     tx.commit().await.unwrap();
     let listed = notices::list(&c, &rosa.id, None, Some(10)).await.unwrap();
-    assert_eq!((listed.notices.len(), listed.unacknowledged), (2, 2));
+    assert_eq!((listed.notifications.len(), listed.unacknowledged), (2, 2));
     let tx = c.transaction().await.unwrap();
     assert!(
-        notices::mark_seen(&tx, &rosa, listed.notices[0].id)
+        notices::mark_seen(&tx, &rosa, listed.notifications[0].id)
             .await
             .unwrap()
     );

@@ -6,7 +6,7 @@
 
 import { access, api, fresh } from "./api.js";
 import { ago, avatar, badge, failure, h, icon, pageHead, panel, quiet, when } from "./dom.js";
-import { target } from "./notices.js";
+import { target } from "./notifications.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 

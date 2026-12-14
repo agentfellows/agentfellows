@@ -36,13 +36,13 @@ async function everyone(signal) {
 /**
  * The audit log, searched by the address's query: `q`, `area`, `actor`
  * and `days`, as `GET /v1/audit` takes them; `at`, an event's number,
- * opens it there with that event marked, as a notice links to it.
+ * opens it there with that event marked, as a notification links to it.
  * @param {HTMLElement} main
  * @param {Context} context
  */
 export async function audit(main, { signal, go }) {
   const query = new URLSearchParams(location.search);
-  // An event a notice opened at: the log read from it down, it marked.
+  // An event a notification opened at: the log read from it down, it marked.
   const at = Number(query.get("at")) || null;
   query.delete("at");
   const [who, { areas }] = await Promise.all([
@@ -168,7 +168,7 @@ export async function audit(main, { signal, go }) {
   let before = await page(at ? at + 1 : null);
   if (at) {
     checked.replaceChildren(
-      h("p", { class: "quiet" }, `From event ${at}, which a notice links to. `, h("a", { href: "/audit" }, "The newest events")),
+      h("p", { class: "quiet" }, `From event ${at}, which a notification links to. `, h("a", { href: "/audit" }, "The newest events")),
     );
     document.getElementById("here")?.scrollIntoView({ block: "center" });
   }

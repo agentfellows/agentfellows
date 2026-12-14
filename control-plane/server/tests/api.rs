@@ -249,7 +249,7 @@ async fn every_operation_in_the_description_answers() {
             operations += 1;
             let url = format!(
                 "{addr}{}",
-                path.replace("/v1/notices/{id}", "/v1/notices/1")
+                path.replace("/v1/notifications/{id}", "/v1/notifications/1")
                     .replace("{id}", "0196f6a2-0000-7000-8000-000000000001")
                     .replace("{n}", "0")
                     .replace("{tier}", "1")
@@ -4031,7 +4031,7 @@ async fn a_person_reads_their_notices_on_their_feed() {
     let ben = signed_in_person(addr, &rosa, "Ben").await;
     let feed = |session: &str, query: &str| {
         let r = http()
-            .get(format!("{addr}/v1/notices/feed{query}"))
+            .get(format!("{addr}/v1/notifications/feed{query}"))
             .bearer_auth(session)
             .send();
         async move { r.await.unwrap() }
@@ -4085,7 +4085,7 @@ async fn a_person_reads_their_notices_on_their_feed() {
         (Some("Ada's runs keep failing"), Some("urgent")),
         "{got}"
     );
-    let notice_id = message["notices"][0].as_i64().unwrap();
+    let notice_id = message["notifications"][0].as_i64().unwrap();
     let theirs: Value = feed(&ben, &format!("?after={cursor}"))
         .await
         .json()
@@ -4098,7 +4098,7 @@ async fn a_person_reads_their_notices_on_their_feed() {
 
     let seen = |session: &str| {
         let r = http()
-            .post(format!("{addr}/v1/notices/{notice_id}/seen"))
+            .post(format!("{addr}/v1/notifications/{notice_id}/seen"))
             .bearer_auth(session)
             .send();
         async move { r.await.unwrap() }
@@ -4150,7 +4150,7 @@ async fn an_application_tells_its_people() {
             .to_string()
     };
     let ben_id = id_of("Ben");
-    let send = |body: Value| call(reqwest::Method::POST, "/v1/notices", key, Some(body));
+    let send = |body: Value| call(reqwest::Method::POST, "/v1/notifications", key, Some(body));
 
     // To everyone, then to one.
     let (status, all) = send(json!({
@@ -4159,13 +4159,13 @@ async fn an_application_tells_its_people() {
     }))
     .await;
     assert_eq!(status, StatusCode::CREATED, "{all}");
-    assert_eq!(all["notices"].as_array().unwrap().len(), 2);
+    assert_eq!(all["notifications"].as_array().unwrap().len(), 2);
     let (status, one) = send(json!({
         "kind": "backup.failed", "severity": "urgent", "title": "The backup failed", "people": [ben_id],
     }))
     .await;
     assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(one["notices"].as_array().unwrap().len(), 1);
+    assert_eq!(one["notifications"].as_array().unwrap().len(), 1);
 
     // Refused: a stranger, no one, the server's kinds, a bad kind or severity.
     for body in [
@@ -4192,15 +4192,20 @@ async fn an_application_tells_its_people() {
     let reader = made["secret"].as_str().unwrap().to_string();
     let body = json!({ "kind": "x.y", "severity": "info", "title": "t" });
     assert_eq!(
-        call(reqwest::Method::POST, "/v1/notices", &reader, Some(body))
-            .await
-            .0,
+        call(
+            reqwest::Method::POST,
+            "/v1/notifications",
+            &reader,
+            Some(body)
+        )
+        .await
+        .0,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
         call(
             reqwest::Method::POST,
-            "/v1/notices/acknowledge",
+            "/v1/notifications/acknowledge",
             &reader,
             Some(json!({ "key": "budget:oct" }))
         )
@@ -4211,16 +4216,22 @@ async fn an_application_tells_its_people() {
 
     // Lists are a person's own; an API key has none.
     assert_eq!(
-        call(reqwest::Method::GET, "/v1/notices", key, None).await.0,
+        call(reqwest::Method::GET, "/v1/notifications", key, None)
+            .await
+            .0,
         StatusCode::FORBIDDEN
     );
-    let (_, rosas) = call(reqwest::Method::GET, "/v1/notices", &rosa, None).await;
-    assert_eq!(rosas["notices"].as_array().unwrap().len(), 1, "{rosas}");
+    let (_, rosas) = call(reqwest::Method::GET, "/v1/notifications", &rosa, None).await;
+    assert_eq!(
+        rosas["notifications"].as_array().unwrap().len(),
+        1,
+        "{rosas}"
+    );
     assert_eq!(
         (rosas["unacknowledged"].as_i64(), rosas["urgent"].as_i64()),
         (Some(1), Some(0))
     );
-    let first = &rosas["notices"][0];
+    let first = &rosas["notifications"][0];
     assert_eq!(
         (
             first["title"].as_str(),
@@ -4230,27 +4241,36 @@ async fn an_application_tells_its_people() {
         (Some("90% of the month"), Some("action"), Some("/budget"))
     );
     assert!(first["acknowledged_at"].is_null());
-    let (_, bens) = call(reqwest::Method::GET, "/v1/notices?limit=1", &ben, None).await;
-    assert_eq!(bens["notices"].as_array().unwrap().len(), 1);
-    assert_eq!(bens["notices"][0]["kind"], "backup.failed", "newest first");
-    assert_eq!(
-        (bens["unacknowledged"].as_i64(), bens["urgent"].as_i64()),
-        (Some(2), Some(1))
-    );
-    let before = bens["notices"][0]["id"].as_i64().unwrap();
-    let (_, older) = call(
+    let (_, bens) = call(
         reqwest::Method::GET,
-        &format!("/v1/notices?before={before}"),
+        "/v1/notifications?limit=1",
         &ben,
         None,
     )
     .await;
-    assert_eq!(older["notices"][0]["kind"], "budget.near");
+    assert_eq!(bens["notifications"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        bens["notifications"][0]["kind"], "backup.failed",
+        "newest first"
+    );
+    assert_eq!(
+        (bens["unacknowledged"].as_i64(), bens["urgent"].as_i64()),
+        (Some(2), Some(1))
+    );
+    let before = bens["notifications"][0]["id"].as_i64().unwrap();
+    let (_, older) = call(
+        reqwest::Method::GET,
+        &format!("/v1/notifications?before={before}"),
+        &ben,
+        None,
+    )
+    .await;
+    assert_eq!(older["notifications"][0]["kind"], "budget.near");
 
     // Acknowledging the key clears it for everyone, and only it.
     let (status, acked) = call(
         reqwest::Method::POST,
-        "/v1/notices/acknowledge",
+        "/v1/notifications/acknowledge",
         key,
         Some(json!({ "key": "budget:oct" })),
     )
@@ -4259,17 +4279,23 @@ async fn an_application_tells_its_people() {
         (status, acked["acknowledged"].as_i64()),
         (StatusCode::OK, Some(2))
     );
-    let (_, rosas) = call(reqwest::Method::GET, "/v1/notices", &rosa, None).await;
+    let (_, rosas) = call(reqwest::Method::GET, "/v1/notifications", &rosa, None).await;
     assert_eq!(rosas["unacknowledged"], 0);
-    assert!(rosas["notices"][0]["acknowledged_at"].is_string());
-    let (_, bens) = call(reqwest::Method::GET, "/v1/notices", &ben, None).await;
+    assert!(rosas["notifications"][0]["acknowledged_at"].is_string());
+    let (_, bens) = call(reqwest::Method::GET, "/v1/notifications", &ben, None).await;
     assert_eq!(
         (bens["unacknowledged"].as_i64(), bens["urgent"].as_i64()),
         (Some(1), Some(1))
     );
 
     // Settings: a default, a round trip, and refusals.
-    let (_, def) = call(reqwest::Method::GET, "/v1/notices/settings", &rosa, None).await;
+    let (_, def) = call(
+        reqwest::Method::GET,
+        "/v1/notifications/settings",
+        &rosa,
+        None,
+    )
+    .await;
     assert_eq!(
         def,
         json!({ "time_zone": "UTC", "quiet_from": null, "quiet_to": null, "digest_at": "08:00" })
@@ -4277,22 +4303,32 @@ async fn an_application_tells_its_people() {
     let mine = json!({ "time_zone": "Europe/London", "quiet_from": "22:00", "quiet_to": "07:30", "digest_at": "09:15" });
     let (status, saved) = call(
         reqwest::Method::PUT,
-        "/v1/notices/settings",
+        "/v1/notifications/settings",
         &rosa,
         Some(mine.clone()),
     )
     .await;
     assert_eq!((status, &saved), (StatusCode::OK, &mine));
     assert_eq!(
-        call(reqwest::Method::GET, "/v1/notices/settings", &rosa, None)
-            .await
-            .1,
+        call(
+            reqwest::Method::GET,
+            "/v1/notifications/settings",
+            &rosa,
+            None
+        )
+        .await
+        .1,
         mine
     );
     assert_eq!(
-        call(reqwest::Method::GET, "/v1/notices/settings", &ben, None)
-            .await
-            .1["time_zone"],
+        call(
+            reqwest::Method::GET,
+            "/v1/notifications/settings",
+            &ben,
+            None
+        )
+        .await
+        .1["time_zone"],
         "UTC",
         "Ben's own"
     );
@@ -4305,7 +4341,7 @@ async fn an_application_tells_its_people() {
     ] {
         let (status, answer) = call(
             reqwest::Method::PUT,
-            "/v1/notices/settings",
+            "/v1/notifications/settings",
             &rosa,
             Some(bad.clone()),
         )
@@ -4315,7 +4351,7 @@ async fn an_application_tells_its_people() {
     assert_eq!(
         call(
             reqwest::Method::PUT,
-            "/v1/notices/settings",
+            "/v1/notifications/settings",
             key,
             Some(mine)
         )
@@ -4329,7 +4365,7 @@ async fn an_application_tells_its_people() {
     assert_eq!(
         call(
             reqwest::Method::PUT,
-            "/v1/notices/settings",
+            "/v1/notifications/settings",
             &rosa,
             Some(none.clone())
         )
@@ -4347,8 +4383,8 @@ async fn an_application_tells_its_people() {
         json!({ "kind": "sync.late", "severity": "info", "title": "Late again", "key": "sync" }),
     )
     .await;
-    let (_, bens) = call(reqwest::Method::GET, "/v1/notices", &ben, None).await;
-    let sync: Vec<i64> = bens["notices"]
+    let (_, bens) = call(reqwest::Method::GET, "/v1/notifications", &ben, None).await;
+    let sync: Vec<i64> = bens["notifications"]
         .as_array()
         .unwrap()
         .iter()
@@ -4358,13 +4394,13 @@ async fn an_application_tells_its_people() {
     assert_eq!(sync.len(), 2);
     let (status, seen) = call(
         reqwest::Method::POST,
-        &format!("/v1/notices/{}/seen", sync[0]),
+        &format!("/v1/notifications/{}/seen", sync[0]),
         &ben,
         None,
     )
     .await;
     assert_eq!((status, &seen["was_new"]), (StatusCode::OK, &json!(true)));
-    let (_, bens) = call(reqwest::Method::GET, "/v1/notices", &ben, None).await;
+    let (_, bens) = call(reqwest::Method::GET, "/v1/notifications", &ben, None).await;
     assert_eq!(
         bens["unacknowledged"], 1,
         "the other with the key was cleared: {bens}"
@@ -4395,8 +4431,8 @@ async fn an_application_tells_its_people() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{raised}");
     let escalation = raised["escalation"]["id"].as_str().unwrap().to_string();
-    let (_, rosas) = call(reqwest::Method::GET, "/v1/notices", &rosa, None).await;
-    let told = rosas["notices"]
+    let (_, rosas) = call(reqwest::Method::GET, "/v1/notifications", &rosa, None).await;
+    let told = rosas["notifications"]
         .as_array()
         .unwrap()
         .iter()
@@ -4407,7 +4443,7 @@ async fn an_application_tells_its_people() {
     let told = told["id"].as_i64().unwrap();
     let (status, _) = call(
         reqwest::Method::POST,
-        &format!("/v1/notices/{told}/seen"),
+        &format!("/v1/notifications/{told}/seen"),
         &rosa,
         None,
     )
@@ -4428,14 +4464,14 @@ async fn an_application_tells_its_people() {
     let events = audit["events"].as_array().unwrap();
     let sent = events
         .iter()
-        .find(|e| e["action"] == "notice.sent")
+        .find(|e| e["action"] == "notification.sent")
         .unwrap();
     let text = sent.to_string();
     assert!(
         text.contains("people") && !text.contains("Runs stop"),
         "{text}"
     );
-    for action in ["notice.acknowledged", "notices.settings_set"] {
+    for action in ["notification.acknowledged", "notifications.settings_set"] {
         assert!(events.iter().any(|e| e["action"] == action), "{action}");
     }
 }
@@ -5366,7 +5402,7 @@ impl Desk {
     async fn feed(&self, after: i64) -> Value {
         http()
             .get(format!(
-                "{}/v1/notices/feed?after={after}&wait=10",
+                "{}/v1/notifications/feed?after={after}&wait=10",
                 self.s.addr
             ))
             .bearer_auth(&self.rosa)
@@ -9453,7 +9489,7 @@ async fn a_device_session_reads_but_cannot_change_who_may_act() {
     assert!(device.starts_with("fs_"));
 
     // It reads the person's notices.
-    let notices = send(reqwest::Method::GET, "/v1/notices", &device, None).await;
+    let notices = send(reqwest::Method::GET, "/v1/notifications", &device, None).await;
     assert_eq!(notices.status(), StatusCode::OK);
     // It may not add a passkey, make API keys, give a key, or issue a session.
     for (method, path, body) in [
@@ -9528,7 +9564,7 @@ async fn a_device_session_reads_but_cannot_change_who_may_act() {
     )
     .await;
     assert_eq!(ended.status(), StatusCode::NO_CONTENT);
-    let after = send(reqwest::Method::GET, "/v1/notices", &device, None).await;
+    let after = send(reqwest::Method::GET, "/v1/notifications", &device, None).await;
     assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
 
     let audit: Value = send(reqwest::Method::GET, "/v1/audit", &key, None)
@@ -9593,8 +9629,8 @@ async fn admins_are_told_of_changes_to_access() {
         }
     };
     let notices = |token: String| async move {
-        let (_, list) = call(Method::GET, "/v1/notices".into(), token, None).await;
-        list["notices"].as_array().unwrap().clone()
+        let (_, list) = call(Method::GET, "/v1/notifications".into(), token, None).await;
+        list["notifications"].as_array().unwrap().clone()
     };
     let mut rosa_phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
     let rosa = person_with_passkey(&addr, &key, "Rosa", &mut rosa_phone).await;
@@ -10108,7 +10144,7 @@ async fn everyone_is_told_when_every_agent_stops_and_resumes() {
     .unwrap();
     let notices = |session: &str| {
         let r = http()
-            .get(format!("{addr}/v1/notices"))
+            .get(format!("{addr}/v1/notifications"))
             .bearer_auth(session)
             .send();
         async move { r.await.unwrap().json::<Value>().await.unwrap() }
@@ -10126,7 +10162,7 @@ async fn everyone_is_told_when_every_agent_stops_and_resumes() {
     let id = hold["id"].as_str().unwrap();
     for session in [&ada, &ben] {
         let told = notices(session).await;
-        let first = &told["notices"][0];
+        let first = &told["notifications"][0];
         assert_eq!(first["title"], "Every agent is stopped", "{told}");
         assert_eq!(first["severity"], "urgent");
         assert!(
@@ -10160,10 +10196,13 @@ async fn everyone_is_told_when_every_agent_stops_and_resumes() {
     assert_eq!(resume(ben.clone()).await.0, StatusCode::NO_CONTENT);
     let told = notices(&ada).await;
     assert_eq!(
-        told["notices"][0]["title"], "Every agent is resumed",
+        told["notifications"][0]["title"], "Every agent is resumed",
         "{told}"
     );
-    assert!(!told["notices"][1]["acknowledged_at"].is_null(), "{told}");
+    assert!(
+        !told["notifications"][1]["acknowledged_at"].is_null(),
+        "{told}"
+    );
 }
 
 /// A session signed in for a while ago gives no one a way in: the person
@@ -10900,7 +10939,7 @@ async fn a_connections_upkeep() {
     let (_, listed) = send(reqwest::Method::GET, "/v1/connections", key, None).await;
     let lapsed = folder_of(&listed)["sign_in_lapsed"].clone();
     assert!(lapsed["why"].as_str().unwrap().contains("401"), "{lapsed}");
-    let (_, notices) = send(reqwest::Method::GET, "/v1/notices", &session, None).await;
+    let (_, notices) = send(reqwest::Method::GET, "/v1/notifications", &session, None).await;
     let told = notices
         .to_string()
         .matches("Google Drive needs you to sign in again")
@@ -11451,7 +11490,7 @@ async fn an_agent_uses_an_mcp_servers_tools() {
         );
     }
     assert_eq!(seen.lock().unwrap().len(), 3, "the server is not asked");
-    let (_, notices) = send(Method::GET, "/v1/notices", &session, None).await;
+    let (_, notices) = send(Method::GET, "/v1/notifications", &session, None).await;
     assert_eq!(
         notices
             .to_string()
@@ -13179,7 +13218,7 @@ async fn a_projects_settings_move_as_one_document_without_its_keys() {
         (Method::PUT, "/v1/memory/settings", json!({ "tokens": 900 })),
         (
             Method::PUT,
-            "/v1/notices/settings",
+            "/v1/notifications/settings",
             json!({ "time_zone": "Europe/London",
             "quiet_from": "22:00", "quiet_to": "07:00", "digest_at": "08:30" }),
         ),
@@ -13878,7 +13917,7 @@ async fn a_stuck_brief_asks_its_person_and_a_head_joins() {
     };
     let notices = || {
         let r = http()
-            .get(format!("{addr}/v1/notices"))
+            .get(format!("{addr}/v1/notifications"))
             .bearer_auth(&session)
             .send();
         async move { r.await.unwrap().text().await.unwrap() }

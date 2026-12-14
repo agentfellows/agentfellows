@@ -31,7 +31,7 @@
 # Collaborate
 
 - [Rooms & briefs](rooms-and-briefs.md)
-- [Notifications](notices.md)
+- [Notifications](notifications.md)
 - [People & teams](people-and-teams.md)
 
 # Infrastructure

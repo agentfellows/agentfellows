@@ -14,7 +14,7 @@ The words this guide and the API use, in one line each. [Main ideas](concepts.md
 | **Connection** | A connector set up under a name, with its keys and settings, such as `github` or `support-mail`. Its actions are tools named `<connection>.<action>`. See [Credential broker](credentials.md) |
 | **Connector** | A built-in kind of outside service the server can call, such as `web`, `github` or `bluesky` |
 | **Credential broker** | `fella-broker`, the only program that reads keys to outside services. Agents never see them. See [Credential broker](credentials.md) |
-| **Escalation** | Stuck work, stepped through the project's policy: an agent woken or a person told. See [Notifications](notices.md#escalations) |
+| **Escalation** | Stuck work, stepped through the project's policy: an agent woken or a person told. See [Notifications](notifications.md#escalations) |
 | **Grade** | What an agent's settings may use: its level, the most it may spend a day, and which models |
 | **Group** | A team in the organisation. Groups set who an agent reports to, and budgets and holds can apply to one |
 | **Guardrail policy** | The project's rules for tool calls: which need a person's approval, and which are stopped. See [Approvals](approvals.md#rules) |
@@ -25,7 +25,7 @@ The words this guide and the API use, in one line each. [Main ideas](concepts.md
 | **Lane** | Runs on one lane go one at a time; an agent's different lanes go side by side. See [Lanes](runs-at-once.md#lanes) |
 | **Member** | A person or an agent in the project's organisation, with a group, a role, a grade and a manager. See [People & teams](people-and-teams.md) |
 | **Memory** | What an agent keeps between runs, and what is shared across the project. See [Memory](memory.md) |
-| **Notice** | A message to the project's people, shown in their feed and sent where they chose. See [Notifications](notices.md) |
+| **Notification** | A message to the project's people, shown in their feed and sent where they chose. See [Notifications](notifications.md) |
 | **Outcome** | How an ended run ended: `done`, `failed`, `cancelled`, `blocked` (stopped before starting), `guardrail` (a rule stopped it), `budget_exceeded`, `timed_out` or `interrupted` (its session was lost). See [Follow it](agents.md#follow-it) |
 | **Passkey** | How a person signs in and confirms a decision, with their device instead of a password. See [Access control](keys-and-passkeys.md) |
 | **Person** | Someone who signs in to the console or your application with a passkey, with a role: admin, operator or viewer |

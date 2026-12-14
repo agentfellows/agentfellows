@@ -227,7 +227,7 @@ pub const OPERATIONS: &[&str] = &[
     "getEventEndpoint",
     "setEventEndpoint",
     "removeEventEndpoint",
-    "noticeFeed",
+    "notificationFeed",
     "listRooms",
     "openRoom",
     "getRoom",
@@ -243,12 +243,12 @@ pub const OPERATIONS: &[&str] = &[
     "sayOnBrief",
     "decideBrief",
     "stopBrief",
-    "markNoticeSeen",
-    "sendNotice",
-    "acknowledgeNotices",
-    "listNotices",
-    "getNoticeSettings",
-    "setNoticeSettings",
+    "markNotificationSeen",
+    "sendNotification",
+    "acknowledgeNotifications",
+    "listNotifications",
+    "getNotificationSettings",
+    "setNotificationSettings",
 ];
 
 /// Operations an application does not call, and why.
@@ -2965,7 +2965,7 @@ impl Client {
         self.get(&format!("/v1/runs/{run_id}/memory")).await
     }
 
-    // Notices: a person's own feed, with their session only.
+    // Notifications: a person's own feed, with their session only.
 
     /// The signed-in person's feed after the message `after`, waiting up to
     /// `wait` (30 seconds at most) for one when there is none yet. With no
@@ -2974,9 +2974,9 @@ impl Client {
     /// ```no_run
     /// # async fn example(person: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
     /// use std::time::Duration;
-    /// let mut cursor = person.notice_feed(None, Duration::ZERO).await?.cursor;
+    /// let mut cursor = person.notification_feed(None, Duration::ZERO).await?.cursor;
     /// loop {
-    ///     let page = person.notice_feed(Some(cursor), Duration::from_secs(30)).await?;
+    ///     let page = person.notification_feed(Some(cursor), Duration::from_secs(30)).await?;
     ///     for m in &page.messages {
     ///         println!("{:?}: {}", m.severity, m.title);
     ///     }
@@ -2984,14 +2984,18 @@ impl Client {
     /// }
     /// # }
     /// ```
-    pub async fn notice_feed(&self, after: Option<i64>, wait: Duration) -> Result<Feed, Error> {
+    pub async fn notification_feed(
+        &self,
+        after: Option<i64>,
+        wait: Duration,
+    ) -> Result<Feed, Error> {
         let mut query: Vec<(&str, u64)> = vec![("wait", wait.as_secs().min(30))];
         if let Some(a) = after {
             query.push(("after", a.max(0) as u64));
         }
         // Held by the server up to `wait`: the request may take that long.
         let req = self
-            .request(Method::GET, "/v1/notices/feed")
+            .request(Method::GET, "/v1/notifications/feed")
             .query(&query)
             .timeout(wait + TIMEOUT);
         self.send(req).await
@@ -3136,48 +3140,50 @@ impl Client {
             .await
     }
 
-    /// Tells the project's people, or the ones the notice names, of
-    /// something of the application's. Needs the scope `notices:write`.
-    /// Answers the notices' ids, one a person:
+    /// Tells the project's people, or the ones the notification names, of
+    /// something of the application's. Needs the scope `notifications:write`.
+    /// Answers the notifications' ids, one a person:
     ///
     /// ```no_run
     /// # async fn example(fella: agentfellows_client::Client) -> Result<(), agentfellows_client::Error> {
-    /// use agentfellows_client::{NewNotice, Severity};
-    /// let notice = NewNotice::new("budget.near", Severity::Action, "The month's budget is 90% spent")
+    /// use agentfellows_client::{NewNotification, Severity};
+    /// let notification = NewNotification::new("budget.near", Severity::Action, "The month's budget is 90% spent")
     ///     .body("Runs stop at the cap.")
     ///     .key("budget:2026-10");
-    /// fella.send_notice(&notice).await?;
+    /// fella.send_notification(&notification).await?;
     /// // When it is no longer true:
-    /// fella.acknowledge_notices("budget:2026-10").await?;
+    /// fella.acknowledge_notifications("budget:2026-10").await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn send_notice(&self, notice: &NewNotice) -> Result<Vec<i64>, Error> {
-        let answer: Value = self.with_body(Method::POST, "/v1/notices", notice).await?;
-        field(answer, "notices")
+    pub async fn send_notification(&self, notice: &NewNotification) -> Result<Vec<i64>, Error> {
+        let answer: Value = self
+            .with_body(Method::POST, "/v1/notifications", notice)
+            .await?;
+        field(answer, "notifications")
     }
 
-    /// Marks every notice that carries the application's `key` seen, for
-    /// every person. Needs the scope `notices:write`. Answers how many.
-    pub async fn acknowledge_notices(&self, key: &str) -> Result<u64, Error> {
+    /// Marks every notification that carries the application's `key` seen, for
+    /// every person. Needs the scope `notifications:write`. Answers how many.
+    pub async fn acknowledge_notifications(&self, key: &str) -> Result<u64, Error> {
         let answer: Value = self
             .with_body(
                 Method::POST,
-                "/v1/notices/acknowledge",
+                "/v1/notifications/acknowledge",
                 &json!({ "key": key }),
             )
             .await?;
         field(answer, "acknowledged")
     }
 
-    /// The signed-in person's notices, newest first, before the notice
+    /// The signed-in person's notifications, newest first, before the notification
     /// `before`, at most `limit` (50 unless given, 200 at most), with how
     /// many are unseen.
-    pub async fn notices(
+    pub async fn notifications(
         &self,
         before: Option<i64>,
         limit: Option<u32>,
-    ) -> Result<NoticeList, Error> {
+    ) -> Result<NotificationList, Error> {
         let mut query: Vec<(&str, i64)> = Vec::new();
         if let Some(b) = before {
             query.push(("before", b));
@@ -3185,24 +3191,28 @@ impl Client {
         if let Some(l) = limit {
             query.push(("limit", i64::from(l)));
         }
-        self.send(self.request(Method::GET, "/v1/notices").query(&query))
+        self.send(self.request(Method::GET, "/v1/notifications").query(&query))
             .await
     }
 
     /// The signed-in person's time zone, quiet hours and digest time.
-    pub async fn notice_settings(&self) -> Result<NoticeSettings, Error> {
-        self.get("/v1/notices/settings").await
+    pub async fn notification_settings(&self) -> Result<NotificationSettings, Error> {
+        self.get("/v1/notifications/settings").await
     }
 
-    pub async fn set_notice_settings(&self, s: &NoticeSettings) -> Result<NoticeSettings, Error> {
-        self.with_body(Method::PUT, "/v1/notices/settings", s).await
+    pub async fn set_notification_settings(
+        &self,
+        s: &NotificationSettings,
+    ) -> Result<NotificationSettings, Error> {
+        self.with_body(Method::PUT, "/v1/notifications/settings", s)
+            .await
     }
 
-    /// Marks one of the signed-in person's notices seen. Answers whether it
+    /// Marks one of the signed-in person's notifications seen. Answers whether it
     /// was new to them.
-    pub async fn mark_notice_seen(&self, id: i64) -> Result<bool, Error> {
+    pub async fn mark_notification_seen(&self, id: i64) -> Result<bool, Error> {
         let answer: Value = self
-            .send(self.request(Method::POST, &format!("/v1/notices/{id}/seen")))
+            .send(self.request(Method::POST, &format!("/v1/notifications/{id}/seen")))
             .await?;
         field(answer, "was_new")
     }

@@ -104,7 +104,7 @@ In Python:
 
 ## List in pages
 
-Lists of runs, approvals, notices and audit events answer the newest first, 50 at a time unless `limit` says otherwise, up to 200. Two answer where their next page starts: the audit trail going back, a run's events going forward, oldest first:
+Lists of runs, approvals, notifications and audit events answer the newest first, 50 at a time unless `limit` says otherwise, up to 200. Two answer where their next page starts: the audit trail going back, a run's events going forward, oldest first:
 
 | Operation | Pass for the next page | The answer gives it as | On the last page |
 |---|---|---|---|

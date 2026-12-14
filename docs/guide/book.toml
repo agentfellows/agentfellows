@@ -19,6 +19,10 @@ default-theme = "light"
 preferred-dark-theme = "light"
 no-section-label = true
 
+# Pages that moved, so old links still land.
+[output.html.redirect]
+"/notices.html" = "notifications.html"
+
 [output.html.print]
 enable = false
 

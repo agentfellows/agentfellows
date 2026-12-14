@@ -1,14 +1,14 @@
 # Notifications
 
-Notices tell people what needs them. Escalations bring stuck work to someone who can move it.
+Notifications tell people what needs them. Escalations bring stuck work to someone who can move it.
 
 The examples use two clients of the [SDK](sdk.md): `fella`, with your application's key, and `person`, with a signed-in person's session.
 
-## Send a notice
+## Send a notification
 
 ```ts
 await orThrow(
-  fella.POST("/v1/notices", {
+  fella.POST("/v1/notifications", {
     body: {
       kind: "release.ready",
       severity: "action",
@@ -20,7 +20,7 @@ await orThrow(
 ```
 
 ```python
-fella.send_notice(
+fella.send_notification(
     kind="release.ready",
     severity="action",
     title="The notes for 2.4 are ready to read",
@@ -34,31 +34,31 @@ fella.send_notice(
 | `action` | At once, or when the person's quiet hours end |
 | `info` | In the daily digest |
 
-When the work is done, clear its notices with the same `key`:
+When the work is done, clear its notifications with the same `key`:
 
 ```ts
-await orThrow(fella.POST("/v1/notices/acknowledge", { body: { key: "release:2.4" } }));
+await orThrow(fella.POST("/v1/notifications/acknowledge", { body: { key: "release:2.4" } }));
 ```
 
 ```python
-fella.acknowledge_notices(key="release:2.4")
+fella.acknowledge_notifications(key="release:2.4")
 ```
 
 ## Show them
 
 ```ts
-const { notices } = await orThrow(person.GET("/v1/notices"));
+const { notifications } = await orThrow(person.GET("/v1/notifications"));
 ```
 
 ```python
-notices = person.list_notices()["notices"]
+notifications = person.list_notifications()["notifications"]
 ```
 
-`GET /v1/notices/feed` waits for new ones. Each person sets their time zone and quiet hours with `PUT /v1/notices/settings`.
+`GET /v1/notifications/feed` waits for new ones. Each person sets their time zone and quiet hours with `PUT /v1/notifications/settings`.
 
 ## Changes to access
 
-The server tells every admin of a change that could let someone in, at once, whoever made it: in the console, through the API with a key, or on the server's machine. The admin who made a change is not told of it. Each notice links to its event in the audit log, `/audit?at=SEQ`.
+The server tells every admin of a change that could let someone in, at once, whoever made it: in the console, through the API with a key, or on the server's machine. The admin who made a change is not told of it. Each notification links to its event in the audit log, `/audit?at=SEQ`.
 
 | What happened | Severity |
 |---|---|
@@ -69,7 +69,7 @@ The server tells every admin of a change that could let someone in, at once, who
 | A key expiring within 14 days | `action` |
 | The same key expiring within a day | `urgent` |
 
-The server looks for keys about to expire every hour, and tells of each once at 14 days and once at 1. Their notices link to the API keys page.
+The server looks for keys about to expire every hour, and tells of each once at 14 days and once at 1. Their notifications link to the API keys page.
 
 ## Escalations
 

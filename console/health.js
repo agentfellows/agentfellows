@@ -18,7 +18,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   database: "Database",
   broker: "Key broker",
   "agent-shift": "Scheduler",
-  "agent-herald": "Notices",
+  "agent-herald": "Notifications",
   "run-worker": "Runs",
   "event-webhook": "Events out",
   "escalation-check": "Escalation check",

@@ -121,8 +121,8 @@
     },
     {
       "name": "telling",
-      "x-displayName": "Notices",
-      "description": "Notices on each person's feed, and stuck work escalated step by step to whoever can move it.",
+      "x-displayName": "Notifications",
+      "description": "Notifications on each person's feed, and stuck work escalated step by step to whoever can move it.",
       "x-built-by": [
         "agent-herald"
       ]
@@ -923,7 +923,7 @@
         ],
         "operationId": "makeSignInLink",
         "summary": "Create a sign-in link for a person",
-        "description": "An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notices. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.",
+        "description": "An admin's passkey session; a key and a device's session are rejected. For someone already in the project whose passkeys cannot be used, after a lost device or when the server's address moved to another domain: the invite in the response makes a passkey for that person, who stays the same person, with their history, role and notifications. It is good once within 24 hours, and the person's earlier invites stop working. With `remove_old`, their passkeys, recovery codes and sessions stop working at once; without, their passkeys keep working where they were made. A removed person is rejected. `fella-server sign-in-link` makes the same link from the server's shell. Recorded as `person.sign_in_link_made`. A session needs a sign-in from the last 10 minutes; an older one is rejected with `sign_in_again`.",
         "parameters": [
           {
             "name": "id",
@@ -3175,7 +3175,7 @@
         ],
         "operationId": "setHold",
         "summary": "Set a hold",
-        "description": "Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notice.",
+        "description": "Needs the scope `holds:write`, or a person's session. Recorded as `hold.set`; the kill switch also records `run.cancelled` for each run it stops, and tells every person of the project with an urgent notification.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4860,14 +4860,14 @@
         }
       }
     },
-    "/v1/notices": {
+    "/v1/notifications": {
       "get": {
         "tags": [
           "telling"
         ],
-        "operationId": "listNotices",
-        "summary": "List a person's notices",
-        "description": "A person's session only: their own notices, newest first, with how many are still unseen. Unseen counts leave out notices suppressed because their key was said again too soon.",
+        "operationId": "listNotifications",
+        "summary": "List a person's notifications",
+        "description": "A person's session only: their own notifications, newest first, with how many are still unseen. Unseen counts leave out notifications suppressed because their key was said again too soon.",
         "parameters": [
           {
             "name": "before",
@@ -4875,7 +4875,7 @@
             "schema": {
               "type": "integer"
             },
-            "description": "Only notices before this id, to read on."
+            "description": "Only notifications before this id, to read on."
           },
           {
             "name": "limit",
@@ -4886,16 +4886,16 @@
               "maximum": 200,
               "default": 50
             },
-            "description": "The most notices to return."
+            "description": "The most notifications to return."
           }
         ],
         "responses": {
           "200": {
-            "description": "The notices and the counts.",
+            "description": "The notifications and the counts.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoticeList"
+                  "$ref": "#/components/schemas/NotificationList"
                 }
               }
             }
@@ -4912,15 +4912,15 @@
         "tags": [
           "telling"
         ],
-        "operationId": "sendNotice",
-        "summary": "Send a notice to the project's people",
-        "description": "Needs the scope `notices:write`. One notice a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notice that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notice.sent` with the kind, severity and how many people, never the words.",
+        "operationId": "sendNotification",
+        "summary": "Send a notification to the project's people",
+        "description": "Needs the scope `notifications:write`. One notification a person, to all the project's people or the listed ones, each of which must be a person of the project. Urgent ones are sent at once, action ones when the person's quiet hours end, information in their daily digest. A `key` is the application's own, kept apart from every other project's: acknowledging it clears every notification that carries it, and the same key said again soon is not sent again. Kinds starting with `escalation` are the server's own. Recorded as `notification.sent` with the kind, severity and how many people, never the words.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewNotice"
+                "$ref": "#/components/schemas/NewNotification"
               }
             }
           }
@@ -4933,15 +4933,15 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "notices"
+                    "notifications"
                   ],
                   "properties": {
-                    "notices": {
+                    "notifications": {
                       "type": "array",
                       "items": {
                         "type": "integer"
                       },
-                      "description": "The notices' ids, one a person."
+                      "description": "The notifications' ids, one a person."
                     }
                   }
                 }
@@ -4960,14 +4960,14 @@
         }
       }
     },
-    "/v1/notices/acknowledge": {
+    "/v1/notifications/acknowledge": {
       "post": {
         "tags": [
           "telling"
         ],
-        "operationId": "acknowledgeNotices",
-        "summary": "Mark a key's notices seen",
-        "description": "Needs the scope `notices:write`. Marks every notice of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notice.acknowledged` with the key and how many.",
+        "operationId": "acknowledgeNotifications",
+        "summary": "Mark a key's notifications seen",
+        "description": "Needs the scope `notifications:write`. Marks every notification of the project that carries the application's `key` seen: one not yet sent is not sent, and the key may be said again at once. Recorded as `notification.acknowledged` with the key and how many.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5000,7 +5000,7 @@
                   "properties": {
                     "acknowledged": {
                       "type": "integer",
-                      "description": "How many notices were marked."
+                      "description": "How many notifications were marked."
                     }
                   }
                 }
@@ -5019,13 +5019,13 @@
         }
       }
     },
-    "/v1/notices/settings": {
+    "/v1/notifications/settings": {
       "get": {
         "tags": [
           "telling"
         ],
-        "operationId": "getNoticeSettings",
-        "summary": "Get a person's notice settings",
+        "operationId": "getNotificationSettings",
+        "summary": "Get a person's notification settings",
         "description": "A person's session only. A person who never set any has UTC, no quiet hours and the digest at 08:00.",
         "responses": {
           "200": {
@@ -5033,7 +5033,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoticeSettings"
+                  "$ref": "#/components/schemas/NotificationSettings"
                 }
               }
             }
@@ -5050,15 +5050,15 @@
         "tags": [
           "telling"
         ],
-        "operationId": "setNoticeSettings",
-        "summary": "Set a person's notice settings",
-        "description": "A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notices.settings_set`.",
+        "operationId": "setNotificationSettings",
+        "summary": "Set a person's notification settings",
+        "description": "A person's session only. Quiet hours are both given or both left out. Rules stay the server's: they are the same for every person. Recorded as `notifications.settings_set`.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoticeSettings"
+                "$ref": "#/components/schemas/NotificationSettings"
               }
             }
           }
@@ -5069,7 +5069,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoticeSettings"
+                  "$ref": "#/components/schemas/NotificationSettings"
                 }
               }
             }
@@ -5086,14 +5086,14 @@
         }
       }
     },
-    "/v1/notices/feed": {
+    "/v1/notifications/feed": {
       "get": {
         "tags": [
           "telling"
         ],
-        "operationId": "noticeFeed",
+        "operationId": "notificationFeed",
         "summary": "Get a person's feed",
-        "description": "A person's session only: their own feed, never another's, and never with an API key. Urgent notices are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.",
+        "description": "A person's session only: their own feed, never another's, and never with an API key. Urgent notifications are sent at once, action ones when the person's quiet hours end, information in their daily digest. With no `after`, returns only the cursor to read on from; with `wait`, holds the request until a message arrives or the seconds pass.",
         "parameters": [
           {
             "name": "after",
@@ -5150,14 +5150,14 @@
         }
       }
     },
-    "/v1/notices/{id}/seen": {
+    "/v1/notifications/{id}/seen": {
       "post": {
         "tags": [
           "telling"
         ],
-        "operationId": "markNoticeSeen",
-        "summary": "Mark a notice seen",
-        "description": "A person's session only, for their own notice. A notice seen is not sent again, and one not yet sent is not sent; every other notice of theirs with the same key is marked with it, and when the notice is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.",
+        "operationId": "markNotificationSeen",
+        "summary": "Mark a notification seen",
+        "description": "A person's session only, for their own notification. A notification seen is not sent again, and one not yet sent is not sent; every other notification of theirs with the same key is marked with it, and when the notification is an escalation's, that escalation is marked seen as `POST /v1/escalations/{id}/seen` does, by the same person.",
         "parameters": [
           {
             "name": "id",
@@ -6461,7 +6461,7 @@
         ],
         "operationId": "endEscalation",
         "summary": "End an escalation",
-        "description": "Needs the scope `escalations:write`, or a person's session. Its notices are cleared. Recorded as `escalation.ended` with why.",
+        "description": "Needs the scope `escalations:write`, or a person's session. Its notifications are cleared. Recorded as `escalation.ended` with why.",
         "parameters": [
           {
             "name": "id",
@@ -6590,7 +6590,7 @@
         ],
         "operationId": "markEscalationSeen",
         "summary": "Mark an escalation seen",
-        "description": "A person's session only. It ends, and its notices are cleared.",
+        "description": "A person's session only. It ends, and its notifications are cleared.",
         "parameters": [
           {
             "name": "id",
@@ -9468,7 +9468,7 @@
         ],
         "operationId": "healthParts",
         "summary": "Check each part of the server",
-        "description": "Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notices' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.",
+        "description": "Needs any valid key or a person's session. `/v1/health` stays the cheap check for a probe. The parts are the database, the key broker (never a secret), the scheduler's and the notifications' workers, and the workers that run inside the server: runs, the event webhook and the escalation check. `not set up` is a part the server was not started with, or a worker that has not run yet. Each sandbox host the project's profiles name is a part too, `sandbox host <url>`, `ok` while it responds, with the runs going on it. With a pool of sandbox hosts on demand, `sandbox host pool` says how many are ready and starting, what they have cost, and what went wrong last.",
         "responses": {
           "200": {
             "description": "The parts.",
@@ -13498,7 +13498,7 @@
           "wakes:read",
           "wakes:write",
           "signals:send",
-          "notices:write",
+          "notifications:write",
           "audit:write",
           "settings:read",
           "briefs:read",
@@ -15223,7 +15223,7 @@
           "title",
           "body",
           "link",
-          "notices",
+          "notifications",
           "sent_at"
         ],
         "properties": {
@@ -15233,7 +15233,7 @@
           },
           "digest": {
             "type": "boolean",
-            "description": "A digest of several notices, sent at the person's digest time."
+            "description": "A digest of several notifications, sent at the person's digest time."
           },
           "severity": {
             "type": "string",
@@ -15255,12 +15255,12 @@
               "null"
             ]
           },
-          "notices": {
+          "notifications": {
             "type": "array",
             "items": {
               "type": "integer"
             },
-            "description": "The notices it carries, to mark seen."
+            "description": "The notifications it carries, to mark seen."
           },
           "sent_at": {
             "type": "string",
@@ -16517,7 +16517,7 @@
           }
         }
       },
-      "NewNotice": {
+      "NewNotification": {
         "type": "object",
         "required": [
           "kind",
@@ -16555,7 +16555,7 @@
           "key": {
             "type": "string",
             "maxLength": 200,
-            "description": "The application's key: acknowledging it clears every notice that carries it."
+            "description": "The application's key: acknowledging it clears every notification that carries it."
           },
           "people": {
             "type": "array",
@@ -16568,7 +16568,7 @@
           }
         }
       },
-      "NoticeItem": {
+      "Notification": {
         "type": "object",
         "required": [
           "id",
@@ -16630,23 +16630,23 @@
           }
         }
       },
-      "NoticeList": {
+      "NotificationList": {
         "type": "object",
         "required": [
-          "notices",
+          "notifications",
           "unacknowledged",
           "urgent"
         ],
         "properties": {
-          "notices": {
+          "notifications": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/NoticeItem"
+              "$ref": "#/components/schemas/Notification"
             }
           },
           "unacknowledged": {
             "type": "integer",
-            "description": "All the person's notices not yet seen, suppressed ones left out."
+            "description": "All the person's notifications not yet seen, suppressed ones left out."
           },
           "urgent": {
             "type": "integer",
@@ -16654,7 +16654,7 @@
           }
         }
       },
-      "NoticeSettings": {
+      "NotificationSettings": {
         "type": "object",
         "required": [
           "time_zone",

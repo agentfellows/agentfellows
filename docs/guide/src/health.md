@@ -15,7 +15,7 @@ The server answers three ways for how it stands. The console's Health page shows
 | Database | `database` | Postgres, which holds the project |
 | Key broker | `broker` | `fella-broker`, which holds the keys to outside services. It is asked whether it answers, never for a key |
 | Scheduler | `agent-shift` | What wakes agents: runs asked for, schedules, timers and signals |
-| Notices | `agent-herald` | What tells people |
+| Notifications | `agent-herald` | What tells people |
 | Runs | `run-worker` | What starts and follows runs |
 | Events out | `event-webhook` | What delivers the audit events to your application's address |
 | Escalation check | `escalation-check` | What steps stuck work through its policy |

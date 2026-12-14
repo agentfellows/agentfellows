@@ -2640,21 +2640,21 @@ fieldset.choices legend {
   font-size: 0.88rem;
 }
 
-/* The audit event a notice opened the log at. */
+/* The audit event a notification opened the log at. */
 
 table.events tr.here td {
   background: var(--accent-soft);
 }
 
-/* Notices (notices.js): newest first, unseen ones in full ink. */
+/* Notifications (notifications.js): newest first, unseen ones in full ink. */
 
-ul.notices {
+ul.notifications {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.notice {
+.notification {
   display: grid;
   grid-template-columns: 4.5rem 1fr auto;
   gap: 0.75rem;
@@ -2663,11 +2663,11 @@ ul.notices {
   border-top: 1px solid var(--line);
 }
 
-.notice:first-child {
+.notification:first-child {
   border-top: 0;
 }
 
-.notice .level {
+.notification .level {
   justify-self: start;
   padding: 0.05rem 0.45rem;
   border-radius: 999px;
@@ -2677,31 +2677,31 @@ ul.notices {
   font-weight: 600;
 }
 
-.notice .level.urgent {
+.notification .level.urgent {
   background: var(--bad-soft);
   color: var(--bad);
 }
 
-.notice .level.action {
+.notification .level.action {
   background: var(--warn-soft);
   color: var(--warn);
 }
 
-.notice-text p {
+.notification-text p {
   margin: 0;
 }
 
-.notice-title {
+.notification-title {
   color: var(--ink-2);
 }
 
-.notice.unseen .notice-title {
+.notification.unseen .notification-title {
   color: var(--ink);
   font-weight: 600;
 }
 
 @media (max-width: 720px) {
-  .notice {
+  .notification {
     grid-template-columns: 1fr;
     gap: 0.4rem;
   }
