@@ -1,6 +1,6 @@
 # RFC 0013: Connectors as data
 
-**Status:** Accepted, 2026-11-02, with every open question answered as recommended. Step 1 built: [`armory/`](../../../armory/), with GitHub run by its engine. Builds on [RFC 0002](0002-connectors-and-the-broker.md), [RFC 0009](0009-connections-application-calls-and-provider-keys.md), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) and [RFC 0012](0012-web-search-with-the-model-providers-key.md).
+**Status:** Accepted, 2026-11-02, with every open question answered as recommended. Steps 1 to 4 built (the engine, levels and policy, OAuth sign-in, MCP servers); steps 5 and 6 (the catalogue API, importing an OpenAPI description) not yet. Step 1: [`armory/`](../../../armory/), with GitHub run by its engine. Builds on [RFC 0002](0002-connectors-and-the-broker.md), [RFC 0009](0009-connections-application-calls-and-provider-keys.md), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) and [RFC 0012](0012-web-search-with-the-model-providers-key.md).
 
 ## Summary
 

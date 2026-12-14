@@ -1,6 +1,6 @@
 # RFC 0060: A console in the server
 
-**Status:** Accepted, 2026-12-07.
+**Status:** Accepted, 2026-12-07; built. Rooms and briefs stay out of the console by decision of 2026-12-09.
 
 ## In one paragraph
 

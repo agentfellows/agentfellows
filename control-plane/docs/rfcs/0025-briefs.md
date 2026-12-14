@@ -1,6 +1,6 @@
 # RFC 0025: Briefs: a team of agents carries a request to a proposal
 
-**Status:** Accepted, 2026-11-09; steps 1, 2 and 4 built. Builds on [RFC 0001](0001-server-and-api.md) (the organisation: roles, grades, groups and leads), [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wake hours and caps), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0021](0021-agents-talking-to-each-other.md) (agent-post in the server, rooms) and agent-shift's RFC 0001.
+**Status:** Accepted, 2026-11-09; built: steps 1, 2 and 4, and step 3 with step 1 (a returned proposal wakes the lead). Builds on [RFC 0001](0001-server-and-api.md) (the organisation: roles, grades, groups and leads), [RFC 0006](0006-wake-hours-caps-and-schedules.md) (wake hours and caps), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0021](0021-agents-talking-to-each-other.md) (agent-post in the server, rooms) and agent-shift's RFC 0001.
 
 ## Summary
 

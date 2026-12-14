@@ -1,6 +1,6 @@
 # RFC 0009: Connections, application calls and provider keys
 
-**Status:** Accepted, 2026-10-26, with every question answered as recommended.
+**Status:** Accepted, 2026-10-26, with every question answered as recommended; built.
 
 ## Summary
 

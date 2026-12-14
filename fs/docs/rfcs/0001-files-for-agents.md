@@ -1,6 +1,6 @@
 # RFC 0001: Files for agents
 
-- **Status:** Accepted, 2026-11-06; step 1 being built
+- **Status:** Accepted, 2026-11-06; step 1 built; step 2 (an S3 backend) not yet
 - **Created:** 2026-11-06
 - **Component:** `fs/src/` (crate `agent-fs`, program `fella-fs`)
 - **Related:** the control plane's RFC 0018 (MCP servers that are programs), RFC 0013 (connectors as data)

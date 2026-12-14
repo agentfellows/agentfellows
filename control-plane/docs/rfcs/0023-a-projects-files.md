@@ -1,6 +1,6 @@
 # RFC 0023: A project's files
 
-**Status:** Accepted, 2026-11-08. Step 1 built. Builds on and replaces the areas of [RFC 0020](0020-a-projects-knowledge.md) (the store, its index and its tools stay), with [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0018](0018-mcp-servers-that-are-programs.md) (a folder on the machine), [RFC 0019](0019-files-a-service-makes.md) (files a service makes) and [RFC 0022](0022-files-given-with-a-task.md) (files given with a task).
+**Status:** Accepted, 2026-11-08. Steps 1 and 3 built (step 3 through [RFC 0022](0022-files-given-with-a-task.md)); steps 2 and 4 not yet. Builds on and replaces the areas of [RFC 0020](0020-a-projects-knowledge.md) (the store, its index and its tools stay), with [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0018](0018-mcp-servers-that-are-programs.md) (a folder on the machine), [RFC 0019](0019-files-a-service-makes.md) (files a service makes) and [RFC 0022](0022-files-given-with-a-task.md) (files given with a task).
 
 ## Summary
 
