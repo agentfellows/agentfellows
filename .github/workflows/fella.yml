@@ -5,12 +5,15 @@ on:
     branches: [main]
     paths:
       - "fella/**"
+      # fella skills and fella plugins call the server through its client.
+      - "control-plane/client/**"
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/fella.yml
   pull_request:
     paths:
       - "fella/**"
+      - "control-plane/client/**"
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/fella.yml
