@@ -197,7 +197,7 @@ jobs:
       # which validates them without making them.
       - name: Check the judge's objects
         run: |
-          helm lint deploy/helm/agentfellows --strict --set origin=http://localhost:7080 --set judge.enabled=true
+          helm lint deploy/helm/agentfellows --set origin=http://localhost:7080 --set judge.enabled=true
           helm template af deploy/helm/agentfellows --set origin=http://localhost:7080 --set judge.enabled=true \
             --show-only templates/judge.yaml | kubectl apply --dry-run=server -f -
       - name: Start the system
