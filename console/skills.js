@@ -53,6 +53,20 @@ function agentLinks(agents) {
 }
 
 /**
+ * The Skills page's tabs: the library and, for a role that reads them,
+ * the plugins.
+ * @param {"skills" | "plugins"} current
+ */
+export function skillTabs(current) {
+  if (!access.can("plugins:read")) {
+    return h("span");
+  }
+  /** @param {string} href @param {string} label @param {boolean} on */
+  const tab = (href, label, on) => h("a", { href, ...(on ? { "aria-current": "page" } : {}) }, label);
+  return h("nav", { class: "tabs page-tabs", "aria-label": "Skills or plugins" }, tab("/skills", "Library", current === "skills"), tab("/plugins", "Plugins", current === "plugins"));
+}
+
+/**
  * A small word beside a skill.
  * @param {string} text
  * @param {string} [kind] `warn` for one worth noticing
@@ -70,7 +84,7 @@ function tag(text, kind) {
 function from(s, trusted) {
   if (s.plugin) {
     const known = trusted.get(s.plugin);
-    return h("span", {}, `Plugin ${s.plugin} `, known === false ? tag("Untrusted", "warn") : null);
+    return h("span", {}, "Plugin ", h("a", { href: `/plugins/${encodeURIComponent(s.plugin)}` }, s.plugin), " ", known === false ? tag("Untrusted", "warn") : null);
   }
   return s.source ? h("code", {}, s.source) : h("span", { class: "quiet" }, "Saved");
 }
@@ -96,6 +110,7 @@ export async function skills(main, context) {
     });
   main.replaceChildren(
     head(),
+    skillTabs("skills"),
     quiet("Loading…"),
   );
   const [library, plugins] = await Promise.all([
@@ -134,6 +149,7 @@ export async function skills(main, context) {
   const inFiles = h("div", {}, quiet("Loading…"));
   main.replaceChildren(
     head(),
+    skillTabs("skills"),
     h(
       "section",
       { class: "panel flush" },
@@ -361,7 +377,17 @@ export async function skill(main, { signal, go, params }) {
         panel("Versions", { note: String(latest) }, await versionsList(name, latest, shown.version, signal)),
         own ? removePanel(name, go) : null,
         admin && listed?.plugin
-          ? panel("Change", {}, h("p", { class: "help" }, `It is the plugin ${listed.plugin}'s: it changes when the plugin is updated, and goes when the plugin is removed.`))
+          ? panel(
+              "Change",
+              {},
+              h(
+                "p",
+                { class: "help" },
+                "It is the plugin ",
+                h("a", { href: `/plugins/${encodeURIComponent(listed.plugin)}` }, listed.plugin),
+                "'s: it changes when the plugin is updated, and goes when the plugin is removed.",
+              ),
+            )
           : null,
       ),
     ),

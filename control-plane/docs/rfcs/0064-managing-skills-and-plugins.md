@@ -104,9 +104,10 @@ For an admin, on the Skills page and a skill's page:
 
 ### 6. Plugins
 
-The Skills page's second tab lists installed plugins: name, pack, version, source, commit, trusted or not, its skills, its MCP servers waiting for a person, and when it was installed and updated. A plugin's page at `/skills/plugins/{name}` offers an admin:
+The Skills page's second tab, at `/plugins`, lists installed plugins: name, pack, version, source, commit, trusted or not, its skills, its MCP servers waiting for a person, and when it was installed and updated. A plugin's page at `/plugins/{name}` offers an admin the following. Both are outside `/skills/`, since a skill may be named `plugins`.
 
 - **Check for an update:** plans an update from the recorded source. `unchanged` says the release installed is the latest. Otherwise the plan page opens.
+- **Update to another release,** for a repository's plugin: a tag, branch or commit, or empty for the newest release tag. A plugin installed at a tag stays at it when checked, so a newer tag is named here.
 - **Scan again:** `GET /v1/plugins/{name}/scan`, drawn as the plan page draws a scan.
 - **Trust:** plans the change of trust (RFC 0055): an archive source with its fingerprint, or a repository at the full commit installed.
 - **Remove:** plans the removal. A removal refused while agents name the plugin's skills names those agents.
@@ -168,7 +169,7 @@ Unchanged from RFC 0061, for people. A key is limited by its scopes; the key `fe
 2. **`fella skills` and `fella plugins`** (built 2026-12-15). Exit: on a system made with `fella init`, `fella plugins add` installs a pack from a Git tag after showing its plan and scan and asking; `--yes` without `--fingerprint` is refused; `fella skills add` saves a folder as a new version, and a second save from the older version is refused; every command answers `--json`.
 3. **Reading skills in the console** (built 2026-12-15): the Skills page's library, skills in the project's files, and a skill's page with its versions and files. Exit: a viewer opens a skill, reads its `SKILL.md` and an earlier version, and sees which agents use it.
 4. **Changing skills in the console** (built 2026-12-15): add, change, remove and move to the library. Exit: an admin adds a skill with a folder from their computer; a second admin's change from the older version is refused and shown the newer one; removing a skill an agent names is refused and names the agent.
-5. **Plugins in the console:** the list, a plugin's page, installing from a repository or an archive by the plan page, checking for updates, scanning again, trusting, removing, and adding waiting servers. Exit: an admin installs a pack from a Git tag, reads its scan, applies it, and an agent given one of its skills is given it on its next run; an update shows each skill it changes; removing the plugin is refused while an agent names its skill.
+5. **Plugins in the console** (built 2026-12-15): the list, a plugin's page, installing from a repository or an archive by the plan page, checking for updates, scanning again, trusting, removing, and adding waiting servers. Exit: an admin installs a pack from a Git tag, reads its scan, applies it, and an agent given one of its skills is given it on its next run; an update shows each skill it changes; removing the plugin is refused while an agent names its skill.
 6. **The settings picker** shows versions, sources and untrusted plugins.
 7. **The guide page,** the commands page, the agents page's link and the README's features.
 
