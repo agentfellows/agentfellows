@@ -2257,6 +2257,12 @@ a.button:hover {
   overflow-wrap: anywhere;
 }
 
+.skill-file-end {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 pre.skill-front {
   margin: 0 0 1rem;
   padding: 0.6rem 0.8rem;
