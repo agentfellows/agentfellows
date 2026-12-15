@@ -786,7 +786,7 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
         if taken.is_empty() {
             Ok(())
         } else {
-            Err(Error::Exists(format!(
+            Err(Error::Conflict(format!(
                 "the project has skills named {} already",
                 taken.join(", ")
             )))
@@ -809,7 +809,7 @@ fn tuff_plan(dir: &Path, want: &Want, trusted: bool) -> Result<Option<(Made, Tuf
             let built = build_for_targets(&ready.root, &targets).map_err(tuff_error)?;
             let meta = &built.artifact.metadata;
             if !lock.pack_members(&meta.name).is_empty() {
-                return Err(Error::Exists(format!(
+                return Err(Error::Conflict(format!(
                     "the pack {} is installed already",
                     meta.name
                 )));
@@ -1082,7 +1082,7 @@ async fn check_plan<C: GenericClient>(c: &C, project_id: &str, made: &Made) -> R
         .map(|r| r.get::<_, Vec<String>>(0));
     match (made.op, &installed) {
         (Op::Install, Some(_)) => {
-            return Err(Error::Exists(format!(
+            return Err(Error::Conflict(format!(
                 "the plugin {} is installed already",
                 made.name
             )));
@@ -1102,7 +1102,7 @@ async fn check_plan<C: GenericClient>(c: &C, project_id: &str, made: &Made) -> R
         .map(|s| s.name.as_str())
         .collect();
     if !taken.is_empty() {
-        return Err(Error::Exists(format!(
+        return Err(Error::Conflict(format!(
             "the project has skills named {} already",
             taken.join(", ")
         )));
@@ -1115,7 +1115,7 @@ async fn check_plan<C: GenericClient>(c: &C, project_id: &str, made: &Made) -> R
         .collect();
     let named = naming(c, project_id, &going).await?;
     if !named.is_empty() {
-        return Err(Error::Exists(format!(
+        return Err(Error::Conflict(format!(
             "the plan takes away skills agents name: {}; change their skills first",
             named.join(", ")
         )));
@@ -1836,7 +1836,7 @@ async fn take_over(
         have.sort();
         theirs.sort();
         if have != theirs {
-            return Err(Error::Exists(format!(
+            return Err(Error::Conflict(format!(
                 "the project's skill {name} is not the plugin's: its files differ, so it was not taken over"
             )));
         }
@@ -2047,7 +2047,7 @@ pub async fn waiting<C: GenericClient>(
         .find(|w| w.name == server)
         .ok_or_else(|| Error::NotFound(format!("the server {server} of the plugin {plugin}")))?;
     if let Some(added) = &w.added {
-        return Err(Error::Exists(format!(
+        return Err(Error::Conflict(format!(
             "the server {server} of the plugin {plugin} was added already, as {added}"
         )));
     }

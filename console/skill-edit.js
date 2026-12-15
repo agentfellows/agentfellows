@@ -375,10 +375,10 @@ export function removePanel(name, go) {
       await fresh(() => api("DELETE", `/v1/skills/${encodeURIComponent(name)}`));
       go("/skills");
     } catch (e) {
-      // The server answers a skill still named with a conflict worded as
-      // "already exists: the skill … is named by …"; the agents are the news.
+      // The server answers a skill still named with a conflict, "conflict:
+      // the skill … is named by …"; the agents are the news.
       if (e instanceof ApiError && e.code === "conflict") {
-        const why = e.message.replace(/^already exists: /, "");
+        const why = e.message.replace(/^conflict: /, "");
         said.replaceChildren(h("div", { class: "callout bad", role: "alert" }, h("div", {}, h("b", {}, "Not removed"), h("p", {}, why.charAt(0).toUpperCase() + why.slice(1), "."))));
       } else {
         said.replaceChildren(notDone("Not removed", e));

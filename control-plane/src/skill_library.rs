@@ -200,7 +200,7 @@ pub async fn save(
     if let Some(expected) = save.expect_version
         && expected != now
     {
-        return Err(Error::Exists(format!(
+        return Err(Error::Conflict(format!(
             "the skill {name} is at version {now}, not {expected}"
         )));
     }
@@ -473,7 +473,7 @@ pub async fn remove(
         .map(|(_, a)| a.name)
         .collect();
     if !agents.is_empty() {
-        return Err(Error::Exists(format!(
+        return Err(Error::Conflict(format!(
             "the skill {name} is named by {}: change their skills first",
             agents.join(", ")
         )));
