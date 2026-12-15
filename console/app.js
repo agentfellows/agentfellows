@@ -22,6 +22,7 @@ import { health } from "./health.js";
 import { keys } from "./keys.js";
 import { models } from "./models.js";
 import { scheduled } from "./scheduled.js";
+import { plugin, plugins } from "./plugins.js";
 import { skillForm } from "./skill-edit.js";
 import { skill, skills } from "./skills.js";
 import { notifications } from "./notifications.js";
@@ -66,7 +67,7 @@ const GROUPS = ["Operate", "Maintain", "Govern", "Server"];
  * the scope a role needs to open it, if any, and whether it sets the system
  * up, which only an admin changes (RFC 0061). A menu item's group is its
  * heading in the menu, in the order of GROUPS.
- * @type {{ path: RegExp, label?: string, href?: string, icon?: string, group?: string, needs?: string, setup?: boolean, draw: Draw }[]}
+ * @type {{ path: RegExp, label?: string, href?: string, icon?: string, group?: string, needs?: string, setup?: boolean, also?: string, draw: Draw }[]}
  */
 const PAGES = [
   { path: /^\/$/, label: "Overview", href: "/", group: "Operate", icon: "overview", draw: overview },
@@ -87,9 +88,12 @@ const PAGES = [
   { path: /^\/tools$/, label: "Tools", href: "/tools", group: "Maintain", icon: "tools", setup: true, draw: tools },
   { path: /^\/tools\/new$/, needs: "agents:write", draw: tool },
   { path: /^\/tools\/([^/]+)$/, setup: true, draw: tool },
-  { path: /^\/skills$/, label: "Skills", href: "/skills", group: "Maintain", icon: "skills", needs: "agents:read", draw: skills },
+  // The menu's Skills stays lit on the plugins' pages, its second tab.
+  { path: /^\/skills$/, label: "Skills", href: "/skills", also: "/plugins", group: "Maintain", icon: "skills", needs: "agents:read", draw: skills },
   { path: /^\/skills\/([^/]+)$/, needs: "agents:read", draw: skill },
   { path: /^\/skills\/([^/]+)\/change$/, needs: "agents:write", draw: skillForm },
+  { path: /^\/plugins$/, needs: "plugins:read", draw: plugins },
+  { path: /^\/plugins\/([^/]+)$/, needs: "plugins:read", draw: plugin },
   { path: /^\/connections$/, label: "Connections", href: "/connections", group: "Maintain", icon: "connections", setup: true, draw: connections },
   { path: /^\/connections\/([^/]+)$/, setup: true, draw: connection },
   { path: /^\/models$/, label: "Models", href: "/models", group: "Maintain", icon: "chip", setup: true, draw: models },
@@ -209,7 +213,7 @@ function header(signedIn) {
     const href = /** @type {string} */ (p.href);
     return h(
       "a",
-      { href, ...(here(href) ? { "aria-current": "page" } : {}) },
+      { href, ...(here(href) || (p.also && here(p.also)) ? { "aria-current": "page" } : {}) },
       icon(p.icon ?? ""),
       h("span", { class: "label" }, /** @type {string} */ (p.label)),
       href === "/approvals" ? waiting : href === "/escalations" ? stuck : href === "/notifications" ? unseen : null,

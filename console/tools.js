@@ -269,10 +269,13 @@ export function switchFor(t, said) {
 
 /**
  * The form that adds an MCP server: at an address, signed in to next; or
- * a program on this machine, which the broker runs in a sandbox.
+ * a program on this machine, which the broker runs in a sandbox. Filled
+ * from a plugin's waiting server when `from` names one: its address or
+ * command is the plugin's, sent as `from_plugin` and not typed again.
  * @param {() => void} redraw
+ * @param {{ plugin: string, server: any } | null} [from]
  */
-function addServer(redraw) {
+function addServer(redraw, from = null) {
   const problems = h("div");
   const where = /** @type {HTMLSelectElement} */ (
     h(
@@ -302,6 +305,24 @@ function addServer(redraw) {
   const read = /** @type {HTMLTextAreaElement} */ (h("textarea", { id: "mcp-read", name: "read", rows: "2", spellcheck: "false" }));
   const change = /** @type {HTMLTextAreaElement} */ (h("textarea", { id: "mcp-change", name: "change", rows: "2", spellcheck: "false" }));
   const network = /** @type {HTMLInputElement} */ (h("input", { type: "checkbox", name: "network" }));
+  // A plugin's program names its secrets; each is given a value here,
+  // which goes to the broker and is never shown again.
+  /** @type {[string, HTMLInputElement][]} */
+  const secrets = (from?.server.env ?? []).map((/** @type {string} */ n) => [
+    n,
+    /** @type {HTMLInputElement} */ (h("input", { id: `mcp-env-${n}`, type: "password", autocomplete: "off", required: "" })),
+  ]);
+  if (from) {
+    const s = from.server;
+    where.value = s.transport === "http" ? "url" : "program";
+    where.disabled = true;
+    name.value = s.name.toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    title.value = s.name;
+    url.value = s.url ?? "";
+    url.readOnly = true;
+    command.value = (s.command ?? []).join("\n");
+    command.readOnly = true;
+  }
 
   const urlFields = h(
     "div",
@@ -316,6 +337,7 @@ function addServer(redraw) {
     field("mcp-read", "Folders it may read", read, "Full paths, one a line. The rest of your home is closed to it."),
     field("mcp-change", "Folders it may change", change, "Full paths, one a line."),
     h("label", { class: "inline-check" }, network, "It may reach the internet"),
+    ...secrets.map(([n, box]) => field(box.id, n, box, "A secret it needs: kept by the broker.")),
   );
   const show = () => {
     urlFields.hidden = where.value !== "url";
@@ -331,7 +353,15 @@ function addServer(redraw) {
   const form = /** @type {HTMLFormElement} */ (
     h(
       "form",
-      { class: "fields add-server" },
+      { class: "fields add-server", id: "add-server" },
+      from
+        ? h(
+            "p",
+            { class: "callout" },
+            `From the plugin ${from.plugin}: its server ${from.server.name}, `,
+            from.server.transport === "http" ? "at the plugin's address." : "running the plugin's command.",
+          )
+        : null,
       problems,
       field("mcp-where", "Where it runs", where),
       field("mcp-name", "Name", name, "Lower case. Its tools are named after it, such as docs.search."),
@@ -347,12 +377,14 @@ function addServer(redraw) {
     add.setAttribute("disabled", "");
     try {
       if (where.value === "url") {
-        await fresh(() => api("POST", "/v1/mcp-servers", {
+        await fresh(() =>
+          api("POST", "/v1/mcp-servers", {
             name: name.value.trim(),
-            url: url.value.trim(),
             title: title.value.trim(),
             client_name: clientName.value.trim(),
-          }),);
+            ...(from ? { from_plugin: { plugin: from.plugin, server: from.server.name } } : { url: url.value.trim() }),
+          }),
+        );
         const { url: signInAt } = await fresh(() =>
           api("POST", `/v1/mcp-servers/${encodeURIComponent(name.value.trim())}/sign-in`, { return_to: `${location.origin}/tools` }),
         );
@@ -363,10 +395,11 @@ function addServer(redraw) {
         api("POST", "/v1/mcp-programs", {
           name: name.value.trim(),
           title: title.value.trim(),
-          command: lines(command),
+          ...(from ? { from_plugin: { plugin: from.plugin, server: from.server.name } } : { command: lines(command) }),
           read: lines(read),
           change: lines(change),
           network: network.checked,
+          ...(secrets.length ? { env: Object.fromEntries(secrets.map(([n, box]) => [n, box.value])) } : {}),
         }),
       );
       if (made.tools_error) {
@@ -398,6 +431,15 @@ export async function tools(main, { signal, go }) {
     api("GET", "/v1/mcp-servers", undefined, signal).catch((/** @type {unknown} */ e) => ({ failed: e })),
   ]);
   const redraw = () => go("/tools");
+  // /tools?plugin=P&server=S fills the form from a plugin's waiting server.
+  const query = new URLSearchParams(location.search);
+  /** @type {{ plugin: string, server: any } | null} */
+  let from = null;
+  if (query.has("plugin") && query.has("server")) {
+    const p = await api("GET", `/v1/plugins/${encodeURIComponent(query.get("plugin") ?? "")}`, undefined, signal).catch(() => null);
+    const s = p?.servers?.find((/** @type {any} */ x) => x.name === query.get("server") && !x.added);
+    from = s ? { plugin: p.name, server: s } : null;
+  }
 
   const servers = mcp.failed
     ? [failure(mcp.failed)]
@@ -416,10 +458,13 @@ export async function tools(main, { signal, go }) {
         "div",
         { class: "detail" },
         h("div", { class: "stack" }, ...servers),
-        h("div", { class: "stack" }, panel("Add an MCP server", {}, addServer(redraw))),
+        h("div", { class: "stack" }, panel(from ? "Add the plugin's MCP server" : "Add an MCP server", {}, addServer(redraw, from))),
       ),
     ),
   );
+  if (from) {
+    document.getElementById("add-server")?.scrollIntoView({ block: "start" });
+  }
 }
 
 /**

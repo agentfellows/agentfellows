@@ -68,11 +68,18 @@ export const access = {
 
 /** A refusal from the server: its status, its code and its words. */
 export class ApiError extends Error {
-  /** @param {number} status @param {string} code @param {string} message */
-  constructor(status, code, message) {
+  /**
+   * @param {number} status
+   * @param {string} code
+   * @param {string} message
+   * @param {any} [answer] the whole answer, for a refusal that carries more,
+   *   such as a plan that changed (409 `changed`) carrying the new plan
+   */
+  constructor(status, code, message, answer) {
     super(message);
     this.status = status;
     this.code = code;
+    this.answer = answer ?? null;
   }
 }
 
@@ -118,7 +125,7 @@ export async function api(method, path, body, signal) {
       session.clear();
       ended();
     }
-    throw new ApiError(res.status, error.code ?? "failed", error.message ?? res.statusText);
+    throw new ApiError(res.status, error.code ?? "failed", error.message ?? res.statusText, answer);
   }
   return answer;
 }

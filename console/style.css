@@ -2241,6 +2241,14 @@ a.button:hover {
   padding: 0.4rem 0;
 }
 
+/* A plugin's server's command or a finding's path may be one long word. */
+.skill-files li > span,
+.skill-versions li > span,
+.skill-source {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .skill-files li + li,
 .skill-versions li + li {
   border-top: 1px solid var(--line);
