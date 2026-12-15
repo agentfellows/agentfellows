@@ -163,20 +163,27 @@ pub fn manifest(
     m.to_string()
 }
 
-/// The prompt: the agent's instructions, its memory pack when it has one,
-/// its task, and how to call its tools when it has any. pi has no MCP
-/// client of its own, so it calls them with agent-workspace's `aw-tool`.
+/// The prompt: the agent's instructions, its notes, its memory pack when
+/// it has one, its task, and how to call its tools when it has any. pi has
+/// no MCP client of its own: it calls them with agent-workspace's
+/// `aw-tool`, and its prompt lists them (RFC 0026 step 4), after the
+/// instructions and notes and before memory, so the list is part of what
+/// a model provider can cache from one run to the next.
 pub fn prompt(
     settings: &agents::Settings,
     notes: &str,
     memory: &str,
     conversation: &str,
     task: &str,
-    tools: bool,
+    tools: &[agents::Tool],
 ) -> String {
     let mut p = settings.instructions.clone();
     if !notes.is_empty() {
         p.push_str(&format!("\n\n{}", notes.trim_end()));
+    }
+    let through_shell = SHELL_TOOLS.contains(&settings.harness.as_str());
+    if !tools.is_empty() && through_shell {
+        p.push_str(&shell_tools(tools));
     }
     if !memory.is_empty() {
         p.push_str(&format!("\n\n{}", memory.trim_end()));
@@ -188,19 +195,45 @@ pub fn prompt(
             "\n\n{conversation}\n\nThe newest message, your task:\n{task}"
         ));
     }
-    if tools && SHELL_TOOLS.contains(&settings.harness.as_str()) {
-        p.push_str(&format!(
-            "\n\nTools: they are reached through one shell command, `aw-tool`, which you run \
-             with your bash tool. `aw-tool {TOOL_SERVICE}` lists the ones you may use, with the \
-             arguments each takes. Call one with its name and its arguments as one JSON object \
-             in single quotes: `aw-tool {TOOL_SERVICE} <tool> '{{\"name\": \"value\"}}'`."
-        ));
-    } else if tools {
+    if !tools.is_empty() && !through_shell {
         p.push_str(&format!(
             "\n\nTools: the tools whose names start with `{TOOL_SERVICE}_` are the ones you may use."
         ));
     }
     p
+}
+
+/// The tools a harness without an MCP client may call, each with what it
+/// does and the JSON Schema of its arguments, and how to call one with
+/// `aw-tool`. Sorted by name, so the same tools make the same text and a
+/// provider's cache holds.
+fn shell_tools(tools: &[agents::Tool]) -> String {
+    let mut sorted: Vec<&agents::Tool> = tools.iter().collect();
+    sorted.sort_by(|a, b| a.name.cmp(&b.name));
+    // A small model takes `aw-tool` for a tool of its own unless told it
+    // is a program, so the example names a real tool of the run's.
+    let example = sorted.first().map(|t| t.name.as_str()).unwrap_or("<tool>");
+    let mut out = format!(
+        "\n\nTools: `aw-tool` is a program in your sandbox. Call one of the tools below by \
+         running it with your bash tool, the tool's name and its arguments as one JSON object \
+         in single quotes, such as: `aw-tool {TOOL_SERVICE} {example} '{{\"name\": \"value\"}}'`. \
+         It prints the tool's answer. These are the tools you may use:"
+    );
+    for t in sorted {
+        // A tool given no schema takes any object.
+        let schema = if t.input_schema.is_null() {
+            json!({ "type": "object" })
+        } else {
+            t.input_schema.clone()
+        };
+        let about = t.description.trim();
+        out.push_str(&format!("\n\n- `{}`", t.name));
+        if !about.is_empty() {
+            out.push_str(&format!(": {about}"));
+        }
+        out.push_str(&format!("\n  Arguments: {schema}"));
+    }
+    out
 }
 
 /// Takes up to `limit` queued runs of any project for starting: each is
@@ -393,7 +426,7 @@ pub async fn start_with(
         Ok(c) => c,
         Err(e) => return end(pool, run, runs::outcome::FAILED, &e.to_string()).await,
     };
-    let given = {
+    let tools_given = {
         let conn = pool.get().await?;
         gateway::tools_of(&**conn, run).await?
     };
@@ -402,7 +435,7 @@ pub async fn start_with(
         &run.project_id,
         &run.id,
         agent.settings.run_minutes,
-        &given,
+        &tools_given,
     )
     .await
     {
@@ -416,7 +449,7 @@ pub async fn start_with(
     }
     // A guarded agent's commands are decided by the gateway before they
     // run (RFC 0066), so its session is given the gateway, tools or not.
-    let has_tools = !given.is_empty();
+    let has_tools = !tools_given.is_empty();
     let guarded = guarded(&agent.settings, run);
     let tools = if has_tools || guarded {
         let (token, hash) = gateway::new_token()?;
@@ -662,7 +695,7 @@ pub async fn start_with(
             &memory,
             &room.unwrap_or_else(|| conversation::text(&exchanges)),
             &task,
-            has_tools,
+            &tools_given,
         )
     };
     // Kept before the session is made, so a run with a session always has
@@ -944,6 +977,74 @@ pub fn texts(harness: &str, out: &[u8]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A catalog tool with a name, words and, when given, a schema.
+    fn tool(name: &str, about: &str, schema: Value) -> agents::Tool {
+        agents::Tool {
+            name: name.into(),
+            description: about.into(),
+            input_schema: schema,
+            ..Default::default()
+        }
+    }
+
+    fn settings(harness: &str) -> agents::Settings {
+        agents::Settings {
+            instructions: "Write the weekly digest.".into(),
+            harness: harness.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn pis_prompt_lists_its_tools_before_memory() {
+        let tools = [
+            tool(
+                "posts.publish",
+                "Publish a post.",
+                json!({ "type": "object", "properties": { "text": { "type": "string" } } }),
+            ),
+            tool("notes.read", "Read the desk's notes.", Value::Null),
+        ];
+        let p = prompt(
+            &settings("pi"),
+            "The desk's notes.",
+            "What you remember.",
+            "",
+            "Draft it.",
+            &tools,
+        );
+        let list = p.find("These are the tools you may use").expect("the list");
+        assert!(p.find("The desk's notes.").unwrap() < list, "{p}");
+        assert!(list < p.find("What you remember.").unwrap(), "{p}");
+        // Sorted by name, each with its arguments; no schema takes any object.
+        let read = p
+            .find("- `notes.read`: Read the desk's notes.")
+            .expect("notes.read");
+        let publish = p
+            .find("- `posts.publish`: Publish a post.")
+            .expect("posts.publish");
+        assert!(read < publish, "{p}");
+        assert!(p.contains(r#"Arguments: {"type":"object"}"#), "{p}");
+        assert!(p.contains(r#""text":{"type":"string"}"#), "{p}");
+        // It calls them at once: no listing step.
+        assert!(p.contains("aw-tool project notes.read '"), "{p}");
+        assert!(!p.contains("lists the ones you may use"), "{p}");
+    }
+
+    #[test]
+    fn a_harness_with_mcp_is_told_its_tools_prefix_only() {
+        let tools = [tool("posts.publish", "Publish a post.", Value::Null)];
+        let p = prompt(&settings("claude-code"), "", "", "", "Draft it.", &tools);
+        assert!(
+            p.ends_with("the tools whose names start with `project_` are the ones you may use."),
+            "{p}"
+        );
+        assert!(!p.contains("posts.publish"), "{p}");
+        // No tools, no word of them.
+        let p = prompt(&settings("pi"), "", "", "", "Draft it.", &[]);
+        assert!(!p.contains("Tools:"), "{p}");
+    }
 
     #[test]
     fn a_sessions_outcome_becomes_the_runs() {
