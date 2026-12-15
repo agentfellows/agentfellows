@@ -256,4 +256,6 @@ fella.save_skill(
 )
 ```
 
+Versions, skills in the project's files, and plugins from Tuff packs: [Skills & plugins](skills.md).
+
 Reference: [Sandboxed agents API](api/agents.md).

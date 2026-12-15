@@ -26,6 +26,7 @@
 # Equip
 
 - [Tools & MCP](tools.md)
+- [Skills & plugins](skills.md)
 - [Memory](memory.md)
 - [Files](files.md)
 

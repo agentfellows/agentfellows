@@ -1,0 +1,153 @@
+# Skills & plugins
+
+A skill is a folder of instructions for one kind of task, with a `SKILL.md` and any files it needs. A run is given its agent's skills read-only. The agent sees each skill's name and description, and reads the rest when the task needs it.
+
+```markdown
+---
+name: release-notes
+description: How we write release notes.
+---
+
+One line for each change, newest first.
+```
+
+A plugin is a [Tuff](tuff.md) pack the server installs: skills, and MCP servers for a person to add. Each change to a plugin is planned first, read, and then applied.
+
+## The library
+
+The project keeps its skills in a library. Each save is a new version that never changes, and a run is given the current version of each skill its agent names.
+
+- **Names:** a to z, 0 to 9 and single hyphens, at most 64 characters, such as `release-notes`.
+- **Limits:** 100 files, 1 MB a file, 5 MB in all.
+- **A save names the version it replaces,** with `expect_version`. A save over a version someone made since is refused with `conflict`. `0` adds a skill, and is refused when the library holds the name.
+- **Removing a skill** is refused while an agent's settings name it. Its versions are kept.
+- **A plugin's skill** changes only with its plugin. A save over it is refused with `plugin_owned`.
+
+A skill in the project's [files](files.md) under `Skills/<name>/` is given to a run while the library holds no skill of that name. **Move to the library** saves it as a library skill, its source `files:Skills/<name>`, and leaves the files where they are.
+
+## Give an agent skills
+
+Name them in the agent's settings, `skills`. A run may be given fewer with its own `skills`; see [Sandboxed agents](agents.md#ask-for-a-run). Each run records the skills it was given, their versions and files, in the [audit trail](audit-log.md) as `run.skills_given`.
+
+## Install a plugin
+
+A plugin comes from one of two sources:
+
+- **A Git repository** at a tag, a branch or a commit. Without one, the newest release tag. `path` names the pack's folder when it is not at the top. `paths` picks folders of skills from a repository that is no pack, and the server makes a pack of them. The server's machine needs `git`.
+- **An archive,** a `.tar.gz` over HTTPS, with its `sha256:` fingerprint. A different archive is refused.
+
+The server fetches the source and plans the change. The plan lists:
+
+- each skill and MCP server, new, changed or removed;
+- what a scan of its files found;
+- whether the plugin will be trusted;
+- when the plan expires, an hour after it is made.
+
+Applying sends the plan's fingerprint. The server plans again and applies only when nothing changed. When the source changed, the answer is `409` with code `changed` and the new plan to read. A plan applied, replaced or expired is `410`.
+
+A plugin's skills are saved to the library as one change, each with the source `plugin:<name>@<version>`.
+
+## Trust
+
+An untrusted plugin's skills are outside content. A run given one sends only through a person's approval, and its approval requests are marked untrusted. A plugin is installed untrusted unless you say it was checked:
+
+- **An archive** is trusted at its fingerprint.
+- **A repository** is trusted only at a commit named in full: the commit it is installed at.
+
+An update installs a new release untrusted until it is trusted again.
+
+## The scan
+
+The scan reads the plugin's files and lists what pattern checks found, each with its file and line:
+
+- **Checks,** worth reading before trusting it, such as words that try to steer the model, a secret, or a script downloaded and run in one step.
+- **Notes,** worth knowing, such as the sites it names and the scripts it runs.
+- **Libraries** its dependency lists name at an exact version, looked up for known vulnerabilities at [OSV](https://osv.dev). [`FELLA_OSV_URL`](settings.md) sets the server, and `off` looks nothing up.
+
+The scan is advice. It can miss real problems and flag harmless things.
+
+## MCP servers
+
+Installing a plugin never starts its MCP servers. Each waits for a person to add it as an [MCP server](tools.md), with its secrets and sign-in. Until then, an agent given the plugin's skills runs without that server's tools.
+
+## Update and remove
+
+An update plans from the source recorded, or from another one you name, such as a newer tag. When the release is the one installed, the answer is `unchanged` and nothing is planned.
+
+A removal takes the plugin's skills out of the library. It is refused while an agent's settings name one of them.
+
+## From the console
+
+**Skills**, under Maintain, lists the library, with each skill's version, source and the agents that name it, and the skills in the project's files that the library does not hold. A skill's page shows its `SKILL.md`, its other files and its versions. The **Plugins** tab lists the plugins, and a plugin's page shows its skills, its MCP servers and a scan of its files.
+
+Admins add, change, remove and move skills, and install, update, trust and remove plugins through the plan page. A waiting MCP server's **Add it** opens the Tools page with the server filled in. Applying a plan asks for your passkey when you signed in more than 10 minutes ago. Viewers and operators read every page.
+
+An agent's settings list each skill with its version and source, and mark an untrusted plugin's.
+
+## From the command line
+
+With a system made by `fella init`, `fella skills` and `fella plugins` use the key in its `app.env`. `FELLA_URL` and `FELLA_KEY` name another server.
+
+```sh
+fella skills add ./release-notes
+fella skills list
+fella plugins add github.com/example/review-pack@v1.2.0
+```
+
+`fella plugins add`, `update`, `trust` and `remove` print the plan and ask before applying it. In a script, `--json` prints the plan, and `--yes --fingerprint <f>` applies that plan only. See [Commands](commands.md#fella).
+
+## From the API
+
+The examples use the [SDK](sdk.md)'s client, `fella`. Save a skill:
+
+```ts
+await orThrow(
+  fella.PUT("/v1/skills/{name}", {
+    params: { path: { name: "release-notes" } },
+    body: {
+      files: [{ path: "SKILL.md", text: "---\nname: release-notes\ndescription: How we write release notes.\n---\n\nOne line for each change." }],
+      expect_version: 0,
+    },
+  }),
+);
+```
+
+```python
+fella.save_skill(
+    "release-notes",
+    files=[{"path": "SKILL.md", "text": "---\nname: release-notes\ndescription: How we write release notes.\n---\n\nOne line for each change."}],
+    expect_version=0,
+)
+```
+
+Plan a plugin, read the plan, then apply it:
+
+```ts
+const plan = await orThrow(
+  fella.POST("/v1/plugins/plans", {
+    body: { op: "install", source: { git: { url: "https://github.com/example/review-pack", ref: "v1.2.0" } } },
+  }),
+);
+// An install always plans; only an update can answer `unchanged`.
+if ("unchanged" in plan) throw new Error("nothing to install");
+// Show plan.skills, plan.mcp_servers and plan.scan to the person deciding.
+await orThrow(
+  fella.POST("/v1/plugins/plans/{id}/apply", {
+    params: { path: { id: plan.id } },
+    body: { fingerprint: plan.fingerprint },
+  }),
+);
+```
+
+```python
+plan = fella.plan_plugin(
+    op="install",
+    source={"git": {"url": "https://github.com/example/review-pack", "ref": "v1.2.0"}},
+)
+# Show plan["skills"], plan["mcp_servers"] and plan["scan"] to the person deciding.
+fella.apply_plugin_plan(plan["id"], fingerprint=plan["fingerprint"])
+```
+
+A key needs `agents:write` to save skills and `plugins:write` to plan and apply.
+
+Reference: [Sandboxed agents API](api/agents.md).

@@ -1,6 +1,6 @@
 # RFC 0064: Managing skills and plugins from the command line and the console
 
-**Status:** Accepted, 2026-12-14, with its question decided (below); being built. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0053](0053-a-projects-plugins.md) (a project's plugins), [RFC 0054](0054-skills-from-a-repository.md) (skills from a repository), [RFC 0055](0055-trusting-a-repositorys-plugin.md) (trusting a repository's plugin), [RFC 0056](0056-scanning-a-plugin.md) (scanning a plugin), [RFC 0058](0058-a-plugins-libraries-looked-up.md) (a plugin's libraries looked up) [RFC 0061](0061-running-a-system-from-the-console.md) (running a system from the console) and fella's [ADR 0005](../../../fella/docs/decisions/0005-fella-is-the-command-line.md) (fella is AgentFellows' command line).
+**Status:** Accepted, 2026-12-14, with its question decided (below); built 2026-12-15. Builds on [RFC 0052](0052-a-projects-skill-library.md) (a project's skill library), [RFC 0053](0053-a-projects-plugins.md) (a project's plugins), [RFC 0054](0054-skills-from-a-repository.md) (skills from a repository), [RFC 0055](0055-trusting-a-repositorys-plugin.md) (trusting a repository's plugin), [RFC 0056](0056-scanning-a-plugin.md) (scanning a plugin), [RFC 0058](0058-a-plugins-libraries-looked-up.md) (a plugin's libraries looked up) [RFC 0061](0061-running-a-system-from-the-console.md) (running a system from the console) and fella's [ADR 0005](../../../fella/docs/decisions/0005-fella-is-the-command-line.md) (fella is AgentFellows' command line).
 
 ## In one paragraph
 
@@ -171,7 +171,7 @@ Unchanged from RFC 0061, for people. A key is limited by its scopes; the key `fe
 4. **Changing skills in the console** (built 2026-12-15): add, change, remove and move to the library. Exit: an admin adds a skill with a folder from their computer; a second admin's change from the older version is refused and shown the newer one; removing a skill an agent names is refused and names the agent.
 5. **Plugins in the console** (built 2026-12-15): the list, a plugin's page, installing from a repository or an archive by the plan page, checking for updates, scanning again, trusting, removing, and adding waiting servers. Exit: an admin installs a pack from a Git tag, reads its scan, applies it, and an agent given one of its skills is given it on its next run; an update shows each skill it changes; removing the plugin is refused while an agent names its skill.
 6. **The settings picker** (built 2026-12-15) shows versions, sources and untrusted plugins.
-7. **The guide page,** the commands page, the agents page's link and the README's features.
+7. **The guide page** (built 2026-12-15), the commands page, the agents page's link and the README's features.
 
 Step 2 is tried against a system made with `fella init`; each console step's pages are tried in a browser against a server started as the compose test starts one.
 

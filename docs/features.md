@@ -27,6 +27,7 @@ Every operation in the server's description, [`openapi.json`](../control-plane/s
 | Feature | Tag | What it does | Built by |
 |---|---|---|---|
 | Tools and MCP | `tools` | Give agents services' actions as tools, from connectors described as data, any remote MCP server, a program on the machine, or your own webhooks. | [agent-armory](../armory/) |
+| Skills and plugins | `agents` | Give agents skills from a library where every save is a version, and install plugins from Tuff packs by a plan a person reads, with a scan of their files and trust decided apart. | the server, [Tuff](https://github.com/kannandreams/tuff) |
 | Memory | `memory` | Agents remember between runs, as records and notes a person can read, correct, share and take out. | [agent-lore](../lore/) |
 | Files | `files` | Folders agents and people share, with versions, moves and who may see what. | [agent-fs](../fs/) |
 
