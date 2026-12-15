@@ -2668,6 +2668,16 @@ pub struct SkillVersion {
     pub created_at: DateTime<Utc>,
     /// True when the save made no version.
     pub unchanged: bool,
+    /// The agents whose current settings name it (RFC 0064).
+    #[serde(default)]
+    pub agents: Vec<SkillAgent>,
+}
+
+/// An agent that names a skill in its current settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillAgent {
+    pub id: String,
+    pub name: String,
 }
 
 /// An archive a plugin comes from (RFC 0053).
@@ -2900,6 +2910,9 @@ pub struct LibrarySkill {
     /// The installed plugin it belongs to (RFC 0054).
     #[serde(default)]
     pub plugin: Option<String>,
+    /// The agents whose current settings name it (RFC 0064).
+    #[serde(default)]
+    pub agents: Vec<SkillAgent>,
 }
 
 /// One text file of a library skill (RFC 0054).
