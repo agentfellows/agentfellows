@@ -9,6 +9,9 @@ pub enum Error {
     Invalid(String),
     /// Something with that name already exists.
     Exists(String),
+    /// A request refused by how things stand now, such as a skill an
+    /// agent still names; the text says why and what to change.
+    Conflict(String),
     /// The thing asked for does not exist.
     NotFound(String),
     /// The caller may not do this; the text says why.
@@ -26,6 +29,7 @@ impl fmt::Display for Error {
         match self {
             Error::Invalid(why) => write!(f, "invalid: {why}"),
             Error::Exists(what) => write!(f, "already exists: {what}"),
+            Error::Conflict(why) => write!(f, "conflict: {why}"),
             Error::NotFound(what) => write!(f, "not found: {what}"),
             Error::Forbidden(why) => write!(f, "forbidden: {why}"),
             Error::Schema(why) => write!(f, "schema: {why}"),

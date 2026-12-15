@@ -718,7 +718,7 @@ impl From<Error> for ApiError {
     fn from(e: Error) -> ApiError {
         let (status, code) = match &e {
             Error::Invalid(_) => (StatusCode::BAD_REQUEST, "invalid"),
-            Error::Exists(_) => (StatusCode::CONFLICT, "conflict"),
+            Error::Exists(_) | Error::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             Error::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Error::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
             _ => {
