@@ -192,6 +192,14 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: af
+      # The judge is off in the install below: on, it would fetch its 5.7 GB
+      # model. Its objects are still linted and checked by the cluster,
+      # which validates them without making them.
+      - name: Check the judge's objects
+        run: |
+          helm lint deploy/helm/agentfellows --strict --set origin=http://localhost:7080 --set judge.enabled=true
+          helm template af deploy/helm/agentfellows --set origin=http://localhost:7080 --set judge.enabled=true \
+            --show-only templates/judge.yaml | kubectl apply --dry-run=server -f -
       - name: Start the system
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
