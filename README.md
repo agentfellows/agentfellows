@@ -101,7 +101,7 @@ The [quickstart](docs/guide/src/quickstart.md) has every step, an API provider i
 |---|---|
 | **Execution** | Sandboxed agents on your model and your harness. Durable runs, started by webhooks, events, schedules, timers and signals, with waits that survive restarts. Runs side by side, within limits per agent, per model and per machine. |
 | **Control** | Credential isolation. Approvals decided with a passkey. Budgets by project, group, agent or label. An audit log anyone can verify. Scoped API keys and passkeys. |
-| **Context** | Tools from connectors, MCP servers, programs and your own webhooks. Memory a person can read and correct. Files agents and people share. |
+| **Context** | Tools from connectors, MCP servers, programs and your own webhooks. Skills kept as versions, and plugins installed from Tuff packs by a plan a person reads. Memory a person can read and correct. Files agents and people share. |
 | **People** | Rooms where people and agents talk, and briefs a team of agents carries to one proposal. Notifications and escalations to the people agents work for. People and teams. A console to watch, approve and steer your agents. |
 | **Running it** | `fella` on one machine, Docker Compose, a Helm chart, sandbox hosts apart from the server, and hosts started on demand on Hetzner Cloud. |
 
