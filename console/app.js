@@ -22,6 +22,7 @@ import { health } from "./health.js";
 import { keys } from "./keys.js";
 import { models } from "./models.js";
 import { scheduled } from "./scheduled.js";
+import { skill, skills } from "./skills.js";
 import { notifications } from "./notifications.js";
 import { yourSignIn } from "./sign-in.js";
 import { people } from "./people.js";
@@ -85,6 +86,8 @@ const PAGES = [
   { path: /^\/tools$/, label: "Tools", href: "/tools", group: "Maintain", icon: "tools", setup: true, draw: tools },
   { path: /^\/tools\/new$/, needs: "agents:write", draw: tool },
   { path: /^\/tools\/([^/]+)$/, setup: true, draw: tool },
+  { path: /^\/skills$/, label: "Skills", href: "/skills", group: "Maintain", icon: "skills", needs: "agents:read", draw: skills },
+  { path: /^\/skills\/([^/]+)$/, needs: "agents:read", draw: skill },
   { path: /^\/connections$/, label: "Connections", href: "/connections", group: "Maintain", icon: "connections", setup: true, draw: connections },
   { path: /^\/connections\/([^/]+)$/, setup: true, draw: connection },
   { path: /^\/models$/, label: "Models", href: "/models", group: "Maintain", icon: "chip", setup: true, draw: models },

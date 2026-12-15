@@ -5,6 +5,7 @@ import { ApiError, access, api, fresh } from "./api.js";
 import { ago, avatar, badge, dollars, failure, h, names, pageHead, panel, quiet, when } from "./dom.js";
 import { markdown } from "./markdown.js";
 import { runTable } from "./runs.js";
+import { skillPath } from "./skills.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -166,7 +167,13 @@ export async function agent(main, { signal, go, params }) {
           fact("Run time", `${s.run_minutes || 15} minutes`),
           fact("Tools", (s.tools ?? []).join(", ") || "none"),
           fact("Hosts", (s.hosts ?? []).join(", ")),
-          fact("Skills", (s.skills ?? []).join(", ")),
+          // Each skill opens its page, where its text and versions are.
+          fact(
+            "Skills",
+            (s.skills ?? []).length
+              ? h("span", {}, ...(s.skills ?? []).flatMap((/** @type {string} */ k, /** @type {number} */ i) => [i > 0 ? ", " : null, h("a", { href: skillPath(k) }, k)]))
+              : "",
+          ),
           fact("Revision", String(a.revision)),
         ].filter((f) => f !== null),
       );
