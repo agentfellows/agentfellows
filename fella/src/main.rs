@@ -57,6 +57,7 @@ environment:
 ";
 
 fn main() -> ExitCode {
+    quiet_on_closed_pipe();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
@@ -65,6 +66,29 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Ends fella quietly when what reads its output stops, as `fella skills
+/// list | head -1` does. `println!` panics when stdout is a closed pipe,
+/// and Rust ignores the signal that would end other programs there, so
+/// this hook, which runs before any panic is reported, ends the process
+/// as that signal would have, without the panic's message. Any other
+/// panic is reported as usual.
+fn quiet_on_closed_pipe() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // A panic's payload is the value it was raised with: `println!`
+        // raises a `String` naming the stream and the error.
+        let message = info.payload().downcast_ref::<String>();
+        if message.is_some_and(|m| {
+            m.starts_with("failed printing to stdout") && m.contains("Broken pipe")
+        }) {
+            // 141 is 128 and SIGPIPE's number, what a shell reports for a
+            // program the signal ended.
+            std::process::exit(141);
+        }
+        usual(info);
+    }));
 }
 
 /// The options any command may take.
