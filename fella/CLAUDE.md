@@ -18,7 +18,7 @@ This repository will be public. It must never name, describe or link to the priv
 ## Conventions
 
 - Record decisions in `docs/decisions/` as ADRs (immutable once accepted; supersede instead), and designs still being decided in `docs/rfcs/`. Update the index tables.
-- Rust, edition 2024, one crate, one program, `src/main.rs`: `config` (the parts file), `init` (`fella init`, RFC 0004), `ready` (readiness checks), `supervise` (the supervisor), `status` (the status file), `launchd` (starting at login on macOS), `logs` (following a log), `update` (`fella update`, RFC 0002), `places` (where status and logs live). Arguments are read by hand.
+- Rust, edition 2024, one crate, one program, `src/main.rs`: `config` (the parts file), `init` (`fella init`, RFC 0004), `ready` (readiness checks), `supervise` (the supervisor), `status` (the status file), `launchd` (starting at login on macOS), `logs` (following a log), `update` (`fella update`, RFC 0002), `places` (where status and logs live), and for what the system holds (ADR 0005, control-plane RFC 0064): `server` (the server from `app.env` or `FELLA_URL` and `FELLA_KEY`), `args` (their words and options), `ask` (asking before a change, columns), `skills` (`fella skills`), `plugins` (`fella plugins`). Arguments are read by hand.
 - Tests: `cargo test`. `tests/supervise.rs` runs the supervisor on real processes, `tests/update.rs` an update and a rollback; `FELLA_TEST_FAST` shortens the pauses between restarts, `FELLA_HOME` keeps status and logs in the test's folder.
 - License: Apache 2.0.
 
@@ -40,5 +40,5 @@ The maintainer reads this code to learn Rust:
 - Idiomatic Rust, kept plain: `Result` and `?`, enums with `match`, `Option`, iterators, derives, the standard traits. No generic abstractions, trait hierarchies or macros of our own until a second real use needs them.
 - Explicit types at public boundaries. Small modules. No `unsafe`: signals go to process groups through the `kill` program.
 - Comments say why, and explain a construct a newcomer may not know the first time a file uses it.
-- Few dependencies with minimal features: `tokio`, `serde`, `serde_json`, `toml`.
+- Few dependencies with minimal features: `tokio`, `serde`, `serde_json`, `toml`, and `agentfellows-client` for the server's API.
 - Before finishing: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. Builds are capped at 4 parallel jobs in `.cargo/config.toml`.

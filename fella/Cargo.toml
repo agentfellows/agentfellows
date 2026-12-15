@@ -14,3 +14,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "ti
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# `fella skills` and `fella plugins` call the server's /v1 through its
+# Rust client, as any application does (ADR 0005); HTTPS for a server on
+# another machine.
+agentfellows-client = { path = "../control-plane/client", features = ["tls"] }

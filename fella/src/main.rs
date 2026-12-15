@@ -4,12 +4,17 @@
 //! and stops it cleanly (RFC 0001). Arguments are read by hand: there are
 //! few, and the help text below is the reference for them.
 
+mod args;
+mod ask;
 mod config;
 mod init;
 mod launchd;
 mod logs;
 mod places;
+mod plugins;
 mod ready;
+mod server;
+mod skills;
 mod status;
 mod supervise;
 mod update;
@@ -37,11 +42,18 @@ commands:
              and back if it does not come up
   supervise  run the supervisor in this terminal (what `up` asks the system to run)
 
+commands for what the system holds, through its server:
+  skills     the project's skill library: list, show, add, remove, move; see fella skills help
+  plugins    the project's plugins from Tuff packs: add, list, show, update, scan, trust,
+             remove; see fella plugins help
+
 options:
   -c, --config FILE   the parts file (default: ./fella.toml, or FELLA_CONFIG)
 
 environment:
   FELLA_HOME   keep status and logs under this folder instead of the system's places
+  FELLA_URL, FELLA_KEY
+               the server for skills and plugins, in place of the system's app.env
 ";
 
 fn main() -> ExitCode {
@@ -118,6 +130,8 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "init" => init::run(rest),
+        "skills" => skills::run(rest),
+        "plugins" => plugins::run(rest),
         "update" => {
             let [dir] = rest else {
                 return Err("usage: fella update app/versions/<version>".into());
