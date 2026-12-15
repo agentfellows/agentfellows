@@ -1,12 +1,14 @@
 // Skills (control-plane RFC 0064, step 3): the project's skill library,
 // each skill's versions and files, and the agents that name it; and the
 // skills still kept as folders under Skills/ in the project's files, which
-// a run is given while the library holds none of that name. Reading only:
-// changing skills is an admin's, on these pages later.
+// a run is given while the library holds none of that name. Changing
+// them, an admin's, is in skill-edit.js.
 
-import { access, api } from "./api.js";
+import { ApiError, access, api } from "./api.js";
 import { ago, h, pageHead, panel, quiet, when } from "./dom.js";
 import { markdown } from "./markdown.js";
+import { moveToLibrary, removePanel, skillForm } from "./skill-edit.js";
+import { notDone } from "./tools.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -79,9 +81,21 @@ function from(s, trusted) {
  * @param {HTMLElement} main
  * @param {Context} context
  */
-export async function skills(main, { signal }) {
+export async function skills(main, context) {
+  const { signal, go } = context;
+  // The form to add a skill opens at /skills?add: a path of its own,
+  // /skills/new, would hide a skill named new.
+  if (new URLSearchParams(location.search).has("add") && access.can("agents:write")) {
+    return skillForm(main, { ...context, params: [] });
+  }
+  const head = () =>
+    pageHead({
+      title: "Skills",
+      sub: "Instructions and files an agent is given read-only, each save a version that never changes.",
+      actions: access.can("agents:write") ? [h("a", { class: "button", href: "/skills?add" }, "Add a skill")] : [],
+    });
   main.replaceChildren(
-    pageHead({ title: "Skills", sub: "Instructions and files an agent is given read-only, each save a version that never changes." }),
+    head(),
     quiet("Loading…"),
   );
   const [library, plugins] = await Promise.all([
@@ -119,7 +133,7 @@ export async function skills(main, { signal }) {
 
   const inFiles = h("div", {}, quiet("Loading…"));
   main.replaceChildren(
-    pageHead({ title: "Skills", sub: "Instructions and files an agent is given read-only, each save a version that never changes." }),
+    head(),
     h(
       "section",
       { class: "panel flush" },
@@ -128,7 +142,7 @@ export async function skills(main, { signal }) {
     ),
     panel("In the project's files", { note: "Skills/" }, inFiles),
   );
-  inFiles.replaceChildren(await filesSkills(library, signal));
+  inFiles.replaceChildren(await filesSkills(library, signal, go));
 }
 
 /**
@@ -178,9 +192,10 @@ function libraryTable(shown, trusted, total) {
  * theirs is given the folder.
  * @param {any[]} library
  * @param {AbortSignal} signal
+ * @param {(path: string) => void} go
  * @returns {Promise<HTMLElement>}
  */
-async function filesSkills(library, signal) {
+async function filesSkills(library, signal, go) {
   if (!access.can("files:read")) {
     return h("p", { class: "empty" }, "Your role does not read the project's files.");
   }
@@ -200,14 +215,33 @@ async function filesSkills(library, signal) {
     return h("p", { class: "empty" }, "None: every skill is in the library.");
   }
   const naming = await agentsBySkill(signal);
+  const said = h("div");
+  const admin = access.can("agents:write");
+  /** @param {string} name */
+  const move = (name) => {
+    const button = h("button", { type: "button", class: "small secondary" }, "Move to the library");
+    button.addEventListener("click", async () => {
+      said.replaceChildren();
+      button.setAttribute("disabled", "");
+      try {
+        await moveToLibrary(name);
+        go(skillPath(name));
+      } catch (e) {
+        button.removeAttribute("disabled");
+        said.replaceChildren(notDone(`${name} not moved`, e));
+      }
+    });
+    return button;
+  };
   return h(
     "div",
     {},
-    h("p", { class: "help" }, "A run is given one of these while the library holds no skill of its name. Moving one to the library gives it versions."),
+    h("p", { class: "help" }, "A run is given one of these while the library holds no skill of its name. Moving one to the library gives it versions; its folder stays where it is."),
+    said,
     h(
       "table",
       { class: "skills" },
-      h("thead", {}, h("tr", {}, h("th", {}, "Folder"), h("th", {}, "Agents"))),
+      h("thead", {}, h("tr", {}, h("th", {}, "Folder"), h("th", {}, "Agents"), admin ? h("th", {}, "") : null)),
       h(
         "tbody",
         {},
@@ -217,6 +251,7 @@ async function filesSkills(library, signal) {
             {},
             h("td", { class: "task" }, h("a", { href: `/files?folder=${encodeURIComponent(f.path)}` }, `Skills/${f.name}/`)),
             h("td", {}, agentLinks(naming.get(f.name) ?? [])),
+            admin ? h("td", { class: "tags" }, move(f.name)) : null,
           ),
         ),
       ),
@@ -256,7 +291,7 @@ async function agentsBySkill(signal) {
  * @param {HTMLElement} main
  * @param {Context} context
  */
-export async function skill(main, { signal, params }) {
+export async function skill(main, { signal, go, params }) {
   const name = decodeURIComponent(params[0]);
   const query = new URLSearchParams(location.search);
   const asked = Number(query.get("version")) || undefined;
@@ -269,8 +304,16 @@ export async function skill(main, { signal, params }) {
     // A removed skill is not found at its current version; its earlier
     // ones still are, so a link to one of them still opens.
     if (asked) return null;
+    if (e instanceof ApiError && e.code === "not_found") return undefined;
     throw e;
   });
+  if (current === undefined) {
+    main.replaceChildren(
+      pageHead({ title: name, back: ["/skills", "Skills"] }),
+      h("p", { class: "empty" }, `The library holds no skill ${name}. It may have been removed; its versions are kept, and saving it again gives the next one.`),
+    );
+    return;
+  }
   const shown = asked && asked !== current?.version ? await api("GET", `/v1/skills/${encodeURIComponent(name)}?version=${asked}`, undefined, signal) : current;
   const listed = await api("GET", "/v1/skills", undefined, signal).then((/** @type {any} */ a) => a.skills.find((/** @type {any} */ s) => s.name === name));
   const latest = current?.version ?? shown.version;
@@ -282,11 +325,16 @@ export async function skill(main, { signal, params }) {
   ).catch((/** @type {unknown} */ e) => e);
 
   const older = shown.version !== latest;
+  // An admin changes and removes a saved skill; a plugin's changes with
+  // its plugin, and says so in their place.
+  const admin = access.can("agents:write") && current !== null;
+  const own = admin && !listed?.plugin;
   main.replaceChildren(
     pageHead({
       title: name,
       back: ["/skills", "Skills"],
       sub: listed?.description ?? (older ? `Version ${shown.version} of ${latest}` : `Version ${shown.version}`),
+      actions: own ? [h("a", { class: "button", href: `${skillPath(name)}/change` }, "Change")] : [],
     }),
     // An earlier version says so above everything else.
     ...(older ? [h("p", { class: "callout" }, `This is version ${shown.version}, not the current one. `, h("a", { href: skillPath(name) }, `Open version ${latest}`))] : []),
@@ -311,6 +359,10 @@ export async function skill(main, { signal, params }) {
         ),
         panel("Files", { note: String(shown.files.length) }, filesList(name, shown, file, older)),
         panel("Versions", { note: String(latest) }, await versionsList(name, latest, shown.version, signal)),
+        own ? removePanel(name, go) : null,
+        admin && listed?.plugin
+          ? panel("Change", {}, h("p", { class: "help" }, `It is the plugin ${listed.plugin}'s: it changes when the plugin is updated, and goes when the plugin is removed.`))
+          : null,
       ),
     ),
   );

@@ -35,7 +35,9 @@ A signed-in person invites others from the People page.
 | `/tools/new` | A webhook tool added: its name, what it does, its address, its arguments' schema, and whether a person approves each call |
 | `/tools/NAME` | One tool changed: a webhook tool's description, address and schema, and for any tool its approval, how long an approval waits and what it does outside; how its calls are decided, lowered to any signed-in person with the person's passkey; or removed from the catalog |
 | `/skills` | The skill library: each skill's name, description, version, files, where it came from (a plugin, marked when untrusted, or the note its saver gave), when it changed and the agents whose settings name it, filtered by name and by plugin. The skills still in the project's files under `Skills/` that the library does not hold, with the agents that name each |
-| `/skills/NAME` | One skill: its `SKILL.md`, front matter apart and the rest drawn as Markdown, or any other of its files as text; its details and the agents that name it; its versions newest first, each with its time and source, an earlier one opened in place; a version where it was removed marked so |
+| `/skills/NAME` | One skill: its `SKILL.md`, front matter apart and the rest drawn as Markdown, or any other of its files as text; its details and the agents that name it; its versions newest first, each with its time and source, an earlier one opened in place; a version where it was removed marked so. For an admin, removed while no agent names it, or changed |
+| `/skills?add` | A skill added, for an admin: its name, `SKILL.md` written in a text box, and any other files chosen one by one or as a folder, checked against the library's limits before it is sent; a name the library holds already is refused with a link to it |
+| `/skills/NAME/change` | A saved skill changed from its current version, every file but one the server will not give as text filled in; a save over a version someone made since is refused with a link to the newer one, and the form keeps what was written |
 | `/connections` | The connections: each built-in connector set up under a name, its kind, and whether it is ready, needs a key, a setting or a sign-in, or its sign-in stopped working; a connector set up again under a name of its own, such as a second account |
 | `/connections/NAME` | One connection: its keys given (never shown again), checked against the service or removed, or its sign-in on the service's own page and what it needs made after; its actions switched on into the catalog or off; its settings; its limits on calls, a run's and a day's; the actions the project's applications may call; removed when it was added |
 | `/budgets` | Budgets: what the project, a member, a group or runs with a label may spend in a UTC day, week or month, each spent against its limit since its period began, set or removed. Limits on runs at once under the project, an agent or a provider profile, with how many run now, each changed or removed |
@@ -72,6 +74,7 @@ Plain JavaScript modules, with no framework and no build step:
 - `agent-settings.js`: an agent's settings, edited
 - `tools.js`: the tool catalog and MCP servers
 - `skills.js`: the skill library and a skill's page (control-plane RFC 0064)
+- `skill-edit.js`: adding, changing, removing and moving skills to the library (control-plane RFC 0064)
 - `memory.js`: the project's notes and shared memory, and each agent's records and core notes
 - `files.js`: files, folders, their sharing and a text file's earlier copies
 - `budgets.js`: budgets, and limits on runs at once
