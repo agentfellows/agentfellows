@@ -60,7 +60,7 @@ fella skills add <folder> [--name NAME]      # a new version when it exists
 fella skills remove <name>
 fella skills move <name>                      # from the project's files to the library
 
-fella plugins add <source> [--paths a,b] [--trusted]
+fella plugins add <source> [--path DIR | --paths a,b] [--trusted]
 fella plugins list
 fella plugins show <name>
 fella plugins update <name>
@@ -69,7 +69,7 @@ fella plugins trust <name>
 fella plugins remove <name>
 ```
 
-- **A source** is `github.com/<owner>/<repo>@<tag or branch>`, any Git URL with `@<ref>`, or `--archive <url> --fingerprint sha256:...`.
+- **A source** is `github.com/<owner>/<repo>@<tag or branch>`, any Git URL with `@<ref>`, or `--archive <url> --archive-fingerprint sha256:...`. `--path` names the pack's folder when it is not at the repository's top. The archive's fingerprint has an option of its own, since `--fingerprint` names a plan's.
 - **A change is shown first.** `add`, `update`, `trust` and `remove` print the plan: each skill new, changed or removed, each MCP server that will wait for a person, the scan's checks, notes and vulnerable libraries, whether the plugin will be trusted, and when the plan expires. Then they ask `Apply? [y/N]`. `--yes` applies without asking only with `--fingerprint <f>`, the fingerprint of a plan already shown, so a script applies only what someone read.
 - **A plan that changed** (409 `changed`) is printed again and asked again.
 - **Refusals name the fix,** such as the agents that still name a skill being removed.
@@ -165,7 +165,7 @@ Unchanged from RFC 0061, for people. A key is limited by its scopes; the key `fe
 ## Steps
 
 1. **`/v1`** (built 2026-12-14): `agents` on library skills, and a recent sign-in to apply a plan with a person's session. Exit: a skill an agent names lists that agent; a person whose sign-in is older than 10 minutes is refused applying a plan with `sign_in_again`, and a key is not.
-2. **`fella skills` and `fella plugins`.** Exit: on a system made with `fella init`, `fella plugins add` installs a pack from a Git tag after showing its plan and scan and asking; `--yes` without `--fingerprint` is refused; `fella skills add` saves a folder as a new version, and a second save from the older version is refused; every command answers `--json`.
+2. **`fella skills` and `fella plugins`** (built 2026-12-15). Exit: on a system made with `fella init`, `fella plugins add` installs a pack from a Git tag after showing its plan and scan and asking; `--yes` without `--fingerprint` is refused; `fella skills add` saves a folder as a new version, and a second save from the older version is refused; every command answers `--json`.
 3. **Reading skills in the console:** the Skills page's library, skills in the project's files, and a skill's page with its versions and files. Exit: a viewer opens a skill, reads its `SKILL.md` and an earlier version, and sees which agents use it.
 4. **Changing skills in the console:** add, change, remove and move to the library. Exit: an admin adds a skill with a folder from their computer; a second admin's change from the older version is refused and shown the newer one; removing a skill an agent names is refused and names the agent.
 5. **Plugins in the console:** the list, a plugin's page, installing from a repository or an archive by the plan page, checking for updates, scanning again, trusting, removing, and adding waiting servers. Exit: an admin installs a pack from a Git tag, reads its scan, applies it, and an agent given one of its skills is given it on its next run; an update shows each skill it changes; removing the plugin is refused while an agent names its skill.
