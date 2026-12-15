@@ -19,7 +19,7 @@ This repository will be public. It must never name, describe or link to the priv
 
 - Record decisions in `docs/decisions/` as ADRs (immutable once accepted; supersede instead), and designs still being decided in `docs/rfcs/`. Update the index tables.
 - Rust, edition 2024, one crate, one program, `src/main.rs`: `config` (the parts file), `init` (`fella init`, RFC 0004), `ready` (readiness checks), `supervise` (the supervisor), `status` (the status file), `launchd` (starting at login on macOS), `logs` (following a log), `update` (`fella update`, RFC 0002), `places` (where status and logs live), and for what the system holds (ADR 0005, control-plane RFC 0064): `server` (the server from `app.env` or `FELLA_URL` and `FELLA_KEY`), `args` (their words and options), `ask` (asking before a change, columns), `skills` (`fella skills`), `plugins` (`fella plugins`). Arguments are read by hand.
-- Tests: `cargo test`. `tests/supervise.rs` runs the supervisor on real processes, `tests/update.rs` an update and a rollback; `FELLA_TEST_FAST` shortens the pauses between restarts, `FELLA_HOME` keeps status and logs in the test's folder.
+- Tests: `cargo test`. `tests/supervise.rs` runs the supervisor on real processes, `tests/update.rs` an update and a rollback, `tests/output.rs` output into a closed pipe; `FELLA_TEST_FAST` shortens the pauses between restarts, `FELLA_HOME` keeps status and logs in the test's folder.
 - License: Apache 2.0.
 
 ## Commit messages
