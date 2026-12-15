@@ -6,6 +6,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ### Added
 
+- **pi is given its tools in its prompt** (RFC 0026 step 4): each tool the run may call, with its description and arguments, after the instructions and notes and before memory, so pi calls a tool with `aw-tool` without listing them first.
 - **A judge's thinking off** (RFC 0066): the `judge` connection's setting `thinking`, `off` unless set to `on`. Off sends an `openai` judge `reasoning_effort: "none"`, and asks again without it if the judge refuses the field. Qwen3.5 9B through Ollama answers in 1.7 s a command, not about 12, with the same verdicts.
 - **The bundled judge on Kubernetes** (RFC 0066): the Helm chart's `judge.enabled` runs `fella-judge` at the Service `<release>-judge`, port 8080, its model in a volume of its own kept on `helm uninstall`.
 - **Commands in the console** (RFC 0066 step 7): Govern › Command rules shows the rules in order with the defaults marked, lets an admin change the project's own and choose its judge; an agent's settings choose what it may run; a run's page lists its commands with what decided each; a held command's approval shows its scripts in full. `GET /v1/policy/commands` and `GET /v1/runs/{id}/commands`; the judge's settings `{}` remove the judge.
