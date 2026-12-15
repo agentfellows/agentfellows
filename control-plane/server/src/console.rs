@@ -169,6 +169,11 @@ const FILES: &[File] = &[
         body: include_str!("../../../console/tools.js"),
     },
     File {
+        path: "/skills.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/skills.js"),
+    },
+    File {
         path: "/mark.svg",
         kind: "image/svg+xml",
         body: include_str!("../../../console/mark.svg"),
