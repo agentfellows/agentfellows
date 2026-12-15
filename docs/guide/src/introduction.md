@@ -1,6 +1,6 @@
 <div class="dots"><div>
-<h1>The open platform for agent apps.</h1>
-<p>Build agents into your app with one API. Durable runs, approvals, sandboxes, memory and secrets are included, on the model you choose.</p>
+<h1>The open-source backend for agent apps.</h1>
+<p>Agent execution, durable state, memory and governance through a single API. Run on your own infrastructure.</p>
 <div class="cta"><a class="btn hot" href="quickstart.html">Quickstart</a><a class="btn" href="concepts.html">Main ideas</a></div>
 </div></div>
 
