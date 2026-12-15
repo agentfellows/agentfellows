@@ -11,6 +11,7 @@ fella is the command-line tool of AgentFellows, open-source agent infrastructure
 - **A supervisor** that starts each part when the parts before it are ready, restarts a part that fails with pauses that double up to a minute, gives up on a part after 5 failures in 10 minutes, and stops everything in reverse order: TERM to each part's process group, then KILL after its stop timeout.
 - **Logs and status:** one log file a part, and a status file (JSON) any other program can read.
 - **Updates,** `fella update app/versions/<version>`: whole versions side by side with a link to the one that runs; the application's own drain, backup, check and resume commands run at the right moments; and the version before starts again if the new one does not come up healthy (RFC 0002).
+- **Skills and plugins,** `fella skills` and `fella plugins`: the system's skill library and its plugins from Tuff packs, through the server's API, as an application would use them ([ADR 0005](docs/decisions/0005-fella-is-the-command-line.md)).
 - **Starting at login on macOS,** as a launchd agent in your own session, carrying the `PATH` and language settings of the shell that ran `fella up` (launchd starts agents with almost none). `fella down` removes it, so a stopped system stays stopped.
 
 Linux runs the supervisor (`fella up --foreground`) under your own service manager; a systemd unit written by fella is not there yet.
@@ -68,6 +69,39 @@ fella update DIR move the running system to the version in DIR, and back if it f
 ```
 
 Each takes `-c FILE` (default `./fella.toml`, or `FELLA_CONFIG`). Status lives in `~/Library/Application Support/fella/<name>/status.json` and logs in `~/Library/Logs/fella/<name>/` on macOS; under `$XDG_STATE_HOME/fella/<name>/` elsewhere; `FELLA_HOME` moves both.
+
+## Skills and plugins
+
+```
+fella skills list
+fella skills show NAME [--version N]
+fella skills add FOLDER [--name NAME] [--expect-version N]
+fella skills remove NAME [--yes]
+fella skills move NAME [--yes]          from Skills/NAME/ in the project's files to the library
+
+fella plugins add SOURCE [--path DIR | --paths a,b] [--trusted]
+fella plugins add --archive URL --archive-fingerprint sha256:... [--trusted]
+fella plugins list
+fella plugins show NAME
+fella plugins update NAME
+fella plugins scan NAME
+fella plugins trust NAME
+fella plugins remove NAME
+```
+
+These talk to the system's server, found in the `app.env` that `fella init` wrote beside `fella.toml`. `FELLA_URL` and `FELLA_KEY` in the environment take its place, for a server on another machine. Every command takes `--json` and prints the server's answer.
+
+- **A skill** is a folder holding a `SKILL.md`. `fella skills add` saves it as a new version of the skill with the folder's name, leaving out hidden files. A save over a version someone else made since is refused.
+- **A plugin's source** is `github.com/OWNER/REPO@TAG`, or any Git URL with `@TAG` or `@BRANCH`. `--path` names the pack's folder when it is not at the top of the repository.
+- **A change is shown first.** `add`, `update`, `trust` and `remove` print the plan: each skill new, changed or removed, each MCP server that will wait for a person, what a scan of the files found, whether the plugin will be trusted, and when the plan expires. Then they ask `Apply? [y/N]`.
+- **A script applies only a plan someone read.** `--yes` works only with `--fingerprint`, the fingerprint printed with the plan. With `--json` and no `--yes`, a command prints the plan and applies nothing:
+
+```sh
+fp=$(fella plugins add github.com/acme/review-kit@v1.0.0 --json | jq -r .fingerprint)
+fella plugins add github.com/acme/review-kit@v1.0.0 --yes --fingerprint "$fp"
+```
+
+A plugin's MCP servers wait for a person to add them on the console's Tools page, with their secrets and sign-in.
 
 ## Updates
 
