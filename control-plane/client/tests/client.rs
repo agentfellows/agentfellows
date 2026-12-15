@@ -381,6 +381,20 @@ async fn every_method_reads_its_answer() {
         fella.skill("source-check", Some(1)).await.unwrap().files[0].path,
         "SKILL.md"
     );
+    // An agent that names it is listed on it (RFC 0064), and keeps it
+    // from being removed.
+    let mut with_skill = longer.clone();
+    with_skill.skills = vec!["source-check".into()];
+    fella.revise_agent(&ada.id, &with_skill).await.unwrap();
+    let listed = &fella.skills().await.unwrap()[0];
+    assert_eq!(listed.agents.len(), 1);
+    assert_eq!(listed.agents[0].id, ada.id);
+    assert_eq!(
+        fella.skill("source-check", None).await.unwrap().agents,
+        listed.agents
+    );
+    assert_eq!(code(fella.remove_skill("source-check").await), "conflict");
+    fella.revise_agent(&ada.id, &longer).await.unwrap();
     fella.remove_skill("source-check").await.unwrap();
     assert_eq!(code(fella.skill("source-check", None).await), "not_found");
 
