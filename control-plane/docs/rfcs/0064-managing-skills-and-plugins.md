@@ -170,7 +170,7 @@ Unchanged from RFC 0061, for people. A key is limited by its scopes; the key `fe
 3. **Reading skills in the console** (built 2026-12-15): the Skills page's library, skills in the project's files, and a skill's page with its versions and files. Exit: a viewer opens a skill, reads its `SKILL.md` and an earlier version, and sees which agents use it.
 4. **Changing skills in the console** (built 2026-12-15): add, change, remove and move to the library. Exit: an admin adds a skill with a folder from their computer; a second admin's change from the older version is refused and shown the newer one; removing a skill an agent names is refused and names the agent.
 5. **Plugins in the console** (built 2026-12-15): the list, a plugin's page, installing from a repository or an archive by the plan page, checking for updates, scanning again, trusting, removing, and adding waiting servers. Exit: an admin installs a pack from a Git tag, reads its scan, applies it, and an agent given one of its skills is given it on its next run; an update shows each skill it changes; removing the plugin is refused while an agent names its skill.
-6. **The settings picker** shows versions, sources and untrusted plugins.
+6. **The settings picker** (built 2026-12-15) shows versions, sources and untrusted plugins.
 7. **The guide page,** the commands page, the agents page's link and the README's features.
 
 Step 2 is tried against a system made with `fella init`; each console step's pages are tried in a browser against a server started as the compose test starts one.

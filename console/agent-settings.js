@@ -7,6 +7,7 @@
 import { api, fresh } from "./api.js";
 import { readAgent } from "./agents.js";
 import { failure, h, icon, pageHead, panel, quiet } from "./dom.js";
+import { skillPath } from "./skills.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -81,7 +82,7 @@ function number(name, value, attrs = {}) {
 /**
  * A list of checkboxes, one for each choice, those in `chosen` checked.
  * @param {string} name
- * @param {{ value: string, label: string, note?: string }[]} choices
+ * @param {{ value: string, label: string, note?: string, about?: Node | null }[]} choices
  * @param {Set<string>} chosen
  */
 function checklist(name, choices, chosen) {
@@ -96,7 +97,7 @@ function checklist(name, choices, chosen) {
           "label",
           {},
           h("input", { type: "checkbox", name, value: c.value, ...(chosen.has(c.value) ? { checked: "" } : {}) }),
-          h("span", {}, h("span", { class: "choice" }, c.label), c.note ? h("span", { class: "help" }, c.note) : null),
+          h("span", {}, h("span", { class: "choice" }, c.label), c.note ? h("span", { class: "help" }, c.note) : null, c.about ?? null),
         ),
       ),
     ),
@@ -113,12 +114,13 @@ export async function agentSettings(main, { signal, go, params }) {
   main.replaceChildren(quiet("Loading…"));
   /** @param {string} path @param {string} key */
   const optional = (path, key) => api("GET", path, undefined, signal).catch(() => ({ [key]: [] }));
-  const [a, { tiers }, { profiles }, { tools }, { skills }] = await Promise.all([
+  const [a, { tiers }, { profiles }, { tools }, { skills }, { plugins }] = await Promise.all([
     readAgent(id, signal),
     optional("/v1/tiers", "tiers"),
     optional("/v1/profiles", "profiles"),
     optional("/v1/tools", "tools"),
     optional("/v1/skills", "skills"),
+    optional("/v1/plugins", "plugins"),
   ]);
   const m = a.member;
   const s = a.settings;
@@ -219,14 +221,48 @@ export async function agentSettings(main, { signal, go, params }) {
   rolesTools.addEventListener("change", showTools);
   showTools();
 
+  // Each library skill with its version and where it came from, a
+  // plugin's marked when the plugin is untrusted; then any skill the agent
+  // names that the library does not hold, so saving keeps it: a run is
+  // given it from Skills/ in the project's files while it is there.
+  /** @type {Map<string, boolean>} */
+  const trusted = new Map(plugins.map((/** @type {any} */ p) => [p.name, p.trusted]));
+  const inLibrary = new Set(skills.map((/** @type {any} */ k) => k.name));
+  const skillChoices = [
+    ...skills.map((/** @type {any} */ k) => ({
+      value: k.name,
+      label: k.name,
+      note: k.description ?? "",
+      about: h(
+        "span",
+        { class: "help skill-about" },
+        `Version ${k.version} · `,
+        k.plugin ? `plugin ${k.plugin}` : k.source ? k.source : "saved",
+        k.plugin && trusted.get(k.plugin) === false ? h("span", { class: "tag warn" }, "Untrusted") : null,
+        " · ",
+        h("a", { href: skillPath(k.name) }, "Read it"),
+      ),
+    })),
+    ...(s.skills ?? [])
+      .filter((/** @type {string} */ n) => !inLibrary.has(n))
+      .map((/** @type {string} */ n) => ({
+        value: n,
+        label: n,
+        note: `Not in the library: a run is given Skills/${n}/ from the project's files while it is there.`,
+        about: null,
+      })),
+  ];
+  const skillHelp = h(
+    "p",
+    { class: "help" },
+    "A run is given the current version of each skill ticked. ",
+    h("a", { href: "/skills" }, "The Skills page"),
+    " shows each skill's text, its versions and its plugin.",
+  );
   const skillList =
-    skills.length === 0
-      ? h("p", { class: "help" }, "The library has no skills. A skill is a folder under Skills/ in the project's files, with a SKILL.md.")
-      : checklist(
-          "skills",
-          skills.map((/** @type {any} */ k) => ({ value: k.name, label: k.name, note: k.description ?? "" })),
-          new Set(s.skills ?? []),
-        );
+    skillChoices.length === 0
+      ? h("p", { class: "help" }, "The library has no skills yet. ", h("a", { href: "/skills" }, "The Skills page"), " adds them, and installs plugins that bring them.")
+      : h("div", {}, skillHelp, checklist("skills", skillChoices, new Set(s.skills ?? [])));
 
   const hosts = /** @type {HTMLTextAreaElement} */ (
     h("textarea", { name: "hosts", id: "hosts", rows: "4", spellcheck: "false", placeholder: "github.com\n*.example.com" })
