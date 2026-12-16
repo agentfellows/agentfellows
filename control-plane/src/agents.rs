@@ -60,6 +60,12 @@ pub const HARNESS_SUBAGENTS: &[&str] = &["claude-code", "opencode", "goose"];
 /// does not say (RFC 0067).
 pub const MAX_SUBAGENTS: i32 = 3;
 
+/// The most agents one agent may name as its helpers (RFC 0068).
+pub const MAX_HELPERS: usize = 8;
+
+/// The longest `about`, in characters (RFC 0068).
+pub const ABOUT_MAX: usize = 200;
+
 /// Where an agent's subagents come from: its own setting, else its
 /// harness's own subagent tool when it has one, else none. The server's
 /// subagents are a choice, for an agent whose pieces should each run in a
@@ -136,13 +142,23 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
     /// Where its subagents come from (RFC 0067): `server`, `harness` or
-    /// `off`; none is `server`, see [`subagents`].
+    /// `off`; none is decided by its harness, see [`subagents`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagents: Option<String>,
     /// How many of one run's subagents may be going at once, 1 to 10;
     /// none is [`MAX_SUBAGENTS`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_subagents: Option<i32>,
+    /// What it is for, in one line, for the agents that may hand it work
+    /// and the people reading its page (RFC 0068). None, it cannot be a
+    /// helper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// The agents of its project it may hand work to with `subagent_run`,
+    /// by id, at most [`MAX_HELPERS`] (RFC 0068). Only with `subagents:
+    /// server`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub helpers: Vec<String>,
 }
 
 /// An agent: its member and its current settings.
@@ -192,6 +208,62 @@ fn host_ok(h: &str) -> bool {
                 && b[0] != b'-'
                 && b[b.len() - 1] != b'-'
         })
+}
+
+/// What is wrong with `helpers` on its own (RFC 0068): too many, one
+/// named twice, the agent itself, or helpers without the server's
+/// subagents, since a harness starts only copies of its own agent.
+fn helper_problems(s: &Settings, agent_id: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    if s.helpers.is_empty() {
+        return problems;
+    }
+    if s.helpers.len() > MAX_HELPERS {
+        problems.push(format!("an agent has at most {MAX_HELPERS} helpers"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    if s.helpers.iter().any(|h| !seen.insert(h)) {
+        problems.push("a helper is named once".into());
+    }
+    if s.helpers.iter().any(|h| h == agent_id) {
+        problems.push(
+            "an agent is not its own helper: leaving out `agent` hands work to itself".into(),
+        );
+    }
+    if subagents(s) != SUBAGENTS_SERVER {
+        problems.push("helpers need subagents: server".into());
+    }
+    problems
+}
+
+/// Checks that each of an agent's helpers is an agent of the project with
+/// `about` set (RFC 0068). Asked when settings are saved, not at a run's
+/// pre-flight: a helper changed since is refused when it is called, and
+/// does not hold the agent's runs.
+async fn check_helpers<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    s: &Settings,
+) -> Result<(), Error> {
+    let mut problems = Vec::new();
+    for id in &s.helpers {
+        match get(c, project_id, id).await {
+            Ok(helper) if helper.settings.about.is_none() => problems.push(format!(
+                "{} has no about line, so it cannot be a helper",
+                helper.member.place.name
+            )),
+            Ok(_) => {}
+            Err(Error::NotFound(_) | Error::Invalid(_)) => {
+                problems.push(format!("{id} is not an agent of this project"))
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Invalid(problems.join("; ")))
+    }
 }
 
 /// Fills defaults and lists every problem with settings, against the
@@ -257,6 +329,19 @@ pub async fn check_settings<C: GenericClient>(
     {
         problems.push("subagents at once are 1 to 10".into());
     }
+    // An empty line is no line.
+    s.about = s
+        .about
+        .take()
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty());
+    if s.about
+        .as_ref()
+        .is_some_and(|a| a.chars().count() > ABOUT_MAX)
+    {
+        problems.push(format!("about is at most {ABOUT_MAX} characters"));
+    }
+    problems.extend(helper_problems(s, &member.id));
     if !(1..=240).contains(&s.run_minutes) {
         problems.push("a run's time limit is 1 to 240 minutes".into());
     }
@@ -420,6 +505,7 @@ pub async fn revise(
     )
     .await?;
     check_settings(tx, project_id, &member, &mut settings).await?;
+    check_helpers(tx, project_id, &settings).await?;
     let stored = serde_json::to_value(&settings).map_err(|e| Error::Invalid(e.to_string()))?;
     let row = tx
         .query_one(
@@ -959,5 +1045,24 @@ mod tests {
         assert_eq!(subagents(&on("pi", None)), SUBAGENTS_OFF);
         assert_eq!(subagents(&on("pi", Some("server"))), SUBAGENTS_SERVER);
         assert_eq!(subagents(&on("opencode", Some("off"))), SUBAGENTS_OFF);
+    }
+
+    #[test]
+    fn helpers_are_checked_on_their_own() {
+        let with = |helpers: &[&str], way: &str| Settings {
+            harness: "goose".into(),
+            subagents: Some(way.into()),
+            helpers: helpers.iter().map(|h| h.to_string()).collect(),
+            ..Settings::default()
+        };
+        assert!(helper_problems(&with(&[], "harness"), "me").is_empty());
+        assert!(helper_problems(&with(&["a", "b"], "server"), "me").is_empty());
+        let problems = |s: Settings| helper_problems(&s, "me").join("; ");
+        assert!(problems(with(&["a"], "harness")).contains("need subagents: server"));
+        assert!(problems(with(&["a", "a"], "server")).contains("named once"));
+        assert!(problems(with(&["me"], "server")).contains("not its own helper"));
+        let nine: Vec<String> = (0..9).map(|i| i.to_string()).collect();
+        let nine: Vec<&str> = nine.iter().map(String::as_str).collect();
+        assert!(problems(with(&nine, "server")).contains("at most 8 helpers"));
     }
 }

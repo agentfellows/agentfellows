@@ -741,6 +741,8 @@ class Client(SyncBase):
         skills: list[str] | Omit = OMIT,
         subagents: Literal["server", "harness", "off"] | Omit = OMIT,
         max_subagents: int | Omit = OMIT,
+        about: str | Omit = OMIT,
+        helpers: list[str] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Agent:
         """Update an agent's settings as a new revision.
@@ -768,6 +770,8 @@ class Client(SyncBase):
                 "skills": skills,
                 "subagents": subagents,
                 "max_subagents": max_subagents,
+                "about": about,
+                "helpers": helpers,
             },
             idempotency_key=idempotency_key,
         )
@@ -3873,6 +3877,8 @@ class AsyncClient(AsyncBase):
         skills: list[str] | Omit = OMIT,
         subagents: Literal["server", "harness", "off"] | Omit = OMIT,
         max_subagents: int | Omit = OMIT,
+        about: str | Omit = OMIT,
+        helpers: list[str] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Agent:
         """Update an agent's settings as a new revision.
@@ -3900,6 +3906,8 @@ class AsyncClient(AsyncBase):
                 "skills": skills,
                 "subagents": subagents,
                 "max_subagents": max_subagents,
+                "about": about,
+                "helpers": helpers,
             },
             idempotency_key=idempotency_key,
         )

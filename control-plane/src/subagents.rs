@@ -1,6 +1,7 @@
 //! Subagents (RFC 0067): an agent hands a piece of its task to a child run
 //! of itself with the tool `subagent_run`, and the call answers with the
-//! child's answer.
+//! child's answer. With `agent`, the child is a run of one of its helpers
+//! instead, another agent of the project with its own settings (RFC 0068).
 //!
 //! The child is asked for as an application asks for one (RFC 0041), marked
 //! `subagent` and `awaited`, and queued in the scheduler as any run is: it
@@ -18,9 +19,10 @@ use std::time::Duration;
 use deadpool_postgres::Pool;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio_postgres::GenericClient;
 
 use crate::Error;
-use crate::agents::{self, Tool};
+use crate::agents::{self, Agent, Settings, Tool};
 use crate::audit::Actor;
 use crate::runs::{self, Run};
 use crate::wakes;
@@ -59,7 +61,72 @@ Its answer comes back in this call. If it is still working after a few minutes, 
 for a place to run, the call says so and its answer comes to you later as a new task: go on \
 with the rest of your work, or finish, rather than wait for it.";
 
+/// The tool for an agent with no helpers.
 pub fn tool() -> Tool {
+    tool_with(&[])
+}
+
+/// An agent's helpers as its runs are given them (RFC 0068): each one's
+/// current settings, in the order the agent names them. A helper since
+/// deleted, retired or left without an `about` line is left out.
+pub async fn helpers_of<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    settings: &Settings,
+) -> Result<Vec<Agent>, Error> {
+    let mut helpers = Vec::new();
+    for id in &settings.helpers {
+        match agents::get(c, project_id, id).await {
+            Ok(h) if h.settings.about.is_some() && h.member.status != "retired" => helpers.push(h),
+            Ok(_) | Err(Error::NotFound(_) | Error::Invalid(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(helpers)
+}
+
+/// The tool, with `agent` and the helpers' lines when there are helpers:
+/// the model chooses one from its line, as Claude Code's model chooses a
+/// kind of subagent from its description (RFC 0068 section 3).
+pub fn tool_with(helpers: &[Agent]) -> Tool {
+    let mut description = SUBAGENT_GUIDANCE.to_string();
+    let mut properties = json!({
+        "task": {
+            "type": "string",
+            "description": "What the subagent is to do, with everything it needs to know: it sees nothing of your context."
+        },
+        "tools": {
+            "type": "array", "items": { "type": "string" },
+            "description": "The tools it may call, each one of yours. Leave out for all of yours."
+        },
+        "skills": {
+            "type": "array", "items": { "type": "string" },
+            "description": "The skills it is given, each one of yours. Leave out for all of yours."
+        }
+    });
+    if !helpers.is_empty() {
+        description.push_str(
+            "\n\nYou may hand a piece to yourself, leaving out `agent`, or to one of these \
+             agents, naming it in `agent`. Each has its own instructions, model and tools, \
+             and does the piece as it is set up to:",
+        );
+        for h in helpers {
+            let about = h.settings.about.as_deref().unwrap_or_default();
+            description.push_str(&format!("\n- {}: {about}", h.member.place.name));
+        }
+        let names: Vec<&str> = helpers
+            .iter()
+            .map(|h| h.member.place.name.as_str())
+            .collect();
+        properties["agent"] = json!({
+            "type": "string", "enum": names,
+            "description": "The agent to hand the piece to. Leave out to hand it to yourself."
+        });
+        properties["tools"]["description"] =
+            json!("The tools it may call, each one of its agent's. Leave out for all of them.");
+        properties["skills"]["description"] =
+            json!("The skills it is given, each one of its agent's. Leave out for all of them.");
+    }
     Tool {
         name: TOOL.into(),
         kind: "library".into(),
@@ -69,24 +136,11 @@ pub fn tool() -> Tool {
         // subagent's cost is its fresh start: with a 9B model, three small
         // lookups split took twice the time and four to five times the
         // tokens of doing them alone.
-        description: SUBAGENT_GUIDANCE.into(),
+        description,
         outside: false,
         input_schema: json!({
             "type": "object",
-            "properties": {
-                "task": {
-                    "type": "string",
-                    "description": "What the subagent is to do, with everything it needs to know: it sees nothing of your context."
-                },
-                "tools": {
-                    "type": "array", "items": { "type": "string" },
-                    "description": "The tools it may call, each one of yours. Leave out for all of yours."
-                },
-                "skills": {
-                    "type": "array", "items": { "type": "string" },
-                    "description": "The skills it is given, each one of yours. Leave out for all of yours."
-                }
-            },
+            "properties": properties,
             "required": ["task"],
             "additionalProperties": false
         }),
@@ -149,6 +203,8 @@ struct Arguments {
     tools: Option<Vec<String>>,
     #[serde(default)]
     skills: Option<Vec<String>>,
+    #[serde(default)]
+    agent: Option<String>,
 }
 
 /// Starts a subagent for `run` and answers with what became of it. A
@@ -210,36 +266,72 @@ async fn start(pool: &Pool, run: &Run, args: &Arguments) -> Result<Result<Run, S
              wait for one to end"
         )));
     }
-    // A child is given only what its parent has: the tools this run may
-    // call, less this tool and a brief's, and this run's skills.
-    let has: Vec<String> = crate::gateway::tools_of(&*tx, run)
-        .await?
-        .into_iter()
-        .map(|t| t.name)
-        .filter(|n| n != TOOL && !crate::briefs::is_tool(n))
-        .collect();
+    // The child's agent: this one, or the helper `agent` names. A copy of
+    // this agent is given only what this run has: the tools it may call,
+    // less this tool and a brief's, and its skills. A helper is given its
+    // own, since it is named to do what this agent cannot (RFC 0068).
+    let (child_agent, has, skills_had, tools_default, skills_default) = match &args.agent {
+        None => {
+            let has: Vec<String> = crate::gateway::tools_of(&*tx, run)
+                .await?
+                .into_iter()
+                .map(|t| t.name)
+                .filter(|n| n != TOOL && !crate::briefs::is_tool(n))
+                .collect();
+            let skills = run.skills.clone().unwrap_or(agent.settings.skills.clone());
+            (agent, has, skills, run.tools.clone(), run.skills.clone())
+        }
+        Some(asked) => {
+            let helpers = helpers_of(&*tx, &run.project_id, &agent.settings).await?;
+            let names: Vec<String> = helpers
+                .iter()
+                .map(|h| h.member.place.name.clone())
+                .collect();
+            // A name as the model gives it, matched as a tool's is.
+            let Some(name) = tool_named(asked, &names).map(String::from) else {
+                return Ok(Err(if names.is_empty() {
+                    format!("{asked} is not a helper: this agent has none")
+                } else {
+                    format!(
+                        "{asked} is not one of this agent's helpers: {}",
+                        names.join(", ")
+                    )
+                }));
+            };
+            let Some(helper) = helpers.into_iter().find(|h| h.member.place.name == name) else {
+                return Ok(Err(format!("{asked} is not one of this agent's helpers")));
+            };
+            let has = helper.settings.tools.clone().unwrap_or_default();
+            let skills = helper.settings.skills.clone();
+            (helper, has, skills, None, None)
+        }
+    };
+    let whose = if args.agent.is_some() {
+        format!("{} does not have", child_agent.member.place.name)
+    } else {
+        "this run may not give".into()
+    };
     let tools = match &args.tools {
         Some(asked) => {
             let mut given = Vec::new();
             for t in asked {
                 match tool_named(t, &has) {
                     Some(name) => given.push(name.to_string()),
-                    None => return Ok(Err(format!("this run may not give the tool {t}"))),
+                    None => return Ok(Err(format!("{whose} the tool {t}"))),
                 }
             }
             Some(given)
         }
-        None => run.tools.clone(),
+        None => tools_default,
     };
-    let skills_had = run.skills.as_ref().unwrap_or(&agent.settings.skills);
     let skills = match &args.skills {
         Some(asked) => {
             if let Some(s) = asked.iter().find(|s| !skills_had.contains(s)) {
-                return Ok(Err(format!("this run may not give the skill {s}")));
+                return Ok(Err(format!("{whose} the skill {s}")));
             }
             Some(asked.clone())
         }
-        None => run.skills.clone(),
+        None => skills_default,
     };
     let limits = runs::Limits {
         tools,
@@ -250,7 +342,16 @@ async fn start(pool: &Pool, run: &Run, args: &Arguments) -> Result<Result<Run, S
         kind: "agent".into(),
         id: run.agent_id.clone(),
     };
-    let child = match runs::request_subagent(&tx, &actor, run, &args.task, &limits).await {
+    let child = match runs::request_subagent(
+        &tx,
+        &actor,
+        run,
+        &child_agent.member.id,
+        &args.task,
+        &limits,
+    )
+    .await
+    {
         Ok(child) => child,
         // What an application's request would be refused for: the budget,
         // the day's runs, a hold, the task's length.
