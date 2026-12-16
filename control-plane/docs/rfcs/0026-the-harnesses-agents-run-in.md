@@ -100,7 +100,7 @@ Step 6's ten tasks were run on 2026-12-16 through a local AgentFellows server an
 
 A task counts as done when the run ended `done` and the calls the desk received did the work: the right ticket replied to with the right fact, the note saved with the right content. An answer alone is not enough. One run said it had saved the three plan prices when the note it saved had invented ones.
 
-The models ran on a Mac through Ollama: `qwen3.5:9b` twice for each task, `qwen3:14b` once. Local models have no price, so tokens stand for cost; input counts the cached part.
+The models ran on a Mac through Ollama: `qwen3.5:9b` twice for each task, `qwen3:14b` once. Local models have no price, so tokens stand for cost; input counts the cached part. The scripts and every run's result are in [`bench/harnesses`](../../bench/harnesses/README.md).
 
 | Model | Harness | Done | Tool calls right first time | Runs with no answer | Median time | Median input tokens | Median output tokens |
 |---|---|---|---|---|---|---|---|
