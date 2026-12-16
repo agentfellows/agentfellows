@@ -2862,6 +2862,9 @@ async fn a_command_is_decided_and_recorded() {
     );
     assert_eq!(manifest["tools"]["services"][0]["name"], "project");
     assert_eq!(manifest["agent"]["builtins"], "shell", "{manifest}");
+    // Its subagents are the server's, so Claude Code's own are off (RFC
+    // 0067 section 7).
+    assert_eq!(manifest["agent"]["subagents"], "off", "{manifest}");
 
     // Step 5: with no level, an agent on Claude Code is guarded; `files`
     // and `none` reach agent-workspace as they are, with no check; pi

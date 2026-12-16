@@ -28,9 +28,10 @@ use crate::wakes;
 /// The tool's name.
 pub const TOOL: &str = "subagent_run";
 
-/// The longest a call holds for its child (RFC 0067 section 3), as a held
-/// command waits for a person (RFC 0066).
-pub const WAIT: Duration = Duration::from_secs(600);
+/// The longest a call holds for its child (RFC 0067 section 3): below the
+/// 5 minutes the harnesses give one tool call, OpenCode's a limit of its
+/// own, so the call always answers before the harness gives up on it.
+pub const WAIT: Duration = Duration::from_secs(270);
 
 /// How often the call looks at its child.
 const POLL: Duration = Duration::from_secs(1);
