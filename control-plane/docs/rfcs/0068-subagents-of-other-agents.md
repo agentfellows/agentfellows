@@ -133,11 +133,12 @@ RFC 0067's five tasks, each with three independent pieces and one combined resul
 
 Left to choose, with Reader and its line in the tool's description, the lead handed nothing to Reader or to itself in any of 20 trials: all were done, in about 10 seconds for under $0.02 each.
 
-The first round of the told trials ran with Reader under the project's limit of 20 runs a day: 43 of its 60 runs were refused, `subagent_run` said why, and the lead did those pieces itself, so every task was still done. That round is set aside. The 60 trials kept cost $1.12.
+The first round of the told trials ran with Reader under the project's limit of 20 runs a day: 43 of its 60 runs were refused, `subagent_run` said why, and the lead did those pieces itself, so every task was still done. That round is set aside. The 60 trials kept cost $1.12. The scripts and every trial's result, that round included, are in [`bench/subagents`](../../bench/subagents/README.md).
 
 What this shows:
 
-- **A helper on a cheaper model cuts the cost of a split task by about half,** 44% on goose and 55% on OpenCode, and the time by a fifth. Each helper reads more tokens than a copy of the lead, since it starts with its own instructions and tools, but at Sonnet's price.
+- **The pieces cost what the helper's model costs.** Sonnet's price is half of Opus's, and a split task cost 44% less on goose and 55% less on OpenCode: what each helper's own start adds, its instructions and tools, and the lead's planning and combining on Opus, leave the saving close to the price's. The time fell by a fifth.
+- **This does not show that a helper beats running the whole agent on the cheaper model;** on tasks this easy that would likely cost less again. A cheaper helper pays where the lead's own part needs the stronger model and the pieces do not. Its first reason is the other: a helper may hold tools, keys or a model the lead should not have.
 - **The model does not reach for a helper unasked** on tasks this small, as it does not reach for a copy of itself (RFC 0067 step 4). An application that wants pieces handed to a helper says so in the agent's instructions or the task.
 - **A helper's own limits hold** and are told to the lead, which goes on without it.
 
