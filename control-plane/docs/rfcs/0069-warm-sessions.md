@@ -32,7 +32,7 @@ A warm sandbox keeps its files, its workspace and its installed state. The harne
 
 This keeps RFC 0014's decisions whole: the server chooses what each run is given, the conversation works on any harness and model, and a turn's context is no larger for the turns before it. What a warm turn skips is the sandbox's start, the workspace's preparation and, on a pool host, finding room and the image. The harness's own start, about a second here, is paid each turn.
 
-Every harness can resume its own saved conversation (each image's help, read 2026-12-16: Claude Code `--resume`, OpenCode `--session`, pi `--session`, Kodelet `--resume`, goose `--resume`), so a later RFC could resume it if a measurement shows the harness's start matters. Question 1 asks whether to do so now.
+Every harness can resume its own saved conversation (each image's help, read 2026-12-16: Claude Code `--resume`, OpenCode `--session`, pi `--session`, Kodelet `--resume`, goose `--resume`), by a flag given when it starts, so resuming would still start the harness each turn. Question 1 asks whether to resume it.
 
 ### 2. The setting
 
@@ -138,6 +138,6 @@ A run's prompt, conversation, memory, tools, limits, admission and audit. Briefs
 
 ## Questions
 
-1. **Resume the harness's own conversation?** Proposed: no (section 1). Resuming would spare each turn the harness's start and let a model's prompt cache cover the whole conversation, but it reverses RFC 0014: the harness's context grows each turn, keeps outside text until the sandbox ends, and differs from harness to harness.
+1. **Resume the harness's own conversation?** Proposed: no (section 1). Resuming would give the model every earlier turn in full, its tool calls and what they returned included, and let a model's prompt cache cover them; the harness still starts each turn. It reverses RFC 0014: the harness's context grows each turn, keeps outside text until the sandbox ends, and differs from harness to harness.
 2. **The defaults:** `warm` 5 minutes, at most 30; a life of 60 minutes; 4 warm sandboxes a project.
 3. **`warm_for` absent:** conversations only, or conversations and trees.
