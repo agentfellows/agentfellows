@@ -20457,3 +20457,318 @@ async fn a_subagent_held_back_by_a_full_limit_answers_by_a_wake() {
         .expect("the parent's agent was woken");
     assert!(task.contains("Later."), "{task}");
 }
+
+/// RFC 0068: an agent hands a piece to a helper, another agent of the
+/// project named in its settings. The helper's run has the helper's own
+/// tools, a sending tool the parent lacks among them; its answer comes in
+/// the call; and when the parent read outside content, the helper's send
+/// waits for a person. Settings that name a helper wrongly are refused.
+#[tokio::test]
+async fn an_agent_hands_a_piece_to_a_helper() {
+    let fake = common::Fake::start().await;
+    let (addr, key, _db) = start_on_db().await;
+    let parent_agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, done) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    for tool in [
+        json!({ "name": "web.read", "kind": "webhook", "url": app, "outside": true }),
+        json!({ "name": "posts.send", "kind": "webhook", "url": app, "sends": true }),
+    ] {
+        let added = http()
+            .post(format!("{addr}/v1/tools"))
+            .bearer_auth(&key)
+            .json(&tool)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(added.status(), StatusCode::CREATED);
+    }
+    let parent_now: Value = http()
+        .get(format!("{addr}/v1/agents/{parent_agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let profile = parent_now["settings"]["profile_id"].clone();
+    let group = parent_now["member"]["group_id"].clone();
+    let put = |id: String, settings: Value| {
+        let (addr, key) = (addr.clone(), key.clone());
+        async move {
+            let answer = http()
+                .put(format!("{addr}/v1/agents/{id}/settings"))
+                .bearer_auth(&key)
+                .json(&settings)
+                .send()
+                .await
+                .unwrap();
+            (answer.status(), answer.text().await.unwrap())
+        }
+    };
+
+    // The helper: it alone may send.
+    let helper: Value = http()
+        .post(format!("{addr}/v1/members"))
+        .bearer_auth(&key)
+        .json(&json!({ "kind": "agent", "name": "Sender", "group_id": group }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let helper = helper["id"].as_str().unwrap().to_string();
+    let helper_settings = |about: Option<&str>| {
+        let mut s = json!({ "instructions": "Send posts.", "profile_id": profile, "model": "qwen2.5:7b",
+                            "daily_budget_usd": 5.0, "tools": ["posts.send"] });
+        if let Some(a) = about {
+            s["about"] = json!(a);
+        }
+        s
+    };
+    let (status, _) = put(helper.clone(), helper_settings(None)).await;
+    assert_eq!(status, StatusCode::OK);
+    let parent_settings = |helpers: Value, subagents: &str| {
+        json!({ "instructions": "Read, then hand on.", "profile_id": profile, "model": "qwen2.5:7b",
+                "daily_budget_usd": 5.0, "tools": ["web.read"], "subagents": subagents,
+                "helpers": helpers })
+    };
+
+    // Refused: a helper with no about line, the agent itself, and helpers
+    // without the server's subagents.
+    let (status, why) = put(
+        parent_agent.clone(),
+        parent_settings(json!([helper]), "server"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    assert!(why.contains("Sender has no about line"), "{why}");
+    let (status, _) = put(helper.clone(), helper_settings(Some("Sends posts."))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, why) = put(
+        parent_agent.clone(),
+        parent_settings(json!([parent_agent]), "server"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    assert!(why.contains("not its own helper"), "{why}");
+    let (status, why) = put(
+        parent_agent.clone(),
+        parent_settings(json!([helper]), "off"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    assert!(why.contains("helpers need subagents: server"), "{why}");
+    let (status, why) = put(
+        parent_agent.clone(),
+        parent_settings(json!([helper]), "server"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+
+    // A run of the parent, and its MCP door.
+    let start = |task: &'static str| {
+        let (addr, key, agent) = (addr.clone(), key.clone(), parent_agent.clone());
+        let fake = &fake;
+        async move {
+            let run = ask_run(&addr, &key, &agent, task).await;
+            let started = wait_run(&addr, &key, &run, |r| r["session_id"].is_string()).await;
+            let session = started["session_id"].as_str().unwrap().to_string();
+            let service = fake.manifest(&session)["tools"]["services"][0].clone();
+            (
+                run,
+                service["url"].as_str().unwrap().to_string(),
+                service["token"].as_str().unwrap().to_string(),
+                session,
+            )
+        }
+    };
+    let (parent, url, token, session) = start("hang on the plan").await;
+
+    // The tool names the helper with its line.
+    let (_, listed) = mcp(&url, &token, &session, "tools/list", json!({})).await;
+    let tool = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "subagent_run")
+        .unwrap()
+        .clone();
+    assert!(
+        tool["description"]
+            .as_str()
+            .unwrap()
+            .contains("- Sender: Sends posts."),
+        "{tool}"
+    );
+    assert_eq!(
+        tool["inputSchema"]["properties"]["agent"]["enum"],
+        json!(["Sender"])
+    );
+
+    let call = |url: String, token: String, session: String, args: Value| async move {
+        let params = json!({ "name": "subagent_run", "arguments": args });
+        mcp(&url, &token, &session, "tools/call", params).await.1["result"].clone()
+    };
+    let out = |result: &Value| -> Value {
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+
+    // Its answer comes in the call; the run is the helper's.
+    let result = call(
+        url.clone(),
+        token.clone(),
+        session.clone(),
+        json!({ "agent": "Sender", "task": "Say exactly: Ready to send." }),
+    )
+    .await;
+    assert_ne!(result["isError"], true, "{result}");
+    let answered = out(&result);
+    assert_eq!(answered["answer"], "Ready to send.", "{answered}");
+    let child = wait_run(&addr, &key, answered["run_id"].as_str().unwrap(), |r| {
+        r["status"] == "ended"
+    })
+    .await;
+    assert_eq!(child["agent_id"], helper.as_str());
+    assert_eq!(child["parent_run_id"], parent.as_str());
+    assert_eq!(child["subagent"], true);
+
+    // Refused: an agent that is not a helper, and a tool the helper lacks.
+    let refused = call(
+        url.clone(),
+        token.clone(),
+        session.clone(),
+        json!({ "agent": "Nobody", "task": "Do it." }),
+    )
+    .await;
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(
+        refused["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Nobody is not one of this agent's helpers: Sender"),
+        "{refused}"
+    );
+    let refused = call(
+        url.clone(),
+        token.clone(),
+        session.clone(),
+        json!({ "agent": "Sender", "task": "Read it.", "tools": ["web.read"] }),
+    )
+    .await;
+    assert!(
+        refused["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Sender does not have the tool web.read"),
+        "{refused}"
+    );
+
+    // A helper's run, held while the test calls its tools: `then` makes
+    // its call of `posts.send` and gives back what came of it.
+    let through_helper = |url: String, token: String, session: String, parent: String| {
+        let (addr, key) = (addr.clone(), key.clone());
+        let fake = &fake;
+        async move {
+            let held = tokio::spawn(call(
+                url,
+                token,
+                session,
+                json!({ "agent": "Sender", "task": "hang on, then send" }),
+            ));
+            let children = loop {
+                let listed: Value = http()
+                    .get(format!("{addr}/v1/runs?parent_run_id={parent}"))
+                    .bearer_auth(&key)
+                    .send()
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+                let going: Vec<Value> = listed["runs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r["status"] != "ended")
+                    .cloned()
+                    .collect();
+                if !going.is_empty() {
+                    break going;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            };
+            let id = children[0]["id"].as_str().unwrap().to_string();
+            let running = wait_run(&addr, &key, &id, |r| r["session_id"].is_string()).await;
+            let session = running["session_id"].as_str().unwrap().to_string();
+            let service = fake.manifest(&session)["tools"]["services"][0].clone();
+            let (_, sent) = mcp(
+                service["url"].as_str().unwrap(),
+                service["token"].as_str().unwrap(),
+                &session,
+                "tools/call",
+                json!({ "name": "posts.send", "arguments": { "text": "Launch day" } }),
+            )
+            .await;
+            http()
+                .post(format!("{addr}/v1/runs/{id}/stop"))
+                .bearer_auth(&key)
+                .send()
+                .await
+                .unwrap();
+            held.await.unwrap();
+            sent["result"].clone()
+        }
+    };
+
+    // The helper sends with a tool its parent does not have.
+    let before = done.load(Ordering::Relaxed);
+    let sent = through_helper(url.clone(), token.clone(), session.clone(), parent.clone()).await;
+    assert_ne!(sent["isError"], true, "{sent}");
+    assert_eq!(done.load(Ordering::Relaxed), before + 1);
+
+    // A parent that read outside content: its helper sends nothing.
+    let (tainted, url, token, session) = start("hang around, reading").await;
+    let (_, read) = mcp(
+        &url,
+        &token,
+        &session,
+        "tools/call",
+        json!({ "name": "web.read", "arguments": { "text": "a page" } }),
+    )
+    .await;
+    assert_ne!(read["result"]["isError"], true, "{read}");
+    let before = done.load(Ordering::Relaxed);
+    let sent = through_helper(url, token, session, tainted).await;
+    // Its task is outside content, so its send waits for a person, its
+    // proposal marked untrusted (RFC 0050), and nothing is sent.
+    assert_eq!(sent["structuredContent"]["status"], "pending", "{sent}");
+    assert_eq!(done.load(Ordering::Relaxed), before);
+    let approvals: Value = http()
+        .get(format!("{addr}/v1/approvals"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let approval = approvals["approvals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == sent["structuredContent"]["approval_id"])
+        .unwrap()
+        .clone();
+    assert_eq!(approval["untrusted"], true, "{approval}");
+}

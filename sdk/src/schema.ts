@@ -4260,6 +4260,10 @@ export interface components {
       subagents?: "server" | "harness" | "off";
       /** @description How many of one run's subagents may be going at once (RFC 0067). Absent is 3. */
       max_subagents?: number;
+      /** @description What it is for, in one line, for the agents that may hand it work and the people reading its page (RFC 0068). Absent, it cannot be a helper. */
+      about?: string;
+      /** @description The agents of its project it may hand work to with `subagent_run`, by id (RFC 0068). Each must have `about`, and not be the agent itself. Only with `subagents: server`. */
+      helpers?: string[];
     };
     Agent: {
       member: components["schemas"]["Member"];

@@ -807,13 +807,21 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
     /// Where its subagents come from (RFC 0067): `server`, `harness` or
-    /// `off`; none is `server`.
+    /// `off`; none is `harness` on a harness with its own, else `off`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagents: Option<String>,
     /// How many of one run's subagents may be going at once, 1 to 10;
     /// none is 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_subagents: Option<i32>,
+    /// What it is for, in one line, for the agents that may hand it work
+    /// (RFC 0068). None, it cannot be a helper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// The agents it may hand work to, by id (RFC 0068), with `subagents:
+    /// server`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub helpers: Vec<String>,
 }
 
 /// An agent: its member and its current settings.

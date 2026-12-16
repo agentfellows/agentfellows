@@ -36,7 +36,7 @@ Every agent's settings gain `about`: what it is for, in one line, at most 200 ch
 
 An agent's settings gain `helpers`: the ids of the agents it may hand work to, at most 8. Each must be an agent of the same project with `about` set, and not the agent itself. Saving refuses any other, naming each.
 
-Naming a helper lets the agent start runs that have the helper's tools, which may be tools the agent itself does not have. So the actor saving the settings must be one who may change the helper's settings too: a person whose grade may change both agents, or a key that may change agents. Otherwise saving is refused with `forbidden`, naming the helper.
+Naming a helper lets the agent start runs that have the helper's tools, which may be tools the agent itself does not have. So the actor saving the settings must be one who may change the helper's settings too: a person whose grade may change both agents, or a key that may change agents. Otherwise saving is refused with `forbidden`, naming the helper. As built, the right to change agents is the project's whole: a person's role or a key's scope `agents:write` changes every agent of the project or none, so whoever may save an agent's settings may name any of its agents. The check is the existing one, and a finer right, when there is one, is asked here for each helper.
 
 `helpers` needs `subagents: server`: a harness starts only copies of its own agent. Saving `helpers` with `harness` or `off` is refused, so a list never sits unused.
 
@@ -73,7 +73,7 @@ What does not differ: it is marked `subagent`, its `parent_run_id` is the parent
 
 ### 5. Trust
 
-- **Taint passes down.** A helper's task is written by the parent, so when the parent read outside content, the helper's task is outside content, as for any child run (`memory::passed_on`): the helper sends nothing unasked (RFC 0050), even with sending tools the parent does not have. A helper cannot be used to carry a stranger's instructions past the rule.
+- **Taint passes down.** A helper's task is written by the parent, so when the parent read outside content, the helper's task is outside content, as for any child run (`memory::passed_on`): the helper sends nothing unasked (RFC 0050), even with sending tools the parent does not have. As built and tested, its call of a sending tool waits for a person's approval, the proposal marked untrusted. A helper cannot be used to carry a stranger's instructions past the rule.
 - **Taint passes up.** A helper that read outside content marks the parent untrusted when its answer is given, as in RFC 0067.
 - **The grant is a person's.** Only an actor who may change the helper names it (section 2), and the setting is audited with every revision.
 

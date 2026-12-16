@@ -163,7 +163,7 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
     }
     // A run given its own tools calls those alone (RFC 0043), each one its
     // agent's, as checked when it was asked for.
-    let mut given = settings.tools.unwrap_or_default();
+    let mut given = settings.tools.clone().unwrap_or_default();
     if let Some(own) = &run.tools {
         given.retain(|t| own.contains(t));
     }
@@ -184,7 +184,8 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
     // (RFC 0025): they act only on that brief.
     tools.extend(crate::briefs::tools_for(c, run).await?);
     if subagents {
-        tools.push(crate::subagents::tool());
+        let helpers = crate::subagents::helpers_of(c, &run.project_id, &settings).await?;
+        tools.push(crate::subagents::tool_with(&helpers));
     }
     Ok(tools)
 }

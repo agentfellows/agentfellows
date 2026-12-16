@@ -680,18 +680,20 @@ pub async fn request(
     .await
 }
 
-/// Asks for a subagent (RFC 0067): a child of `parent`, of the same agent,
-/// started by its `subagent_run`. It is marked `subagent` and `awaited`,
-/// as the call that asked for it holds for its answer from the start;
-/// otherwise it is asked for as [`request`] asks for a child.
+/// Asks for a subagent (RFC 0067): a child of `parent`, of `agent`, its
+/// own agent or one of its helpers (RFC 0068), started by its
+/// `subagent_run`. It is marked `subagent` and `awaited`, as the call that
+/// asked for it holds for its answer from the start; otherwise it is asked
+/// for as [`request`] asks for a child.
 pub async fn request_subagent(
     tx: &Transaction<'_>,
     actor: &Actor,
     parent: &Run,
+    agent: &str,
     task: &str,
     limits: &Limits,
 ) -> Result<Run, Error> {
-    let (project, agent) = (&parent.project_id, &parent.agent_id);
+    let project = &parent.project_id;
     let parent = Some((parent.id.as_str(), true));
     request_run(tx, actor, project, agent, task, &[], limits, &[], parent).await
 }

@@ -250,6 +250,8 @@ class Settings(TypedDict):
     skills: NotRequired[list[str]]
     subagents: NotRequired[Literal["server", "harness", "off"]]
     max_subagents: NotRequired[int]
+    about: NotRequired[str]
+    helpers: NotRequired[list[str]]
 
 
 class Agent(TypedDict):
