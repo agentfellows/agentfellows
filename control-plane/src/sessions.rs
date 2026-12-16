@@ -930,6 +930,9 @@ pub fn answer(harness: &str, out: &[u8]) -> String {
 /// stream-json output: what a run's AG-UI text messages carry (RFC 0015).
 pub fn texts(harness: &str, out: &[u8]) -> Vec<String> {
     let mut texts: Vec<String> = Vec::new();
+    // goose streams each message in pieces that carry the message's id:
+    // the id of the message the last text belongs to (RFC 0026 step 6).
+    let mut goose_message: Option<String> = None;
     for line in String::from_utf8_lossy(out).lines() {
         let Ok(e) = serde_json::from_str::<Value>(line) else {
             continue;
@@ -968,8 +971,26 @@ pub fn texts(harness: &str, out: &[u8]) -> Vec<String> {
                     }
                 }
             }
+            "goose" if e["type"] == "message" && e["message"]["role"] == "assistant" => {
+                let id = e["message"]["id"].as_str().map(str::to_string);
+                for c in e["message"]["content"].as_array().into_iter().flatten() {
+                    let Some(s) = c["text"].as_str().filter(|_| c["type"] == "text") else {
+                        continue;
+                    };
+                    match texts.last_mut() {
+                        Some(last) if id.is_some() && id == goose_message => last.push_str(s),
+                        _ => {
+                            texts.push(s.to_string());
+                            goose_message = id.clone();
+                        }
+                    }
+                }
+            }
             _ => {}
         }
+    }
+    if harness == "goose" {
+        texts.retain(|t| !t.trim().is_empty());
     }
     texts
 }
@@ -994,6 +1015,20 @@ mod tests {
             harness: harness.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn gooses_texts_are_its_messages_joined() {
+        let out = br#"{"type":"message","message":{"id":"a","role":"assistant","content":[{"type":"thinking","thinking":"Hm."}]}}
+{"type":"message","message":{"id":"a","role":"assistant","content":[{"type":"text","text":"Let me "}]}}
+{"type":"message","message":{"id":"a","role":"assistant","content":[{"type":"text","text":"look."},{"type":"toolRequest","id":"c1"}]}}
+{"type":"message","message":{"id":"u","role":"user","content":[{"type":"toolResponse","id":"c1"}]}}
+{"type":"message","message":{"id":"b","role":"assistant","content":[{"type":"text","text":"Open "}]}}
+{"type":"message","message":{"id":"b","role":"assistant","content":[{"type":"text","text":"9 to 5."}]}}
+{"type":"message","message":{"id":"c","role":"assistant","content":[{"type":"text","text":"  "}]}}
+{"type":"complete","total_tokens":9}"#;
+        assert_eq!(texts("goose", out), ["Let me look.", "Open 9 to 5."]);
+        assert_eq!(answer("goose", out), "Let me look.\n\nOpen 9 to 5.");
     }
 
     #[test]

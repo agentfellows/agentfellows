@@ -14413,6 +14413,7 @@
               "opencode",
               "claude-code",
               "kodelet",
+              "goose",
               "talk"
             ]
           },
@@ -14463,6 +14464,7 @@
               "opencode",
               "claude-code",
               "kodelet",
+              "goose",
               "talk"
             ],
             "description": "pi when not given."
@@ -14475,7 +14477,7 @@
               "guarded",
               "shell"
             ],
-            "description": "What the harness's own tools may do (RFC 0066): `none`, the project's tools only; `files`, also read and write files in its workspace; `guarded`, also run commands, each decided by the gateway before it runs, by the project's command rules; `shell`, any command. Absent is `guarded` on `claude-code`, `opencode` and `kodelet`, and `shell` on pi, the only level pi takes. Any level but `shell` needs one of those three harnesses."
+            "description": "What the harness's own tools may do (RFC 0066): `none`, the project's tools only; `files`, also read and write files in its workspace; `guarded`, also run commands, each decided by the gateway before it runs, by the project's command rules; `shell`, any command. Absent is `guarded` on `claude-code`, `opencode`, `kodelet` and `goose`, and `shell` on pi, the only level pi takes. Any level but `shell` needs one of those four harnesses."
           },
           "effort": {
             "type": [

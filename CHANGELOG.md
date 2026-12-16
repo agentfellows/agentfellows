@@ -6,6 +6,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ### Added
 
+- **goose as a harness** (RFC 0026 step 6): an agent's `harness` takes `goose`, which agent-workspace runs with goose's own MCP client (its RFC 0030), so the project's tools are tools of its own. With `builtins` absent it is `guarded`, like Claude Code, OpenCode and Kodelet. The sandbox images gain `sandbox-goose`.
 - **pi is given its tools in its prompt** (RFC 0026 step 4): each tool the run may call, with its description and arguments, after the instructions and notes and before memory, so pi calls a tool with `aw-tool` without listing them first.
 - **A judge's thinking off** (RFC 0066): the `judge` connection's setting `thinking`, `off` unless set to `on`. Off sends an `openai` judge `reasoning_effort: "none"`, and asks again without it if the judge refuses the field. Qwen3.5 9B through Ollama answers in 1.7 s a command, not about 12, with the same verdicts.
 - **The bundled judge on Kubernetes** (RFC 0066): the Helm chart's `judge.enabled` runs `fella-judge` at the Service `<release>-judge`, port 8080, its model in a volume of its own kept on `helm uninstall`.

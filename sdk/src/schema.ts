@@ -4215,7 +4215,7 @@ export interface components {
       /** Format: uuid */
       profile_id: string;
       /** @enum {string} */
-      harness: "pi" | "opencode" | "claude-code" | "kodelet" | "talk";
+      harness: "pi" | "opencode" | "claude-code" | "kodelet" | "goose" | "talk";
       thinking?: boolean;
     };
     Settings: {
@@ -4231,9 +4231,9 @@ export interface components {
        * @description pi when not given.
        * @enum {string}
        */
-      harness?: "pi" | "opencode" | "claude-code" | "kodelet" | "talk";
+      harness?: "pi" | "opencode" | "claude-code" | "kodelet" | "goose" | "talk";
       /**
-       * @description What the harness's own tools may do (RFC 0066): `none`, the project's tools only; `files`, also read and write files in its workspace; `guarded`, also run commands, each decided by the gateway before it runs, by the project's command rules; `shell`, any command. Absent is `guarded` on `claude-code`, `opencode` and `kodelet`, and `shell` on pi, the only level pi takes. Any level but `shell` needs one of those three harnesses.
+       * @description What the harness's own tools may do (RFC 0066): `none`, the project's tools only; `files`, also read and write files in its workspace; `guarded`, also run commands, each decided by the gateway before it runs, by the project's command rules; `shell`, any command. Absent is `guarded` on `claude-code`, `opencode`, `kodelet` and `goose`, and `shell` on pi, the only level pi takes. Any level but `shell` needs one of those four harnesses.
        * @enum {string}
        */
       builtins?: "none" | "files" | "guarded" | "shell";
