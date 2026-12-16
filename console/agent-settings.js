@@ -11,7 +11,7 @@ import { skillPath } from "./skills.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
-const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "talk"];
+const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "goose", "talk"];
 
 // What the harness's own tools may do (RFC 0066), each with a line on it.
 const LEVELS = [
@@ -22,7 +22,7 @@ const LEVELS = [
 ];
 
 // The harnesses whose commands can be decided first.
-const GUARDED_HARNESSES = ["claude-code", "opencode", "kodelet"];
+const GUARDED_HARNESSES = ["claude-code", "opencode", "kodelet", "goose"];
 const EFFORTS = [
   ["", "As the harness sets it"],
   ["low", "Low"],

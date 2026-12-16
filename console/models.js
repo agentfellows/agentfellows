@@ -10,7 +10,7 @@ import { failure, h, pageHead, panel, when } from "./dom.js";
 
 /** The tiers an agent may name, 0 the smallest. */
 const TIERS = [0, 1, 2, 3, 4, 5];
-const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "talk"];
+const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "goose", "talk"];
 const KINDS = [
   ["anthropic", "Anthropic's API"],
   ["compatible", "Compatible with Anthropic's API"],

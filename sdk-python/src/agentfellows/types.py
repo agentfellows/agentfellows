@@ -230,7 +230,7 @@ class Tier(TypedDict):
     tier: NotRequired[int]
     model: str
     profile_id: str
-    harness: Literal["pi", "opencode", "claude-code", "kodelet", "talk"]
+    harness: Literal["pi", "opencode", "claude-code", "kodelet", "goose", "talk"]
     thinking: NotRequired[bool]
 
 
@@ -239,7 +239,7 @@ class Settings(TypedDict):
     profile_id: NotRequired[str | None]
     model: NotRequired[str | None]
     tier: NotRequired[int | None]
-    harness: NotRequired[Literal["pi", "opencode", "claude-code", "kodelet", "talk"]]
+    harness: NotRequired[Literal["pi", "opencode", "claude-code", "kodelet", "goose", "talk"]]
     builtins: NotRequired[Literal["none", "files", "guarded", "shell"]]
     effort: NotRequired[Literal["low", "medium", "high", "xhigh", "max"] | None]
     daily_budget_usd: float
