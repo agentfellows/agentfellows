@@ -79,6 +79,47 @@ pub fn tool() -> Tool {
     }
 }
 
+/// The run's tool a model means by `asked`. A harness shows the model each
+/// tool under a name of its own: goose `project__web_fetch_47131dd2`,
+/// OpenCode `project_web_fetch`, for `web.fetch`; the model passes that
+/// name back. So the names are compared with every character but letters
+/// and digits made `_`, goose's 8-hex suffix dropped, and the service's
+/// prefix allowed. The longest tool that matches is meant: `notes.save`
+/// rather than `save` for `project__notes_save`.
+fn tool_named<'a>(asked: &str, has: &'a [String]) -> Option<&'a str> {
+    if let Some(exact) = has.iter().find(|h| *h == asked) {
+        return Some(exact);
+    }
+    let plain = |x: &str| -> String {
+        x.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    };
+    let asked = plain(asked);
+    // goose adds `_` and 8 hex digits to a tool's name.
+    let unsuffixed = match asked.rsplit_once('_') {
+        Some((head, tail)) if tail.len() == 8 && tail.chars().all(|c| c.is_ascii_hexdigit()) => {
+            head.to_string()
+        }
+        _ => asked.clone(),
+    };
+    has.iter()
+        .filter(|h| {
+            let h = plain(h);
+            [&asked, &unsuffixed]
+                .iter()
+                .any(|a| **a == h || a.ends_with(&format!("_{h}")))
+        })
+        .max_by_key(|h| h.len())
+        .map(String::as_str)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Arguments {
@@ -158,10 +199,14 @@ async fn start(pool: &Pool, run: &Run, args: &Arguments) -> Result<Result<Run, S
         .collect();
     let tools = match &args.tools {
         Some(asked) => {
-            if let Some(t) = asked.iter().find(|t| !has.contains(t)) {
-                return Ok(Err(format!("this run may not give the tool {t}")));
+            let mut given = Vec::new();
+            for t in asked {
+                match tool_named(t, &has) {
+                    Some(name) => given.push(name.to_string()),
+                    None => return Ok(Err(format!("this run may not give the tool {t}"))),
+                }
             }
-            Some(asked.clone())
+            Some(given)
         }
         None => run.tools.clone(),
     };
@@ -308,4 +353,43 @@ fn ended(child: &Run) -> Value {
         out["reason"] = json!(child.reason);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tool_named;
+
+    fn has() -> Vec<String> {
+        ["web.fetch", "notes.save", "save", "kb.search"]
+            .map(String::from)
+            .to_vec()
+    }
+
+    #[test]
+    fn a_tool_is_found_under_the_name_its_harness_gave_it() {
+        let has = has();
+        for (asked, want) in [
+            ("web.fetch", "web.fetch"),
+            ("project__web_fetch_47131dd2", "web.fetch"),
+            ("project_web_fetch", "web.fetch"),
+            ("web_fetch", "web.fetch"),
+            ("project__notes_save_0a1b2c3d", "notes.save"),
+            ("save", "save"),
+        ] {
+            assert_eq!(tool_named(asked, &has), Some(want), "{asked}");
+        }
+    }
+
+    #[test]
+    fn a_tool_the_run_does_not_have_is_not_found() {
+        let has = has();
+        for asked in [
+            "orders.get",
+            "project__orders_get_47131dd2",
+            "fetch",
+            "webfetch",
+        ] {
+            assert_eq!(tool_named(asked, &has), None, "{asked}");
+        }
+    }
 }

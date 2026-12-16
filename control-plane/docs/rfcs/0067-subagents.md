@@ -62,7 +62,7 @@ Arguments:
 | Argument | Type | |
 |---|---|---|
 | `task` | string, 1 to 20,000 characters | What the subagent is to do |
-| `tools` | array of strings, optional | Tools it may call, each one the parent run has. Absent: the parent's, less `subagent_run` |
+| `tools` | array of strings, optional | Tools it may call, each one the parent run has, by its name or the name its harness shows the model: goose's `project__web_fetch_47131dd2` and OpenCode's `project_web_fetch` are `web.fetch`. Absent: the parent's, less `subagent_run` |
 | `skills` | array of strings, optional | Skills it is given, each one the parent run has. Absent: the parent's |
 
 The gateway asks for the child as `POST /v1/runs` would (`runs::request`): the same agent, the parent's labels (RFC 0041), the given tools and skills as the run's own (RFC 0043), the agent's model, level and time limit. The child is queued in agent-shift as any run is (`wakes::queue`).
