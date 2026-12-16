@@ -21,6 +21,16 @@ const LEVELS = [
   ["shell", "Any command", "It runs any command in its sandbox. Each is recorded, none is stopped."],
 ];
 
+// Who runs its subagents (RFC 0067), each with a line on it.
+const SUBAGENT_WAYS = [
+  ["server", "Runs of the server's", "Each subagent is a run of its own: its page, its cost, its limits. The harness's own subagent tool is off."],
+  ["harness", "The harness's own", "The harness's subagent tool, inside the run: its cost is the run's, and it has no page of its own."],
+  ["off", "None", "It works alone."],
+];
+
+// The harnesses that have a subagent tool of their own.
+const HARNESS_SUBAGENTS = ["claude-code", "opencode", "goose"];
+
 // The harnesses whose commands can be decided first.
 const GUARDED_HARNESSES = ["claude-code", "opencode", "kodelet", "goose"];
 const EFFORTS = [
@@ -190,6 +200,27 @@ export async function agentSettings(main, { signal, go, params }) {
   harness.addEventListener("change", showLevel);
   showLevel();
 
+  const subagents = select(
+    "subagents",
+    SUBAGENT_WAYS.map(([value, label]) => [value, label]),
+    s.subagents ?? "server",
+  );
+  const maxSubagents = number("max_subagents", s.max_subagents ?? 3, { min: "1", max: "10", step: "1" });
+  const maxField = field("max_subagents", "Subagents at once", maxSubagents, "For each run, 1 to 10. Each also waits for a place under its agent's and project's limits.");
+  const subagentHelp = h("p", { class: "help" });
+  const showSubagents = () => {
+    const line = SUBAGENT_WAYS.find(([value]) => value === subagents.value)?.[2] ?? "";
+    const none = subagents.value === "harness" && !HARNESS_SUBAGENTS.includes(harness.value);
+    subagentHelp.replaceChildren(
+      line,
+      none ? h("b", {}, ` ${harness.value} has none of its own: choose ${HARNESS_SUBAGENTS.join(", ")}.`) : "",
+    );
+    maxField.hidden = subagents.value !== "server";
+  };
+  subagents.addEventListener("change", showSubagents);
+  harness.addEventListener("change", showSubagents);
+  showSubagents();
+
   const instructions = /** @type {HTMLTextAreaElement} */ (
     h("textarea", { name: "instructions", id: "instructions", rows: "14", required: "", spellcheck: "true" })
   );
@@ -313,6 +344,11 @@ export async function agentSettings(main, { signal, go, params }) {
           ),
           panel("Commands", {}, h("div", { class: "fields" }, h("div", { class: "field" }, h("label", { for: "builtins" }, "What it may run"), builtins, levelHelp))),
           panel(
+            "Subagents",
+            {},
+            h("div", { class: "fields" }, h("div", { class: "field" }, h("label", { for: "subagents" }, "Who runs them"), subagents, subagentHelp), maxField),
+          ),
+          panel(
             "Limits",
             {},
             h(
@@ -349,6 +385,8 @@ export async function agentSettings(main, { signal, go, params }) {
       harness: harness.value,
       effort: effort.value || null,
       builtins: builtins.value,
+      subagents: subagents.value,
+      max_subagents: Number(maxSubagents.value),
       daily_budget_usd: Number(budget.value),
       run_minutes: Number(minutes.value),
       runs_per_day: Number(perDay.value),

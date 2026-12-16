@@ -165,6 +165,10 @@ export async function agent(main, { signal, go, params }) {
           fact("Effort", s.effort),
           fact("A day", dollars(s.daily_budget_usd)),
           fact("Run time", `${s.run_minutes || 15} minutes`),
+          fact(
+            "Subagents",
+            s.subagents === "off" ? "none" : s.subagents === "harness" ? "the harness's own" : `runs, ${s.max_subagents ?? 3} at once`,
+          ),
           fact("Tools", (s.tools ?? []).join(", ") || "none"),
           fact("Hosts", (s.hosts ?? []).join(", ")),
           // Each skill opens its page, where its text and versions are.
