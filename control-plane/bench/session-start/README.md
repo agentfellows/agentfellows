@@ -29,4 +29,4 @@ Medians of the runs that were done:
 | Claude Code | 5/5 | 0.7 s | 0.7 s | 0.8 s | 0.8 s | 48.9 KB |
 | Kodelet | 5/5 | 0.7 s | 0.7 s | 0.9 s | 3.7 s | 15.2 KB |
 
-A harness's first request is not always its task's: Claude Code's first, answered in under a second, is not the one that carries the task. The last two columns compare the harnesses' first requests, not their answers. goose was not measured, and nothing in the cloud: on 2026-12-16 RFC 0026 decided warm chat sessions without them.
+A harness's first request is not always its task's: Claude Code's first, answered in under a second, is not the one that carries the task. The last two columns compare the harnesses' first requests, not their answers. goose was not measured, and nothing in the cloud: on 2026-12-16 RFC 0026 decided warm sessions, a setting on by default for conversations, without them.
