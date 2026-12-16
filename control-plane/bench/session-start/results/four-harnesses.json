@@ -1,0 +1,170 @@
+{
+ "pi": [
+  {
+   "outcome": "done",
+   "sandbox": 0.867671012878418,
+   "harness": 0.8681008815765381,
+   "request": 1.2761518955230713,
+   "model": 7.315503120422363,
+   "bytes": 5929
+  },
+  {
+   "outcome": "done",
+   "sandbox": 0.864678144454956,
+   "harness": 0.8651690483093262,
+   "request": 1.2581501007080078,
+   "model": 2.353456974029541,
+   "bytes": 5929
+  },
+  {
+   "outcome": "done",
+   "sandbox": 0.8962280750274658,
+   "harness": 0.8969230651855469,
+   "request": 1.276750087738037,
+   "model": 3.6451070308685303,
+   "bytes": 5929
+  },
+  {
+   "outcome": "done",
+   "sandbox": 0.9068319797515869,
+   "harness": 0.9073519706726074,
+   "request": 1.2999310493469238,
+   "model": 1.6694719791412354,
+   "bytes": 5929
+  },
+  {
+   "outcome": "done",
+   "sandbox": 0.9824979305267334,
+   "harness": 0.9834690093994141,
+   "request": 1.3888728618621826,
+   "model": 3.5115950107574463,
+   "bytes": 5929
+  }
+ ],
+ "opencode": [
+  {
+   "outcome": "done",
+   "sandbox": 0.92380690574646,
+   "harness": 0.9245309829711914,
+   "request": 2.245304822921753,
+   "model": 71.99553418159485,
+   "bytes": 2689
+  },
+  {
+   "outcome": "done",
+   "sandbox": 0.9329919815063477,
+   "harness": 0.9334731101989746,
+   "request": 1.8758909702301025,
+   "model": 62.06269598007202,
+   "bytes": 2689
+  },
+  {
+   "outcome": "done",
+   "sandbox": 1.0108180046081543,
+   "harness": 1.0113677978515625,
+   "request": 1.9201788902282715,
+   "model": 112.40475797653198,
+   "bytes": 2689
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  }
+ ],
+ "claude-code": [
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  }
+ ],
+ "kodelet": [
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  },
+  {
+   "outcome": "blocked",
+   "sandbox": null,
+   "harness": null,
+   "request": null,
+   "model": null,
+   "bytes": null
+  }
+ ]
+}
