@@ -8,7 +8,7 @@ Every operation in the server's description, [`openapi.json`](../control-plane/s
 
 | Feature | Tag | What it does | Built by |
 |---|---|---|---|
-| Sandboxed agents | `agents` | Define an agent once, with its model, harness, tools and budget, and run it in a fresh sandbox each time, with every event of the run to read or stream. | [agent-workspace](https://github.com/agentfellows/agent-workspace), the server |
+| Sandboxed agents | `agents` | Define an agent once, with its model, harness, tools and budget, and run it in a fresh sandbox each time, with every event of the run to read or stream. An agent hands pieces of its task to subagents, each a run of its own under every limit. | [agent-workspace](https://github.com/agentfellows/agent-workspace), the server |
 | Durable runs | `durable-runs` | Turn a webhook, a service's event, a schedule, a set time, a signal or a person's answer into a run; bursts merge into one run, and every wait survives restarts. | [agent-shift](../shift/) |
 | Concurrent runs | `concurrent-runs` | Run an agent's pieces of work side by side, each on its own lane, held to limits per agent, per model, per project and per machine, the most urgent first. | [agent-shift](../shift/) |
 

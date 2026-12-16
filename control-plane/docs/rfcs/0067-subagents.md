@@ -135,7 +135,7 @@ In an RFC of agent-workspace's own:
 
 1. **The server's subagents.** The settings `subagents` and `max_subagents`; `subagent_run` given and done by the gateway; the columns `subagent` and `awaited`; the wait, the refusals, the wake skipped for an awaited child. Exit: an integration test in which a run calls `subagent_run` through the MCP door and gets its child's answer; one in which the child waits for a full limit and the call returns at once, then the parent is woken; one for each refusal.
 2. **agent-workspace** (its RFC): the harness tools by setting, the timeouts. Exit: its image tests list the harness's subagent tool with `harness` and not otherwise, at each level; a call held 6 minutes returns on pi.
-3. **The console, the SDKs and the guide:** subagents on a run's page, the two settings, the run's `subagent`, a guide page Subagents under Agents, the changelog. Exit: a person finds each subagent of a run from its page.
+3. **The console, the SDKs and the guide:** subagents on a run's page, the two settings, the run's `subagent`, a guide page Subagents under Execute, the changelog. Exit: a person finds each subagent of a run from its page.
 4. **Measured.** Five tasks that split into pieces, such as reading three pages and writing one summary, with `subagents` set to `server`, `harness` and `off` on goose with a local model, and `server` and `off` on pi; compared on done, cost and time, written here.
 
 ## Exit criteria

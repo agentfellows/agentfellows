@@ -13,6 +13,7 @@
 - [Sandboxed agents](agents.md)
 - [Durable runs](durable-runs.md)
 - [Concurrent runs](runs-at-once.md)
+- [Subagents](subagents.md)
 
 # Govern
 
