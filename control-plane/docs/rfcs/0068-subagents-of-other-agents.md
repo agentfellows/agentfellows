@@ -1,6 +1,6 @@
 # RFC 0068: Subagents of other agents
 
-**Status:** Proposed, 2026-12-16. Builds on [RFC 0067](0067-subagents.md) (subagents), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools and skills) and [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content).
+**Status:** Accepted, 2026-12-16. Builds on [RFC 0067](0067-subagents.md) (subagents), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools and skills) and [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content).
 
 ## Summary
 
@@ -38,7 +38,7 @@ An agent's settings gain `helpers`: the ids of the agents it may hand work to, a
 
 Naming a helper lets the agent start runs that have the helper's tools, which may be tools the agent itself does not have. So the actor saving the settings must be one who may change the helper's settings too: a person whose grade may change both agents, or a key that may change agents. Otherwise saving is refused with `forbidden`, naming the helper.
 
-`helpers` takes effect only with `subagents: server`. With `harness` or `off` it is kept and unused, as `max_subagents` is.
+`helpers` needs `subagents: server`: a harness starts only copies of its own agent. Saving `helpers` with `harness` or `off` is refused, so a list never sits unused.
 
 ### 3. The tool
 
@@ -100,7 +100,7 @@ What does not differ: it is marked `subagent`, its `parent_run_id` is the parent
 
 1. **The server.** `about`, `helpers` and their checks; `agent` on `subagent_run`, the list in its description; the helper's run. Exit: an integration test in which a run hands a piece to a helper with a tool the parent lacks and gets its answer; one in which a tainted parent's helper is refused a sending call; one in which saving a helper the actor may not change is refused.
 2. **The console, the SDKs and the guide.** The settings, the agent's page, a run's subagents with their agents; the Subagents guide page. Exit: a person sets a helper from the console and finds its run from the parent's page.
-3. **Measured.** RFC 0067's five tasks, told to split, with a parent on qwen3:14b handing the pieces to a helper on qwen3.5:9b, beside the same parent handing them to itself; and the same tasks left to the model, to see whether helpers with a line each are chosen where a copy of itself was not. Compared on done, time and tokens, written here.
+3. **Measured.** RFC 0067's five tasks, told to split, with a parent on Claude Opus 5.5 handing the pieces to a helper on Claude Haiku 5.5, beside the same parent handing them to itself; and the same tasks left to the model, to see whether helpers with a line each are chosen where a copy of itself was not. Compared on done, time and tokens, written here.
 
 ## Exit criteria
 
@@ -109,10 +109,13 @@ What does not differ: it is marked `subagent`, its `parent_run_id` is the parent
 - A helper's run sends nothing unasked when its parent read outside content.
 - Only an actor who may change a helper can name it.
 
-## Open questions
+## Decided
 
-1. **Names.** `about` and `helpers`, or `description` and `subagent_agents`? `about` reads well on the agent's page; `helpers` says what the list is for.
-2. **Who may name a helper.** Recommended: whoever may change both agents (section 2). The alternative, whoever may change the parent, is simpler but lets one agent's editor reach another agent's tools.
-3. **What bounds a helper's tools.** Recommended: the helper's own, narrowed by `tools`. The alternative, only tools both have, is safer but leaves a helper unable to do what the parent cannot, which is much of its use.
-4. **The agent itself in the list.** Recommended: always allowed, as `agent` absent. The alternative lets an agent with helpers hand pieces only to them.
-5. **A grade's say.** Should a grade limit which agents its members may name as helpers, as it limits tools and models? Recommended: not in this RFC; the rule in question 2 holds, and a grade can be added later.
+On 2026-12-16:
+
+1. **The names are `about` and `helpers`.**
+2. **Naming a helper needs an actor who may change both agents** (section 2).
+3. **A helper's tools are its own,** narrowed by `tools`; the parent's do not bound them.
+4. **The agent itself is always allowed,** as `agent` absent.
+5. **No grade rule in this RFC.** Decision 2 holds; a grade's say can be added later.
+6. **`helpers` needs `subagents: server`,** the default being the harness's own since RFC 0067 step 4.
