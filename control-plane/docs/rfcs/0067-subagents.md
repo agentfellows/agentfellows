@@ -161,7 +161,7 @@ On 2026-12-16:
 
 ## Step 4: measured
 
-Five tasks, each with three independent pieces and one combined result, checked from the tool calls the run made: a briefing from three sources, three tickets triaged, three deliveries traced, a how-to from three pages, and hours added from three teams. Each was run told to split it ("Do each of the three pieces in a subagent of its own"), twice, and left to choose, once, for each harness and setting. The time runs from asking to the whole task done, its subagents included; the cost is all of it, read from the ledger.
+Five tasks, each with three independent pieces and one combined result, checked from the tool calls the run made: a briefing from three sources, three tickets triaged, three deliveries traced, a how-to from three pages, and hours added from three teams. Each was run told to split it ("Do each of the three pieces in a subagent of its own"), twice, and left to choose, once, for each harness and setting. The time runs from asking to the whole task done, its subagents included; the cost is all of it, read from the ledger. The scripts and every trial's result, the rounds set aside included, are in [`bench/subagents`](../../bench/subagents/README.md).
 
 On Claude Opus 5.5, told to split, 10 trials a row:
 

@@ -1,0 +1,21 @@
+# The desk's tools, as in RFC 0026's comparison.
+TOOLS = [
+    ("desk.hours", "The support desk's opening hours on one day of the week.",
+     {"type": "object", "properties": {"day": {"type": "string", "description": "A day of the week, such as monday."}}, "required": ["day"]}),
+    ("tickets.list", "Support tickets, newest first, each with its id, customer, subject, topic, status and the day it was opened.",
+     {"type": "object", "properties": {"status": {"type": "string", "enum": ["open", "closed", "any"]}, "topic": {"type": "string"}}}),
+    ("tickets.get", "One support ticket by its id, such as T-101.",
+     {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}),
+    ("tickets.reply", "Send a reply to the customer of a ticket.",
+     {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}}, "required": ["id", "text"]}),
+    ("kb.search", "Search the help articles; answers the matching articles' text.",
+     {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}),
+    ("orders.get", "One order by its id, such as O-5531: its status and delivery.",
+     {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}),
+    ("web.fetch", "The text of a web page.",
+     {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}),
+    ("notes.save", "Save a note for the team, with a title and a text.",
+     {"type": "object", "properties": {"title": {"type": "string"}, "text": {"type": "string"}}, "required": ["title", "text"]}),
+    ("team.handoff", "Hand a ticket on to a team (billing, orders, product or account) with a summary.",
+     {"type": "object", "properties": {"team": {"type": "string"}, "ticket": {"type": "string"}, "summary": {"type": "string"}}, "required": ["team", "ticket", "summary"]}),
+]
