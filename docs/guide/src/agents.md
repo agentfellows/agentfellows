@@ -55,7 +55,7 @@ The harness is the program that drives the model.
 | Harness | Sandbox | Use it for |
 |---|---|---|
 | `talk` | None | Conversations and tool calls |
-| `pi`, `opencode`, `claude-code`, `kodelet` | Docker | Work with files and a shell |
+| `pi`, `opencode`, `claude-code`, `kodelet`, `goose` | Docker | Work with files and a shell |
 
 The sandboxed harnesses need images. Build them once, in your `agent-workspace` folder: `make image`.
 
@@ -72,11 +72,11 @@ An agent in a sandbox reaches only the hosts in its `hosts` setting, such as `gi
 | `guarded` | also run commands, each decided first |
 | `shell` | also run any command, recorded but never stopped |
 
-Absent, it is `guarded` on `claude-code`, `opencode` and `kodelet`, and `shell` on `pi`, which reaches the project's tools through its shell and takes only `shell`. At every level the harness loads only the project's MCP service and no settings of its own.
+Absent, it is `guarded` on `claude-code`, `opencode`, `kodelet` and `goose`, and `shell` on `pi`, which reaches the project's tools through its shell and takes only `shell`. At every level the harness loads only the project's MCP service and no settings of its own.
 
 ### Check the commands it runs
 
-With `builtins: "guarded"`, each command a `claude-code`, `opencode` or `kodelet` agent runs in its sandbox is decided first, by your project's command rules:
+With `builtins: "guarded"`, each command a `claude-code`, `opencode`, `kodelet` or `goose` agent runs in its sandbox is decided first, by your project's command rules:
 
 | Decision | The command |
 |---|---|

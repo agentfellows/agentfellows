@@ -31,9 +31,9 @@ docker build -t python-agent:latest .
 | Needed | Why |
 |---|---|
 | Linux, for your machine's architecture, with `/bin/sh` | The sandbox runs it |
-| The agent's program on `PATH`: `claude`, `opencode`, `pi` or `kodelet` | `aw` starts it |
+| The agent's program on `PATH`: `claude`, `opencode`, `pi`, `kodelet` or `goose` | `aw` starts it |
 | `aw-tool`, in `/usr/local/bin` | Only for sessions with tools |
-| `aw-pi` or `aw-kodelet` | Only for pi or Kodelet: they set the agent up for the session |
+| `aw-pi`, `aw-kodelet` or `aw-goose` | Only for pi, Kodelet or goose: they set the agent up for the session |
 | A user who can write `/workspace` | On macOS. On Linux, `aw` runs the sandbox as your user |
 
 The image does not need to be trusted. The key, the budget, the clock and the network are held outside it, so a hostile image can do no more than the agent in it.

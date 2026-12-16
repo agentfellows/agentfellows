@@ -10,6 +10,7 @@
 | `opencode` | [OpenCode](https://opencode.ai) | Its own MCP client |
 | `pi` | [pi](https://github.com/badlogic/pi-mono) | `aw-tool` |
 | `kodelet` | [Kodelet](https://github.com/jingkaihe/kodelet) | `aw-tool` |
+| `goose` | [goose](https://github.com/block/goose) | Its own MCP client |
 | `talk` | None: `aw` holds the conversation, with no sandbox. Through `aw serve` only | `aw` |
 
 An agent needs code in `aw` to start it, and must speak Anthropic's Messages API. Codex and Gemini CLI are not supported yet.
