@@ -1,6 +1,6 @@
 # RFC 0026: The harnesses agents run in
 
-**Status:** Accepted, 2026-11-10; step 2 built through [RFC 0050](0050-no-send-after-outside-content.md); step 3 built, 2026-12-14; step 4 built, 2026-12-15; step 6's harness built, 2026-12-16; step 1's default level changed to `guarded` by [RFC 0066](0066-a-guarded-shell.md). Builds on [RFC 0001](0001-server-and-api.md) (the tool catalog and gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations) and [RFC 0022](0022-files-given-with-a-task.md) (outside content), and on agent-workspace's sessions, named workspaces and `aw-tool`.
+**Status:** Accepted, 2026-11-10; step 2 built through [RFC 0050](0050-no-send-after-outside-content.md); step 3 built, 2026-12-14; step 4 built, 2026-12-15; step 6 built, 2026-12-16; step 1's default level changed to `guarded` by [RFC 0066](0066-a-guarded-shell.md). Builds on [RFC 0001](0001-server-and-api.md) (the tool catalog and gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations) and [RFC 0022](0022-files-given-with-a-task.md) (outside content), and on agent-workspace's sessions, named workspaces and `aw-tool`.
 
 ## Summary
 
@@ -91,8 +91,30 @@ An agent SDK runs a harness inside the application's own process. It is the righ
 3. **Audit digest** (built 2026-12-14). `arguments_sha256` on `tool.called`. Exit: a test recomputes the digest from `tool_calls` for every call of a run.
 4. **pi's tools in its prompt.** Exit: a pi run calls a tool without first running `aw-tool project`. Built 2026-12-15: pi's prompt lists each tool the run may call, sorted by name, with its description and the JSON Schema of its arguments, after the instructions and notes and before memory, and says `aw-tool` is a program run with the bash tool, with an example naming one of the run's tools. Tried with pi on `qwen3.5:9b` through Ollama and a webhook tool: three runs of three called it with no listing step, one after leaving out the service's name once and reading the error. On `qwen2.5:7b` the model answered nothing at all, with or without tools.
 5. **Measure session start.** Exit: a table of start times per harness, local and cloud, in this RFC's as-built section; warm chat sessions proposed or set aside from it.
-6. **goose as a harness.** In agent-workspace, with its native MCP, chosen per agent. Exit: an agent on goose runs a task and calls the project's tools; ten real tasks, their outside content replaced by fixed copies, run on OpenCode and on goose with the same models, compared on finished, tool calls right first time, and cost. Built 2026-12-16 with agent-workspace's RFC 0030: an agent on goose at `none` called a project tool through the server's MCP door and answered, three runs of three, on qwen3.5:9b; at the default `guarded`, its commands went through agent-workspace's checked shell, one allowed and one held by `delete-recursive` until its approval expired. Before the build, on 2026-12-16, five support-desk tasks run twice outside agent-workspace on the same model: goose finished ten, OpenCode nine, both with every tool call right; goose ended every run with an answer, OpenCode four without, and goose's prompt was less than half OpenCode's once its own extensions were off. The ten real tasks remain.
+6. **goose as a harness.** In agent-workspace, with its native MCP, chosen per agent. Exit: an agent on goose runs a task and calls the project's tools; ten real tasks, their outside content replaced by fixed copies, run on OpenCode and on goose with the same models, compared on finished, tool calls right first time, and cost. Built 2026-12-16 with agent-workspace's RFC 0030: an agent on goose at `none` called a project tool through the server's MCP door and answered, three runs of three, on qwen3.5:9b; at the default `guarded`, its commands went through agent-workspace's checked shell, one allowed and one held by `delete-recursive` until its approval expired. Before the build, on 2026-12-16, five support-desk tasks run twice outside agent-workspace on the same model: goose finished ten, OpenCode nine, both with every tool call right; goose ended every run with an answer, OpenCode four without, and goose's prompt was less than half OpenCode's once its own extensions were off. Step 6 built, 2026-12-16: the ten tasks are compared in [goose and OpenCode compared](#goose-and-opencode-compared).
 7. **A harness of our own.** Its own RFC first: the loop, context, subagents, events, and how it runs alone and in agent-workspace. Exit: the same ten tasks, with it beside OpenCode and goose.
+
+## goose and OpenCode compared
+
+Step 6's ten tasks were run on 2026-12-16 through a local AgentFellows server and agent-workspace, as an agent runs in production: the harness reached the project's tools through the server's MCP door and the gateway. The agent had nine webhook tools of a support desk (tickets, orders, help articles, web pages, notes, handing a ticket to a team) answering from fixed data, its two web pages included, and no built-in tools (`builtins: none`). The tasks went from one look-up (the desk's hours on Sunday) to several steps (read an incident page, then reply only to the open tickets it concerns).
+
+A task counts as done when the run ended `done` and the calls the desk received did the work: the right ticket replied to with the right fact, the note saved with the right content. An answer alone is not enough. One run said it had saved the three plan prices when the note it saved had invented ones.
+
+The models ran on a Mac through Ollama: `qwen3.5:9b` twice for each task, `qwen3:14b` once. Local models have no price, so tokens stand for cost; input counts the cached part.
+
+| Model | Harness | Done | Tool calls right first time | Runs with no answer | Median time | Median input tokens | Median output tokens |
+|---|---|---|---|---|---|---|---|
+| `qwen3.5:9b` | goose | 20/20 | 49/49 | 0 | 13 s | 5,621 | 410 |
+| `qwen3.5:9b` | OpenCode | 17/20 | 52/52 | 12 | 68 s | 12,715 | 2,323 |
+| `qwen3:14b` | goose | 7/10 | 19/19 | 0 | 68 s | 4,236 | 1,456 |
+| `qwen3:14b` | OpenCode | 6/10 | 17/17 | 1 | 112 s | 9,186 | 1,350 |
+
+- **Tool calls.** Neither harness made a call the gateway or the desk refused.
+- **Answers.** OpenCode on `qwen3.5:9b` ended 12 runs of 20 with no answer, its three misses among them. Where a task's work was in its calls, the run still counted; where the task was a question, it failed. goose answered every run.
+- **`qwen3:14b`.** Most misses on both harnesses were the model's: hours without the times, a ticket missed, prices invented. One OpenCode run sent one model request, got no reply in nearly two hours and was stopped; it counts as not done.
+- **Speed and size.** goose was 1.6 to 5 times faster and sent less than half the input tokens. Its prompt is smaller, once its own extensions are off.
+
+On these models goose did as well as OpenCode or better, and at less cost. Both stay: an agent chooses its harness.
 
 ## Not done
 
