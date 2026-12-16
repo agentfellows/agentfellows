@@ -4,7 +4,7 @@
 
 ## Summary
 
-An agent hands a piece of its task to a subagent with the server's tool `subagent_run`. The server starts the piece as a child run of the same agent, in a sandbox of its own, and the tool call returns the child's answer. Every subagent is a run: admitted under the agent's, the project's and the machine's limits, charged to the budgets, recorded with its own tool calls, and listed on its parent's page. An agent's setting `subagents` chooses this (`server`, the default), its harness's own subagent tool (`harness`), or none (`off`).
+An agent hands a piece of its task to a subagent with the server's tool `subagent_run`. The server starts the piece as a child run of the same agent, in a sandbox of its own, and the tool call returns the child's answer. Every subagent is a run: admitted under the agent's, the project's and the machine's limits, charged to the budgets, recorded with its own tool calls, and listed on its parent's page. An agent's setting `subagents` chooses this (`server`), its harness's own subagent tool (`harness`, the default where the harness has one), or none (`off`, the default on any other).
 
 ## Terms
 
@@ -45,9 +45,9 @@ A new field of an agent's settings:
 
 | Value | The agent has | Its subagents |
 |---|---|---|
-| `server` (default) | `subagent_run`; its harness's subagent tool off | Child runs, as sections 2 to 6 describe |
-| `harness` | Its harness's subagent tool, at every level | Inside the run, as the harness runs them |
-| `off` | Neither | None |
+| `server` | `subagent_run`; its harness's subagent tool off | Child runs, as sections 2 to 6 describe |
+| `harness` (default on Claude Code, OpenCode and goose) | Its harness's subagent tool, at every level | Inside the run, as the harness runs them |
+| `off` (default on any other harness) | Neither | None |
 
 `harness` is refused for pi, which has no subagent tool, and for a harness agent-workspace cannot keep to the agent's level (section 7). A harness subagent has the parent's built-in tools at the agent's level and no more; at `guarded` its commands are checked as the parent's are. It takes no place of its own and is bounded by the parent run's budget and time. The rest of this RFC is about `server`.
 
@@ -138,7 +138,7 @@ In an RFC of agent-workspace's own:
 1. **The server's subagents.** The settings `subagents` and `max_subagents`; `subagent_run` given and done by the gateway; the columns `subagent` and `awaited`; the wait, the refusals, the wake skipped for an awaited child. Exit: an integration test in which a run calls `subagent_run` through the MCP door and gets its child's answer; one in which the child waits for a full limit and the call returns at once, then the parent is woken; one for each refusal.
 2. **agent-workspace** (its RFC): the harness tools by setting, the timeouts. Exit: its image tests list the harness's subagent tool with `harness` and not otherwise, at each level; a call held 6 minutes returns on pi.
 3. **The console, the SDKs and the guide:** subagents on a run's page, the two settings, the run's `subagent`, a guide page Subagents under Execute, the changelog. Exit: a person finds each subagent of a run from its page.
-4. **Measured.** Five tasks that split into pieces, such as reading three pages and writing one summary, with `subagents` set to `server`, `harness` and `off` on goose with a local model, and `server` and `off` on pi; compared on done, cost and time, written here.
+4. **Measured.** Five tasks that split into pieces, such as reading three pages and writing one summary, with `subagents` set to `server`, `harness` and `off` on goose and OpenCode, on a hosted model and a local one; compared on done, cost and time, written here. pi was dropped for OpenCode: it failed too many tasks on the local model to compare.
 
 ## Exit criteria
 
@@ -157,3 +157,30 @@ On 2026-12-16:
 3. **The call waits** 4½ minutes or the parent's time left, whichever is shorter, then the answer comes as a wake. First answered 10 minutes; OpenCode ends any tool call at 5 minutes, so the wait stays below that for every harness.
 4. **A child queues as any run.** It takes a place under every limit, and a call never waits on a child that a full limit holds back. This replaces the first answer, children on their parent's place, which agent-shift cannot do: every run falls under its agent's own limit.
 5. **One level deep.** `max_subagents`, 3 by default, bounds a run's subagents at once.
+6. **Changed after step 4: the harness's own subagents are the default** where the harness has them, `off` on any other. The server's take a little longer and cost up to twice as much, so they are a choice, for an agent whose pieces should each run in a sandbox of their own, with their own page, tools, cost and limits.
+
+## Step 4: measured
+
+Five tasks, each with three independent pieces and one combined result, checked from the tool calls the run made: a briefing from three sources, three tickets triaged, three deliveries traced, a how-to from three pages, and hours added from three teams. Each was run told to split it ("Do each of the three pieces in a subagent of its own"), twice, and left to choose, once, for each harness and setting. The time runs from asking to the whole task done, its subagents included; the cost is all of it, read from the ledger.
+
+On Claude Opus 5.5, told to split, 10 trials a row:
+
+| Harness | `subagents` | Done | Split | Subagents done | Median time | Median cost |
+|---|---|---|---|---|---|---|
+| goose | `server` | 10/10 | 10/10 | 30/30 | 19 s | $0.057 |
+| goose | `harness` | 10/10 | 10/10 | | 17 s | $0.061 |
+| goose | `off` | 10/10 | | | 10 s | $0.020 |
+| OpenCode | `server` | 10/10 | 10/10 | 30/30 | 19 s | $0.085 |
+| OpenCode | `harness` | 10/10 | 10/10 | | 17 s | $0.048 |
+| OpenCode | `off` | 10/10 | | | 11 s | $0.020 |
+
+Left to choose, all 30 were done, in 8 to 11 seconds for about $0.02, and none was split, in any setting. The 90 trials cost $3.87.
+
+On qwen3.5:9b through Ollama, on one machine's GPU, told to split (45 of the 60 trials), goose's were done in 56 s with the server's subagents, 60 s with its own and 28 s alone; OpenCode's took 620 s, 179 s and 125 s. Each of OpenCode's server subagents made two or three model calls in four to eight minutes: four OpenCode processes shared one GPU. Three of its answers came as wakes. Left to choose, qwen3.5:9b split none of the 30.
+
+What this shows:
+
+- **Both kinds of subagent work.** On the hosted model every trial was done and every server subagent finished within the call's wait.
+- **The server's take about 2 seconds more** than the harness's own, and cost the same on goose and 1.8 times as much on OpenCode, whose every subagent starts with the agent's full instructions and tools.
+- **Not splitting is cheapest** for tasks this small: half the time and a third of the cost. Neither model split a task unasked.
+- **What the server's add is not speed:** each subagent runs in a sandbox of its own, on any of the profile's sandbox hosts, and has its own page, tool calls, cost and limits. Hence decision 6.
