@@ -1,6 +1,6 @@
 # RFC 0026: The harnesses agents run in
 
-**Status:** Accepted, 2026-11-10; step 2 built through [RFC 0050](0050-no-send-after-outside-content.md); step 3 built, 2026-12-14; step 4 built, 2026-12-15; step 6 built, 2026-12-16; step 1's default level changed to `guarded` by [RFC 0066](0066-a-guarded-shell.md). Builds on [RFC 0001](0001-server-and-api.md) (the tool catalog and gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations) and [RFC 0022](0022-files-given-with-a-task.md) (outside content), and on agent-workspace's sessions, named workspaces and `aw-tool`.
+**Status:** Accepted, 2026-11-10; step 2 built through [RFC 0050](0050-no-send-after-outside-content.md); step 3 built, 2026-12-14; step 4 built, 2026-12-15; step 6 built, 2026-12-16; step 5 decided, 2026-12-16; step 1's default level changed to `guarded` by [RFC 0066](0066-a-guarded-shell.md). Builds on [RFC 0001](0001-server-and-api.md) (the tool catalog and gateway), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (proposals), [RFC 0014](0014-conversations.md) (conversations) and [RFC 0022](0022-files-given-with-a-task.md) (outside content), and on agent-workspace's sessions, named workspaces and `aw-tool`.
 
 ## Summary
 
@@ -60,7 +60,7 @@ A run starts a sandbox and stops it at the end. This stays the default for every
 
 Most of what a longer-lived sandbox would keep is already kept elsewhere. Files stay in the agent's named workspace. The conversation is given to each run from the server (RFC 0014). Memory is the server's. What a fresh sandbox loses is the harness's own context and the time it takes to start.
 
-So the first step is to measure: how long a session takes from request to the model's first token, for each harness, on this machine and in the cloud. If start time is a noticeable part of a chat reply, a warm session is added for chat only. The sandbox is kept for a thread for a few minutes of quiet, the next message in it is given to the same harness, and it is stopped at the time limit or when the agent's settings change. Briefs and schedules stay one run, one sandbox.
+Chat gets a warm session. The sandbox is kept for a thread for a few minutes of quiet, the next message in it is given to the same harness, and it is stopped at the time limit or when the agent's settings change. Briefs and schedules stay one run, one sandbox.
 
 ### 6. A harness of our own
 
@@ -90,7 +90,7 @@ An agent SDK runs a harness inside the application's own process. It is the righ
 2. **Outside content.** The gateway's rule and `after_outside`. Exit: a run that read a web page and then calls a connector write gets a proposal marked untrusted; the same call in a run that read nothing runs.
 3. **Audit digest** (built 2026-12-14). `arguments_sha256` on `tool.called`. Exit: a test recomputes the digest from `tool_calls` for every call of a run.
 4. **pi's tools in its prompt.** Exit: a pi run calls a tool without first running `aw-tool project`. Built 2026-12-15: pi's prompt lists each tool the run may call, sorted by name, with its description and the JSON Schema of its arguments, after the instructions and notes and before memory, and says `aw-tool` is a program run with the bash tool, with an example naming one of the run's tools. Tried with pi on `qwen3.5:9b` through Ollama and a webhook tool: three runs of three called it with no listing step, one after leaving out the service's name once and reading the error. On `qwen2.5:7b` the model answered nothing at all, with or without tools.
-5. **Measure session start.** Exit: a table of start times per harness, local and cloud, in this RFC's as-built section; warm chat sessions proposed or set aside from it.
+5. **Warm chat sessions.** Its own RFC first, with agent-workspace's: how a running session takes a thread's next message, how long it is kept, and what stops it. Exit: a thread's second message within the quiet minutes is answered by the same harness in the same sandbox, and a change to the agent's settings starts a fresh one. Decided 2026-12-16 without the cloud measurement this step first asked for: a warm session spares every chat reply its start, wherever the sandbox runs. Measured on this machine on 2026-12-15 with `qwen3.5:9b`, a run's sandbox was ready in 0.7 to 0.9 s and its harness's first model request left within 0.8 to 1.6 s on pi, OpenCode, Claude Code and Kodelet; the scripts and results are in [`bench/session-start`](../../bench/session-start/README.md).
 6. **goose as a harness.** In agent-workspace, with its native MCP, chosen per agent. Exit: an agent on goose runs a task and calls the project's tools; ten real tasks, their outside content replaced by fixed copies, run on OpenCode and on goose with the same models, compared on finished, tool calls right first time, and cost. Built 2026-12-16 with agent-workspace's RFC 0030: an agent on goose at `none` called a project tool through the server's MCP door and answered, three runs of three, on qwen3.5:9b; at the default `guarded`, its commands went through agent-workspace's checked shell, one allowed and one held by `delete-recursive` until its approval expired. Before the build, on 2026-12-16, five support-desk tasks run twice outside agent-workspace on the same model: goose finished ten, OpenCode nine, both with every tool call right; goose ended every run with an answer, OpenCode four without, and goose's prompt was less than half OpenCode's once its own extensions were off. Step 6 built, 2026-12-16: the ten tasks are compared in [goose and OpenCode compared](#goose-and-opencode-compared).
 7. **A harness of our own.** Its own RFC first: the loop, context, subagents, events, and how it runs alone and in agent-workspace. Exit: the same ten tasks, with it beside OpenCode and goose.
 
@@ -123,3 +123,5 @@ Agents that keep a sandbox across days. A harness choosing its own model mid-run
 ## Decided
 
 On 2026-11-10: agents get `files` by default; `after_outside` is set one tool at a time; goose is added as a harness and compared with OpenCode, not pi, on real tasks; a harness of our own is built, with its own RFC.
+
+On 2026-12-16: chat gets warm sessions, kept for a thread for a few minutes of quiet, with their own RFC; start times in the cloud are not measured first.
