@@ -26,7 +26,7 @@ on:
       coding:
         description: Also run a coding agent in a sandbox, on this harness, against a fake model
         type: choice
-        options: ["no", pi, claude-code, opencode, kodelet]
+        options: ["no", pi, claude-code, opencode, kodelet, goose]
         default: "no"
 
 permissions:
@@ -94,6 +94,7 @@ jobs:
           docker run --rm local/sandbox-opencode:$v sh -c 'command -v opencode && command -v aw-tool'
           docker run --rm local/sandbox-pi:$v sh -c 'command -v pi && command -v aw-pi && command -v aw-tool'
           docker run --rm local/sandbox-kodelet:$v sh -c 'command -v kodelet && command -v aw-kodelet && command -v aw-tool'
+          docker run --rm local/sandbox-goose:$v sh -c 'command -v goose && command -v aw-goose && command -v aw-tool'
 
       # The whole system from compose.yaml, with the images just built, and
       # the quickstart's task answered by a small model in Ollama.

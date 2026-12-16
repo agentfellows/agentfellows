@@ -15,7 +15,7 @@ prefix="$2"
 shift 2
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
-names="edge claude-code opencode pi kodelet"
+names="edge claude-code opencode pi kodelet goose"
 
 push=false
 if [ "${1:-}" = "--push" ]; then

@@ -39,7 +39,7 @@ services:
       - |
         # An image already here, loaded by hand or built, is not pulled.
         have() { docker image inspect "$$1" >/dev/null 2>&1 || docker pull -q "$$1"; }
-        for name in claude-code opencode pi kodelet; do
+        for name in claude-code opencode pi kodelet goose; do
           have "$$FROM/sandbox-$$name:$$VERSION"
           docker tag "$$FROM/sandbox-$$name:$$VERSION" "agent-workspace/$$name:latest"
         done
