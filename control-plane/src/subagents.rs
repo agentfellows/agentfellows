@@ -40,15 +40,36 @@ const POLL: Duration = Duration::from_secs(1);
 const ANSWER_MAX: usize = 16_000;
 
 /// The tool, as a run whose agent's subagents are the server's is given it.
+/// `subagent_run`'s description: what it does, then when to use it and
+/// when not to.
+const SUBAGENT_GUIDANCE: &str = "Hand a piece of your task to a subagent: a run of your own \
+agent, in a sandbox and context of its own, that does `task` and gives you its answer. \
+Several may run at once.
+
+Use it when your task has separate pieces that each take real work, such as reading \
+several long sources or looking into several questions, and the pieces do not need each \
+other's results; or when a piece would fill your context with material you will not need \
+afterwards, only its result.
+
+Do not use it for a step you can do yourself in one or two tool calls, or for pieces that \
+depend on each other: a subagent starts with nothing of your context, so it costs time and \
+tokens before it begins. Write its `task` to stand alone, with everything it needs to know.
+
+Its answer comes back in this call. If it is still working after a few minutes, or waits \
+for a place to run, the call says so and its answer comes to you later as a new task: go on \
+with the rest of your work, or finish, rather than wait for it.";
+
 pub fn tool() -> Tool {
     Tool {
         name: TOOL.into(),
         kind: "library".into(),
-        description: "Hand a piece of your task to a subagent: a run of your own agent, \
-                      with a context of its own, that does `task` and answers. You get its \
-                      answer back. Give it the tools it needs with `tools`, or leave them out \
-                      for all of yours. Several may run at once."
-            .into(),
+        // What it does, and when it is worth it (RFC 0067 section 2): the
+        // model decides for itself whether to split its task, from this
+        // text, as Claude Code's model does from its subagent tool's. A
+        // subagent's cost is its fresh start: with a 9B model, three small
+        // lookups split took twice the time and four to five times the
+        // tokens of doing them alone.
+        description: SUBAGENT_GUIDANCE.into(),
         outside: false,
         input_schema: json!({
             "type": "object",

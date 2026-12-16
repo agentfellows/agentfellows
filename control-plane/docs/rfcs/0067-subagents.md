@@ -57,6 +57,8 @@ A second field, `max_subagents`, from 1 to 10, default 3, bounds how many of one
 
 A library tool, done by the gateway. A run whose agent has `subagents: server` is given it, unless the run is itself a subagent or was asked for with its own `tools` (RFC 0043), which are then all it has. It is not in the tool catalog and not named in `tools`, as the brief tools are given (`briefs::tools_for`).
 
+The model decides whether to split its task, so the tool's description says when it is worth it, as Claude Code's subagent tool's does: for separate pieces that each take real work and do not need each other's results, or a piece whose material would fill the run's context; not for a step of one or two tool calls, or for pieces that depend on each other, since a subagent starts with nothing of the run's context. It also says that a task must stand alone, and that an answer that comes later comes as a new task, so the run goes on or finishes rather than wait.
+
 Arguments:
 
 | Argument | Type | |
