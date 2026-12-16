@@ -4254,7 +4254,7 @@ export interface components {
       /** @description The skills it may load: folders of the project's files under `Skills/`, each with a `SKILL.md`, by name (a-z, 0-9 and single hyphens). Each of its runs is given them, read-only; its harness reads a skill's body only when the task needs it. */
       skills?: string[];
       /**
-       * @description Where its subagents come from (RFC 0067): `server`, child runs it starts with the tool `subagent_run`, each a run of its own under every limit and budget; `harness`, its harness's own subagent tool, on `claude-code`, `opencode` and `goose`, inside the run; `off`, none. Absent is `server`.
+       * @description Where its subagents come from (RFC 0067): `server`, child runs it starts with the tool `subagent_run`, each a run of its own under every limit and budget; `harness`, its harness's own subagent tool, on `claude-code`, `opencode` and `goose`, inside the run; `off`, none. Absent is `harness` on those three harnesses and `off` on any other.
        * @enum {string}
        */
       subagents?: "server" | "harness" | "off";

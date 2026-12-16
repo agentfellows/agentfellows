@@ -203,7 +203,8 @@ export async function agentSettings(main, { signal, go, params }) {
   const subagents = select(
     "subagents",
     SUBAGENT_WAYS.map(([value, label]) => [value, label]),
-    s.subagents ?? "server",
+    // With no setting, the harness's own where it has one (RFC 0067 step 4).
+    s.subagents ?? (HARNESS_SUBAGENTS.includes(harness.value) ? "harness" : "off"),
   );
   const maxSubagents = number("max_subagents", s.max_subagents ?? 3, { min: "1", max: "10", step: "1" });
   const maxField = field("max_subagents", "Subagents at once", maxSubagents, "For each run, 1 to 10. Each also waits for a place under its agent's and project's limits.");
