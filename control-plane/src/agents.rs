@@ -60,9 +60,16 @@ pub const HARNESS_SUBAGENTS: &[&str] = &["claude-code", "opencode", "goose"];
 /// does not say (RFC 0067).
 pub const MAX_SUBAGENTS: i32 = 3;
 
-/// Where an agent's subagents come from: its own setting, else `server`.
+/// Where an agent's subagents come from: its own setting, else its
+/// harness's own subagent tool when it has one, else none. The server's
+/// subagents are a choice, for an agent whose pieces should each run in a
+/// sandbox of their own (RFC 0067 step 4).
 pub fn subagents(settings: &Settings) -> &str {
-    settings.subagents.as_deref().unwrap_or(SUBAGENTS_SERVER)
+    match settings.subagents.as_deref() {
+        Some(way) => way,
+        None if HARNESS_SUBAGENTS.contains(&settings.harness.as_str()) => SUBAGENTS_HARNESS,
+        None => SUBAGENTS_OFF,
+    }
 }
 
 /// How hard a model may be asked to think, from the least to the most: the
@@ -933,4 +940,24 @@ pub async fn set_decide_with(
         .into_iter()
         .find(|t| t.name == name)
         .ok_or_else(|| Error::NotFound(format!("a tool {name}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subagents_are_the_harnesses_own_unless_chosen() {
+        let on = |harness: &str, way: Option<&str>| Settings {
+            harness: harness.into(),
+            subagents: way.map(String::from),
+            ..Settings::default()
+        };
+        assert_eq!(subagents(&on("goose", None)), SUBAGENTS_HARNESS);
+        assert_eq!(subagents(&on("claude-code", None)), SUBAGENTS_HARNESS);
+        // pi has no subagent tool of its own.
+        assert_eq!(subagents(&on("pi", None)), SUBAGENTS_OFF);
+        assert_eq!(subagents(&on("pi", Some("server"))), SUBAGENTS_SERVER);
+        assert_eq!(subagents(&on("opencode", Some("off"))), SUBAGENTS_OFF);
+    }
 }

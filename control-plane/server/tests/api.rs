@@ -1764,7 +1764,7 @@ async fn agent_on(addr: &str, key: &str, fake: &common::Fake, budget: f64) -> St
         .put(format!("{addr}/v1/agents/{id}/settings"))
         .bearer_auth(key)
         .json(&json!({ "instructions": "Draft posts.", "profile_id": profile["id"], "model": "qwen2.5:7b",
-                        "daily_budget_usd": budget, "hosts": ["example.com"] }))
+                        "daily_budget_usd": budget, "hosts": ["example.com"], "subagents": "server" }))
         .send()
         .await
         .unwrap();
@@ -2399,10 +2399,9 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
     assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
     let (_, listed) = mcp(url, token, session, "tools/list", json!({})).await;
     let tools = listed["result"]["tools"].as_array().unwrap();
-    // Its webhook tool, and the server's own tool for subagents (RFC 0067).
-    assert_eq!(tools.len(), 2);
+    // Its webhook tool alone: on pi its subagents are off (RFC 0067).
+    assert_eq!(tools.len(), 1);
     assert_eq!(tools[0]["name"], "posts.draft");
-    assert_eq!(tools[1]["name"], "subagent_run");
     assert_eq!(tools[0]["inputSchema"]["required"], json!(["text"]));
 
     let draft = |text: &str| json!({ "name": "posts.draft", "arguments": { "text": text } });
@@ -2862,9 +2861,9 @@ async fn a_command_is_decided_and_recorded() {
     );
     assert_eq!(manifest["tools"]["services"][0]["name"], "project");
     assert_eq!(manifest["agent"]["builtins"], "shell", "{manifest}");
-    // Its subagents are the server's, so Claude Code's own are off (RFC
-    // 0067 section 7).
-    assert_eq!(manifest["agent"]["subagents"], "off", "{manifest}");
+    // With no setting, its subagents are Claude Code's own (RFC 0067
+    // step 4).
+    assert_eq!(manifest["agent"]["subagents"], "harness", "{manifest}");
 
     // Step 5: with no level, an agent on Claude Code is guarded; `files`
     // and `none` reach agent-workspace as they are, with no check; pi
@@ -7876,14 +7875,7 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        offered,
-        [
-            "founder_bluesky.post",
-            "founder_bluesky.search",
-            "subagent_run"
-        ]
-    );
+    assert_eq!(offered, ["founder_bluesky.post", "founder_bluesky.search"]);
     let (_, company_post) = mcp(
         url,
         token,
@@ -14563,8 +14555,7 @@ async fn a_lead_and_two_members_carry_a_brief_to_a_proposal() {
             "brief_assign",
             "brief_plan",
             "brief_propose",
-            "brief_result",
-            "subagent_run"
+            "brief_result"
         ]
     );
     let planned = call(
@@ -14593,7 +14584,7 @@ async fn a_lead_and_two_members_carry_a_brief_to_a_proposal() {
 
     // Each member does its own piece only.
     let ada1 = running(ada.clone(), vec![]).await;
-    assert_eq!(names(ada1.clone()).await, ["brief_result", "subagent_run"]);
+    assert_eq!(names(ada1.clone()).await, ["brief_result"]);
     assert!(
         fake.prompt(&ada1.1).contains("piece 1"),
         "{}",

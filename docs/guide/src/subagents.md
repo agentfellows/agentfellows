@@ -10,9 +10,11 @@ The setting `subagents` chooses who runs an agent's subagents:
 
 | `subagents` | A subagent is |
 |---|---|
-| `server` | a run of the server's, started with the tool `subagent_run`. The default |
-| `harness` | the harness's own subagent, inside the run: Claude Code's `Agent`, OpenCode's `task`, goose's `summon` |
-| `off` | not started: the agent works alone |
+| `harness` | the harness's own subagent, inside the run: Claude Code's `Agent`, OpenCode's `task`, goose's `summon`. The default on those three harnesses |
+| `server` | a run of the server's, started with the tool `subagent_run`, in a sandbox of its own |
+| `off` | not started: the agent works alone. The default on any other harness |
+
+Choose `server` to spread an agent's work over sandboxes. A harness's own subagents share the run's sandbox, its tools and its budget, and have no page of their own. The server's each run in a sandbox of their own, on any of the profile's [sandbox hosts](sandbox-hosts.md), with their own tool calls, cost and page, under every limit their agent falls under. On a hosted model each takes a few seconds longer to start than the harness's own, and may cost more: each begins with the agent's instructions and tools.
 
 With `server` and `off`, the harness's own subagent tool is turned off at every level. `harness` is taken only on `claude-code`, `opencode` and `goose`, and gives the harness's subagent the tools the run's [`builtins`](agents.md#choose-what-its-harness-may-do) allow, and no more.
 
