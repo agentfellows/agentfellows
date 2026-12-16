@@ -188,13 +188,14 @@ export async function run(main, { signal, params }) {
       answer.replaceChildren(panel("Its answer", {}, markdown(r.answer, "answer")));
     }
   };
-  show(await api("GET", `/v1/runs/${id}`, undefined, signal));
+  const run = await api("GET", `/v1/runs/${id}`, undefined, signal);
+  show(run);
 
   // The runs it started, its subagents first (RFC 0067), read again as it
   // goes on, since it may start one at any moment.
   const showStarted = async () => {
     const children = (await api("GET", `/v1/runs?parent_run_id=${id}&limit=100`, undefined, signal)).runs;
-    started.replaceChildren(children.length ? startedPanel(children) : "");
+    started.replaceChildren(children.length ? startedPanel(children, run.agent_id, who) : "");
   };
   await showStarted();
 
@@ -237,9 +238,11 @@ export async function run(main, { signal, params }) {
  * The runs a run started: each subagent it handed a piece of its task,
  * and any run it asked for, with its state and cost.
  * @param {any[]} children
+ * @param {string} agentId the run's own agent
+ * @param {Map<string, string>} who members' names by id
  * @returns {HTMLElement}
  */
-function startedPanel(children) {
+function startedPanel(children, agentId, who) {
   const subagents = children.filter((c) => c.subagent);
   const title = subagents.length === children.length ? "Its subagents" : "Runs it started";
   const cost = subagents.reduce((sum, c) => sum + (c.cost_usd ?? 0), 0);
@@ -256,6 +259,8 @@ function startedPanel(children) {
           h("a", { href: `/runs/${c.id}`, title: c.task }, c.task ? brief(c.task) : withheldTask()),
           " ",
           c.subagent ? h("span", { class: "tag" }, "Subagent") : null,
+          // A helper's run (RFC 0068) names its agent.
+          c.agent_id !== agentId ? h("span", { class: "quiet" }, ` by ${who.get(c.agent_id) ?? "another agent"}`) : null,
           " ",
           pill(c),
           " ",
