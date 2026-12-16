@@ -1,132 +1,157 @@
 # RFC 0067: Subagents
 
-**Status:** Accepted, 2026-12-16, every question answered as recommended, with an agent's choice between the server's subagents and its harness's own (section 5). Builds on [RFC 0041](0041-child-runs.md) (child runs), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools and skills), [RFC 0045](0045-a-child-starts-its-own-conversation.md) (a child starts its own conversation) and [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in). Needs one change in agent-workspace, in an RFC of its own there.
+**Status:** Accepted, 2026-12-16. Builds on [RFC 0041](0041-child-runs.md) (child runs), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools and skills), [RFC 0045](0045-a-child-starts-its-own-conversation.md) (a child starts its own conversation), [RFC 0035](0035-every-run-admitted.md) (every run admitted) and [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in). Needs a change in agent-workspace, in an RFC of its own there.
 
-## In one paragraph
+## Summary
 
-An agent that splits its task today does it with its harness's own subagent tool, when the harness has one and its level allows it. Claude Code, OpenCode and goose each have one; pi and Kodelet do not offer one. A subagent of the harness's own runs inside the run's sandbox, on the run's budget, and its calls are recorded as the run's own: a person cannot tell which piece of work made them. Child runs (RFC 0041) are runs of their own, with their own record, tools and cost, but only an application can ask for one. This RFC gives an agent a tool of the server's, `subagent_run`, that starts a child run of the same agent with a task and, if it asks, fewer tools, waits for it, and gives back its answer as the tool's result. It works the same on every harness, local models included. An agent's setting `subagents` chooses between it, the harness's own subagent tool, and none: `server` by default.
+An agent hands a piece of its task to a subagent with the server's tool `subagent_run`. The server starts the piece as a child run of the same agent, in a sandbox of its own, and the tool call returns the child's answer. Every subagent is a run: admitted under the agent's, the project's and the machine's limits, charged to the budgets, recorded with its own tool calls, and listed on its parent's page. An agent's setting `subagents` chooses this (`server`, the default), its harness's own subagent tool (`harness`), or none (`off`).
 
-## Words used here
+## Terms
 
-- **Harness:** the agent program in the sandbox, such as Claude Code, OpenCode, pi, Kodelet or goose.
-- **Subagent:** a piece of an agent's task done with its own context, whose answer comes back to the agent that asked for it.
-- **Parent and child:** the run that asks for a subagent, and the run that does it (RFC 0041).
+- **Harness:** the agent program in the sandbox: Claude Code, OpenCode, pi, Kodelet or goose.
+- **Subagent:** a piece of an agent's task done with a context of its own, whose answer comes back to the agent that asked for it.
+- **Parent and child:** the run that calls `subagent_run`, and the run it starts (RFC 0041).
 - **Level:** an agent's `builtins`: `none`, `files`, `guarded` or `shell` (RFC 0026, RFC 0066).
+- **Place:** a slot under a concurrency limit. agent-shift starts a run only when each limit it falls under has a free place: its agent's (`agent:<id>`), its project's, its profile's and the machine's (RFC 0036).
 
-## Why
+## What exists today
 
-- **A subagent of the harness's own is not on record.** Its model requests and tool calls are the run's. The run's page shows one stream of calls, with no mark of which subagent made each, what it was asked or what it answered.
-- **It shares everything with its parent.** The same sandbox, the same tools, the same budget. A lead that wants a piece done with web search alone cannot narrow it.
-- **The harnesses differ.** Which one an agent has, and at which level, decides whether it can split its work:
+**Harness subagents.** Three harnesses have a subagent tool, each on at some levels only:
 
-  | Harness | Its subagent tool | On at |
-  |---|---|---|
-  | Claude Code | `Task` | `guarded`, `shell` |
-  | OpenCode | `task` | `files`, `guarded`, `shell` |
-  | goose | `summon` | `shell` |
-  | Kodelet | none allowed | |
-  | pi | none | |
+| Harness | Tool | On at |
+|---|---|---|
+| Claude Code | `Task` | `guarded`, `shell` |
+| OpenCode | `task` | `files`, `guarded`, `shell` |
+| goose | `summon` | `shell` |
+| Kodelet | not allowed | |
+| pi | none | |
 
-- **Local models are left out.** An agent on pi, or on goose below `shell`, has no way to split a task, and small models are where a fresh, short context helps most.
-- **Child runs already do the work.** A child has its parent, its parent's labels and budgets, its own tools and skills (RFC 0043), a fresh context (RFC 0045), a cost added to its parent's tree, and is stopped when its parent is. Only the way to ask for one is missing for the agent itself.
+A harness subagent runs inside the parent's sandbox and process. Its model requests and tool calls are recorded as the parent run's, with no mark of which subagent made them. It has all of the parent's tools.
 
-## How others do it
+**Child runs.** An application asks for a child with `POST /v1/runs` and `parent_run_id`. A child has its own record, tools and skills (RFC 0043), a fresh context (RFC 0045), its parent's labels, and a cost added to its parent's `tree_cost_usd`. Stopping a parent stops its children. When a child ends, its parent's agent is woken with the child's answer (`runs::wake_parent`). An agent cannot ask for a child itself.
 
-- **Claude Code:** a `Task` tool starts a subagent with its own context window, its own instructions and a narrower set of tools, defined in the project's `.claude/agents`; the subagent's last message is the tool's result.
-- **OpenCode:** a `task` tool starts one of the configured subagents, each with its own prompt, model and permissions.
-- **goose:** `summon` hands a task to a subagent, from a recipe or written on the spot, inside the same process.
-- **OpenAI's Agents SDK:** an agent may be given another agent as a tool, which answers its caller, or hand the conversation off to it.
+## Problem
 
-Each runs the subagent in the same process as its parent, on the parent's account. A server that runs agents for others keeps each piece as a run of its own, with the record and the limits a run has.
+- An agent on pi, or on goose below `shell`, cannot split a task.
+- Where a harness subagent exists, a person reading a run cannot tell what each subagent was asked, did or answered.
+- A harness subagent cannot be given fewer tools than its parent.
+- Whether an agent can split its work depends on its harness and level, not on a setting.
 
-## The design
+## Design
 
-### 1. `subagent_run`, a tool of the server's
+### 1. The setting `subagents`
 
-A library tool, as `memory_remember` and `knowledge_search` are, done by the gateway. An agent whose `subagents` is `server` (section 5) is given it with no step of its own. Its arguments:
-
-- `task`: what the subagent is to do, as a run's task.
-- `tools`: optional, the names of tools it may call, each one the parent run has. Absent, it has the parent's tools, less `subagent_run`.
-- `skills`: optional, the same for skills.
-
-The server starts a child run of the same agent, under the parent run, with the task, the tools and the skills, at the agent's level. A child is refused a tool or skill its parent does not have.
-
-### 2. The call waits for the answer
-
-The call is held until the child ends, as a command is held for a person (RFC 0066), for 10 minutes or the parent's time left, whichever is shorter. The result is the child's outcome and its answer, cut to 16 KB:
-
-```json
-{ "run_id": "…", "outcome": "done", "answer": "Three sources: …" }
-```
-
-A child that is still running when the wait ends goes on. The call answers with its id and says the answer comes later; when the child ends, its parent's agent is woken with it, as RFC 0041 wakes a parent. A child whose answer was given in the call wakes no one.
-
-A harness may make several calls at once. Each child runs in a sandbox of its own, and the calls wait side by side.
-
-### 3. What a subagent starts with
-
-A child starts as RFC 0045 has it: the agent's instructions, its notes and memory, and the task, with no conversation and nothing of its parent's context. Files do not pass between sandboxes. What a subagent hands back is its answer, or a file it saves to the project's files with `knowledge_save`, which its parent can read.
-
-### 4. Limits
-
-- **One level deep.** A child is never given `subagent_run`.
-- **At most three at once** under one run, a setting of the agent's, `max_subagents`, from 0 to 10. A call past it is refused at once with the reason, so the model can wait for one to end.
-- **A child takes its parent's place.** A parent waits on its children, so a child counted under the agent's or the profile's `max_concurrent` could wait for a place its parent holds. Children started by `subagent_run` are admitted without a place of their own; `max_subagents` bounds them instead. The project's budgets and the parent's labels hold them as they hold any child, and their cost is in the parent's tree.
-- **Stopping the parent stops its children** (RFC 0041).
-
-### 5. Which subagents an agent uses
-
-An agent's setting `subagents` takes one of three values:
+A new field of an agent's settings:
 
 | Value | The agent has | Its subagents |
 |---|---|---|
-| `server`, the default | `subagent_run`; its harness's own subagent tool off at every level | Runs of their own, as sections 1 to 4 have them |
-| `harness` | Its harness's own subagent tool, at every level; no `subagent_run` | Inside the run, as the harness has them |
+| `server` (default) | `subagent_run`; its harness's subagent tool off | Child runs, as sections 2 to 6 describe |
+| `harness` | Its harness's subagent tool, at every level | Inside the run, as the harness runs them |
 | `off` | Neither | None |
 
-With `harness`, a subagent shares its parent's sandbox, tools and budget, and its calls are recorded as its parent run's, as today. It has the built-in tools of the agent's level and no more: at `guarded` its commands are checked as its parent's are. `max_subagents` does not hold it; the run's budget and time do.
+`harness` is refused for pi, which has no subagent tool, and for a harness agent-workspace cannot keep to the agent's level (section 7). A harness subagent has the parent's built-in tools at the agent's level and no more; at `guarded` its commands are checked as the parent's are. It takes no place of its own and is bounded by the parent run's budget and time. The rest of this RFC is about `server`.
 
-`harness` is taken for Claude Code (`Task`), OpenCode (`task`) and goose (`summon`). It is refused for pi, which has no subagent tool, and for a harness that cannot keep its subagent to the agent's level; step 2 says which. Kodelet takes it if its subagent tool keeps to the level, and is refused otherwise.
+A second field, `max_subagents`, from 1 to 10, default 3, bounds how many of one run's subagents are going at once.
 
-Changing `subagents` is a new revision of the agent's settings, recorded as any change is.
+### 2. The tool `subagent_run`
 
-### 6. In the console and the API
+A library tool, done by the gateway. A run whose agent has `subagents: server` is given it, unless the run is itself a subagent. It is not in the tool catalog and not named in `tools`, as the brief tools are given (`briefs::tools_for`).
 
-A run's page lists the subagents it started, each with its task, outcome, cost and a link to its own page. A child's page already links its parent, and the list of runs already takes `parent_run_id`, which lists a run's children. The audit chain records `tool.called` for `subagent_run` with its sizes, as for any call, and the child's `run.requested` names its parent.
+Arguments:
+
+| Argument | Type | |
+|---|---|---|
+| `task` | string, 1 to 20,000 characters | What the subagent is to do |
+| `tools` | array of strings, optional | Tools it may call, each one the parent run has. Absent: the parent's, less `subagent_run` |
+| `skills` | array of strings, optional | Skills it is given, each one the parent run has. Absent: the parent's |
+
+The gateway asks for the child as `POST /v1/runs` would (`runs::request`): the same agent, the parent's labels (RFC 0041), the given tools and skills as the run's own (RFC 0043), the agent's model, level and time limit. The child is queued in agent-shift as any run is (`wakes::queue`).
+
+Refused at once, with the reason as the tool's error, so the model can act on it:
+
+| Case | Reason given |
+|---|---|
+| The run is a subagent | a subagent cannot start subagents |
+| `max_subagents` of the run's subagents are going | the run already has N subagents going; wait for one to end |
+| A tool or skill the parent does not have | the run may not give the tool X |
+| What `POST /v1/runs` refuses: budget spent, `runs_per_day` reached, a hold | that refusal's own reason |
+
+### 3. The wait
+
+The call is held while the child runs, polling it each second as a held command is (`gateway::hold_command`), for at most 10 minutes or the parent's time left, whichever is shorter (`gateway::time_left`). It ends in one of four ways:
+
+| What happens | The call returns | The parent is woken later |
+|---|---|---|
+| The child ends within the wait | `{run_id, outcome, reason, answer}`, the answer cut to 16 KB | No |
+| The child waits for a place: a limit it falls under is full | At once: `{run_id, status: "queued", waiting_for}` and that its answer comes as a wake | Yes, when it ends |
+| The wait ends with the child still going | `{run_id, status: "running"}` and that its answer comes as a wake | Yes, when it ends |
+| The parent ends or is stopped | Nothing: the harness is gone | RFC 0041's rules: a stopped parent stops its children |
+
+A wake is RFC 0041's: the parent's agent is woken on the parent's lane with the child's outcome and answer.
+
+The child's row carries `awaited`, true while a call is holding for it. `runs::wake_parent` wakes no one for a child that is `awaited`. When a wait ends without the answer, the gateway clears `awaited` in one statement that also checks the child has not ended (`UPDATE … WHERE status <> 'ended'`). If the child ended in between, the call returns the answer instead. The row lock orders the two, so the answer is given exactly once: in the call or in a wake.
+
+A harness may make several calls at once. Each child is a run of its own, in a sandbox of its own, placed on a sandbox host like any run (`sandbox_hosts::place`), and the calls wait side by side.
+
+### 4. Limits
+
+- **Concurrency.** A child takes a place under every limit a run of its agent falls under: `agent:<id>`, its project, its profile and the machine. Every sandbox going is counted. A parent waiting on a child holds its own place, so with an agent limited to one run at once a child cannot start until the parent ends; the call then returns at once, and the child's answer wakes the parent. No wait is ever held for a child that cannot start.
+- **Budget.** A child is a run of its agent: it has its own run budget, and counts toward the agent's `daily_budget_usd` and `runs_per_day`, the project's and the labels' budgets. Its cost is added to its parent's `tree_cost_usd`.
+- **Time.** A child has its agent's `run_minutes`. It may outlive its parent (RFC 0046).
+- **Depth.** One level: a subagent is never given `subagent_run`.
+- **At once.** At most `max_subagents` of a run's subagents are going (queued or running).
+- **Stop.** Stopping a run stops its subagents (RFC 0041).
+
+### 5. What a subagent starts with
+
+As any child (RFC 0045): the agent's instructions, its notes and memory, the task, and no conversation. Nothing of the parent's context is passed. Files do not pass between sandboxes; a subagent returns its answer, or saves a file to the project's files with `knowledge_save` for its parent to read.
+
+### 6. Records
+
+- **Schema.** `agent_runtime.runs` gains `subagent boolean NOT NULL DEFAULT false` and `awaited boolean NOT NULL DEFAULT false`.
+- **API.** A run has `subagent`. The list of runs takes `parent_run_id` already. An agent's settings have `subagents` and `max_subagents`.
+- **Audit.** `tool.called` for `subagent_run`, with its sizes, as for any call. The child's `run.requested` names its parent and has `subagent: true`.
+- **Console.** A run's page lists its subagents, each with its task, outcome, cost and a link. A child's page links its parent already.
+
+### 7. agent-workspace
+
+In an RFC of agent-workspace's own:
+
+- **The harness tools by setting.** agent-workspace is told the agent's `subagents`. With `server` or `off` it turns Claude Code's `Task`, OpenCode's `task` and goose's `summon` off at every level. With `harness` it turns them on at every level, kept to the level's built-in tools.
+- **Tool calls outlast the wait.** `aw-tool` gives a call 5 minutes (`callTimeout`); pi, goose and Kodelet reach the project's tools through it. It and each harness's own MCP timeout are raised above 10 minutes, as goose's already is (21 minutes).
 
 ## Not in this RFC
 
-- **A subagent of another agent.** Handing work to another agent of the project is briefs' (RFC 0025) or an application's child run.
-- **Subagents of their own kind,** with instructions or a model of their own beside the agent's. `tools` and `skills` narrow a child; a different role is a different agent.
-- **Sharing a sandbox** between parent and child.
+- **A subagent of another agent.** Briefs (RFC 0025) or an application's child run.
+- **Subagents with instructions or a model of their own.** `tools` and `skills` narrow a child; a different role is a different agent.
+- **A sandbox shared** by parent and child.
 
 ## What does not change
 
-- An application still asks for child runs with `parent_run_id`, as RFC 0041 has it.
-- A child run's record, wake, labels, budgets and stop are RFC 0041's.
-- An agent whose `subagents` is `harness` runs as an agent does today, its harness's own subagent tool on at every level.
+- An application asks for child runs with `parent_run_id`, and is woken by them, as before.
+- An agent with `subagents: harness` runs as agents run today, its harness's subagent tool on at every level.
 
 ## Steps
 
-1. **The tool and the wait.** `subagent_run` in the library, the child run, the held call, the wake when the wait ends first, one level deep, `max_subagents`, admission on the parent's place. Exit: an agent on goose at `none`, on a local model, hands two pieces of a task to subagents at once and answers from both; the run's record shows two children with their own tool calls.
-2. **The setting `subagents`,** in the server and in agent-workspace (its own RFC there): `server` turns Claude Code's `Task`, OpenCode's `task` and goose's `summon` off at every level; `harness` turns them on at every level, kept to the level's built-in tools, and is refused where it cannot be; each harness's own timeout for a tool call above the wait. Exit: agent-workspace's image tests list the harness's subagent tool with `harness` and not with `server` or `off`, at each level; a Claude Code subagent at `guarded` has its commands checked.
-3. **The console, the API and the guide:** the subagents on a run's page, `subagents` and `max_subagents` in an agent's settings, the SDKs, and a guide page, Subagents, under Agents. Exit: a person finds each subagent of a run from its page.
-4. **Measured.** Five tasks that split into pieces, such as reading three pages and writing one summary, run with `subagents` set to `server`, `harness` and `off`, on goose with a local model, and with `server` and `off` on pi, compared on done, cost and time, written into this RFC.
+1. **The server's subagents.** The settings `subagents` and `max_subagents`; `subagent_run` given and done by the gateway; the columns `subagent` and `awaited`; the wait, the refusals, the wake skipped for an awaited child. Exit: an integration test in which a run calls `subagent_run` through the MCP door and gets its child's answer; one in which the child waits for a full limit and the call returns at once, then the parent is woken; one for each refusal.
+2. **agent-workspace** (its RFC): the harness tools by setting, the timeouts. Exit: its image tests list the harness's subagent tool with `harness` and not otherwise, at each level; a call held 6 minutes returns on pi.
+3. **The console, the SDKs and the guide:** subagents on a run's page, the two settings, the run's `subagent`, a guide page Subagents under Agents, the changelog. Exit: a person finds each subagent of a run from its page.
+4. **Measured.** Five tasks that split into pieces, such as reading three pages and writing one summary, with `subagents` set to `server`, `harness` and `off` on goose with a local model, and `server` and `off` on pi; compared on done, cost and time, written here.
 
 ## Exit criteria
 
-- An agent on any harness, at any level, can hand a piece of its task to a subagent and receive its answer in the same run.
-- Each subagent is a run with its own page, tool calls and cost, under its parent.
+- An agent on any harness, at any level, can hand a piece of its task to a subagent and receive its answer.
+- Each `server` subagent is a run with its own page, tool calls and cost, under its parent, admitted under every limit its agent falls under.
 - A subagent has only the tools its parent gave it.
-- With `server`, the default, no agent runs a subagent that is not a run.
+- No call waits on a child that cannot start.
 - An agent set to `harness` uses its harness's own subagents, kept to its level.
 
 ## Decided
 
-On 2026-12-16, every question as recommended:
+On 2026-12-16:
 
 1. **The same agent only.** Another agent's work goes through briefs or an application.
-2. **The harness's own subagent tool is off unless chosen.** An agent chooses with `subagents` (section 5): `server` by default, `harness` or `off`. The changelog names what `server` changes for an OpenCode agent at `files` or above and a Claude Code agent at `guarded` or `shell`, whose own tools it turns off.
-3. **The call waits** 10 minutes or the parent's time left, whichever is shorter, then the wake.
-4. **Children on their parent's place,** bounded by `max_subagents`, 3 by default.
-5. **One level deep.**
+2. **`subagents` chooses** `server` (default), `harness` or `off`. The changelog names what `server` changes for an OpenCode agent at `files` or above and a Claude Code agent at `guarded` or `shell`, whose own subagent tool it turns off.
+3. **The call waits** 10 minutes or the parent's time left, whichever is shorter, then the answer comes as a wake.
+4. **A child queues as any run.** It takes a place under every limit, and a call never waits on a child that a full limit holds back. This replaces the first answer, children on their parent's place, which agent-shift cannot do: every run falls under its agent's own limit.
+5. **One level deep.** `max_subagents`, 3 by default, bounds a run's subagents at once.
