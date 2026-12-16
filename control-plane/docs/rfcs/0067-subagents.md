@@ -20,7 +20,7 @@ An agent hands a piece of its task to a subagent with the server's tool `subagen
 
 | Harness | Tool | On at |
 |---|---|---|
-| Claude Code | `Task` | `guarded`, `shell` |
+| Claude Code | `Agent` (formerly `Task`), and `Workflow`, which runs several | `guarded`, `shell` |
 | OpenCode | `task` | `files`, `guarded`, `shell` |
 | goose | `summon` | `shell` |
 | Kodelet | not allowed | |
@@ -78,7 +78,7 @@ Refused at once, with the reason as the tool's error, so the model can act on it
 
 ### 3. The wait
 
-The call is held while the child runs, polling it each second as a held command is (`gateway::hold_command`), for at most 10 minutes or the parent's time left, whichever is shorter (`gateway::time_left`). It ends in one of four ways:
+The call is held while the child runs, polling it each second as a held command is (`gateway::hold_command`), for at most 4½ minutes or the parent's time left, whichever is shorter (`gateway::time_left`). The harnesses give one tool call 5 minutes at most (section 7), so the call always answers before its harness gives up on it. It ends in one of four ways:
 
 | What happens | The call returns | The parent is woken later |
 |---|---|---|
@@ -117,8 +117,8 @@ As any child (RFC 0045): the agent's instructions, its notes and memory, the tas
 
 In an RFC of agent-workspace's own:
 
-- **The harness tools by setting.** agent-workspace is told the agent's `subagents`. With `server` or `off` it turns Claude Code's `Task`, OpenCode's `task` and goose's `summon` off at every level. With `harness` it turns them on at every level, kept to the level's built-in tools.
-- **Tool calls outlast the wait.** `aw-tool` gives a call 5 minutes (`callTimeout`); pi, goose and Kodelet reach the project's tools through it. It and each harness's own MCP timeout are raised above 10 minutes, as goose's already is (21 minutes).
+- **The harness tools by setting.** agent-workspace is told the agent's `subagents`. With `server` or `off` it turns Claude Code's `Agent` and `Workflow`, OpenCode's `task` and goose's `summon` off at every level. With `harness` it turns them on at every level, kept to the level's built-in tools.
+- **Tool calls outlast the wait.** Measured on 2026-12-16 (agent-workspace RFC 0031): goose (21 minutes) and pi and Kodelet through `aw-tool` (5 minutes) wait for a late answer. Claude Code and OpenCode end a call at 60 seconds unless told; agent-workspace tells both 5 minutes, and OpenCode 1.18.34 ends one at 5 minutes whatever it is told. The server's wait stays below that.
 
 ## Not in this RFC
 
@@ -152,6 +152,6 @@ On 2026-12-16:
 
 1. **The same agent only.** Another agent's work goes through briefs or an application.
 2. **`subagents` chooses** `server` (default), `harness` or `off`. The changelog names what `server` changes for an OpenCode agent at `files` or above and a Claude Code agent at `guarded` or `shell`, whose own subagent tool it turns off.
-3. **The call waits** 10 minutes or the parent's time left, whichever is shorter, then the answer comes as a wake.
+3. **The call waits** 4½ minutes or the parent's time left, whichever is shorter, then the answer comes as a wake. First answered 10 minutes; OpenCode ends any tool call at 5 minutes, so the wait stays below that for every harness.
 4. **A child queues as any run.** It takes a place under every limit, and a call never waits on a child that a full limit holds back. This replaces the first answer, children on their parent's place, which agent-shift cannot do: every run falls under its agent's own limit.
 5. **One level deep.** `max_subagents`, 3 by default, bounds a run's subagents at once.

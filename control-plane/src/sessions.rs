@@ -130,6 +130,12 @@ pub fn manifest(
         } else {
             level
         });
+        // The harness's own subagent tool (RFC 0067 section 7): on only
+        // when the agent chose it; the server's subagents are runs.
+        agent["subagents"] = json!(match agents::subagents(settings) {
+            agents::SUBAGENTS_HARNESS => "harness",
+            _ => "off",
+        });
     }
     if tools.is_some() && guarded(settings, run) {
         agent["commands"] = json!({ "check": TOOL_SERVICE });
