@@ -8,7 +8,7 @@ The [glossary](glossary.md) defines every other word the guide and the API use.
 
 **Agent.** A member with settings: its instructions, model, tools, daily budget and harness. Each change to the settings makes a new revision.
 
-**Harness.** The program that drives the model. `pi`, `opencode`, `claude-code` and `kodelet` work in a sandbox with files and a shell. `talk` uses tools and runs without a sandbox.
+**Harness.** The program that drives the model. `pi`, `opencode`, `claude-code`, `kodelet` and `goose` work in a sandbox with files and a shell. `talk` uses tools and runs without a sandbox.
 
 **Provider profile.** The address of a model and the variable that holds its key.
 
