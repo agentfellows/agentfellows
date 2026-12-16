@@ -109,6 +109,7 @@ export async function run(main, { signal, params }) {
   const feed = h("ol", { class: "feed" });
   const answer = h("div");
   const commands = h("div");
+  const started = h("div");
   const why = h("div");
   const title = h("h1", { class: "task" }, "…");
   const whole = h("details", { class: "whole-task" });
@@ -124,7 +125,7 @@ export async function run(main, { signal, params }) {
     h(
       "div",
       { class: "detail" },
-      h("div", { class: "stack" }, answer, commands, panel("What it does", {}, feed)),
+      h("div", { class: "stack" }, answer, started, commands, panel("What it does", {}, feed)),
       panel("Details", {}, facts),
     ),
   );
@@ -160,7 +161,9 @@ export async function run(main, { signal, params }) {
         fact("Asked", when(r.created_at)),
         fact("Started", when(r.started_at)),
         fact("Ended", when(r.ended_at)),
-        r.parent_run_id ? fact("Started by", h("a", { href: `/runs/${r.parent_run_id}` }, "another run")) : null,
+        r.parent_run_id
+          ? fact(r.subagent ? "Subagent of" : "Started by", h("a", { href: `/runs/${r.parent_run_id}` }, "another run"))
+          : null,
       ].filter((f) => f !== null),
     );
     actions.replaceChildren();
@@ -187,6 +190,14 @@ export async function run(main, { signal, params }) {
   };
   show(await api("GET", `/v1/runs/${id}`, undefined, signal));
 
+  // The runs it started, its subagents first (RFC 0067), read again as it
+  // goes on, since it may start one at any moment.
+  const showStarted = async () => {
+    const children = (await api("GET", `/v1/runs?parent_run_id=${id}&limit=100`, undefined, signal)).runs;
+    started.replaceChildren(children.length ? startedPanel(children) : "");
+  };
+  await showStarted();
+
   // A viewer reads a run's state and cost, never its words (RFC 0061).
   if (access.role() === "viewer") {
     feed.replaceWith(h("p", { class: "empty" }, "What the agent wrote and did is not shown to viewers."));
@@ -211,6 +222,7 @@ export async function run(main, { signal, params }) {
     if (changed || page.ended) {
       show(await api("GET", `/v1/runs/${id}`, undefined, signal));
       await showCommands();
+      await showStarted();
     }
     if (page.ended) {
       break;
@@ -219,6 +231,39 @@ export async function run(main, { signal, params }) {
   if (known === 0) {
     feed.replaceWith(h("p", { class: "empty" }, "Nothing was recorded."));
   }
+}
+
+/**
+ * The runs a run started: each subagent it handed a piece of its task,
+ * and any run it asked for, with its state and cost.
+ * @param {any[]} children
+ * @returns {HTMLElement}
+ */
+function startedPanel(children) {
+  const subagents = children.filter((c) => c.subagent);
+  const title = subagents.length === children.length ? "Its subagents" : "Runs it started";
+  const cost = subagents.reduce((sum, c) => sum + (c.cost_usd ?? 0), 0);
+  return panel(
+    title,
+    subagents.length ? { note: `${subagents.length} subagent${subagents.length === 1 ? "" : "s"}, ${dollars(cost)} together` } : {},
+    h(
+      "ul",
+      { class: "started" },
+      ...children.map((c) =>
+        h(
+          "li",
+          {},
+          h("a", { href: `/runs/${c.id}`, title: c.task }, c.task ? brief(c.task) : withheldTask()),
+          " ",
+          c.subagent ? h("span", { class: "tag" }, "Subagent") : null,
+          " ",
+          pill(c),
+          " ",
+          h("span", { class: "quiet" }, dollars(c.cost_usd)),
+        ),
+      ),
+    ),
+  );
 }
 
 /**

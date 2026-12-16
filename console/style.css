@@ -2898,3 +2898,30 @@ details.edit > form {
 .held-command details {
   margin-top: 8px;
 }
+
+/* The runs a run started (RFC 0067): one a line, the task first. */
+.started {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.started li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.started li:last-child {
+  border-bottom: 0;
+}
+
+.started a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
