@@ -81,6 +81,7 @@ pub mod settings;
 pub mod shift_hook;
 pub mod skill_library;
 pub mod skills;
+pub mod subagents;
 pub mod tiers;
 pub mod time;
 pub mod timers;

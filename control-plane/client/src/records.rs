@@ -806,6 +806,14 @@ pub struct Settings {
     /// under `Skills/`, by name, given to each of its runs read-only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// Where its subagents come from (RFC 0067): `server`, `harness` or
+    /// `off`; none is `server`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagents: Option<String>,
+    /// How many of one run's subagents may be going at once, 1 to 10;
+    /// none is 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_subagents: Option<i32>,
 }
 
 /// An agent: its member and its current settings.
@@ -885,6 +893,10 @@ pub struct Run {
     /// The sandbox host its session is on (RFC 0062).
     #[serde(default)]
     pub host: Option<String>,
+    /// Whether its parent's agent started it with `subagent_run`
+    /// (RFC 0067).
+    #[serde(default)]
+    pub subagent: bool,
 }
 
 /// What a queued run waits for while the run before it on its lane is

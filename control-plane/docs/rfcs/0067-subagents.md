@@ -55,7 +55,7 @@ A second field, `max_subagents`, from 1 to 10, default 3, bounds how many of one
 
 ### 2. The tool `subagent_run`
 
-A library tool, done by the gateway. A run whose agent has `subagents: server` is given it, unless the run is itself a subagent. It is not in the tool catalog and not named in `tools`, as the brief tools are given (`briefs::tools_for`).
+A library tool, done by the gateway. A run whose agent has `subagents: server` is given it, unless the run is itself a subagent or was asked for with its own `tools` (RFC 0043), which are then all it has. It is not in the tool catalog and not named in `tools`, as the brief tools are given (`briefs::tools_for`).
 
 Arguments:
 
