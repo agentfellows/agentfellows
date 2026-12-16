@@ -81,6 +81,60 @@ The call is refused, with the reason for the agent to read, when the run is itse
 
 A run asked for with its own `tools` has only those, and no `subagent_run`.
 
+## Hand pieces to other agents
+
+A subagent can also be a run of another agent of the project, a helper with its own instructions, model and tools: a lead on a large model can hand lookups to a fast one, or a support agent can hand a refund to the one agent that holds the payment tool.
+
+Give the helper `about`, what it is for in one line, at most 200 characters. Then name it in the other agent's `helpers`, by id, up to 8. `helpers` needs `subagents: server`, since a harness starts only copies of its own agent.
+
+```ts
+await orThrow(
+  fella.PUT("/v1/agents/{id}/settings", {
+    params: { path: { id: billingId } },
+    body: {
+      instructions: "Handle refunds and invoice questions.",
+      about: "Refunds and invoice questions, with the payment tools.",
+      tools: ["payments.refund"],
+      daily_budget_usd: 5,
+    },
+  }),
+);
+await orThrow(
+  fella.PUT("/v1/agents/{id}/settings", {
+    params: { path: { id: supportId } },
+    body: {
+      instructions: "Answer customers' tickets.",
+      subagents: "server",
+      helpers: [billingId],
+      daily_budget_usd: 5,
+    },
+  }),
+);
+```
+
+```python
+fella.revise_agent(
+    billing_id,
+    instructions="Handle refunds and invoice questions.",
+    about="Refunds and invoice questions, with the payment tools.",
+    tools=["payments.refund"],
+    daily_budget_usd=5,
+)
+fella.revise_agent(
+    support_id,
+    instructions="Answer customers' tickets.",
+    subagents="server",
+    helpers=[billing_id],
+    daily_budget_usd=5,
+)
+```
+
+`subagent_run` then takes `agent`, one of the helpers' names, and its description lists each helper with its line; the model chooses. Leaving out `agent` hands the piece to the agent itself. The helper's run has the helper's settings: its instructions, model, harness and tools, which `tools` and `skills` narrow to some of the helper's own. It falls under the helper's limits and budgets, and counts toward the run's `max_subagents` and `tree_cost_usd`.
+
+A helper may do what the agent itself cannot, so saving `helpers` needs the right to change agents, as any settings do. When the run that hands it a piece has read outside content, the helper's task is outside content too: a sending call of the helper's waits for a person's approval.
+
+In the console, an agent's settings set its line and its helpers under Subagents, its page lists its helpers and the agents it helps, and a run's page names the agent of each subagent that is not its own.
+
 ## Limits
 
 A subagent is a run, so every limit holds for it:

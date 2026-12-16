@@ -22,11 +22,11 @@ A signed-in person invites others from the People page.
 | `/sign-in` | Signing in with a passkey or a recovery code |
 | `/` | The overview: runs going, approvals waiting, open escalations; how it is going over 7 or 30 days, charts of spend, runs, decisions and run time from `/v1/insights` with sentences for what stands out; recent runs, budgets and the server's parts |
 | `/runs` | The runs, newest first, by state |
-| `/runs/ID` | One run: its facts, what it does as it happens (its text, tool calls and approvals, from `/v1/runs/{id}/ag-ui`), its answer, the runs it started with each subagent marked, its state and cost, and a button to stop it |
+| `/runs/ID` | One run: its facts, what it does as it happens (its text, tool calls and approvals, from `/v1/runs/{id}/ag-ui`), its answer, the runs it started with each subagent marked and a helper's agent named, its state and cost, and a button to stop it |
 | `/approvals` | What waits for a person's decision, each approved or declined with the session or the passkey its tool asks for, and what was decided lately |
 | `/agents` | The project's agents and their status |
-| `/agents/ID` | One agent: its settings, its instructions, its runs and revisions; paused, resumed, given a task to start a run, or an earlier revision restored |
-| `/agents/ID/settings` | Its settings edited: instructions, what it runs on (a tier, or a profile and a model), harness and effort, who runs its subagents and how many at once, tools, skills (each with its version and source, an untrusted plugin's marked, and any it names that the library does not hold kept), hosts and limits; saved as its next revision, every problem named at once |
+| `/agents/ID` | One agent: its settings, its instructions, its helpers and the agents it helps, its runs and revisions; paused, resumed, given a task to start a run, or an earlier revision restored |
+| `/agents/ID/settings` | Its settings edited: instructions, what it runs on (a tier, or a profile and a model), harness and effort, who runs its subagents and how many at once, its line for other agents and the agents it may hand work to, tools, skills (each with its version and source, an untrusted plugin's marked, and any it names that the library does not hold kept), hosts and limits; saved as its next revision, every problem named at once |
 | `/files` | The project's files: a folder's folders and files, a folder made or a file added there, its shares changed or taken away and those it takes from above, and whether it is restricted. The first time, the folder connection the files are kept in is chosen |
 | `/files/view?path=PATH` | One file: a text file's words edited and saved, its earlier copies shown or put back, and moving it |
 | `/memory` | The project's notes every run is given, how many tokens of memory each run is given, and the records shared with the project or a group, searched or forgotten; each agent's memory linked |

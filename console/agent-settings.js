@@ -115,6 +115,20 @@ function checklist(name, choices, chosen) {
 }
 
 /**
+ * The project's other agents that have settings, each with them: the
+ * agents this one may name as helpers (RFC 0068).
+ * @param {string} id this agent
+ * @param {AbortSignal} signal
+ * @returns {Promise<any[]>}
+ */
+async function otherAgents(id, signal) {
+  const { members } = await api("GET", "/v1/members", undefined, signal).catch(() => ({ members: [] }));
+  const agents = members.filter((/** @type {any} */ m) => m.kind === "agent" && m.id !== id && m.status !== "retired");
+  const read = await Promise.all(agents.map((/** @type {any} */ m) => api("GET", `/v1/agents/${m.id}`, undefined, signal).catch(() => null)));
+  return read.filter(Boolean);
+}
+
+/**
  * An agent's settings, edited and saved as its next revision.
  * @param {HTMLElement} main
  * @param {Context} context
@@ -124,13 +138,14 @@ export async function agentSettings(main, { signal, go, params }) {
   main.replaceChildren(quiet("Loading…"));
   /** @param {string} path @param {string} key */
   const optional = (path, key) => api("GET", path, undefined, signal).catch(() => ({ [key]: [] }));
-  const [a, { tiers }, { profiles }, { tools }, { skills }, { plugins }] = await Promise.all([
+  const [a, { tiers }, { profiles }, { tools }, { skills }, { plugins }, others] = await Promise.all([
     readAgent(id, signal),
     optional("/v1/tiers", "tiers"),
     optional("/v1/profiles", "profiles"),
     optional("/v1/tools", "tools"),
     optional("/v1/skills", "skills"),
     optional("/v1/plugins", "plugins"),
+    otherAgents(id, signal),
   ]);
   const m = a.member;
   const s = a.settings;
@@ -218,9 +233,40 @@ export async function agentSettings(main, { signal, go, params }) {
     );
     maxField.hidden = subagents.value !== "server";
   };
+  // Its line, and the agents it may hand work to (RFC 0068).
+  const about = /** @type {HTMLInputElement} */ (
+    h("input", { name: "about", id: "about", type: "text", maxlength: "200", value: s.about ?? "", placeholder: "Reads help articles and answers with the facts and their sources." })
+  );
+  const helpers = checklist(
+    "helpers",
+    others.map((o) => ({
+      value: o.member.id,
+      label: o.member.name,
+      note: o.settings.about ?? "No about line: it cannot be a helper until it has one.",
+    })),
+    new Set(s.helpers ?? []),
+  );
+  for (const o of others.filter((o) => !o.settings.about)) {
+    const box = helpers.querySelector(`input[value="${o.member.id}"]`);
+    if (box && !(s.helpers ?? []).includes(o.member.id)) {
+      box.setAttribute("disabled", "");
+    }
+  }
+  const helpersField = h(
+    "div",
+    { class: "field" },
+    h("label", {}, "Agents it may hand work to"),
+    others.length ? helpers : h("p", { class: "help" }, "No other agent in this project."),
+    h("p", { class: "help" }, "Its runs may hand a piece to one of these, chosen by its line. The piece runs with that agent's model, tools and limits. At most 8."),
+  );
+  const showHelpers = () => {
+    helpersField.hidden = subagents.value !== "server";
+  };
   subagents.addEventListener("change", showSubagents);
+  subagents.addEventListener("change", showHelpers);
   harness.addEventListener("change", showSubagents);
   showSubagents();
+  showHelpers();
 
   const instructions = /** @type {HTMLTextAreaElement} */ (
     h("textarea", { name: "instructions", id: "instructions", rows: "14", required: "", spellcheck: "true" })
@@ -347,7 +393,14 @@ export async function agentSettings(main, { signal, go, params }) {
           panel(
             "Subagents",
             {},
-            h("div", { class: "fields" }, h("div", { class: "field" }, h("label", { for: "subagents" }, "Who runs them"), subagents, subagentHelp), maxField),
+            h(
+              "div",
+              { class: "fields" },
+              h("div", { class: "field" }, h("label", { for: "subagents" }, "Who runs them"), subagents, subagentHelp),
+              maxField,
+              helpersField,
+              field("about", "Its line for other agents", about, "What it is for, in one line, at most 200 characters. An agent with a line can be another's helper."),
+            ),
           ),
           panel(
             "Limits",
@@ -388,6 +441,8 @@ export async function agentSettings(main, { signal, go, params }) {
       builtins: builtins.value,
       subagents: subagents.value,
       max_subagents: Number(maxSubagents.value),
+      about: about.value.trim() || null,
+      helpers: subagents.value === "server" ? ticked("helpers") : [],
       daily_budget_usd: Number(budget.value),
       run_minutes: Number(minutes.value),
       runs_per_day: Number(perDay.value),

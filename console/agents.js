@@ -35,6 +35,40 @@ export async function readAgent(id, signal) {
 }
 
 /**
+ * The agents that name `id` as a helper (RFC 0068), read from each
+ * agent's settings.
+ * @param {string} id
+ * @param {AbortSignal} signal
+ * @returns {Promise<string[]>}
+ */
+async function helpedBy(id, signal) {
+  const { members } = await api("GET", "/v1/members", undefined, signal).catch(() => ({ members: [] }));
+  const agents = members.filter((/** @type {any} */ m) => m.kind === "agent" && m.id !== id);
+  const read = await Promise.all(agents.map((/** @type {any} */ m) => api("GET", `/v1/agents/${m.id}`, undefined, signal).catch(() => null)));
+  return read.filter((a) => a?.settings?.helpers?.includes(id)).map((a) => a.member.id);
+}
+
+/**
+ * Who runs an agent's subagents, in words: its setting, else its
+ * harness's own on a harness that has them and none on any other (RFC
+ * 0067 step 4).
+ * @param {any} s its settings
+ */
+function subagentsOf(s) {
+  const way = s.subagents ?? (["claude-code", "opencode", "goose"].includes(s.harness ?? "pi") ? "harness" : "off");
+  return way === "off" ? "none" : way === "harness" ? "the harness's own" : `runs, ${s.max_subagents ?? 3} at once`;
+}
+
+/**
+ * Agents as links to their pages, by name; empty for none.
+ * @param {string[]} ids
+ * @param {Map<string, string>} who
+ */
+function agentLinks(ids, who) {
+  return ids.length ? h("span", {}, ...ids.flatMap((x, i) => [i > 0 ? ", " : null, h("a", { href: `/agents/${x}` }, who.get(x) ?? "an agent")])) : "";
+}
+
+/**
  * A member's status as a word, coloured as runs' states are.
  * @param {string} status
  */
@@ -98,12 +132,13 @@ function fact(term, value) {
  */
 export async function agent(main, { signal, go, params }) {
   const [id] = params;
-  const [who, a, recent, history, people] = await Promise.all([
+  const [who, a, recent, history, people, helped] = await Promise.all([
     names(api),
     readAgent(id, signal),
     api("GET", `/v1/runs?agent_id=${id}&limit=20`, undefined, signal),
     api("GET", `/v1/agents/${id}/revisions`, undefined, signal).catch(() => ({ revisions: [] })),
     api("GET", "/v1/people", undefined, signal).catch(() => ({ people: [] })),
+    helpedBy(id, signal),
   ]);
   // Revisions are made by people as well as by keys: their names too.
   for (const p of people.people) {
@@ -165,10 +200,11 @@ export async function agent(main, { signal, go, params }) {
           fact("Effort", s.effort),
           fact("A day", dollars(s.daily_budget_usd)),
           fact("Run time", `${s.run_minutes || 15} minutes`),
-          fact(
-            "Subagents",
-            s.subagents === "off" ? "none" : s.subagents === "harness" ? "the harness's own" : `runs, ${s.max_subagents ?? 3} at once`,
-          ),
+          fact("Subagents", subagentsOf(s)),
+          fact("About", s.about),
+          // Its helpers and the agents it helps (RFC 0068), each a link.
+          fact("Its helpers", agentLinks(s.helpers ?? [], who)),
+          fact("Helps", agentLinks(helped, who)),
           fact("Tools", (s.tools ?? []).join(", ") || "none"),
           fact("Hosts", (s.hosts ?? []).join(", ")),
           // Each skill opens its page, where its text and versions are.
