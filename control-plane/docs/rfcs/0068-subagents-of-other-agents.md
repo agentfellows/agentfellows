@@ -119,3 +119,25 @@ On 2026-12-16:
 4. **The agent itself is always allowed,** as `agent` absent.
 5. **No grade rule in this RFC.** Decision 2 holds; a grade's say can be added later.
 6. **`helpers` needs `subagents: server`,** the default being the harness's own since RFC 0067 step 4.
+
+## Step 3: measured
+
+RFC 0067's five tasks, each with three independent pieces and one combined result, checked from the tool calls the runs made. The lead ran on Claude Opus 5.5 with the desk's tools and one helper, Reader, on Claude Sonnet 5.5 with the same harness and tools and the line "Looks up tickets, orders, deliveries, help articles and hours with the desk's tools, and answers with the facts it found." Each task ran twice for each harness, told to hand each piece to Reader; the lead handing them to copies of itself is RFC 0067's run on the same model.
+
+| Harness | Subagents | Done | Subagents done | Median time | Median cost | Median tokens in |
+|---|---|---|---|---|---|---|
+| goose | copies of the lead | 10/10 | 30/30 | 19 s | $0.057 | 18,838 |
+| goose | Reader | 10/10 | 30/30 | 15 s | $0.032 | 24,553 |
+| OpenCode | copies of the lead | 10/10 | 30/30 | 19 s | $0.085 | 50,704 |
+| OpenCode | Reader | 10/10 | 30/30 | 16 s | $0.038 | 57,087 |
+
+Left to choose, with Reader and its line in the tool's description, the lead handed nothing to Reader or to itself in any of 20 trials: all were done, in about 10 seconds for under $0.02 each.
+
+The first round of the told trials ran with Reader under the project's limit of 20 runs a day: 43 of its 60 runs were refused, `subagent_run` said why, and the lead did those pieces itself, so every task was still done. That round is set aside. The 60 trials kept cost $1.12.
+
+What this shows:
+
+- **A helper on a cheaper model cuts the cost of a split task by about half,** 44% on goose and 55% on OpenCode, and the time by a fifth. Each helper reads more tokens than a copy of the lead, since it starts with its own instructions and tools, but at Sonnet's price.
+- **The model does not reach for a helper unasked** on tasks this small, as it does not reach for a copy of itself (RFC 0067 step 4). An application that wants pieces handed to a helper says so in the agent's instructions or the task.
+- **A helper's own limits hold** and are told to the lead, which goes on without it.
+
