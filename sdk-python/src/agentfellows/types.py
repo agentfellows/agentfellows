@@ -248,6 +248,8 @@ class Settings(TypedDict):
     tools: NotRequired[list[str] | None]
     hosts: NotRequired[list[str]]
     skills: NotRequired[list[str]]
+    subagents: NotRequired[Literal["server", "harness", "off"]]
+    max_subagents: NotRequired[int]
 
 
 class Agent(TypedDict):
@@ -309,6 +311,7 @@ class Run(TypedDict):
     tools: NotRequired[list[str] | None]
     skills: NotRequired[list[str] | None]
     host: NotRequired[str | None]
+    subagent: NotRequired[bool]
 
 
 class Hold(TypedDict):

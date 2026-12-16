@@ -128,6 +128,7 @@ async fn dispatch(
                 &api.pool,
                 &api.http,
                 &api.broker,
+                api.wakes.as_ref(),
                 run,
                 name,
                 params["arguments"].clone(),

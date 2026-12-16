@@ -1,0 +1,310 @@
+//! Subagents (RFC 0067): an agent hands a piece of its task to a child run
+//! of itself with the tool `subagent_run`, and the call answers with the
+//! child's answer.
+//!
+//! The child is asked for as an application asks for one (RFC 0041), marked
+//! `subagent` and `awaited`, and queued in the scheduler as any run is: it
+//! takes a place under every limit its agent falls under. The call then
+//! holds, polling the child each second, for at most [`WAIT`] or the
+//! parent's time left. It gives up at once when the child cannot start for
+//! a full limit, since the parent waiting holds a place the child may
+//! need; the child's answer then comes as RFC 0041's wake. `awaited`
+//! decides which of the two gives it: [`crate::runs`] wakes no one for an
+//! awaited child, and the call clears `awaited` only while the child has
+//! not ended.
+
+use std::time::Duration;
+
+use deadpool_postgres::Pool;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::Error;
+use crate::agents::{self, Tool};
+use crate::audit::Actor;
+use crate::runs::{self, Run};
+use crate::wakes;
+
+/// The tool's name.
+pub const TOOL: &str = "subagent_run";
+
+/// The longest a call holds for its child (RFC 0067 section 3), as a held
+/// command waits for a person (RFC 0066).
+pub const WAIT: Duration = Duration::from_secs(600);
+
+/// How often the call looks at its child.
+const POLL: Duration = Duration::from_secs(1);
+
+/// The most of a child's answer the call gives back, in characters.
+const ANSWER_MAX: usize = 16_000;
+
+/// The tool, as a run whose agent's subagents are the server's is given it.
+pub fn tool() -> Tool {
+    Tool {
+        name: TOOL.into(),
+        kind: "library".into(),
+        description: "Hand a piece of your task to a subagent: a run of your own agent, \
+                      with a context of its own, that does `task` and answers. You get its \
+                      answer back. Give it the tools it needs with `tools`, or leave them out \
+                      for all of yours. Several may run at once."
+            .into(),
+        outside: false,
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "task": {
+                    "type": "string",
+                    "description": "What the subagent is to do, with everything it needs to know: it sees nothing of your context."
+                },
+                "tools": {
+                    "type": "array", "items": { "type": "string" },
+                    "description": "The tools it may call, each one of yours. Leave out for all of yours."
+                },
+                "skills": {
+                    "type": "array", "items": { "type": "string" },
+                    "description": "The skills it is given, each one of yours. Leave out for all of yours."
+                }
+            },
+            "required": ["task"],
+            "additionalProperties": false
+        }),
+        url: String::new(),
+        needs_approval: false,
+        // It acts on the server alone: the child's own calls are checked
+        // as any run's are.
+        sends: false,
+        approval_hours: 0,
+        decide_with: Default::default(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Arguments {
+    task: String,
+    #[serde(default)]
+    tools: Option<Vec<String>>,
+    #[serde(default)]
+    skills: Option<Vec<String>>,
+}
+
+/// Starts a subagent for `run` and answers with what became of it. A
+/// refusal the agent can act on is `Ok(Err(why))`; `Err` is the server's
+/// own failure.
+pub async fn call(
+    pool: &Pool,
+    scheduler: Option<&wakes::Runtime>,
+    run: &Run,
+    arguments: &Value,
+) -> Result<Result<Value, String>, Error> {
+    let args: Arguments = match serde_json::from_value(arguments.clone()) {
+        Ok(a) => a,
+        Err(e) => return Ok(Err(format!("{TOOL}'s arguments: {e}"))),
+    };
+    let child = match start(pool, run, &args).await? {
+        Ok(child) => child,
+        Err(why) => return Ok(Err(why)),
+    };
+    // Held at once, as an application's refused child is: it never ran.
+    if child.status == "ended" {
+        return Ok(Ok(ended(&child)));
+    }
+    wait(pool, scheduler, run, &child.id).await.map(Ok)
+}
+
+/// Checks the call and asks for the child, in one transaction that holds
+/// the parent's row, so calls made at once count each other.
+async fn start(pool: &Pool, run: &Run, args: &Arguments) -> Result<Result<Run, String>, Error> {
+    if run.subagent {
+        return Ok(Err("a subagent cannot start subagents".into()));
+    }
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    tx.execute(
+        "SELECT 1 FROM agent_runtime.runs WHERE id::text = $1 FOR UPDATE",
+        &[&run.id],
+    )
+    .await?;
+    let agent = agents::get(&*tx, &run.project_id, &run.agent_id).await?;
+    if agents::subagents(&agent.settings) != agents::SUBAGENTS_SERVER {
+        return Ok(Err("this agent's subagents are not the server's".into()));
+    }
+    let most = agent
+        .settings
+        .max_subagents
+        .unwrap_or(agents::MAX_SUBAGENTS);
+    let going: i64 = tx
+        .query_one(
+            "SELECT count(*) FROM agent_runtime.runs
+             WHERE parent_run_id::text = $1 AND subagent AND status <> 'ended'",
+            &[&run.id],
+        )
+        .await?
+        .get(0);
+    if going >= i64::from(most) {
+        return Ok(Err(format!(
+            "this run already has {going} subagents going, the most at once; \
+             wait for one to end"
+        )));
+    }
+    // A child is given only what its parent has: the tools this run may
+    // call, less this tool and a brief's, and this run's skills.
+    let has: Vec<String> = crate::gateway::tools_of(&*tx, run)
+        .await?
+        .into_iter()
+        .map(|t| t.name)
+        .filter(|n| n != TOOL && !crate::briefs::is_tool(n))
+        .collect();
+    let tools = match &args.tools {
+        Some(asked) => {
+            if let Some(t) = asked.iter().find(|t| !has.contains(t)) {
+                return Ok(Err(format!("this run may not give the tool {t}")));
+            }
+            Some(asked.clone())
+        }
+        None => run.tools.clone(),
+    };
+    let skills_had = run.skills.as_ref().unwrap_or(&agent.settings.skills);
+    let skills = match &args.skills {
+        Some(asked) => {
+            if let Some(s) = asked.iter().find(|s| !skills_had.contains(s)) {
+                return Ok(Err(format!("this run may not give the skill {s}")));
+            }
+            Some(asked.clone())
+        }
+        None => run.skills.clone(),
+    };
+    let limits = runs::Limits {
+        tools,
+        skills,
+        ..Default::default()
+    };
+    let actor = Actor {
+        kind: "agent".into(),
+        id: run.agent_id.clone(),
+    };
+    let child = match runs::request_subagent(&tx, &actor, run, &args.task, &limits).await {
+        Ok(child) => child,
+        // What an application's request would be refused for: the budget,
+        // the day's runs, a hold, the task's length.
+        Err(Error::Invalid(why) | Error::Forbidden(why) | Error::NotFound(why)) => {
+            return Ok(Err(why));
+        }
+        Err(e) => return Err(e),
+    };
+    wakes::queue(&tx, &child, None, None).await?;
+    tx.commit().await?;
+    Ok(Ok(child))
+}
+
+/// Holds until the child ends, cannot start, the wait is over or the
+/// parent has ended.
+async fn wait(
+    pool: &Pool,
+    scheduler: Option<&wakes::Runtime>,
+    run: &Run,
+    child_id: &str,
+) -> Result<Value, Error> {
+    let left = crate::gateway::time_left(pool, run).await?.max(0.0);
+    let deadline = tokio::time::Instant::now() + WAIT.min(Duration::from_secs_f64(left));
+    loop {
+        let (mut child, parent) = {
+            let conn = pool.get().await?;
+            (
+                runs::get(&**conn, &run.project_id, child_id).await?,
+                runs::get(&**conn, &run.project_id, &run.id).await?,
+            )
+        };
+        if child.status == "ended" {
+            return given(pool, run, &child).await;
+        }
+        // The harness that made the call is gone: the child's end wakes
+        // the parent's agent, as `awaited` no longer holds it back.
+        if parent.status == "ended" {
+            return give_up(pool, run, child, None).await;
+        }
+        if child.status == "queued"
+            && let Some(scheduler) = scheduler
+        {
+            crate::limits::waiting(scheduler, std::slice::from_mut(&mut child)).await?;
+            if let Some(full) = child.waiting_for.clone() {
+                return give_up(pool, run, child, Some(full)).await;
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return give_up(pool, run, child, None).await;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// Stops holding for a child that has not ended: its answer will wake the
+/// parent. Cleared only while the child has not ended, so a child that
+/// ended in between gives its answer here instead.
+async fn give_up(
+    pool: &Pool,
+    run: &Run,
+    child: Run,
+    waiting_for: Option<String>,
+) -> Result<Value, Error> {
+    let cleared = {
+        let conn = pool.get().await?;
+        conn.execute(
+            "UPDATE agent_runtime.runs SET awaited = false
+             WHERE id::text = $1 AND status <> 'ended'",
+            &[&child.id],
+        )
+        .await?
+    };
+    if cleared == 0 {
+        let child = {
+            let conn = pool.get().await?;
+            runs::get(&**conn, &run.project_id, &child.id).await?
+        };
+        return given(pool, run, &child).await;
+    }
+    let mut out = json!({ "run_id": child.id, "status": child.status });
+    out["note"] = match waiting_for {
+        Some(full) => {
+            out["waiting_for"] = json!(full);
+            json!(
+                "The subagent waits for a free place under a full limit. \
+                 Its answer will come to you in a later message when it ends."
+            )
+        }
+        None => json!(
+            "The subagent is still working. Its answer will come to you in a later \
+             message when it ends."
+        ),
+    };
+    Ok(out)
+}
+
+/// The answer of a child that ended while the call held for it. A child
+/// that read outside content passes it on in its answer, so the parent is
+/// then marked as given untrusted content (RFC 0050), as its wake would
+/// have marked the run it started.
+async fn given(pool: &Pool, run: &Run, child: &Run) -> Result<Value, Error> {
+    let conn = pool.get().await?;
+    if crate::memory::tainted(&**conn, child).await? {
+        crate::memory::mark_untrusted(&**conn, &run.id).await?;
+    }
+    Ok(ended(child))
+}
+
+/// What the call says of a child that ended.
+fn ended(child: &Run) -> Value {
+    let answer: String = child.answer.chars().take(ANSWER_MAX).collect();
+    let mut out = json!({
+        "run_id": child.id,
+        "outcome": child.outcome.as_deref().unwrap_or("ended"),
+        "answer": answer,
+    });
+    if answer.len() < child.answer.len() {
+        out["cut"] = json!(true);
+    }
+    if !child.reason.is_empty() {
+        out["reason"] = json!(child.reason);
+    }
+    out
+}

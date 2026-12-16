@@ -1307,6 +1307,7 @@ mod tests {
             tools: None,
             skills: None,
             host: None,
+            subagent: false,
         }
     }
 

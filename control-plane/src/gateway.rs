@@ -146,6 +146,12 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
     };
     let settings: Settings =
         serde_json::from_value(row.get(0)).map_err(|e| Error::Invalid(e.to_string()))?;
+    // A run of an agent whose subagents are the server's may start them
+    // (RFC 0067), unless it is a subagent itself or was given its own
+    // tools, which are then all it has (RFC 0043).
+    let subagents = crate::agents::subagents(&settings) == crate::agents::SUBAGENTS_SERVER
+        && !run.subagent
+        && run.tools.is_none();
     // A daily pass reads its notes and proposes, whatever its own tools
     // (RFC 0034 step 4).
     if crate::memory_pass::is_pass(run) {
@@ -177,6 +183,9 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
     // A brief's run is given the brief's tools whatever its settings
     // (RFC 0025): they act only on that brief.
     tools.extend(crate::briefs::tools_for(c, run).await?);
+    if subagents {
+        tools.push(crate::subagents::tool());
+    }
     Ok(tools)
 }
 
@@ -326,10 +335,12 @@ pub struct Answer {
 }
 
 /// One call by a run: checked, done when allowed, and recorded.
+#[allow(clippy::too_many_arguments)]
 pub async fn call(
     pool: &Pool,
     http: &Outbound,
     broker: &broker::Client,
+    scheduler: Option<&crate::wakes::Runtime>,
     run: &Run,
     name: &str,
     arguments: Value,
@@ -514,7 +525,10 @@ pub async fn call(
                     stopped: false,
                 },
                 None => {
-                    let result = done(pool, http, broker, run, &tool, &arguments, &sources).await?;
+                    let result = done(
+                        pool, http, broker, scheduler, run, &tool, &arguments, &sources,
+                    )
+                    .await?;
                     // What an earlier run kept from outside is still
                     // someone else's words when this one reads it.
                     if tool.kind == "library" && result.as_ref().is_ok_and(holds_untrusted_text) {
@@ -982,7 +996,7 @@ async fn judge(
 
 /// The seconds a run has left before its time limit: its own, or else its
 /// agent's.
-async fn time_left(pool: &Pool, run: &Run) -> Result<f64, Error> {
+pub(crate) async fn time_left(pool: &Pool, run: &Run) -> Result<f64, Error> {
     let Some(started) = run.started_at else {
         return Ok(0.0);
     };
@@ -1232,10 +1246,12 @@ pub async fn history<C: GenericClient>(c: &C, run_id: &str) -> Result<Vec<Call>,
 
 /// Does an allowed call, by its tool's kind. A tool's own failure is its
 /// answer, for the agent to read and act on.
+#[allow(clippy::too_many_arguments)]
 async fn done(
     pool: &Pool,
     http: &Outbound,
     broker: &broker::Client,
+    scheduler: Option<&crate::wakes::Runtime>,
     run: &Run,
     tool: &Tool,
     arguments: &Value,
@@ -1243,6 +1259,11 @@ async fn done(
 ) -> Result<Result<Value, String>, Error> {
     match tool.kind.as_str() {
         "webhook" => {}
+        // A subagent waits for its child run, with the scheduler's word on
+        // whether a full limit holds the child back (RFC 0067).
+        "library" if tool.name == crate::subagents::TOOL => {
+            return crate::subagents::call(pool, scheduler, run, arguments).await;
+        }
         "library" => {
             return crate::library::call(pool, broker, run, &tool.name, arguments).await;
         }

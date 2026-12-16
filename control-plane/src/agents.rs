@@ -43,6 +43,28 @@ pub fn builtins<'a>(settings: &'a Settings, harness: &str) -> &'a str {
     settings.builtins.as_deref().unwrap_or(GUARDED)
 }
 
+/// Where an agent's subagents come from (RFC 0067): `server`, child runs
+/// started by its tool `subagent_run`; `harness`, its harness's own
+/// subagent tool; `off`, none.
+pub const SUBAGENT_WAYS: &[&str] = &[SUBAGENTS_SERVER, SUBAGENTS_HARNESS, SUBAGENTS_OFF];
+pub const SUBAGENTS_SERVER: &str = "server";
+pub const SUBAGENTS_HARNESS: &str = "harness";
+pub const SUBAGENTS_OFF: &str = "off";
+
+/// The harnesses with a subagent tool of their own that agent-workspace
+/// keeps to the agent's level: Claude Code's `Task`, OpenCode's `task`
+/// and goose's `summon` (RFC 0067 section 7).
+pub const HARNESS_SUBAGENTS: &[&str] = &["claude-code", "opencode", "goose"];
+
+/// How many of a run's subagents may be going at once, when the agent
+/// does not say (RFC 0067).
+pub const MAX_SUBAGENTS: i32 = 3;
+
+/// Where an agent's subagents come from: its own setting, else `server`.
+pub fn subagents(settings: &Settings) -> &str {
+    settings.subagents.as_deref().unwrap_or(SUBAGENTS_SERVER)
+}
+
 /// How hard a model may be asked to think, from the least to the most: the
 /// words of the Messages API's `output_config.effort` (RFC 0030).
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -106,6 +128,14 @@ pub struct Settings {
     /// files under `Skills/`, by name, given to each of its runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// Where its subagents come from (RFC 0067): `server`, `harness` or
+    /// `off`; none is `server`, see [`subagents`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagents: Option<String>,
+    /// How many of one run's subagents may be going at once, 1 to 10;
+    /// none is [`MAX_SUBAGENTS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_subagents: Option<i32>,
 }
 
 /// An agent: its member and its current settings.
@@ -202,6 +232,23 @@ pub async fn check_settings<C: GenericClient>(
         && !["on", "off"].contains(&m.as_str())
     {
         problems.push("memory is on or off".to_string());
+    }
+    match s.subagents.as_deref() {
+        None => {}
+        Some(way) if !SUBAGENT_WAYS.contains(&way) => {
+            problems.push(format!("subagents are one of {}", SUBAGENT_WAYS.join(", ")))
+        }
+        Some(SUBAGENTS_HARNESS) if !HARNESS_SUBAGENTS.contains(&s.harness.as_str()) => problems
+            .push(format!(
+                "a harness's own subagents need the harness {}",
+                HARNESS_SUBAGENTS.join(", ")
+            )),
+        Some(_) => {}
+    }
+    if let Some(n) = s.max_subagents
+        && !(1..=10).contains(&n)
+    {
+        problems.push("subagents at once are 1 to 10".into());
     }
     if !(1..=240).contains(&s.run_minutes) {
         problems.push("a run's time limit is 1 to 240 minutes".into());

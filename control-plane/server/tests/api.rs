@@ -2399,8 +2399,10 @@ async fn an_agent_calls_a_webhook_tool_through_the_gateway() {
     assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
     let (_, listed) = mcp(url, token, session, "tools/list", json!({})).await;
     let tools = listed["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 1);
+    // Its webhook tool, and the server's own tool for subagents (RFC 0067).
+    assert_eq!(tools.len(), 2);
     assert_eq!(tools[0]["name"], "posts.draft");
+    assert_eq!(tools[1]["name"], "subagent_run");
     assert_eq!(tools[0]["inputSchema"]["required"], json!(["text"]));
 
     let draft = |text: &str| json!({ "name": "posts.draft", "arguments": { "text": text } });
@@ -7871,7 +7873,14 @@ async fn two_bluesky_accounts_live_side_by_side() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(offered, ["founder_bluesky.post", "founder_bluesky.search"]);
+    assert_eq!(
+        offered,
+        [
+            "founder_bluesky.post",
+            "founder_bluesky.search",
+            "subagent_run"
+        ]
+    );
     let (_, company_post) = mcp(
         url,
         token,
@@ -14551,7 +14560,8 @@ async fn a_lead_and_two_members_carry_a_brief_to_a_proposal() {
             "brief_assign",
             "brief_plan",
             "brief_propose",
-            "brief_result"
+            "brief_result",
+            "subagent_run"
         ]
     );
     let planned = call(
@@ -14580,7 +14590,7 @@ async fn a_lead_and_two_members_carry_a_brief_to_a_proposal() {
 
     // Each member does its own piece only.
     let ada1 = running(ada.clone(), vec![]).await;
-    assert_eq!(names(ada1.clone()).await, ["brief_result"]);
+    assert_eq!(names(ada1.clone()).await, ["brief_result", "subagent_run"]);
     assert!(
         fake.prompt(&ada1.1).contains("piece 1"),
         "{}",
@@ -20173,4 +20183,283 @@ async fn runs_go_to_a_profiles_hosts_and_a_silent_hosts_runs_are_lost() {
     )
     .await;
     assert_eq!(other["status"], "running", "{other}");
+}
+
+/// RFC 0067: a run hands a piece of its task to a subagent through the MCP
+/// door and gets its answer in the call; the subagent is a child run of
+/// the same agent, marked as one, and its end wakes no one. A subagent is
+/// refused a tool its parent does not have, and a run of an agent whose
+/// subagents are off is not given the tool.
+#[tokio::test]
+async fn a_run_gets_its_subagents_answer_in_the_call() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let parent = ask_run(&addr, &key, &agent, "hang on the plan").await;
+    let running = wait_run(&addr, &key, &parent, |r| r["session_id"].is_string()).await;
+    let session = running["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&session)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+
+    let (_, listed) = mcp(&url, &token, &session, "tools/list", json!({})).await;
+    assert!(
+        listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "subagent_run"),
+        "{listed}"
+    );
+
+    let call = |args: Value| {
+        let (url, token, session) = (url.clone(), token.clone(), session.clone());
+        async move {
+            let params = json!({ "name": "subagent_run", "arguments": args });
+            mcp(&url, &token, &session, "tools/call", params).await.1["result"].clone()
+        }
+    };
+    let result = call(json!({ "task": "Find three sources.\nSay exactly: Three sources." })).await;
+    assert_ne!(result["isError"], true, "{result}");
+    let out: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(out["outcome"], "done", "{out}");
+    assert_eq!(out["answer"], "Three sources.", "{out}");
+    let child = out["run_id"].as_str().unwrap().to_string();
+
+    let child_run = wait_run(&addr, &key, &child, |r| r["status"] == "ended").await;
+    assert_eq!(child_run["parent_run_id"], parent.as_str());
+    assert_eq!(child_run["subagent"], true);
+    assert_eq!(child_run["agent_id"], agent.as_str());
+
+    // A tool the parent does not have is refused, and nothing is asked for.
+    let refused = call(json!({ "task": "Post it.", "tools": ["web.post"] })).await;
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(
+        refused["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("may not give the tool web.post"),
+        "{refused}"
+    );
+    let children: Value = http()
+        .get(format!("{addr}/v1/runs?parent_run_id={parent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(children["runs"].as_array().unwrap().len(), 1, "{children}");
+
+    // Its answer was given in the call: the parent's agent is not woken.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let all: Value = http()
+        .get(format!("{addr}/v1/runs?agent_id={agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        !all["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["task"].as_str().unwrap_or("").contains("you started")),
+        "{all}"
+    );
+
+    // An agent whose subagents are off is not given the tool.
+    let settings: Value = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut settings = settings["settings"].clone();
+    settings["subagents"] = json!("off");
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        revised.status(),
+        StatusCode::OK,
+        "{}",
+        revised.text().await.unwrap()
+    );
+    let other = ask_run(&addr, &key, &agent, "hang on the other plan").await;
+    let running = wait_run(&addr, &key, &other, |r| r["session_id"].is_string()).await;
+    let session = running["session_id"].as_str().unwrap().to_string();
+    let services = fake.manifest(&session)["tools"]["services"].clone();
+    if let Some(service) = services.get(0) {
+        let (url, token) = (
+            service["url"].as_str().unwrap(),
+            service["token"].as_str().unwrap(),
+        );
+        let (_, listed) = mcp(url, token, &session, "tools/list", json!({})).await;
+        assert!(
+            !listed["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["name"] == "subagent_run"),
+            "{listed}"
+        );
+    }
+}
+
+/// RFC 0067 section 4: a subagent takes a place under its agent's limit
+/// like any run. With the agent held to one run at once, the parent holds
+/// that place, so the call answers at once that the child waits, a
+/// second call is past `max_subagents`, and when the parent ends the
+/// child runs and its answer wakes the parent's agent.
+#[tokio::test]
+async fn a_subagent_held_back_by_a_full_limit_answers_by_a_wake() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let off = http()
+        .put(format!("{addr}/v1/wake-settings"))
+        .bearer_auth(&key)
+        .json(&json!({ "on": false }))
+        .send()
+        .await
+        .unwrap();
+    assert!(off.status().is_success());
+    let settings: Value = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut settings = settings["settings"].clone();
+    settings["max_subagents"] = json!(1);
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        revised.status(),
+        StatusCode::OK,
+        "{}",
+        revised.text().await.unwrap()
+    );
+    let set = http()
+        .put(format!("{addr}/v1/limits/agent:{agent}"))
+        .bearer_auth(&key)
+        .json(&json!({ "max_concurrent": 1 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        set.status(),
+        StatusCode::OK,
+        "{}",
+        set.text().await.unwrap()
+    );
+
+    let parent = ask_run(&addr, &key, &agent, "linger over the plan").await;
+    let running = wait_run(&addr, &key, &parent, |r| r["session_id"].is_string()).await;
+    let session = running["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&session)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let call = |task: &str| {
+        let (url, token, session) = (url.clone(), token.clone(), session.clone());
+        let params = json!({ "name": "subagent_run", "arguments": { "task": task } });
+        async move { mcp(&url, &token, &session, "tools/call", params).await.1["result"].clone() }
+    };
+
+    let started = std::time::Instant::now();
+    let result = call("Say exactly: Later.").await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "it did not wait the whole wait"
+    );
+    assert_ne!(result["isError"], true, "{result}");
+    let text = result["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{result}"));
+    let out: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(out["status"], "queued", "{out}");
+    assert!(
+        out["waiting_for"].as_str().unwrap().contains("agent:"),
+        "{out}"
+    );
+    let child = out["run_id"].as_str().unwrap().to_string();
+
+    let second = call("Say exactly: Too many.").await;
+    assert_eq!(second["isError"], true, "{second}");
+    assert!(
+        second["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("1 subagents going"),
+        "{second}"
+    );
+
+    // The parent ends, the child takes its place, and its answer wakes the
+    // parent's agent.
+    let mut ended = Value::Null;
+    for _ in 0..600 {
+        ended = http()
+            .get(format!("{addr}/v1/runs/{child}"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if ended["status"] == "ended" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(ended["outcome"], "done", "{ended}");
+    let mut woken = Value::Null;
+    for _ in 0..600 {
+        let list: Value = http()
+            .get(format!("{addr}/v1/runs?agent_id={agent}"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if let Some(w) = list["runs"].as_array().unwrap().iter().find(|r| {
+            r["task"]
+                .as_str()
+                .is_some_and(|t| t.contains(&format!("The run {child} you started")))
+        }) {
+            woken = w.clone();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let task = woken["task"]
+        .as_str()
+        .expect("the parent's agent was woken");
+    assert!(task.contains("Later."), "{task}");
 }

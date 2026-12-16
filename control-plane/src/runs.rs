@@ -158,6 +158,10 @@ pub struct Run {
     /// `None` until its session starts, or for a run from before.
     #[serde(default)]
     pub host: Option<String>,
+    /// Whether its parent's agent started it with `subagent_run`
+    /// (RFC 0067): a subagent starts no subagents of its own.
+    #[serde(default)]
+    pub subagent: bool,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
@@ -172,7 +176,7 @@ const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, ou
           SELECT c.id FROM agent_runtime.runs c JOIN tree t ON c.parent_run_id = t.id)
       SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
       WHERE l.run_id IN (SELECT id FROM tree)),
-     own_tools, own_skills, host";
+     own_tools, own_skills, host, subagent";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -205,6 +209,7 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         tools: r.get(25),
         skills: r.get(26),
         host: r.get(27),
+        subagent: r.get(28),
     }
 }
 
@@ -668,6 +673,44 @@ pub async fn request(
     inputs: &[String],
     parent_run_id: Option<&str>,
 ) -> Result<Run, Error> {
+    let parent = parent_run_id.map(|p| (p, false));
+    request_run(
+        tx, actor, project_id, agent_id, task, labels, limits, inputs, parent,
+    )
+    .await
+}
+
+/// Asks for a subagent (RFC 0067): a child of `parent`, of the same agent,
+/// started by its `subagent_run`. It is marked `subagent` and `awaited`,
+/// as the call that asked for it holds for its answer from the start;
+/// otherwise it is asked for as [`request`] asks for a child.
+pub async fn request_subagent(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    parent: &Run,
+    task: &str,
+    limits: &Limits,
+) -> Result<Run, Error> {
+    let (project, agent) = (&parent.project_id, &parent.agent_id);
+    let parent = Some((parent.id.as_str(), true));
+    request_run(tx, actor, project, agent, task, &[], limits, &[], parent).await
+}
+
+/// [`request`], with the parent and whether the run is its subagent.
+#[allow(clippy::too_many_arguments)]
+async fn request_run(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    agent_id: &str,
+    task: &str,
+    labels: &[String],
+    limits: &Limits,
+    inputs: &[String],
+    parent: Option<(&str, bool)>,
+) -> Result<Run, Error> {
+    let parent_run_id = parent.map(|(p, _)| p);
+    let subagent = parent.is_some_and(|(_, s)| s);
     let task = task.trim();
     if task.is_empty() || task.chars().count() > 20_000 {
         return Err(Error::Invalid("a task is 1 to 20,000 characters".into()));
@@ -701,9 +744,9 @@ pub async fn request(
             &format!(
                 "INSERT INTO agent_runtime.runs (project_id, member_id, revision, task, status, budget_usd,
                      model, profile_id, harness, created_by_kind, created_by_id, labels, run_minutes,
-                     parent_run_id, own_tools, own_skills)
+                     parent_run_id, own_tools, own_skills, subagent, awaited)
                  VALUES ($1::text::uuid, $2::text::uuid, $3, $4, 'queued', $5, $6, $7::text::uuid, $8, $9, $10, $11, $12,
-                     $13::text::uuid, $14, $15)
+                     $13::text::uuid, $14, $15, $16, $16)
                  RETURNING {RUN_COLUMNS}"
             ),
             &[
@@ -722,6 +765,7 @@ pub async fn request(
                 &parent_run_id,
                 &limits.tools,
                 &limits.skills,
+                &subagent,
             ],
         )
         .await?;
@@ -744,6 +788,9 @@ pub async fn request(
         }
         if let Some(s) = &limits.skills {
             data["skills"] = serde_json::json!(s);
+        }
+        if subagent {
+            data["subagent"] = serde_json::json!(true);
         }
         data
     })
@@ -1115,6 +1162,21 @@ async fn wake_parent(tx: &Transaction<'_>, child: &Run) -> Result<(), Error> {
     };
     let parent = get(tx, &child.project_id, parent_id).await?;
     if parent.outcome.as_deref() == Some(outcome::CANCELLED) {
+        return Ok(());
+    }
+    // A subagent whose `subagent_run` call still holds for it gives its
+    // answer there (RFC 0067). Read here, after this run's end locked its
+    // row: a call that gives up the wait clears `awaited` only while the
+    // run has not ended, so the answer goes to the call or to this wake,
+    // never both. A parent that ended has no call left to answer.
+    let awaited: bool = tx
+        .query_one(
+            "SELECT awaited FROM agent_runtime.runs WHERE id::text = $1",
+            &[&child.id],
+        )
+        .await?
+        .get(0);
+    if awaited && parent.status != "ended" {
         return Ok(());
     }
     let name = agents::get(tx, &child.project_id, &child.agent_id)

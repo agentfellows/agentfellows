@@ -4253,6 +4253,13 @@ export interface components {
       hosts?: string[];
       /** @description The skills it may load: folders of the project's files under `Skills/`, each with a `SKILL.md`, by name (a-z, 0-9 and single hyphens). Each of its runs is given them, read-only; its harness reads a skill's body only when the task needs it. */
       skills?: string[];
+      /**
+       * @description Where its subagents come from (RFC 0067): `server`, child runs it starts with the tool `subagent_run`, each a run of its own under every limit and budget; `harness`, its harness's own subagent tool, on `claude-code`, `opencode` and `goose`, inside the run; `off`, none. Absent is `server`.
+       * @enum {string}
+       */
+      subagents?: "server" | "harness" | "off";
+      /** @description How many of one run's subagents may be going at once (RFC 0067). Absent is 3. */
+      max_subagents?: number;
     };
     Agent: {
       member: components["schemas"]["Member"];
@@ -4339,6 +4346,8 @@ export interface components {
       skills?: string[] | null;
       /** @description The sandbox host its session is on, one of its profile's; null until its session starts. */
       host?: string | null;
+      /** @description Whether its parent run's agent started it with the tool `subagent_run` (RFC 0067). A subagent starts no subagents of its own. */
+      subagent?: boolean;
     };
     Hold: {
       /** Format: uuid */
