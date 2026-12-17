@@ -91,11 +91,11 @@ A project holds at most 4 warm sandboxes by default. It sets its own with `PUT /
 
 ### 8. What agent-workspace needs
 
-agent-workspace records it in an RFC of its own, built first. In short:
+agent-workspace's [RFC 0032](https://github.com/agentfellows/agent-workspace/blob/main/docs/rfcs/0032-warm-sessions.md) (warm sessions), built first. In short:
 
-- **`keep` in a manifest:** how long the session stays after its harness exits, and its life cap. A session with `keep` goes `idle` when its harness exits, instead of ending, until `keep` runs out.
-- **Turns:** `POST /v1/sessions/{id}/turns` with the turn's prompt, its tool services' tokens, inputs, skills, budget and time limit, under an idempotency key. It clears the inputs and skills, starts the harness again in the same sandbox, and answers 409 when the session is busy or ended. A session's events and output carry the turn they belong to.
-- **Ending an idle session:** `POST /v1/sessions/{id}/end`, distinct from revoking a session that is working. A named workspace is handed back when the session ends.
+- **`warm` in a manifest:** `quiet`, how long the session stays idle, and `life`. A warm session goes `idle` when a turn completes, instead of ending, with every process the turn started stopped and its token refused until the next turn; a turn that does not complete ends it.
+- **Turns:** `POST /v1/sessions/{id}/turns` with the run's manifest and prompt, under an idempotency key. The manifest may differ from the session's only in budget, time limit, inputs, skills and the tool services' headers, which carry the run's tokens. The inputs and skills are cleared and fetched again, and the harness starts again in the same sandbox. A turn's events lie between `turn.started` and `turn.ended`, which has its outcome and totals.
+- **The end:** `POST /v1/sessions/{id}/end` ends an idle session; it also ends when its quiet time or life runs out, when another session needs its named workspace, or when the service stops, each recorded as `idle_ended` with its reason.
 
 The server's client is updated through `vendor/agent-workspace`, as for any change of agent-workspace's SDK.
 
@@ -103,7 +103,7 @@ The server's client is updated through `vendor/agent-workspace`, as for any chan
 sequenceDiagram
     participant S as Server
     participant W as agent-workspace
-    S->>W: create session (run 1, keep 5m)
+    S->>W: create session (run 1, warm quiet 5m)
     W-->>S: run 1 ends, session idle
     Note over W: sandbox kept, files kept
     S->>W: turn (run 2: prompt, tokens, budget)
