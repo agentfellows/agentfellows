@@ -72,6 +72,111 @@ pub struct ActionSummary {
     pub outside: bool,
 }
 
+/// Each action of `m`, as an admin reads it.
+fn summaries(m: &Manifest) -> Vec<ActionSummary> {
+    m.actions
+        .iter()
+        .map(|a| ActionSummary {
+            name: a.name.clone(),
+            about: a.about.clone(),
+            level: match a.level {
+                agent_armory::Level::Read => "read",
+                agent_armory::Level::Write => "write",
+                agent_armory::Level::Destructive => "destructive",
+            }
+            .into(),
+            public: a.public,
+            outside: a.outside,
+        })
+        .collect()
+}
+
+/// What to draft a connector from: an OpenAPI 3 description the person
+/// chose, never an address, so the server fetches nothing a request names.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DraftFrom {
+    pub description: serde_json::Value,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    /// Operation ids or tags to draft; every operation when empty.
+    #[serde(default)]
+    pub only: Vec<String>,
+    /// The service's address, when the description's is missing or not
+    /// https.
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
+/// A drafted connector, not saved: the files, what to check, and what an
+/// admin will read of it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Drafted {
+    pub name: String,
+    pub title: String,
+    pub connector: String,
+    pub provider: String,
+    pub notes: Vec<String>,
+    pub hosts: Vec<String>,
+    pub actions: Vec<ActionSummary>,
+}
+
+/// Drafts a connector from a description as `fella connectors draft`
+/// does, and checks it as a save would. Nothing is kept: the person reads
+/// it, then saves it.
+pub async fn draft(from: &DraftFrom) -> Result<Drafted, Error> {
+    let options = agent_armory::draft::Options {
+        name: from.name.clone().filter(|n| !n.is_empty()),
+        category: from.category.clone().filter(|c| !c.is_empty()),
+        only: from.only.clone(),
+        base: from.base.clone().filter(|b| !b.is_empty()),
+    };
+    let mut d = agent_armory::draft::draft(&from.description, &options)
+        .await
+        .map_err(Error::Invalid)?;
+    d.notes = fitted(d.notes);
+    let (m, _) = checked(&Save {
+        connector: d.connector_toml.clone(),
+        provider: d.provider_toml.clone(),
+        notes: d.notes.clone(),
+        source: None,
+    })
+    .await?;
+    Ok(Drafted {
+        name: d.name,
+        title: m.connector.title.clone(),
+        hosts: m.connector.hosts.clone(),
+        actions: summaries(&m),
+        connector: d.connector_toml,
+        provider: d.provider_toml,
+        notes: d.notes,
+    })
+}
+
+/// Notes cut to what a save keeps: each at most `MAX_NOTE` characters,
+/// and past `MAX_NOTES` one line saying how many more there were.
+fn fitted(notes: Vec<String>) -> Vec<String> {
+    let total = notes.len();
+    let mut out: Vec<String> = notes
+        .into_iter()
+        .take(if total > MAX_NOTES {
+            MAX_NOTES - 1
+        } else {
+            total
+        })
+        .map(|n| match n.chars().count() > MAX_NOTE {
+            true => n.chars().take(MAX_NOTE - 1).chain(['…']).collect(),
+            false => n,
+        })
+        .collect();
+    if total > MAX_NOTES {
+        out.push(format!("and {} notes more", total - out.len()));
+    }
+    out
+}
+
 /// A project's connector as it is listed: its newest version, and the one
 /// approved, when there is one.
 #[derive(Debug, Clone, Serialize)]
@@ -491,26 +596,7 @@ pub async fn version<C: GenericClient>(
             .as_ref()
             .map(|m| m.connector.hosts.clone())
             .unwrap_or_default(),
-        actions: m
-            .as_ref()
-            .map(|m| {
-                m.actions
-                    .iter()
-                    .map(|a| ActionSummary {
-                        name: a.name.clone(),
-                        about: a.about.clone(),
-                        level: match a.level {
-                            agent_armory::Level::Read => "read",
-                            agent_armory::Level::Write => "write",
-                            agent_armory::Level::Destructive => "destructive",
-                        }
-                        .into(),
-                        public: a.public,
-                        outside: a.outside,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
+        actions: m.as_ref().map(summaries).unwrap_or_default(),
         connector,
         created_by: row.get(6),
         created_at: row.get(7),
@@ -610,4 +696,20 @@ pub async fn list<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Liste
 /// An actor as one word: `person:<id>`, `key:<id>`.
 fn actor_text(actor: &Actor) -> String {
     format!("{}:{}", actor.kind, actor.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_are_cut_to_what_a_save_keeps() {
+        let many: Vec<String> = (0..250).map(|i| format!("note {i}")).collect();
+        let cut = fitted(many);
+        assert_eq!(cut.len(), MAX_NOTES);
+        assert_eq!(cut.last().unwrap(), "and 51 notes more");
+        let long = fitted(vec!["x".repeat(900)]);
+        assert_eq!(long[0].chars().count(), MAX_NOTE);
+        assert_eq!(fitted(vec!["a".into()]), vec!["a".to_string()]);
+    }
 }

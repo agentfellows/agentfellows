@@ -275,7 +275,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 247);
+    assert_eq!(operations, 248);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -21164,6 +21164,35 @@ async fn a_projects_connector_is_saved_and_approved_by_an_admin() {
     };
 
     let desk = drafted_connector("desk").await;
+
+    // The server drafts the same files from the description sent, and
+    // keeps nothing; a description it cannot draft is refused.
+    let path = format!(
+        "{}/../../armory/tests/fixtures/openapi/desk.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let description: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let (status, drafted) = send(
+        Method::POST,
+        "/v1/project-connectors/draft",
+        &key,
+        Some(json!({ "description": description, "name": "desk" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{drafted}");
+    assert_eq!(drafted["connector"], desk["connector"]);
+    assert_eq!(drafted["hosts"], json!(["api.desk.example"]));
+    let (status, _) = send(
+        Method::POST,
+        "/v1/project-connectors/draft",
+        &key,
+        Some(json!({ "description": { "swagger": "2.0" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, listed) = send(Method::GET, "/v1/project-connectors", &key, None).await;
+    assert_eq!(listed["connectors"], json!([]), "a draft is not kept");
+
     let (status, saved) = send(
         Method::POST,
         "/v1/project-connectors",
