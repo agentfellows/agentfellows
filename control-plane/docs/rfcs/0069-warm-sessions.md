@@ -1,6 +1,6 @@
 # RFC 0069: Warm sessions
 
-**Status:** Proposed, 2026-12-16. Step 5 of [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in), which decided that sessions can be kept warm. Builds on [RFC 0014](0014-conversations.md) (conversations), [RFC 0035](0035-every-run-admitted.md) and [RFC 0036](0036-limits-for-models-and-the-machine.md) (admission and limits), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content) and [RFC 0062](0062-sandboxes-on-demand.md) (sandbox hosts), and on agent-workspace's sessions.
+**Status:** Accepted, 2026-12-17. Step 5 of [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in), which decided that sessions can be kept warm. Builds on [RFC 0014](0014-conversations.md) (conversations), [RFC 0035](0035-every-run-admitted.md) and [RFC 0036](0036-limits-for-models-and-the-machine.md) (admission and limits), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content) and [RFC 0062](0062-sandboxes-on-demand.md) (sandbox hosts), and on agent-workspace's sessions.
 
 ## Summary
 
@@ -32,7 +32,7 @@ A warm sandbox keeps its files, its workspace and its installed state. The harne
 
 This keeps RFC 0014's decisions whole: the server chooses what each run is given, the conversation works on any harness and model, and a turn's context is no larger for the turns before it. What a warm turn skips is the sandbox's start, the workspace's preparation and, on a pool host, finding room and the image. The harness's own start, about a second here, is paid each turn.
 
-Every harness can resume its own saved conversation (each image's help, read 2026-12-16: Claude Code `--resume`, OpenCode `--session`, pi `--session`, Kodelet `--resume`, goose `--resume`), by a flag given when it starts, so resuming would still start the harness each turn. Question 1 asks whether to resume it.
+Every harness can resume its own saved conversation (each image's help, read 2026-12-16: Claude Code `--resume`, OpenCode `--session`, pi `--session`, Kodelet `--resume`, goose `--resume`), by a flag given when it starts, so resuming would still start the harness each turn. It is not resumed (Decided, 1).
 
 ### 2. The setting
 
@@ -114,7 +114,7 @@ sequenceDiagram
 
 ## Not in this RFC
 
-- Resuming the harness's own conversation across turns (question 1).
+- Resuming the harness's own conversation across turns (Decided, 1). If agents are seen fetching again what an earlier turn read, the server's prompt can give more of each earlier run, on every harness.
 - A sandbox shared by different agents, or by unrelated tasks of one agent.
 - Talk sessions with no sandbox (agent-workspace's RFC 0019), which have no sandbox to keep.
 - Charging a warm sandbox's idle minutes to anyone: they hold no model spend, and are recorded on the warm sandbox only.
@@ -136,8 +136,10 @@ A run's prompt, conversation, memory, tools, limits, admission and audit. Briefs
 - A turn has only its own run's tokens, inputs, skills, budget and time limit, and is treated as having read outside content when any turn before it in the sandbox did.
 - A warm sandbox never holds back a run that needs its place, workspace or memory.
 
-## Questions
+## Decided
 
-1. **Resume the harness's own conversation?** Proposed: no (section 1). Resuming would give the model every earlier turn in full, its tool calls and what they returned included, and let a model's prompt cache cover them; the harness still starts each turn. It reverses RFC 0014: the harness's context grows each turn, keeps outside text until the sandbox ends, and differs from harness to harness.
-2. **The defaults:** `warm` 5 minutes, at most 30; a life of 60 minutes; 4 warm sandboxes a project.
-3. **`warm_for` absent:** conversations only, or conversations and trees.
+On 2026-12-17:
+
+1. **The harness's own conversation is not resumed.** Each turn starts the harness with the server's prompt (RFC 0014). Resuming would give the model every earlier turn in full, but its context would grow each turn, keep outside text until the sandbox ends, overlap the server's conversation, memory and summaries, and hold only while the sandbox stays warm, so an agent would recall details in some replies and not others.
+2. **The defaults:** `warm` 5 minutes, at most 30; a warm sandbox's life 60 minutes; `max_warm` 4 a project.
+3. **`warm_for` absent is `["conversations"]`;** an agent adds `trees` itself.
