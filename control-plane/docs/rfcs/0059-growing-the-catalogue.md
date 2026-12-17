@@ -1,6 +1,6 @@
 # RFC 0059: Growing the catalogue without writing connectors by hand
 
-**Status:** Accepted, 2026-12-17; step 1 built, without `--words`. Proposed 2026-12-03. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data), whose step 6 it details.
+**Status:** Accepted, 2026-12-17; step 1 built, without `--words`. Its commands are `fella`'s, under `fella connectors`, from 2026-12-17. Proposed 2026-12-03. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data), whose step 6 it details.
 
 ## In one paragraph
 
@@ -30,10 +30,10 @@ Most of that day is mechanical. The service has already written down every addre
 
 ```mermaid
 flowchart LR
-    desc["A service's API description<br/>(OpenAPI)"] --> draft["armory draft<br/>a connector file and its recordings"]
+    desc["A service's API description<br/>(OpenAPI)"] --> draft["fella connectors draft<br/>a connector file and its recordings"]
     draft --> review["A person trims it:<br/>which actions, levels, words"]
     review --> file["catalog/connectors/x.toml"]
-    desc --> standin["armory stand-in<br/>answers like the service"]
+    desc --> standin["fella connectors stand-in<br/>answers like the service"]
     file --> try["Tried end to end<br/>against the stand-in"]
     standin --> try
     reg["Official MCP Registry"] --> list["catalog/mcp.toml<br/>reviewed official servers"]
@@ -44,7 +44,7 @@ flowchart LR
 
 ### 1. Drafting a connector file from an API description
 
-`armory draft <address or file of an API description>` writes a connector file and its recordings, for a person to finish.
+`fella connectors draft <address or file of an API description>` writes a connector file and its recordings, for a person to finish.
 
 - **What it fills in.** The hosts and base address; the provider, from the description's security section (an API key in a header, a bearer token or OAuth 2 with its addresses); and one action for each operation, with its input as the operation's parameters and body, its request, and its paging when the description shows a cursor or page number.
 - **Levels, guessed safely.** A `GET` is read, a `POST`, `PUT` or `PATCH` is write, a `DELETE` is destructive. An operation whose words say send, publish, post, email or charge is marked `public` (RFC 0057). The guess only ever errs towards more caution; the person may lower it.
@@ -56,7 +56,7 @@ flowchart LR
 
 ### 2. A stand-in that answers like the service
 
-`armory stand-in <API description> --port <n>` runs a local server that answers each operation with its example, or with an answer made from its schema. It accepts any key and checks nothing but the request's shape: the path, the method, required inputs and their types, and answers a clear error when they are wrong.
+`fella connectors stand-in <API description> --port <n>` runs a local server that answers each operation with its example, or with an answer made from its schema. It accepts any key and checks nothing but the request's shape: the path, the method, required inputs and their types, and answers a clear error when they are wrong.
 
 A connection is pointed at it through the connector's `base_setting` (as the Notion connector already does for its tests), which only a person may set. So an application can try the whole path with no account at the service: an agent is given the action, calls it, the call goes through the gateway, the policy and the broker, the stand-in answers, and the agent reads the result.
 
@@ -66,7 +66,7 @@ The stand-in is for trying and for tests; it never runs in a project's broker an
 
 `catalog/mcp.toml` lists MCP servers that a company runs for its own service, each with its address, the company, its sign-in (from the server's metadata, as `mcp` already reads it) and the date it was last checked.
 
-- `armory registry` reads the official MCP Registry by search and by `updated_since`, and prints servers that are remote, run by the service's own company (the registry's namespace matches the service's domain), and not yet listed. A person adds the ones worth listing. Nothing joins the list by itself: a server's tools reach agents, so a person decides.
+- `fella connectors registry` reads the official MCP Registry by search and by `updated_since`, and prints servers that are remote, run by the service's own company (the registry's namespace matches the service's domain), and not yet listed. A person adds the ones worth listing. Nothing joins the list by itself: a server's tools reach agents, so a person decides.
 - The registry's own guidance is that applications read it through a list of their own rather than directly; this is that list.
 - A listed server is connected exactly as any MCP server is today: signed in through the broker, its tools given levels from their annotations, every write tool asking first until a person says otherwise.
 - When the company adds a tool to its server, it appears in the connection's tools at the next listing, with no release. When it removes one, it disappears and any agent given it loses it.
@@ -91,9 +91,9 @@ Whichever way it was made, a connector joins the catalogue when:
 
 ## Steps
 
-1. `armory draft`, with recordings from examples, safe levels, `--only` and `--words`; tested on three published API descriptions of different shapes (a key in a header, bearer, OAuth 2).
-2. `armory stand-in`, and a test that drafts a connector, starts the stand-in, connects to it through `base_setting` and has a run call each action.
-3. `catalog/mcp.toml`, `armory registry`, and the catalogue listing them beside the files.
+1. `fella connectors draft`, with recordings from examples, safe levels, `--only` and `--words`; tested on three published API descriptions of different shapes (a key in a header, bearer, OAuth 2).
+2. `fella connectors stand-in`, and a test that drafts a connector, starts the stand-in, connects to it through `base_setting` and has a run call each action.
+3. `catalog/mcp.toml`, `fella connectors registry`, and the catalogue listing them beside the files.
 4. `tried` in the manifest and the listings.
 5. Every connection as one MCP server, in its own RFC.
 
@@ -113,10 +113,12 @@ On 2026-12-17, each as recommended:
 
 ## Step 1: built
 
-`armory draft`, built 2026-12-17 without `--words`, which follows as its own change: it needs a model's key on the machine that drafts, and a price to print first.
+The command was first `armory draft`, a program of armory's own. On 2026-12-17 it moved into `fella`, the one command line of AgentFellows, as `fella connectors draft`; the drafting stays in armory's library (`agent_armory::draft`), which the server will call for RFC 0070's project connectors. The later steps' commands are `fella connectors stand-in` and `fella connectors registry`.
+
+`fella connectors draft`, built 2026-12-17 without `--words`, which follows as its own change: it needs a model's key on the machine that drafts, and a price to print first.
 
 ```sh
-armory draft <API description: a file or an https address> \
+fella connectors draft <API description: a file or an https address> \
   [--name NAME] [--category CATEGORY] [--only ID_OR_TAG,...] [--base https://...] [--out DIR]
 ```
 
