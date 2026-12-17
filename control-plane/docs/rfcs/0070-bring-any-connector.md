@@ -4,7 +4,7 @@
 
 ## In one paragraph
 
-A project can connect a service in four ways: a connector from the catalogue, a connector drafted from the service's API description, an Activepieces piece, or the service's own MCP server. Each runs under the same rules: the broker holds the key, every action has a level, a `public` action asks a person first, and answers carrying strangers' text are marked `outside`. This RFC adds three things: `armory draft` finds an API description by the service's domain in the APIs.guru directory; a project keeps connectors of its own, drafted in the console and approved by an admin before any agent uses them; and an adaptor runs Activepieces pieces in a sandbox whose traffic passes through the broker, which puts the key in. It also sets how armory is described.
+A project can connect a service in four ways: a connector from the catalogue, a connector drafted from the service's API description, an Activepieces piece, or the service's own MCP server. Each runs under the same rules: the broker holds the key, every action has a level, a `public` action asks a person first, and answers carrying strangers' text are marked `outside`. This RFC adds three things: `fella connectors draft` finds an API description by the service's domain in the APIs.guru directory; a project keeps connectors of its own, drafted in the console and approved by an admin before any agent uses them; and an adaptor runs Activepieces pieces in a sandbox whose traffic passes through the broker, which puts the key in. It also sets how armory is described.
 
 ## Words used here
 
@@ -42,7 +42,7 @@ The armory README, the landing page's armory line and the Ecosystem menu card ta
 ```mermaid
 flowchart LR
     cat["The catalogue<br/>reviewed by the maintainers"] --> conn["A connection"]
-    guru["APIs.guru<br/>by domain"] --> draft["armory draft"]
+    guru["APIs.guru<br/>by domain"] --> draft["fella connectors draft"]
     own["The service's own<br/>API description"] --> draft
     draft --> proj["A project connector<br/>approved by an admin"]
     piece["An Activepieces piece"] --> adapt["The adaptor<br/>with a manifest"]
@@ -54,7 +54,7 @@ flowchart LR
 
 ### 1. Finding a description by domain
 
-`armory draft stripe.com` looks the domain up in the APIs.guru index (`https://api.apis.guru/v2/list.json`), takes the preferred version's OpenAPI 3 description in JSON, and drafts from it as RFC 0059 describes. An address or a file works as before.
+`fella connectors draft stripe.com` looks the domain up in the APIs.guru index (`https://api.apis.guru/v2/list.json`), takes the preferred version's OpenAPI 3 description in JSON, and drafts from it as RFC 0059 describes. An address or a file works as before.
 
 - A domain with several APIs, such as `googleapis.com`, lists them and drafts none until `--api` names one.
 - A description in APIs.guru carries the service's own terms. The draft's header comment names the description's address and its licence when the description gives one.
@@ -64,7 +64,7 @@ flowchart LR
 
 A project keeps connectors of its own beside the catalogue.
 
-- **Adding one.** In the console, Connections, Add a service: a person types a domain or pastes an address. The server drafts the connector with `armory draft` and shows what it found: each action, its level, `public`, the hosts and the notes the draft printed.
+- **Adding one.** In the console, Connections, Add a service: a person types a domain or pastes an address. The server drafts the connector with armory's drafting code, as `fella connectors draft` does, and shows what it found: each action, its level, `public`, the hosts and the notes the draft printed.
 - **Approving it.** An admin reads the draft, changes levels, marks `outside`, removes actions, and approves it. Until then no agent can be given it. Any change to an approved connector needs an admin's approval again.
 - **Stored by the server,** per project, with the version an admin approved. A connector with a catalogue connector's name is refused.
 - **The same checks.** `Manifest::check` and the recordings pass before a draft is shown, and every rule of RFC 0013 holds.
@@ -96,7 +96,7 @@ public = true
 - **Sign-in.** The connection's provider signs in and refreshes tokens, as for any connector. A piece that runs its own OAuth refresh is refused; the adaptor lists which pieces it runs.
 - **Rules.** Levels, `public`, `outside` and answer cutting come from the manifest and are applied by the broker around the piece's answer, whatever the piece does.
 - **Recordings.** The proxy sees every request, so a recording replays a piece's exchanges as it replays a connector's.
-- **Drafting.** `armory draft --piece @activepieces/piece-slack` reads the piece's action list and writes the manifest, with levels guessed as RFC 0059 guesses them. A person or an admin reviews it as any draft.
+- **Drafting.** `fella connectors draft --piece @activepieces/piece-slack` reads the piece's action list and writes the manifest, with levels guessed as RFC 0059 guesses them. A person or an admin reviews it as any draft.
 - **Credit.** The manifest names the piece, its version and its MIT licence. Pieces from Activepieces' enterprise folders are refused.
 
 ## What does not change
@@ -108,16 +108,16 @@ public = true
 
 ## Steps
 
-1. The APIs.guru lookup in `armory draft`, with `--api`, tested on a recorded index.
+1. The APIs.guru lookup in `fella connectors draft`, with `--api`, tested on a recorded index.
 2. The maintainers draft and review the 30 services projects most ask for into the catalogue, each tried against RFC 0059's stand-in once it is built.
 3. Project connectors: storage, the API, Add a service and approval in the console, `fella connectors add` and `approve`, a guide page.
 4. The broker's proxy with stand-in tokens, tested first with an ordinary connector.
-5. The Activepieces adaptor, `armory draft --piece`, tried on three pieces of different sign-ins.
+5. The Activepieces adaptor, `fella connectors draft --piece`, tried on three pieces of different sign-ins.
 6. The new description in the README, the landing page and the Ecosystem menu.
 
 ## Exit criteria
 
-1. `armory draft <domain>` drafts a connector from APIs.guru that passes its checks.
+1. `fella connectors draft <domain>` drafts a connector from APIs.guru that passes its checks.
 2. A person adds a service in the console, an admin approves it, and an agent uses it in a run, with no release of armory.
 3. An Activepieces piece sends a message through the adaptor, asking first, with the key absent from the sandbox's memory, files and environment.
 4. No step adds a place a key is held, or a way for an agent to reach a host its connector does not list.
