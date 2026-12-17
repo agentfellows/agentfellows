@@ -60,6 +60,20 @@ function subagentsOf(s) {
 }
 
 /**
+ * How long an agent's sandbox is kept after a run, and for which threads,
+ * in words (RFC 0069).
+ * @param {any} s its settings
+ */
+function warmOf(s) {
+  const minutes = s.warm ?? 5;
+  if (minutes === 0) {
+    return "none";
+  }
+  const kinds = (s.warm_for ?? ["conversations"]).map((/** @type {string} */ k) => (k === "trees" ? "subagents' answers" : k));
+  return `${minutes} minutes, for ${kinds.join(" and ") || "nothing"}`;
+}
+
+/**
  * Agents as links to their pages, by name; empty for none.
  * @param {string[]} ids
  * @param {Map<string, string>} who
@@ -201,6 +215,7 @@ export async function agent(main, { signal, go, params }) {
           fact("A day", dollars(s.daily_budget_usd)),
           fact("Run time", `${s.run_minutes || 15} minutes`),
           fact("Subagents", subagentsOf(s)),
+          fact("Warm sandbox", warmOf(s)),
           fact("About", s.about),
           // Its helpers and the agents it helps (RFC 0068), each a link.
           fact("Its helpers", agentLinks(s.helpers ?? [], who)),

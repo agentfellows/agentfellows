@@ -76,14 +76,94 @@ export async function runs(main, { signal }) {
     ),
   );
   const list = h("div", {}, quiet("Loading…"));
+  const warm = h("div");
   main.replaceChildren(
     pageHead({ title: "Runs", sub: "Every task an agent was given, newest first." }),
     h("section", { class: "panel flush" }, h("div", { class: "panel-head" }, tabs), list),
+    warm,
   );
 
   const query = status ? `?status=${status}&limit=100` : "?limit=100";
   const [who, answer] = await Promise.all([names(api), api("GET", `/v1/runs${query}`, undefined, signal)]);
   list.replaceChildren(runTable(answer.runs, who));
+  await showWarm(warm, who, signal);
+}
+
+/**
+ * The sandboxes kept warm for a thread's next run (RFC 0069), each with
+ * End for a person who may stop runs; nothing when there are none.
+ * @param {HTMLElement} place
+ * @param {Map<string, string>} who
+ * @param {AbortSignal} [signal]
+ */
+async function showWarm(place, who, signal) {
+  const [{ warm_sandboxes: list }, settings] = await Promise.all([
+    api("GET", "/v1/warm-sandboxes", undefined, signal),
+    api("GET", "/v1/warm-sandboxes/settings", undefined, signal),
+  ]);
+  if (list.length === 0) {
+    place.replaceChildren();
+    return;
+  }
+  const problem = h("div");
+  const rows = list.map((/** @type {any} */ w) => {
+    let end = null;
+    if (!w.busy && access.can("runs:stop")) {
+      end = h("button", { type: "button", class: "secondary small" }, "End");
+      const button = end;
+      button.addEventListener("click", async () => {
+        button.setAttribute("disabled", "");
+        try {
+          await fresh(() => api("DELETE", `/v1/warm-sandboxes/${w.id}`));
+          await showWarm(place, who);
+        } catch (e) {
+          button.removeAttribute("disabled");
+          problem.replaceChildren(failure(e));
+        }
+      });
+    }
+    return h(
+      "tr",
+      {},
+      h("td", {}, who.has(w.agent_id) ? avatar(/** @type {string} */ (who.get(w.agent_id))) : ""),
+      h("td", {}, h("code", {}, w.thread)),
+      h(
+        "td",
+        {},
+        h("a", { href: `/runs/${w.last_run_id}` }, w.busy ? "Its run now" : "Its last run"),
+        w.outside ? h("span", { class: "tag warn" }, "Outside content") : null,
+      ),
+      h("td", { class: "num" }, String(w.turns)),
+      h("td", { class: "num" }, w.busy ? "in use" : ago(w.ends_at)),
+      h("td", { class: "num" }, end),
+    );
+  });
+  place.replaceChildren(
+    panel(
+      "Warm sandboxes",
+      { note: `Kept for the next run of a conversation; at most ${settings.max_warm} at once` },
+      problem,
+      h(
+        "table",
+        { class: "runs" },
+        h(
+          "thead",
+          {},
+          h(
+            "tr",
+            {},
+            h("th", {}, "Agent"),
+            h("th", {}, "Thread"),
+            h("th", {}, "Run"),
+            h("th", { class: "num" }, "Runs served"),
+            h("th", { class: "num" }, "Ends"),
+            h("th", {}, ""),
+          ),
+        ),
+        h("tbody", {}, ...rows),
+      ),
+    ),
+  );
 }
 
 /**
@@ -164,6 +244,8 @@ export async function run(main, { signal, params }) {
         r.parent_run_id
           ? fact(r.subagent ? "Subagent of" : "Started by", h("a", { href: `/runs/${r.parent_run_id}` }, "another run"))
           : null,
+        // It started in the sandbox an earlier run left warm (RFC 0069).
+        r.warm_from ? fact("Sandbox", h("span", {}, "Kept warm by ", h("a", { href: `/runs/${r.warm_from}` }, "the run before"))) : null,
       ].filter((f) => f !== null),
     );
     actions.replaceChildren();
