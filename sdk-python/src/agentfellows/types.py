@@ -252,6 +252,8 @@ class Settings(TypedDict):
     max_subagents: NotRequired[int]
     about: NotRequired[str]
     helpers: NotRequired[list[str]]
+    warm: NotRequired[int]
+    warm_for: NotRequired[list[Literal["conversations", "trees"]]]
 
 
 class Agent(TypedDict):
@@ -314,6 +316,7 @@ class Run(TypedDict):
     skills: NotRequired[list[str] | None]
     host: NotRequired[str | None]
     subagent: NotRequired[bool]
+    warm_from: NotRequired[str]
 
 
 class Hold(TypedDict):
@@ -1488,6 +1491,23 @@ class CommandRule(TypedDict):
     message: NotRequired[str]
 
 
+class WarmSettings(TypedDict):
+    max_warm: NotRequired[int]
+
+
+class WarmSandbox(TypedDict):
+    id: str
+    agent_id: str
+    thread: str
+    last_run_id: str
+    host: str
+    busy: bool
+    turns: int
+    outside: bool
+    ends_at: str
+    created_at: str
+
+
 class HealthAnswer(TypedDict):
     ok: bool
 
@@ -2037,6 +2057,10 @@ class PlanPluginAnswer(TypedDict):
 
 class ApplyPluginPlanAnswer2(TypedDict):
     removed: str
+
+
+class ListWarmSandboxesAnswer(TypedDict):
+    warm_sandboxes: list[WarmSandbox]
 
 
 WakeSettings = TypedDict(
