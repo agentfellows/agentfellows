@@ -1437,3 +1437,49 @@ pub async fn sweep_left_behind(server: &str) {
         }
     }
 }
+
+/// A project's own connector (RFC 0070): drafted, saved by a key, read
+/// back and listed waiting for an admin; a key may not approve it.
+#[tokio::test]
+async fn a_projects_connector_is_saved_read_and_listed() {
+    let (addr, key) = start().await;
+    let fella = Client::new(&addr, &key).unwrap();
+    let path = format!(
+        "{}/../../armory/tests/fixtures/openapi/notes.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let description: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let d = agent_armory::draft::draft(
+        &description,
+        &agent_armory::draft::Options {
+            name: Some("notes".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let new = agentfellows_client::NewProjectConnector {
+        connector: d.connector_toml,
+        provider: d.provider_toml,
+        notes: d.notes,
+        source: Some("notes.json".into()),
+    };
+    let saved = fella.add_project_connector(&new).await.unwrap();
+    assert_eq!((saved.name.as_str(), saved.version), ("notes", 1));
+    assert_eq!(saved.approved_at, None);
+    assert_eq!(
+        fella.project_connector("notes", None).await.unwrap().digest,
+        saved.digest
+    );
+    let again = fella.save_project_connector("notes", &new).await.unwrap();
+    assert_eq!(again.version, 1, "the same files make no version");
+    let listed = fella.project_connectors().await.unwrap();
+    assert_eq!((listed[0].latest, listed[0].approved), (1, None));
+    let refused = fella
+        .approve_project_connector("notes", 1, &saved.digest)
+        .await;
+    assert!(
+        matches!(refused, Err(Error::Api { status: 403, .. })),
+        "{refused:?}"
+    );
+}

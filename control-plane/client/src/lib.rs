@@ -169,6 +169,12 @@ pub const OPERATIONS: &[&str] = &[
     "checkConnectorSecret",
     "listConnections",
     "addConnection",
+    "listProjectConnectors",
+    "addProjectConnector",
+    "getProjectConnector",
+    "saveProjectConnector",
+    "removeProjectConnector",
+    "approveProjectConnector",
     "removeConnection",
     "setConnectionSettings",
     "putConnectionSecret",
@@ -1376,6 +1382,76 @@ impl Client {
     /// Removes a skill from the library; refused while an agent names it.
     pub async fn remove_skill(&self, name: &str) -> Result<(), Error> {
         self.send_empty(self.request(Method::DELETE, &format!("/v1/skills/{name}")))
+            .await
+    }
+
+    // A project's own connectors (RFC 0070).
+
+    /// The project's own connectors, by name, with their newest and
+    /// approved versions.
+    pub async fn project_connectors(&self) -> Result<Vec<ProjectConnectorListed>, Error> {
+        field(self.get("/v1/project-connectors").await?, "connectors")
+    }
+
+    /// A version of the project's connector `name`: `version`, or its newest.
+    pub async fn project_connector(
+        &self,
+        name: &str,
+        version: Option<i32>,
+    ) -> Result<ProjectConnector, Error> {
+        let mut req = self.request(Method::GET, &format!("/v1/project-connectors/{name}"));
+        if let Some(v) = version {
+            req = req.query(&[("version", v)]);
+        }
+        self.send(req).await
+    }
+
+    /// Adds a connector of the project's own as its version 1, to wait for
+    /// an admin's approval. Its name is the connector file's.
+    pub async fn add_project_connector(
+        &self,
+        connector: &NewProjectConnector,
+    ) -> Result<ProjectConnector, Error> {
+        self.with_body(Method::POST, "/v1/project-connectors", connector)
+            .await
+    }
+
+    /// Saves a new version of the project's connector `name`; the version
+    /// approved before stays in use until this one is approved.
+    pub async fn save_project_connector(
+        &self,
+        name: &str,
+        connector: &NewProjectConnector,
+    ) -> Result<ProjectConnector, Error> {
+        self.with_body(
+            Method::PUT,
+            &format!("/v1/project-connectors/{name}"),
+            connector,
+        )
+        .await
+    }
+
+    /// Approves `version` of `name`, whose files have `digest`: an admin's
+    /// passkey session alone, from a recent sign-in.
+    pub async fn approve_project_connector(
+        &self,
+        name: &str,
+        version: i32,
+        digest: &str,
+    ) -> Result<ProjectConnector, Error> {
+        let body = json!({ "version": version, "digest": digest });
+        self.with_body(
+            Method::POST,
+            &format!("/v1/project-connectors/{name}/approve"),
+            &body,
+        )
+        .await
+    }
+
+    /// Removes every version of the project's connector `name`: an
+    /// admin's passkey session alone.
+    pub async fn remove_project_connector(&self, name: &str) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, &format!("/v1/project-connectors/{name}")))
             .await
     }
 
