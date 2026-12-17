@@ -132,10 +132,10 @@ On 2026-12-17, each as recommended:
 
 ## Step 3: progress
 
-Built 2026-12-17, the first of four parts:
+Built 2026-12-17, the first two of four parts:
 
 1. **Storage, the API and the command line** (built). The table `project_connectors` keeps each version of a connector and its provider as armory's files, with its notes, source, digest, who saved it and who approved it. `/v1/project-connectors` lists, adds, reads, saves a new version, approves and removes. `fella connectors add`, `update`, `list` and `show`.
-2. **Agents use an approved version** through the broker: its actions as tools, connections, grants and limits as for a catalogue connector.
+2. **Agents use an approved version** through the broker (built): its actions as tools, connections, grants and limits as for a catalogue connector.
 3. **The console:** Add a service, and an admin's approval.
 4. **A guide page.**
 
@@ -147,3 +147,11 @@ What part 1 settled beyond section 2:
 - **Each save is checked as any connector:** both files parse, the connector names its provider, `Manifest::check` finds nothing, every action has a request, and the recordings, which every version must carry, pass. A file is at most 512 KB.
 - **Names** are those of connections, and none of the catalogue's, the project's connections' or its MCP servers'.
 - **Removing** is an admin's passkey session's, and removes every version.
+
+What part 2 settled:
+
+- **A project's connector is looked up after the catalogue.** The broker and the server find a connector in the catalogue first, then the newest approved version of the project's own, read from the database for each call. Saving a new version changes nothing in use until it is approved.
+- **An approved connector is a connection** named as it, as each catalogue connector is: its keys, settings, application actions, limits and tools work unchanged, and a person may add more connections of it.
+- **Key sign-in only, for now.** Approving a connector whose provider signs in with OAuth 2 is refused: the broker finds a sign-in app by provider, and a project's own provider has none yet. A bearer token or a key in a header or the query works.
+- **Removing** removes the keys of its own connection first, then its settings, application actions and tools, and is refused while connections of it a person added remain.
+- **Tested end to end:** a connector drafted from a description, approved, given its key and the stand-in's address as a person would, is called by an application through the broker (RFC 0059's first exit criterion).
