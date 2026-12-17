@@ -42,8 +42,8 @@ commands:
   update DIR move the running system to the version in DIR (app/versions/<version>),
              and back if it does not come up
   supervise  run the supervisor in this terminal (what `up` asks the system to run)
-  connectors draft a connector from a service's API description, as files; see
-             fella connectors help
+  connectors draft a connector from a service's API description, as files, or
+             answer like the service on this machine; see fella connectors help
 
 commands for what the system holds, through its server:
   skills     the project's skill library: list, show, add, remove, move; see fella skills help

@@ -11,7 +11,7 @@ fella is the command-line tool of AgentFellows, open-source agent infrastructure
 - **A supervisor** that starts each part when the parts before it are ready, restarts a part that fails with pauses that double up to a minute, gives up on a part after 5 failures in 10 minutes, and stops everything in reverse order: TERM to each part's process group, then KILL after its stop timeout.
 - **Logs and status:** one log file a part, and a status file (JSON) any other program can read.
 - **Updates,** `fella update app/versions/<version>`: whole versions side by side with a link to the one that runs; the application's own drain, backup, check and resume commands run at the right moments; and the version before starts again if the new one does not come up healthy (RFC 0002).
-- **Drafting a connector,** `fella connectors draft`: a connector file from a service's API description, with armory's drafting code ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
+- **Drafting and trying a connector,** `fella connectors draft` and `fella connectors stand-in`: a connector file from a service's API description, and a local server answering like the service, with armory's library ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
 - **Skills and plugins,** `fella skills` and `fella plugins`: the system's skill library and its plugins from Tuff packs, through the server's API, as an application would use them ([ADR 0005](docs/decisions/0005-fella-is-the-command-line.md)).
 - **Starting at login on macOS,** as a launchd agent in your own session, carrying the `PATH` and language settings of the shell that ran `fella up` (launchd starts agents with almost none). `fella down` removes it, so a stopped system stays stopped.
 
@@ -114,6 +114,12 @@ fella connectors draft DESCRIPTION [--name NAME] [--category CATEGORY]
 ```
 
 It writes `DIR/providers/NAME.toml` and `DIR/connectors/NAME.toml`, never over a file that exists, and lists what to check before the connector is used. What it fills in and guesses is in [armory's README](../armory/README.md#drafting-a-connector).
+
+```
+fella connectors stand-in DESCRIPTION [--port N]
+```
+
+A local server on 127.0.0.1 (port 8790 unless given) that answers like the service from the same description, accepts any key and checks the request's shape, until Ctrl-C. A connection reaches it when its base setting, `api` in a drafted connector, is `http://127.0.0.1:PORT` ([armory's README](../armory/README.md#trying-a-connector-with-no-account)).
 
 ## Updates
 
