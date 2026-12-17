@@ -743,6 +743,8 @@ class Client(SyncBase):
         max_subagents: int | Omit = OMIT,
         about: str | Omit = OMIT,
         helpers: list[str] | Omit = OMIT,
+        warm: int | Omit = OMIT,
+        warm_for: list[Literal["conversations", "trees"]] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Agent:
         """Update an agent's settings as a new revision.
@@ -772,6 +774,8 @@ class Client(SyncBase):
                 "max_subagents": max_subagents,
                 "about": about,
                 "helpers": helpers,
+                "warm": warm,
+                "warm_for": warm_for,
             },
             idempotency_key=idempotency_key,
         )
@@ -3145,6 +3149,42 @@ class Client(SyncBase):
             "POST", f"/v1/plugins/plans/{segment(id)}/apply", fields={"fingerprint": fingerprint}
         )
 
+    def list_warm_sandboxes(self) -> t.ListWarmSandboxesAnswer:
+        """List the warm sandboxes.
+
+        `GET /v1/warm-sandboxes`
+
+        Needs the scope `runs:read`. Sandboxes kept after a run for the next run of the same agent and thread (RFC 0069), newest first, each with when it ends.
+        """
+        return self._request("GET", "/v1/warm-sandboxes")
+
+    def get_warm_settings(self) -> t.WarmSettings:
+        """Get how many sandboxes the project keeps warm.
+
+        `GET /v1/warm-sandboxes/settings`
+
+        Needs the scope `runs:read`.
+        """
+        return self._request("GET", "/v1/warm-sandboxes/settings")
+
+    def set_warm_settings(self, *, max_warm: int | Omit = OMIT) -> t.WarmSettings:
+        """Set how many sandboxes the project keeps warm.
+
+        `PUT /v1/warm-sandboxes/settings`
+
+        Needs the scope `runs:stop`: a lower limit ends the oldest warm sandboxes over it. Recorded as `warm_settings.set`.
+        """
+        return self._request("PUT", "/v1/warm-sandboxes/settings", fields={"max_warm": max_warm})
+
+    def end_warm_sandbox(self, id: str) -> None:
+        """End a warm sandbox.
+
+        `DELETE /v1/warm-sandboxes/{id}`
+
+        Needs the scope `runs:stop`. Recorded as `sandbox.ended` with the reason `person`; the sandbox is removed soon after. A sandbox a run is going in is refused: stop the run.
+        """
+        return self._request("DELETE", f"/v1/warm-sandboxes/{segment(id)}")
+
 
 class AsyncClient(AsyncBase):
     """As `Client`, each method to be awaited."""
@@ -3879,6 +3919,8 @@ class AsyncClient(AsyncBase):
         max_subagents: int | Omit = OMIT,
         about: str | Omit = OMIT,
         helpers: list[str] | Omit = OMIT,
+        warm: int | Omit = OMIT,
+        warm_for: list[Literal["conversations", "trees"]] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Agent:
         """Update an agent's settings as a new revision.
@@ -3908,6 +3950,8 @@ class AsyncClient(AsyncBase):
                 "max_subagents": max_subagents,
                 "about": about,
                 "helpers": helpers,
+                "warm": warm,
+                "warm_for": warm_for,
             },
             idempotency_key=idempotency_key,
         )
@@ -6320,3 +6364,41 @@ class AsyncClient(AsyncBase):
         return await self._request(
             "POST", f"/v1/plugins/plans/{segment(id)}/apply", fields={"fingerprint": fingerprint}
         )
+
+    async def list_warm_sandboxes(self) -> t.ListWarmSandboxesAnswer:
+        """List the warm sandboxes.
+
+        `GET /v1/warm-sandboxes`
+
+        Needs the scope `runs:read`. Sandboxes kept after a run for the next run of the same agent and thread (RFC 0069), newest first, each with when it ends.
+        """
+        return await self._request("GET", "/v1/warm-sandboxes")
+
+    async def get_warm_settings(self) -> t.WarmSettings:
+        """Get how many sandboxes the project keeps warm.
+
+        `GET /v1/warm-sandboxes/settings`
+
+        Needs the scope `runs:read`.
+        """
+        return await self._request("GET", "/v1/warm-sandboxes/settings")
+
+    async def set_warm_settings(self, *, max_warm: int | Omit = OMIT) -> t.WarmSettings:
+        """Set how many sandboxes the project keeps warm.
+
+        `PUT /v1/warm-sandboxes/settings`
+
+        Needs the scope `runs:stop`: a lower limit ends the oldest warm sandboxes over it. Recorded as `warm_settings.set`.
+        """
+        return await self._request(
+            "PUT", "/v1/warm-sandboxes/settings", fields={"max_warm": max_warm}
+        )
+
+    async def end_warm_sandbox(self, id: str) -> None:
+        """End a warm sandbox.
+
+        `DELETE /v1/warm-sandboxes/{id}`
+
+        Needs the scope `runs:stop`. Recorded as `sandbox.ended` with the reason `person`; the sandbox is removed soon after. A sandbox a run is going in is refused: stop the run.
+        """
+        return await self._request("DELETE", f"/v1/warm-sandboxes/{segment(id)}")
