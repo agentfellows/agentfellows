@@ -7,6 +7,8 @@ on:
       - "fella/**"
       # fella skills and fella plugins call the server through its client.
       - "control-plane/client/**"
+      # fella connectors draft uses armory's library.
+      - "armory/**"
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/fella.yml
@@ -14,6 +16,7 @@ on:
     paths:
       - "fella/**"
       - "control-plane/client/**"
+      - "armory/**"
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/fella.yml

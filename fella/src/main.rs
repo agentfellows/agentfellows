@@ -7,6 +7,7 @@
 mod args;
 mod ask;
 mod config;
+mod connectors;
 mod init;
 mod launchd;
 mod logs;
@@ -41,6 +42,8 @@ commands:
   update DIR move the running system to the version in DIR (app/versions/<version>),
              and back if it does not come up
   supervise  run the supervisor in this terminal (what `up` asks the system to run)
+  connectors draft a connector from a service's API description, as files; see
+             fella connectors help
 
 commands for what the system holds, through its server:
   skills     the project's skill library: list, show, add, remove, move; see fella skills help
@@ -154,6 +157,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "init" => init::run(rest),
+        "connectors" => connectors::run(rest),
         "skills" => skills::run(rest),
         "plugins" => plugins::run(rest),
         "update" => {

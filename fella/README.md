@@ -11,6 +11,7 @@ fella is the command-line tool of AgentFellows, open-source agent infrastructure
 - **A supervisor** that starts each part when the parts before it are ready, restarts a part that fails with pauses that double up to a minute, gives up on a part after 5 failures in 10 minutes, and stops everything in reverse order: TERM to each part's process group, then KILL after its stop timeout.
 - **Logs and status:** one log file a part, and a status file (JSON) any other program can read.
 - **Updates,** `fella update app/versions/<version>`: whole versions side by side with a link to the one that runs; the application's own drain, backup, check and resume commands run at the right moments; and the version before starts again if the new one does not come up healthy (RFC 0002).
+- **Drafting a connector,** `fella connectors draft`: a connector file from a service's API description, with armory's drafting code ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
 - **Skills and plugins,** `fella skills` and `fella plugins`: the system's skill library and its plugins from Tuff packs, through the server's API, as an application would use them ([ADR 0005](docs/decisions/0005-fella-is-the-command-line.md)).
 - **Starting at login on macOS,** as a launchd agent in your own session, carrying the `PATH` and language settings of the shell that ran `fella up` (launchd starts agents with almost none). `fella down` removes it, so a stopped system stays stopped.
 
@@ -102,6 +103,17 @@ fella plugins add github.com/acme/review-kit@v1.0.0 --yes --fingerprint "$fp"
 ```
 
 A plugin's MCP servers wait for a person to add them on the console's Tools page, with their secrets and sign-in.
+
+## Drafting a connector
+
+`fella connectors draft` writes a connector and its provider from a service's OpenAPI 3 description, a JSON file or an https address, for a person to finish ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)). It reads and writes files only, with armory's drafting code, and needs no server.
+
+```
+fella connectors draft DESCRIPTION [--name NAME] [--category CATEGORY]
+                       [--only ID_OR_TAG,...] [--base https://...] [--out DIR]
+```
+
+It writes `DIR/providers/NAME.toml` and `DIR/connectors/NAME.toml`, never over a file that exists, and lists what to check before the connector is used. What it fills in and guesses is in [armory's README](../armory/README.md#drafting-a-connector).
 
 ## Updates
 
