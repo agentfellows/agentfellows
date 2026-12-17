@@ -2700,6 +2700,65 @@ impl NewSkillFile {
     }
 }
 
+/// A connector of the project's own to save (RFC 0070): its connector
+/// and provider files, as `fella connectors draft` writes them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NewProjectConnector {
+    pub connector: String,
+    pub provider: String,
+    /// What the draft said to check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    /// Where it was drafted from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// A version of a project's own connector.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProjectConnector {
+    pub name: String,
+    pub title: String,
+    pub version: i32,
+    /// The SHA-256 of its two files, which an approval names.
+    pub digest: String,
+    pub connector: String,
+    pub provider: String,
+    pub notes: Vec<String>,
+    pub source: Option<String>,
+    pub hosts: Vec<String>,
+    pub actions: Vec<ProjectConnectorAction>,
+    pub created_by: String,
+    pub created_at: DateTime<Utc>,
+    pub approved_by: Option<String>,
+    pub approved_at: Option<DateTime<Utc>>,
+}
+
+/// One action of a project's connector, as an admin reads it before
+/// approving.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProjectConnectorAction {
+    pub name: String,
+    pub about: String,
+    /// `read`, `write` or `destructive`.
+    pub level: String,
+    /// It reaches people outside the project, and asks first.
+    pub public: bool,
+    /// Its answers carry text from strangers.
+    pub outside: bool,
+}
+
+/// A project's own connector as it is listed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProjectConnectorListed {
+    pub name: String,
+    pub title: String,
+    pub latest: i32,
+    /// The approved version in use, if any.
+    pub approved: Option<i32>,
+    pub updated_at: DateTime<Utc>,
+}
+
 /// A skill to save to the library.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NewSkill {
