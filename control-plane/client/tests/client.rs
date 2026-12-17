@@ -1458,6 +1458,18 @@ async fn a_projects_connector_is_saved_read_and_listed() {
     )
     .await
     .unwrap();
+    // The server drafts the same files from the same description.
+    let drafted = fella
+        .draft_project_connector(&agentfellows_client::ProjectConnectorDraftFrom {
+            description: description.clone(),
+            name: Some("notes".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(drafted.connector, d.connector_toml);
+    assert_eq!(drafted.provider, d.provider_toml);
+    assert!(!drafted.actions.is_empty());
     let new = agentfellows_client::NewProjectConnector {
         connector: d.connector_toml,
         provider: d.provider_toml,

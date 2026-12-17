@@ -2714,6 +2714,38 @@ pub struct NewProjectConnector {
     pub source: Option<String>,
 }
 
+/// An API description to draft a connector from: the description itself,
+/// which the server reads without fetching anything.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProjectConnectorDraftFrom {
+    /// An OpenAPI 3 description, as JSON.
+    pub description: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Operation ids or tags to draft; every operation when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<String>,
+    /// The service's address, when the description's is missing or not
+    /// https.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+}
+
+/// A drafted connector, not saved: its files, what to check, and what an
+/// admin will read of it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProjectConnectorDrafted {
+    pub name: String,
+    pub title: String,
+    pub connector: String,
+    pub provider: String,
+    pub notes: Vec<String>,
+    pub hosts: Vec<String>,
+    pub actions: Vec<ProjectConnectorAction>,
+}
+
 /// A version of a project's own connector.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectConnector {
