@@ -1,6 +1,6 @@
 # RFC 0070: Bring any connector
 
-**Status:** Accepted, 2026-12-17. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data) and [RFC 0059](0059-growing-the-catalogue.md) (growing the catalogue).
+**Status:** Accepted, 2026-12-17; step 3 being built: storage, the API and the command line built. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data) and [RFC 0059](0059-growing-the-catalogue.md) (growing the catalogue).
 
 ## In one paragraph
 
@@ -69,7 +69,7 @@ A project keeps connectors of its own beside the catalogue.
 - **Stored by the server,** per project, with the version an admin approved. A connector with a catalogue connector's name is refused.
 - **The same checks.** `Manifest::check` and the recordings pass before a draft is shown, and every rule of RFC 0013 holds.
 - **Into the catalogue.** A project connector never joins the catalogue by itself. The maintainers may draft the same service, review it and ship it; a project then moves to the catalogue's connector when it chooses.
-- From the command line, `fella connectors add <domain or address>` drafts and prints the same summary, and `fella connectors approve <name>` approves it with an admin's key.
+- From the command line, `fella connectors add <description>` drafts and saves, and prints the same summary. Approving is the console's alone (see Step 3: progress).
 
 ### 3. Activepieces pieces through an adaptor
 
@@ -129,3 +129,21 @@ On 2026-12-17, each as recommended:
 1. **Who adds a project connector.** Any member drafts one; an admin approves it.
 2. **Node in the broker's sandboxes.** One Node image for pieces, started warm as RFC 0069 does.
 3. **Which 30 services.** A list the maintainers choose first, then those most asked for in Add a service once step 3 ships.
+
+## Step 3: progress
+
+Built 2026-12-17, the first of four parts:
+
+1. **Storage, the API and the command line** (built). The table `project_connectors` keeps each version of a connector and its provider as armory's files, with its notes, source, digest, who saved it and who approved it. `/v1/project-connectors` lists, adds, reads, saves a new version, approves and removes. `fella connectors add`, `update`, `list` and `show`.
+2. **Agents use an approved version** through the broker: its actions as tools, connections, grants and limits as for a catalogue connector.
+3. **The console:** Add a service, and an admin's approval.
+4. **A guide page.**
+
+What part 1 settled beyond section 2:
+
+- **The command line drafts; the server keeps.** `fella connectors add` drafts with armory's library where it runs and sends the two files, so the server fetches no address a request names. Drafting in the console from a domain comes with step 1's lookup.
+- **Approving is a person's alone.** An admin's passkey session from a recent sign-in approves, never an API key, as setting where a key is sent is a person's (a `sends_key` setting, adding a connection). So `fella connectors approve` is not built; an admin approves in the console.
+- **An approval names the version's digest,** the SHA-256 of its two files, so an admin approves the files they read; a digest that differs is refused. The version is checked again when approved.
+- **Each save is checked as any connector:** both files parse, the connector names its provider, `Manifest::check` finds nothing, every action has a request, and the recordings, which every version must carry, pass. A file is at most 512 KB.
+- **Names** are those of connections, and none of the catalogue's, the project's connections' or its MCP servers'.
+- **Removing** is an admin's passkey session's, and removes every version.
