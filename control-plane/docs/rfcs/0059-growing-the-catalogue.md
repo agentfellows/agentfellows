@@ -1,6 +1,6 @@
 # RFC 0059: Growing the catalogue without writing connectors by hand
 
-**Status:** Accepted, 2026-12-17; step 1 built, without `--words`. Its commands are `fella`'s, under `fella connectors`, from 2026-12-17. Proposed 2026-12-03. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data), whose step 6 it details.
+**Status:** Accepted, 2026-12-17; steps 1 and 2 built, step 1 without `--words`. Its commands are `fella`'s, under `fella connectors`, from 2026-12-17. Proposed 2026-12-03. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data), whose step 6 it details.
 
 ## In one paragraph
 
@@ -139,3 +139,23 @@ Tried on three published descriptions, each drafted into files that pass `Manife
 | The Swagger Petstore's | a key in the `api_key` header | 3 by id, `--base` given for its relative server | 3 |
 
 Asked for all of Stripe's operations, it drafts none and says to name them with `--only`. The tests are `armory/tests/draft.rs`, on three descriptions of the same three shapes.
+
+## Step 2: built
+
+`fella connectors stand-in`, built 2026-12-17, with the stand-in in armory's library (`agent_armory::stand_in`):
+
+```sh
+fella connectors stand-in <API description: a file or an https address> [--port N]
+```
+
+It listens on 127.0.0.1 only, port 8790 unless given, prints each operation it answers, and runs until Ctrl-C. Beyond section 2:
+
+- **Paths are answered from the root,** as the description writes them, so a connection's base setting is the stand-in's address alone: `http://127.0.0.1:8790`. The engine takes plain HTTP there because a person set it and the address is this machine's.
+- **Of the paths that fit, the one with fewest parameters answers:** `/tickets/open` before `/tickets/{id}`. A path that fits with another method answers 405 and names the methods it takes; no path, 404.
+- **What it checks:** path and query values against their types (integer, number, boolean), required query parameters, a required JSON body, the body's required fields and its first-level types. A field that is `null` passes, as descriptions often leave out that a field may be null. Errors are JSON with the words under `message` and `error.message`.
+- **The answer** is the success the description lists first, with its status (a 204 has no body), its example or one made from its schema. A list that says whether there is more says there is none, so a connector reads one page.
+- **Each connection carries one request** and closes. A request is read up to 64 KB of headers and 4 MB of body, with a `Content-Length`.
+
+The test is `armory/tests/stand_in.rs`: the three descriptions are drafted, each served by a stand-in on a free port, the connection's `api` setting pointed at it, and every drafted action performed by the real HTTP engine, its answer the one its recording expects. The drafts of Stripe's, Box's and the Swagger Petstore's descriptions from step 1 were tried the same way: all eleven actions answered as recorded.
+
+Exit criterion 1, a drafted connector used by an agent in a run against the stand-in, waits for project connectors (RFC 0070 step 3): a drafted connector cannot yet be given to an agent without joining the catalogue.
