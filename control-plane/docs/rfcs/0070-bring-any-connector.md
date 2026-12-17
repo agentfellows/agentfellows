@@ -1,6 +1,6 @@
 # RFC 0070: Bring any connector
 
-**Status:** Proposed, 2026-12-17. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data) and [RFC 0059](0059-growing-the-catalogue.md) (growing the catalogue).
+**Status:** Accepted, 2026-12-17. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data) and [RFC 0059](0059-growing-the-catalogue.md) (growing the catalogue).
 
 ## In one paragraph
 
@@ -122,8 +122,10 @@ public = true
 3. An Activepieces piece sends a message through the adaptor, asking first, with the key absent from the sandbox's memory, files and environment.
 4. No step adds a place a key is held, or a way for an agent to reach a host its connector does not list.
 
-## Questions
+## Decided
 
-1. **Who adds a project connector.** Should any member draft one for an admin to approve, or only admins? Recommended: any member drafts, an admin approves.
-2. **Node in the broker's sandboxes.** The adaptor needs a Node image beside the harnesses'. Recommended: one image, started warm as RFC 0069 does.
-3. **Which 30 services.** Recommended: those most asked for in Add a service once step 3 ships, starting with a list the maintainers choose.
+On 2026-12-17, each as recommended:
+
+1. **Who adds a project connector.** Any member drafts one; an admin approves it.
+2. **Node in the broker's sandboxes.** One Node image for pieces, started warm as RFC 0069 does.
+3. **Which 30 services.** A list the maintainers choose first, then those most asked for in Add a service once step 3 ships.
