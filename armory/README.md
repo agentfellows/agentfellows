@@ -49,10 +49,10 @@ assert_eq!(answer, json!({ "id": 901 }));
 
 ## Drafting a connector
 
-`armory draft` writes a provider file and a connector file, with its recordings, from a service's OpenAPI 3 description, for a person to finish ([RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)):
+`fella connectors draft` writes a provider file and a connector file, with its recordings, from a service's OpenAPI 3 description, for a person to finish ([RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)):
 
 ```sh
-cargo run -p agent-armory --bin armory -- draft https://example.com/openapi.json \
+fella connectors draft https://example.com/openapi.json \
   --name desk --only listTickets,sendReply --out catalog
 ```
 
@@ -66,7 +66,7 @@ The description is JSON: one in YAML is converted first, such as with `yq -o jso
 
 ## Status
 
-Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), files a service answers, such as audio or images, for the caller to save ([RFC 0019](../control-plane/docs/rfcs/0019-files-a-service-makes.md)), and in the catalogue the web, Bluesky, GitHub, Linear, Google Drive, Gmail, Gmail inbox (read-only, for [connection events](../control-plane/docs/rfcs/0028-connection-events.md)), Google Sheets, ElevenLabs, fal.ai and Notion (one database's pages). MCP servers' client (`mcp`): sign-in found from a server's metadata, a client registered with it, its tools listed with levels from their annotations, and called. Drafting a connector from an OpenAPI description (`armory draft`). Not built yet: `armory draft --words`, the stand-in, and MCP connections in the broker ([RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
+Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), files a service answers, such as audio or images, for the caller to save ([RFC 0019](../control-plane/docs/rfcs/0019-files-a-service-makes.md)), and in the catalogue the web, Bluesky, GitHub, Linear, Google Drive, Gmail, Gmail inbox (read-only, for [connection events](../control-plane/docs/rfcs/0028-connection-events.md)), Google Sheets, ElevenLabs, fal.ai and Notion (one database's pages). MCP servers' client (`mcp`): sign-in found from a server's metadata, a client registered with it, its tools listed with levels from their annotations, and called. Drafting a connector from an OpenAPI description (`agent_armory::draft`, run by `fella connectors draft`). Not built yet: `fella connectors draft --words`, the stand-in, and MCP connections in the broker ([RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
 
 ## Testing
 

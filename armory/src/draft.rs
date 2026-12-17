@@ -33,7 +33,7 @@ const SCHEMA_DEPTH: usize = 3;
 /// outside the project (RFC 0057), for any action that is not a read.
 const PUBLIC_WORDS: &[&str] = &["send", "publish", "post", "email", "charge"];
 
-/// What the person running `armory draft` chose.
+/// What the person running `fella connectors draft` chose.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// The connector's name; from the description's title when absent.
@@ -56,6 +56,35 @@ pub struct Draft {
     pub connector_toml: String,
     /// Operations left out and guesses to check, one line each.
     pub notes: Vec<String>,
+}
+
+/// The most bytes of an API description read from an address.
+pub const MAX_DESCRIPTION_BYTES: usize = 32 << 20;
+
+/// Reads an API description from a file or an `https://` address, and
+/// parses it as JSON. One in YAML is refused with how to convert it.
+pub async fn read_description(source: &str) -> Result<Value, String> {
+    let text = if source.starts_with("https://") {
+        let reply = reqwest::get(source)
+            .await
+            .map_err(|e| format!("{source}: {e}"))?;
+        if !reply.status().is_success() {
+            return Err(format!("{source}: {}", reply.status()));
+        }
+        let bytes = reply.bytes().await.map_err(|e| format!("{source}: {e}"))?;
+        if bytes.len() > MAX_DESCRIPTION_BYTES {
+            return Err(format!("{source}: more than {MAX_DESCRIPTION_BYTES} bytes"));
+        }
+        String::from_utf8(bytes.to_vec()).map_err(|_| format!("{source}: not text"))?
+    } else {
+        std::fs::read_to_string(source).map_err(|e| format!("{source}: {e}"))?
+    };
+    serde_json::from_str(&text).map_err(|e| {
+        format!(
+            "{source} is not JSON ({e}); a description in YAML is converted first, \
+             such as with `yq -o json`"
+        )
+    })
 }
 
 /// Drafts a connector from `description`, an OpenAPI 3 document.
@@ -434,7 +463,7 @@ fn scheme_of(doc: &Doc, name: &str) -> Result<Scheme, String> {
 /// The provider file, and the name the connection's key is stored under.
 fn provider_file(name: &str, title: &str, scheme: &Scheme) -> Result<(String, String), String> {
     let mut out = format!(
-        "# {title}: drafted by `armory draft` from its API description. Check how the\n\
+        "# {title}: drafted by `fella connectors draft` from its API description. Check how the\n\
          # key is sent against the service's own pages.\n[provider]\nname = {}\ntitle = {}\n",
         toml_string(name),
         toml_string(title)
@@ -1298,7 +1327,7 @@ struct HeaderParts {
 
 fn connector_file(h: &HeaderParts, actions: &[DraftAction], tests: &[String]) -> String {
     let mut out = format!(
-        "# {}: drafted by `armory draft` from its API description ({}).\n\
+        "# {}: drafted by `fella connectors draft` from its API description ({}).\n\
          # Before it joins the catalogue, a person checks each action's level,\n\
          # marks reads of strangers' text `outside`, rewrites the words, keeps\n\
          # only the actions wanted, and sets the limits from the service's own.\n\n\
