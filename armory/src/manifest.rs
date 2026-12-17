@@ -505,6 +505,10 @@ impl Default for Answer {
 #[serde(deny_unknown_fields)]
 pub struct Recording {
     pub action: String,
+    /// Its request or answer was made from the API description's schemas,
+    /// with no example of the service's own (RFC 0059): it proves less.
+    #[serde(default)]
+    pub made_up: bool,
     #[serde(default)]
     pub settings: BTreeMap<String, String>,
     pub input: Value,

@@ -1,0 +1,45 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Notes", "version": "2" },
+  "servers": [{ "url": "https://{region}.notes.example.com/api/v2", "variables": { "region": { "default": "eu" } } }],
+  "components": {
+    "securitySchemes": { "token": { "type": "http", "scheme": "bearer" } },
+    "schemas": {
+      "Note": { "type": "object", "properties": { "id": { "type": "integer" }, "title": { "type": "string" }, "text": { "type": ["string", "null"] }, "pinned": { "type": "boolean" } } },
+      "NewNote": { "allOf": [ { "type": "object", "required": ["title"], "properties": { "title": { "type": "string" } } }, { "type": "object", "properties": { "text": { "type": "string" } } } ] }
+    }
+  },
+  "security": [{ "token": [] }],
+  "paths": {
+    "/notes": {
+      "get": {
+        "operationId": "list-notes",
+        "description": "Lists notes. Pinned notes come first.",
+        "parameters": [{ "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } }],
+        "responses": { "200": { "description": "Notes", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Note" } } } } } }
+      },
+      "post": {
+        "operationId": "create-note",
+        "summary": "Create a note",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewNote" } } } },
+        "responses": { "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Note" } } } } }
+      }
+    },
+    "/notes/{id}": {
+      "put": {
+        "operationId": "replace-note",
+        "summary": "Replace a note",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewNote" } } } },
+        "responses": { "200": { "description": "Replaced", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Note" } } } } }
+      },
+      "patch": {
+        "operationId": "pin-note",
+        "summary": "Pin or unpin a note",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["pinned"], "properties": { "pinned": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "Pinned", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Note" } } } } }
+      }
+    }
+  }
+}

@@ -8,6 +8,7 @@
 //! anywhere else. The built-in catalogue is compiled in.
 
 pub mod catalog;
+pub mod draft;
 mod email;
 pub mod engine;
 pub mod input;
