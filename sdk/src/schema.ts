@@ -3962,6 +3962,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/project-connectors/draft": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Draft a connector from an API description
+     * @description Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider from the OpenAPI 3 description in the request, as `fella connectors draft` does: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address; the description travels in the request, at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.
+     */
+    post: operations["draftProjectConnector"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/project-connectors/{name}": {
     parameters: {
       query?: never;
@@ -6127,6 +6147,37 @@ export interface components {
       approved?: number | null;
       /** Format: date-time */
       updated_at: string;
+    };
+    ProjectConnectorDraftFrom: {
+      /** @description An OpenAPI 3 description, as JSON. */
+      description: Record<string, never>;
+      /** @description The connector's name; from the description's title when absent. */
+      name?: string | null;
+      /** @description How an application groups it, such as `support`. */
+      category?: string | null;
+      /** @description Operation ids or tags to draft; every operation when empty. */
+      only?: string[];
+      /** @description The service's address, when the description's is missing or not https. */
+      base?: string | null;
+    };
+    ProjectConnectorDrafted: {
+      name: string;
+      title: string;
+      /** @description The connector file, TOML. */
+      connector: string;
+      /** @description The provider file, TOML. */
+      provider: string;
+      /** @description Operations left out and guesses to check. */
+      notes: string[];
+      hosts: string[];
+      actions: {
+        name: string;
+        about: string;
+        /** @enum {string} */
+        level: "read" | "write" | "destructive";
+        public: boolean;
+        outside: boolean;
+      }[];
     };
   };
   responses: {
@@ -13736,6 +13787,40 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       409: components["responses"]["Conflict"];
+    };
+  };
+  draftProjectConnector: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectConnectorDraftFrom"];
+      };
+    };
+    responses: {
+      /** @description Drafted, not saved. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectConnectorDrafted"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      /** @description The description is over 16 MB. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   getProjectConnector: {
