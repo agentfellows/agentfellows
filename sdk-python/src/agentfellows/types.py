@@ -1508,6 +1508,46 @@ class WarmSandbox(TypedDict):
     created_at: str
 
 
+class ProjectConnectorSave(TypedDict):
+    connector: str
+    provider: str
+    notes: NotRequired[list[str]]
+    source: NotRequired[str]
+
+
+class ProjectConnectorVersion(TypedDict):
+    name: str
+    title: str
+    version: int
+    digest: str
+    connector: str
+    provider: str
+    notes: list[str]
+    source: NotRequired[str | None]
+    hosts: list[str]
+    actions: list[ProjectConnectorVersionActionsItem]
+    created_by: str
+    created_at: str
+    approved_by: NotRequired[str | None]
+    approved_at: NotRequired[str | None]
+
+
+class ProjectConnectorVersionActionsItem(TypedDict):
+    name: str
+    about: str
+    level: Literal["read", "write", "destructive"]
+    public: bool
+    outside: bool
+
+
+class ProjectConnectorListed(TypedDict):
+    name: str
+    title: str
+    latest: int
+    approved: NotRequired[int | None]
+    updated_at: str
+
+
 class HealthAnswer(TypedDict):
     ok: bool
 
@@ -2061,6 +2101,10 @@ class ApplyPluginPlanAnswer2(TypedDict):
 
 class ListWarmSandboxesAnswer(TypedDict):
     warm_sandboxes: list[WarmSandbox]
+
+
+class ListProjectConnectorsAnswer(TypedDict):
+    connectors: list[ProjectConnectorListed]
 
 
 WakeSettings = TypedDict(
