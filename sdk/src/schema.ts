@@ -3938,6 +3938,78 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/project-connectors": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the project's own connectors
+     * @description Needs the scope `connectors:read`, or a person's session. Each connector the project keeps beside the catalogue (RFC 0070), with its newest version and the one approved.
+     */
+    get: operations["listProjectConnectors"];
+    put?: never;
+    /**
+     * Add a connector of the project's own
+     * @description Needs the scope `connectors:write`, or a person's session. Saves a connector and its provider, as armory's files such as `fella connectors draft` writes, as version 1. The files must parse, name each other, pass armory's checks and carry recordings that pass; each file at most 512 KB. Its name is the connector file's, and may not be a catalogue connector's, a connection's or an MCP server's. No agent uses it until an admin approves a version. Recorded as `project_connector.saved`, with the version, its digest and hosts.
+     */
+    post: operations["addProjectConnector"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/project-connectors/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a version of the project's connector
+     * @description Needs the scope `connectors:read`, or a person's session. Its files, the notes its draft gave, its hosts and actions, and who saved and approved it.
+     */
+    get: operations["getProjectConnector"];
+    /**
+     * Save a new version of the project's connector
+     * @description Needs the scope `connectors:write`, or a person's session. Checked as a first version is; the connector file must keep its name. A version the same as the newest makes none and answers the newest. A new version waits for an admin while the version approved before stays in use. Recorded as `project_connector.saved`.
+     */
+    put: operations["saveProjectConnector"];
+    post?: never;
+    /**
+     * Remove the project's connector
+     * @description An admin's passkey session only. Removes every version. Recorded as `project_connector.removed`.
+     */
+    delete: operations["removeProjectConnector"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/project-connectors/{name}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve a version of the project's connector
+     * @description An admin's passkey session from a recent sign-in only, never an API key: approving says where the connection's key may be sent. The version is checked again, and named with its digest, so a person approves the files they read; a digest that differs is rejected with 409. From then on it is the version in use. Recorded as `project_connector.approved`, with the version, its digest and hosts.
+     */
+    post: operations["approveProjectConnector"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6009,6 +6081,52 @@ export interface components {
       ends_at: string;
       /** Format: date-time */
       created_at: string;
+    };
+    ProjectConnectorSave: {
+      /** @description The connector file, TOML. */
+      connector: string;
+      /** @description The provider file, TOML. */
+      provider: string;
+      /** @description What the draft said to check. */
+      notes?: string[];
+      /** @description Where it was drafted from, such as the description's address. */
+      source?: string;
+    };
+    ProjectConnectorVersion: {
+      name: string;
+      title: string;
+      version: number;
+      /** @description The SHA-256 of the two files, which an approval names. */
+      digest: string;
+      connector: string;
+      provider: string;
+      notes: string[];
+      source?: string | null;
+      hosts: string[];
+      actions: {
+        name: string;
+        about: string;
+        /** @enum {string} */
+        level: "read" | "write" | "destructive";
+        public: boolean;
+        outside: boolean;
+      }[];
+      /** @description Who saved it: `person:<id>` or `key:<id>`. */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      approved_by?: string | null;
+      /** Format: date-time */
+      approved_at?: string | null;
+    };
+    ProjectConnectorListed: {
+      name: string;
+      title: string;
+      latest: number;
+      /** @description The approved version in use, if any. */
+      approved?: number | null;
+      /** Format: date-time */
+      updated_at: string;
     };
   };
   responses: {
@@ -13562,6 +13680,178 @@ export interface operations {
         };
         content?: never;
       };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  listProjectConnectors: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The project's connectors, by name. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            connectors: components["schemas"]["ProjectConnectorListed"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  addProjectConnector: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectConnectorSave"];
+      };
+    };
+    responses: {
+      /** @description Saved, waiting for an admin. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectConnectorVersion"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  getProjectConnector: {
+    parameters: {
+      query?: {
+        /** @description An earlier version; the newest when absent. */
+        version?: number;
+      };
+      header?: never;
+      path: {
+        /** @description The connector's name: 2 to 40 lower-case letters, digits and underscores, starting with a letter. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The version. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectConnectorVersion"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  saveProjectConnector: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connector's name: 2 to 40 lower-case letters, digits and underscores, starting with a letter. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectConnectorSave"];
+      };
+    };
+    responses: {
+      /** @description Saved, or unchanged: the newest version. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectConnectorVersion"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  removeProjectConnector: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connector's name: 2 to 40 lower-case letters, digits and underscores, starting with a letter. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  approveProjectConnector: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connector's name: 2 to 40 lower-case letters, digits and underscores, starting with a letter. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          version: number;
+          /** @description The version's digest, `sha256:...`, as read. */
+          digest: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Approved. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectConnectorVersion"];
+        };
+      };
+      400: components["responses"]["Invalid"];
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
