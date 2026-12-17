@@ -1,10 +1,10 @@
 # RFC 0059: Growing the catalogue without writing connectors by hand
 
-**Status:** Proposed, 2026-12-03. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data), whose step 6 it details.
+**Status:** Accepted, 2026-12-17; step 1 built, without `--words`. Proposed 2026-12-03. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data), whose step 6 it details.
 
 ## In one paragraph
 
-A connector in agent-armory is a file, so adding a service needs no code. But each file is still written by a person, and the catalogue has eleven. This RFC adds four things so the catalogue can grow to the services people actually use: a command that drafts a connector file from a service's published API description, with its tests; a stand-in server that answers like the service, so a connector can be tried end to end with no account; a reviewed list of the official MCP servers that companies run themselves, read from the official MCP Registry; and, last, the broker offering every connection as one MCP server to any AI app on the machine.
+A connector in armory is a file, so adding a service needs no code. But each file is still written by a person, and the catalogue has eleven. This RFC adds four things so the catalogue can grow to the services people actually use: a command that drafts a connector file from a service's published API description, with its tests; a stand-in server that answers like the service, so a connector can be tried end to end with no account; a reviewed list of the official MCP servers that companies run themselves, read from the official MCP Registry; and, last, the broker offering every connection as one MCP server to any AI app on the machine.
 
 ## Words used here
 
@@ -103,8 +103,37 @@ Whichever way it was made, a connector joins the catalogue when:
 2. A company's official MCP server, added from the reviewed list, is connected and its new tool appears with no release.
 3. No step adds a place a key is held, or a way for an agent to reach a host its connector does not list.
 
-## Questions
+## Decided
 
-1. **Words by a model.** Should `--words` exist at all, or should a person always write an action's words? Recommended: offer it, print the cost, and keep the person's review required.
-2. **Activepieces as a reference.** Its integrations are MIT-licensed. Should drafts note, where one was read for a service's quirks, that it was, with the licence? Recommended: yes, in the file's header comment.
-3. **The stand-in in the catalogue's tests.** Should every catalogue connector with a published description be tried against a stand-in in CI? Recommended: yes, for the drafted ones.
+On 2026-12-17, each as recommended:
+
+1. **Words by a model.** `--words` is offered: it prints the cost first, and a person's review stays required.
+2. **Activepieces as a reference.** A draft that read one of Activepieces' MIT-licensed integrations for a service's quirks says so, with the licence, in the file's header comment.
+3. **The stand-in in the catalogue's tests.** Every drafted connector in the catalogue is tried against its stand-in in CI.
+
+## Step 1: built
+
+`armory draft`, built 2026-12-17 without `--words`, which follows as its own change: it needs a model's key on the machine that drafts, and a price to print first.
+
+```sh
+armory draft <API description: a file or an https address> \
+  [--name NAME] [--category CATEGORY] [--only ID_OR_TAG,...] [--base https://...] [--out DIR]
+```
+
+It writes `DIR/providers/NAME.toml` and `DIR/connectors/NAME.toml`, never over a file that exists, and lists what a person should check. Beyond section 1:
+
+- **Each recording is the drafted action run through the engine** against the description's example answer, with the status the description gives, so a draft passes its own recordings. A recording with no example of the service's own says `made_up = true`, a new optional field of a recording.
+- **The sign-in is the first the operations ask for that armory sends.** A description that offers HTTP Basic or a bearer token is drafted with the bearer token; one that offers only Basic, a cookie or OAuth 2 without the authorization code flow is refused with why.
+- **A list is found where an answer wraps one:** a bare list, or an object whose one list is under a list's name (`data`, `items`, `results` and the like) or whose other fields only count or page it. A thing with a list among its fields, such as a ticket's tags, is answered as the thing.
+- **A cursor is followed** when the description shows a query parameter that takes one and an answer that gives the next and says whether there is more, at the top or one object down. Paging by page number is noted and reads one page.
+- **What it leaves out, with why:** a write whose body is not JSON (a form or a file), an operation that needs a header or cookie parameter, an OpenAPI 2 description, and a description in YAML, which is converted to JSON first. An optional body that is not JSON on a read or a delete, as some descriptions list on every operation, is left off.
+
+Tried on three published descriptions, each drafted into files that pass `Manifest::check` and their recordings:
+
+| Description | Sign-in | Operations asked for | Drafted |
+|---|---|---|---|
+| Stripe's (8.3 MB, 612 operations) | bearer, of HTTP Basic or bearer | 5 by id | 4; `POST /v1/customers` left out, its body a form |
+| Box's (1.8 MB) | OAuth 2, authorization code | 4 by id | 4 |
+| The Swagger Petstore's | a key in the `api_key` header | 3 by id, `--base` given for its relative server | 3 |
+
+Asked for all of Stripe's operations, it drafts none and says to name them with `--only`. The tests are `armory/tests/draft.rs`, on three descriptions of the same three shapes.
