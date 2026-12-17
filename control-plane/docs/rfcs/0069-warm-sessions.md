@@ -1,6 +1,6 @@
 # RFC 0069: Warm sessions
 
-**Status:** Accepted, 2026-12-17. Step 5 of [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in), which decided that sessions can be kept warm. Builds on [RFC 0014](0014-conversations.md) (conversations), [RFC 0035](0035-every-run-admitted.md) and [RFC 0036](0036-limits-for-models-and-the-machine.md) (admission and limits), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content) and [RFC 0062](0062-sandboxes-on-demand.md) (sandbox hosts), and on agent-workspace's sessions.
+**Status:** Accepted, 2026-12-17; step 2 built. Step 5 of [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in), which decided that sessions can be kept warm. Builds on [RFC 0014](0014-conversations.md) (conversations), [RFC 0035](0035-every-run-admitted.md) and [RFC 0036](0036-limits-for-models-and-the-machine.md) (admission and limits), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content) and [RFC 0062](0062-sandboxes-on-demand.md) (sandbox hosts), and on agent-workspace's sessions.
 
 ## Summary
 
@@ -143,3 +143,24 @@ On 2026-12-17:
 1. **The harness's own conversation is not resumed.** Each turn starts the harness with the server's prompt (RFC 0014). Resuming would give the model every earlier turn in full, but its context would grow each turn, keep outside text until the sandbox ends, overlap the server's conversation, memory and summaries, and hold only while the sandbox stays warm, so an agent would recall details in some replies and not others.
 2. **The defaults:** `warm` 5 minutes, at most 30; a warm sandbox's life 60 minutes; `max_warm` 4 a project.
 3. **`warm_for` absent is `["conversations"]`;** an agent adds `trees` itself.
+
+## Implementation status
+
+**Step 1** is agent-workspace's RFC 0032, built 2026-12-17.
+
+**Step 2,** the server, built 2026-12-17:
+
+- **Settings:** `warm` and `warm_for` on an agent, checked with its other settings.
+- **The match** (`warm::take`): a run takes the newest idle warm sandbox of its agent, thread and settings revision whose `fit` (harness, model, profile, own tools, own skills) is its own, with at least 5 seconds of its time left. It becomes the session's next turn, with the run's id as the turn's idempotency key. A refused turn ends the sandbox as `refused` and the run starts in one of its own.
+- **Threads:** a conversation is `thread:<name>`; a tree is `lane:<lane>`, the lead's lane, on which its wakes run. A tree's sandbox is kept only after a run that started children, or one that went on in its tree's sandbox.
+- **Each turn its own run:** a turn's events are those after the run before it, up to its `turn.ended`; its outcome is its turn's; its output is read by turn.
+- **Outside content:** `runs.warm_outside`, read by every check of the gateway beside the run's own calls.
+- **Ends:** quiet, life and settings by the worker each second; the kill switch in its transaction; room on a full pool host when a run is placed, on a pool host about to be deleted, and the oldest one each second while the memory watch holds; the project's limit and a thread's older sandbox when one is kept; a person through the API. Two reasons beyond section 5's: `refused`, when agent-workspace refuses a run in it, and `failed`, when a run in it does not complete, which ends its session.
+- **The API:** `GET /v1/warm-sandboxes`, `DELETE /v1/warm-sandboxes/{id}` (409 while a run is going in it), `GET` and `PUT /v1/warm-sandboxes/settings`, and the settings document's section `warm`. There is no `runs:write` scope: reading needs `runs:read`, ending one or setting the limit `runs:stop`, since either can only end warm sandboxes.
+- **Tests:** `server/tests/api.rs`, against the stand-in agent-workspace, which now keeps warm sessions and their files.
+  - A conversation's second run takes the first's sandbox and finds its file.
+  - Another conversation, a changed setting and `warm: 0` each start fresh.
+  - A person ends one.
+  - A run after one that read outside content is refused a sending call.
+  - The project's limit ends the oldest, and the kill switch ends them all.
+
