@@ -121,6 +121,20 @@ fella connectors stand-in DESCRIPTION [--port N]
 
 A local server on 127.0.0.1 (port 8790 unless given) that answers like the service from the same description, accepts any key and checks the request's shape, until Ctrl-C. A connection reaches it when its base setting, `api` in a drafted connector, is `http://127.0.0.1:PORT` ([armory's README](../armory/README.md#trying-a-connector-with-no-account)).
 
+## A project's own connectors
+
+A project keeps connectors of its own beside the catalogue, through the server ([control-plane RFC 0070](../control-plane/docs/rfcs/0070-bring-any-connector.md)):
+
+```
+fella connectors add DESCRIPTION [--name NAME] [--only ...] [--base ...]
+fella connectors add --connector FILE --provider FILE
+fella connectors update NAME --connector FILE --provider FILE
+fella connectors list
+fella connectors show NAME [--version N]
+```
+
+`add DESCRIPTION` drafts here and saves the draft as version 1; `add` and `update` with files save files a person edited, such as a draft with its levels changed. Each save is a version the server checks as any connector. `show` prints what an admin reads before approving: the hosts, each action's level, whether it asks first or reads outside text, and what the draft said to check. No agent uses a version until an admin approves it with a passkey, never with a key.
+
 ## Updates
 
 Keep each version in its own folder, `app/versions/<version>/`, with its own `fella.toml`, and start the system from `app/current/fella.toml`, where `current` is a link to the version that runs. Then name your application's steps:
