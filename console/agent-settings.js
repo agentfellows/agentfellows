@@ -268,6 +268,23 @@ export async function agentSettings(main, { signal, go, params }) {
   showSubagents();
   showHelpers();
 
+  // How long its sandbox is kept for the next run of a thread (RFC 0069).
+  const warm = number("warm", s.warm ?? 5, { min: "0", max: "30", step: "1" });
+  const warmFor = checklist(
+    "warm_for",
+    [
+      { value: "conversations", label: "Conversations", note: "The next message of the same conversation." },
+      { value: "trees", label: "Its subagents' answers", note: "A run woken with its children's answers goes on where it left off." },
+    ],
+    new Set(s.warm_for ?? ["conversations"]),
+  );
+  const warmForField = h("div", { class: "field" }, h("label", {}, "Kept for"), warmFor);
+  const showWarm = () => {
+    warmForField.hidden = Number(warm.value) === 0;
+  };
+  warm.addEventListener("input", showWarm);
+  showWarm();
+
   const instructions = /** @type {HTMLTextAreaElement} */ (
     h("textarea", { name: "instructions", id: "instructions", rows: "14", required: "", spellcheck: "true" })
   );
@@ -403,6 +420,21 @@ export async function agentSettings(main, { signal, go, params }) {
             ),
           ),
           panel(
+            "Warm sandbox",
+            {},
+            h(
+              "div",
+              { class: "fields" },
+              field(
+                "warm",
+                "Minutes kept after a run",
+                warm,
+                "0 to 30; 0 keeps none. The next run starts in the same sandbox with the files the last one left, and with its own prompt, tools and limits.",
+              ),
+              warmForField,
+            ),
+          ),
+          panel(
             "Limits",
             {},
             h(
@@ -443,6 +475,8 @@ export async function agentSettings(main, { signal, go, params }) {
       max_subagents: Number(maxSubagents.value),
       about: about.value.trim() || null,
       helpers: subagents.value === "server" ? ticked("helpers") : [],
+      warm: Number(warm.value),
+      warm_for: ticked("warm_for"),
       daily_budget_usd: Number(budget.value),
       run_minutes: Number(minutes.value),
       runs_per_day: Number(perDay.value),
