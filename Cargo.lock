@@ -134,6 +134,7 @@ dependencies = [
 name = "agentfellows-client"
 version = "0.2.0"
 dependencies = [
+ "agent-armory",
  "agent-herald",
  "agent-lore",
  "agent-shift",
