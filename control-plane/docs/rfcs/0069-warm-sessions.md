@@ -1,6 +1,6 @@
 # RFC 0069: Warm sessions
 
-**Status:** Accepted, 2026-12-17; step 2 built. Step 5 of [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in), which decided that sessions can be kept warm. Builds on [RFC 0014](0014-conversations.md) (conversations), [RFC 0035](0035-every-run-admitted.md) and [RFC 0036](0036-limits-for-models-and-the-machine.md) (admission and limits), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content) and [RFC 0062](0062-sandboxes-on-demand.md) (sandbox hosts), and on agent-workspace's sessions.
+**Status:** Accepted, 2026-12-17; steps 2 and 3 built. Step 5 of [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in), which decided that sessions can be kept warm. Builds on [RFC 0014](0014-conversations.md) (conversations), [RFC 0035](0035-every-run-admitted.md) and [RFC 0036](0036-limits-for-models-and-the-machine.md) (admission and limits), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content) and [RFC 0062](0062-sandboxes-on-demand.md) (sandbox hosts), and on agent-workspace's sessions.
 
 ## Summary
 
@@ -163,4 +163,11 @@ On 2026-12-17:
   - A person ends one.
   - A run after one that read outside content is refused a sending call.
   - The project's limit ends the oldest, and the kill switch ends them all.
+
+**Step 3,** built 2026-12-17:
+
+- **The console:** an agent's settings take `warm` and `warm_for` under Warm sandbox, and its page says them. A run's page links the run whose sandbox it took. The Runs page lists the warm sandboxes, with End for a person who may stop runs.
+- **The SDKs:** generated from `openapi.json` with step 2, so they have every call.
+- **The guide:** a page, Warm sandboxes, under Execute.
+- **Not checked:** the exit criterion, a person doing this in a browser against a real agent-workspace. The console's types are checked.
 
