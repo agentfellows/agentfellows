@@ -7,6 +7,7 @@
 import { api, fresh } from "./api.js";
 import { failure, h, icon, pageHead, panel, quiet } from "./dom.js";
 import { field, notDone, switchFor, tag } from "./tools.js";
+import { servicePath, servicesPanel } from "./services.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -80,9 +81,10 @@ export async function connections(main, { signal, go }) {
     sub: "The services agents and applications reach, each with its own keys. Keys go to the key broker and are never shown again.",
   });
   main.replaceChildren(head, quiet("Loading…"));
-  const [{ connections: list, store }, { tools: catalog }] = await Promise.all([
+  const [{ connections: list, store }, { tools: catalog }, services] = await Promise.all([
     api("GET", "/v1/connections", undefined, signal),
     api("GET", "/v1/tools", undefined, signal).catch(() => ({ tools: [] })),
+    servicesPanel(signal),
   ]);
   const inCatalog = new Set(catalog.map((/** @type {any} */ t) => t.name));
 
@@ -121,7 +123,7 @@ export async function connections(main, { signal, go }) {
     h(
       "div",
       { class: "detail" },
-      h("div", { class: "stack" }, panel("Connections", { flush: true, note: `${list.length}` }, table)),
+      h("div", { class: "stack" }, panel("Connections", { flush: true, note: `${list.length}` }, table), services),
       h("div", { class: "stack" }, panel("Add a connection", {}, addConnection(list, go))),
     ),
   );
@@ -191,6 +193,9 @@ export async function connection(main, { signal, go, params }) {
     return;
   }
   const manifest = connectors.find((/** @type {any} */ k) => k.name === c.connector);
+  // Not in the catalogue: one of the project's own services (RFC 0070),
+  // whose files and versions have a page of their own.
+  const own = manifest === undefined;
   const redraw = () => go(connectionPath(name));
   const added = c.name !== c.connector;
 
@@ -211,7 +216,14 @@ export async function connection(main, { signal, go, params }) {
     pageHead({
       title: c.name === c.connector ? c.title : `${c.title}: ${c.name}`,
       back: ["/connections", "Connections"],
-      sub: h("span", {}, standingBadge(c), " ", h("span", { class: "tool-name" }, c.name)),
+      sub: h(
+        "span",
+        {},
+        standingBadge(c),
+        " ",
+        h("span", { class: "tool-name" }, c.name),
+        own ? h("span", {}, " · the project's own service: ", h("a", { href: servicePath(c.connector) }, "its files and versions")) : null,
+      ),
       actions: added ? [remove] : [],
     }),
     storeDown(store),

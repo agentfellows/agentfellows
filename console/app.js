@@ -12,6 +12,7 @@ import { commandRules } from "./commands.js";
 import { file, files } from "./files.js";
 import { agentMemory, memory } from "./memory.js";
 import { connection, connections } from "./connections.js";
+import { addService, service } from "./services.js";
 import { audit } from "./audit.js";
 import { avatar, failure, h, icon } from "./dom.js";
 import { halt } from "./halt.js";
@@ -95,6 +96,8 @@ const PAGES = [
   { path: /^\/plugins$/, needs: "plugins:read", draw: plugins },
   { path: /^\/plugins\/([^/]+)$/, needs: "plugins:read", draw: plugin },
   { path: /^\/connections$/, label: "Connections", href: "/connections", group: "Maintain", icon: "connections", setup: true, draw: connections },
+  { path: /^\/connections\/services\/new$/, needs: "connectors:write", draw: addService },
+  { path: /^\/connections\/services\/([^/]+)$/, setup: true, draw: service },
   { path: /^\/connections\/([^/]+)$/, setup: true, draw: connection },
   { path: /^\/models$/, label: "Models", href: "/models", group: "Maintain", icon: "chip", setup: true, draw: models },
   { path: /^\/budgets$/, label: "Budgets", href: "/budgets", group: "Maintain", icon: "budgets", setup: true, draw: budgets },
