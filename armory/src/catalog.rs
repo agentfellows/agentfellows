@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use crate::manifest::{Manifest, Provider};
 
 /// A connector with the provider it signs in with.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Entry {
     pub provider: Provider,
     pub manifest: Manifest,
