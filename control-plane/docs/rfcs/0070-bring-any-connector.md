@@ -1,0 +1,129 @@
+# RFC 0070: Bring any connector
+
+**Status:** Proposed, 2026-12-17. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data) and [RFC 0059](0059-growing-the-catalogue.md) (growing the catalogue).
+
+## In one paragraph
+
+A project can connect a service in four ways: a connector from the catalogue, a connector drafted from the service's API description, an Activepieces piece, or the service's own MCP server. Each runs under the same rules: the broker holds the key, every action has a level, a `public` action asks a person first, and answers carrying strangers' text are marked `outside`. This RFC adds three things: `armory draft` finds an API description by the service's domain in the APIs.guru directory; a project keeps connectors of its own, drafted in the console and approved by an admin before any agent uses them; and an adaptor runs Activepieces pieces in a sandbox whose traffic passes through the broker, which puts the key in. It also sets how armory is described.
+
+## Words used here
+
+- **The catalogue** is the connectors that ship with armory, each reviewed by the maintainers and tested with recordings.
+- **A project connector** is a connector a project keeps for itself, seen and used only there.
+- **APIs.guru** is a public directory of API descriptions (OpenAPI) for thousands of services, under CC0, with an index that maps a service's domain to its description.
+- **An Activepieces piece** is a small TypeScript program, published on npm under MIT, that signs in to one service and calls its actions. Activepieces has several hundred.
+- **A stand-in token** is a value shaped like a key that a piece is given in place of the real one.
+
+## Why
+
+The catalogue has eleven connectors. RFC 0059 step 1 makes drafting one a command, but the maintainers still review each before it ships, so the catalogue grows by tens. A project that needs a service outside it waits.
+
+Integration platforms list hundreds of services each. Most hold their customers' tokens in their own cloud, and their actions carry no levels and no marking of outside text. Armory's difference is the rules a connection runs under, which hold whoever wrote the connector. Bringing connectors from elsewhere under those rules gives a project the services it needs on the day it needs them.
+
+## How others do it
+
+| | Licence | Holds the key | Levels, asking first |
+|---|---|---|---|
+| Activepieces | MIT, except its enterprise folders | the piece, in its own process | no |
+| Pipedream components | source available, no competing product | the component | no |
+| Nango | Elastic 2.0 | its server | no |
+| Composio, Arcade | MIT SDKs, closed runtimes | their cloud | per tool, by the vendor |
+
+Only Activepieces' pieces and APIs.guru's descriptions are open for armory to use.
+
+## How armory is described
+
+> Armory: bring any connector, and your agent never holds the key. A connector from the catalogue, an API description, an Activepieces piece or an MCP server runs with the key held by the broker, a level on every action, a person asked before public ones, and strangers' text marked before your agent reads it.
+
+The armory README, the landing page's armory line and the Ecosystem menu card take this wording once this RFC is accepted.
+
+## The design
+
+```mermaid
+flowchart LR
+    cat["The catalogue<br/>reviewed by the maintainers"] --> conn["A connection"]
+    guru["APIs.guru<br/>by domain"] --> draft["armory draft"]
+    own["The service's own<br/>API description"] --> draft
+    draft --> proj["A project connector<br/>approved by an admin"]
+    piece["An Activepieces piece"] --> adapt["The adaptor<br/>with a manifest"]
+    adapt --> proj
+    mcp["An official MCP server<br/>(RFC 0059 step 3)"] --> conn
+    proj --> conn
+    conn --> broker["fella-broker<br/>holds the key, levels, outside"]
+```
+
+### 1. Finding a description by domain
+
+`armory draft stripe.com` looks the domain up in the APIs.guru index (`https://api.apis.guru/v2/list.json`), takes the preferred version's OpenAPI 3 description in JSON, and drafts from it as RFC 0059 describes. An address or a file works as before.
+
+- A domain with several APIs, such as `googleapis.com`, lists them and drafts none until `--api` names one.
+- A description in APIs.guru carries the service's own terms. The draft's header comment names the description's address and its licence when the description gives one.
+- The lookup is code that reads an index. No model is involved.
+
+### 2. Project connectors
+
+A project keeps connectors of its own beside the catalogue.
+
+- **Adding one.** In the console, Connections, Add a service: a person types a domain or pastes an address. The server drafts the connector with `armory draft` and shows what it found: each action, its level, `public`, the hosts and the notes the draft printed.
+- **Approving it.** An admin reads the draft, changes levels, marks `outside`, removes actions, and approves it. Until then no agent can be given it. Any change to an approved connector needs an admin's approval again.
+- **Stored by the server,** per project, with the version an admin approved. A connector with a catalogue connector's name is refused.
+- **The same checks.** `Manifest::check` and the recordings pass before a draft is shown, and every rule of RFC 0013 holds.
+- **Into the catalogue.** A project connector never joins the catalogue by itself. The maintainers may draft the same service, review it and ship it; a project then moves to the catalogue's connector when it chooses.
+- From the command line, `fella connectors add <domain or address>` drafts and prints the same summary, and `fella connectors approve <name>` approves it with an admin's key.
+
+### 3. Activepieces pieces through an adaptor
+
+A connector of kind `activepieces` names a piece and its actions, and gives each the rules a manifest gives any action.
+
+```toml
+[connector]
+name = "slack_pieces"
+kind = "activepieces"
+piece = "@activepieces/piece-slack"
+version = "0.9.3"
+hosts = ["slack.com"]
+provider = "slack"
+
+[[action]]
+name = "send_message"
+piece_action = "send_channel_message"
+level = "write"
+public = true
+```
+
+- **Where it runs.** The broker starts the piece in a sandbox with Node, the piece at the pinned version and the Activepieces framework package. Nothing else of Activepieces runs.
+- **The key.** The piece is given a stand-in token. The sandbox reaches the network only through the broker's proxy, which replaces the stand-in token with the connection's key on requests to the connector's hosts, and refuses every other host. The key never enters the sandbox.
+- **Sign-in.** The connection's provider signs in and refreshes tokens, as for any connector. A piece that runs its own OAuth refresh is refused; the adaptor lists which pieces it runs.
+- **Rules.** Levels, `public`, `outside` and answer cutting come from the manifest and are applied by the broker around the piece's answer, whatever the piece does.
+- **Recordings.** The proxy sees every request, so a recording replays a piece's exchanges as it replays a connector's.
+- **Drafting.** `armory draft --piece @activepieces/piece-slack` reads the piece's action list and writes the manifest, with levels guessed as RFC 0059 guesses them. A person or an admin reviews it as any draft.
+- **Credit.** The manifest names the piece, its version and its MIT licence. Pieces from Activepieces' enterprise folders are refused.
+
+## What does not change
+
+- The broker is the only program that reads a key or a token.
+- An agent reaches only the hosts its connector lists.
+- A destructive action starts Off; a `public` action asks first.
+- Every connector, whatever its kind, passes `Manifest::check` and its recordings.
+
+## Steps
+
+1. The APIs.guru lookup in `armory draft`, with `--api`, tested on a recorded index.
+2. The maintainers draft and review the 30 services projects most ask for into the catalogue, each tried against RFC 0059's stand-in once it is built.
+3. Project connectors: storage, the API, Add a service and approval in the console, `fella connectors add` and `approve`, a guide page.
+4. The broker's proxy with stand-in tokens, tested first with an ordinary connector.
+5. The Activepieces adaptor, `armory draft --piece`, tried on three pieces of different sign-ins.
+6. The new description in the README, the landing page and the Ecosystem menu.
+
+## Exit criteria
+
+1. `armory draft <domain>` drafts a connector from APIs.guru that passes its checks.
+2. A person adds a service in the console, an admin approves it, and an agent uses it in a run, with no release of armory.
+3. An Activepieces piece sends a message through the adaptor, asking first, with the key absent from the sandbox's memory, files and environment.
+4. No step adds a place a key is held, or a way for an agent to reach a host its connector does not list.
+
+## Questions
+
+1. **Who adds a project connector.** Should any member draft one for an admin to approve, or only admins? Recommended: any member drafts, an admin approves.
+2. **Node in the broker's sandboxes.** The adaptor needs a Node image beside the harnesses'. Recommended: one image, started warm as RFC 0069 does.
+3. **Which 30 services.** Recommended: those most asked for in Add a service once step 3 ships, starting with a list the maintainers choose.
