@@ -1132,7 +1132,7 @@ class Client(SyncBase):
 
         `GET /v1/connections`
 
-        Needs the scope `connectors:read`, or a person's session. Each connection: a connector set up under a name, with the tools its actions are, named `<connection>.<verb>`, which of its keys are set (never a value) and its settings. A connector's own name is its first connection's, so every connector appears once at least; `store` is the broker's store.
+        Needs the scope `connectors:read`, or a person's session. Each connection: a connector set up under a name, with the tools its actions are, named `<connection>.<verb>`, which of its keys are set (never a value) and its settings. A connector's own name is its first connection's, so every connector appears once at least, a project's own connector once a version is approved; `store` is the broker's store.
         """
         return self._request("GET", "/v1/connections")
 
@@ -3253,7 +3253,7 @@ class Client(SyncBase):
 
         `DELETE /v1/project-connectors/{name}`
 
-        An admin's passkey session only. Removes every version. Recorded as `project_connector.removed`.
+        An admin's passkey session only. Removes every version, the keys of its own connection, its settings, the actions applications may call and its tools. Refused with 409 while connections of it a person added remain. Recorded as `project_connector.removed`.
         """
         return self._request("DELETE", f"/v1/project-connectors/{segment(name)}")
 
@@ -3264,7 +3264,7 @@ class Client(SyncBase):
 
         `POST /v1/project-connectors/{name}/approve`
 
-        An admin's passkey session from a recent sign-in only, never an API key: approving says where the connection's key may be sent. The version is checked again, and named with its digest, so a person approves the files they read; a digest that differs is rejected with 409. From then on it is the version in use. Recorded as `project_connector.approved`, with the version, its digest and hosts.
+        An admin's passkey session from a recent sign-in only, never an API key: approving says where the connection's key may be sent. The version is checked again, and named with its digest, so a person approves the files they read; a digest that differs is rejected with 409. From then on it is the version in use: the project has a connection named as the connector, whose actions are tools `<name>.<verb>` called through the broker as any connector's. A connector that signs in with OAuth 2 is refused for now: a project's own connector takes a key. Recorded as `project_connector.approved`, with the version, its digest and hosts.
         """
         return self._request(
             "POST",
@@ -4399,7 +4399,7 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/connections`
 
-        Needs the scope `connectors:read`, or a person's session. Each connection: a connector set up under a name, with the tools its actions are, named `<connection>.<verb>`, which of its keys are set (never a value) and its settings. A connector's own name is its first connection's, so every connector appears once at least; `store` is the broker's store.
+        Needs the scope `connectors:read`, or a person's session. Each connection: a connector set up under a name, with the tools its actions are, named `<connection>.<verb>`, which of its keys are set (never a value) and its settings. A connector's own name is its first connection's, so every connector appears once at least, a project's own connector once a version is approved; `store` is the broker's store.
         """
         return await self._request("GET", "/v1/connections")
 
@@ -6558,7 +6558,7 @@ class AsyncClient(AsyncBase):
 
         `DELETE /v1/project-connectors/{name}`
 
-        An admin's passkey session only. Removes every version. Recorded as `project_connector.removed`.
+        An admin's passkey session only. Removes every version, the keys of its own connection, its settings, the actions applications may call and its tools. Refused with 409 while connections of it a person added remain. Recorded as `project_connector.removed`.
         """
         return await self._request("DELETE", f"/v1/project-connectors/{segment(name)}")
 
@@ -6569,7 +6569,7 @@ class AsyncClient(AsyncBase):
 
         `POST /v1/project-connectors/{name}/approve`
 
-        An admin's passkey session from a recent sign-in only, never an API key: approving says where the connection's key may be sent. The version is checked again, and named with its digest, so a person approves the files they read; a digest that differs is rejected with 409. From then on it is the version in use. Recorded as `project_connector.approved`, with the version, its digest and hosts.
+        An admin's passkey session from a recent sign-in only, never an API key: approving says where the connection's key may be sent. The version is checked again, and named with its digest, so a person approves the files they read; a digest that differs is rejected with 409. From then on it is the version in use: the project has a connection named as the connector, whose actions are tools `<name>.<verb>` called through the broker as any connector's. A connector that signs in with OAuth 2 is refused for now: a project's own connector takes a key. Recorded as `project_connector.approved`, with the version, its digest and hosts.
         """
         return await self._request(
             "POST",
