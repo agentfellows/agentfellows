@@ -249,11 +249,11 @@ pub async fn subscribe(
     new: NewSubscription,
 ) -> Result<Subscribed, Error> {
     let (conn, connector) = connectors::connection(tx, project_id, connection).await?;
-    let Some(spec) = spec(connector.name, &new.kind) else {
+    let Some(spec) = spec(&connector.name, &new.kind) else {
         return Err(Error::Invalid(format!(
             "{} gives these kinds of event: {}",
             conn.name,
-            kinds_of(connector.name).join(", ")
+            kinds_of(&connector.name).join(", ")
         )));
     };
     let config = check_config(&new.kind, new.config)?;

@@ -3945,7 +3945,7 @@ fn secret_states(
     c.secrets
         .iter()
         .map(|s| {
-            let name = runtime::connectors::stored_secret_name(project_id, connection, c.name, s);
+            let name = runtime::connectors::stored_secret_name(project_id, connection, &c.name, s);
             let set = names.as_ref().map(|n| n.contains(&name));
             json!({ "name": s, "set": set })
         })
@@ -3964,7 +3964,7 @@ async fn setting_states(
         .iter()
         .map(|s| {
             json!({ "name": s.name, "description": s.description, "required": s.required,
-                    "default": s.default, "sends_key": s.sends_key, "value": values.get(s.name) })
+                    "default": s.default, "sends_key": s.sends_key, "value": values.get(&s.name) })
         })
         .collect())
 }
@@ -3988,12 +3988,12 @@ async fn list_connectors(State(api): State<Api>, caller: Caller) -> Answer {
     let conn = api.pool.get().await.map_err(Error::from)?;
     let mut connectors: Vec<Value> = Vec::new();
     for c in runtime::connectors::all() {
-        let secrets = secret_states(caller.project_id(), c.name, &c, &names);
-        let settings = setting_states(&conn, caller.project_id(), c.name, &c).await?;
+        let secrets = secret_states(caller.project_id(), &c.name, &c, &names);
+        let settings = setting_states(&conn, caller.project_id(), &c.name, &c).await?;
         connectors.push(json!({
             "name": c.name, "title": c.title, "category": c.category, "hosts": c.hosts, "actions": c.actions,
             "limits": c.limits, "secrets": secrets, "one_key": c.one_key, "settings": settings,
-            "signs_in": signs_in(c.name),
+            "signs_in": signs_in(&c.name),
         }));
     }
     Ok(Json(json!({ "connectors": connectors, "store": store_state(&status) })).into_response())
@@ -4009,7 +4009,7 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
     let mut out: Vec<Value> = Vec::new();
     let lapsed = runtime::upkeep::lapsed(&**conn, caller.project_id()).await?;
     for k in runtime::connectors::connections(&**conn, caller.project_id()).await? {
-        let c = runtime::connectors::find(&k.connector)?;
+        let c = runtime::connectors::find_in(&**conn, caller.project_id(), &k.connector).await?;
         let tools: Vec<String> = c
             .actions
             .iter()
@@ -4030,7 +4030,7 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
             .collect();
         out.push(json!({
             "name": k.name, "connector": c.name, "title": c.title, "category": c.category, "tools": tools,
-            "actions": actions, "keys_from": k.keys_from, "signs_in": signs_in(c.name),
+            "actions": actions, "keys_from": k.keys_from, "signs_in": signs_in(&c.name),
             "secrets": secret_states(caller.project_id(), k.keys(), &c, &names),
             "settings": setting_states(&conn, caller.project_id(), &k.name, &c).await?,
             "application_actions": application_actions,
@@ -4038,7 +4038,7 @@ async fn list_connections(State(api): State<Api>, caller: Caller) -> Answer {
                 .actions
                 .iter()
                 .filter(|a| a.needs_approval && application_actions.contains(&a.name.to_string()))
-                .map(|a| a.name)
+                .map(|a| a.name.clone())
                 .collect::<Vec<_>>(),
             "sign_in_lapsed": lapsed_of(&lapsed, k.keys()),
         }));
@@ -4164,6 +4164,21 @@ async fn remove_project_connector(
     let what = "remove a project's connector";
     let person = caller.passkey_person(what).map(|(p, _)| p)?;
     caller.role(people::Role::Admin, what)?;
+    // Its keys first, as for a connection: a connector that is gone must
+    // leave none behind.
+    let secrets = {
+        let conn = api.pool.get().await.map_err(Error::from)?;
+        runtime::project_connectors::refuse_while_connected(&**conn, &person.project_id, &name)
+            .await?;
+        runtime::project_connectors::secrets(&**conn, &person.project_id, &name).await?
+    };
+    let names = api.broker.status().await.map_err(broker_error)?.names;
+    for secret in &secrets {
+        let stored = runtime::connectors::secret_name(&person.project_id, &name, secret);
+        if names.contains(&stored) {
+            api.broker.remove(&stored).await.map_err(broker_error)?;
+        }
+    }
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
     runtime::project_connectors::remove(&tx, &person.actor(), &person.project_id, &name).await?;
@@ -4209,7 +4224,7 @@ async fn remove_connection(
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::connectors::connection(&**conn, &person.project_id, &name).await?
     };
-    if runtime::connectors::find(&name).is_ok() {
+    if k.name == c.name {
         return Err(Error::Invalid(format!(
             "{name} is the connector's own connection and stays; remove its keys instead"
         ))
@@ -4226,7 +4241,7 @@ async fn remove_connection(
     for secret in own {
         // A model provider's key is the project's, shared with other
         // connectors: it stays.
-        if runtime::connectors::key_connection(&name, c.name, secret) != name {
+        if runtime::connectors::key_connection(&name, &c.name, secret) != name {
             continue;
         }
         let stored = runtime::connectors::secret_name(&person.project_id, &name, secret);
@@ -4767,10 +4782,13 @@ async fn named_connection(
     Error,
 > {
     if matched.as_str().starts_with("/v1/connectors/") {
-        let c = runtime::connectors::find(name)?;
+        let c = {
+            let conn = api.pool.get().await?;
+            runtime::connectors::find_in(&**conn, project_id, name).await?
+        };
         let k = runtime::connectors::Connection {
             name: name.into(),
-            connector: c.name.into(),
+            connector: c.name.clone(),
             keys_from: None,
         };
         return Ok((k, c));
@@ -4799,9 +4817,9 @@ async fn set_connector_settings(
         .filter(|s| s.sends_key || s.guards)
         .any(|s| {
             let value = |m: &serde_json::Map<String, Value>| {
-                m.get(s.name)
+                m.get(&s.name)
                     .and_then(Value::as_str)
-                    .or(s.default)
+                    .or(s.default.as_deref())
                     .map(String::from)
             };
             value(&settings) != value(&now)
@@ -4835,13 +4853,13 @@ fn connection_secret(
     c: &runtime::connectors::Connector,
     secret: &str,
 ) -> Result<String, Error> {
-    if !c.secrets.contains(&secret) {
+    if !c.secrets.iter().any(|s| s == secret) {
         return Err(Error::NotFound(format!("{} has no key {secret}", k.name)));
     }
     Ok(runtime::connectors::stored_secret_name(
         project_id,
         k.keys(),
-        c.name,
+        &c.name,
         secret,
     ))
 }
@@ -5549,7 +5567,7 @@ async fn make_connection(
         .map(|(p, _)| p)?;
     caller.role(people::Role::Admin, "make what a connection needs")?;
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
-    if !signs_in(c.name) {
+    if !signs_in(&c.name) {
         return Err(Error::Invalid(format!("{} takes a key, not a sign-in", k.name)).into());
     }
     let settings = {
@@ -5619,7 +5637,7 @@ async fn sign_in(
         return Err(Error::Invalid("return_to is an address on this machine".into()).into());
     }
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
-    if !signs_in(c.name) {
+    if !signs_in(&c.name) {
         return Err(Error::Invalid(format!("{} takes a key, not a sign-in", k.name)).into());
     }
     let settings = {
@@ -5708,7 +5726,7 @@ async fn oauth_callback(State(api): State<Api>, Query(c): Query<Callback>) -> Re
         // What the sign-in made, such as the folder its actions are kept
         // to, kept with the connection's other settings.
         if !done.settings.is_empty() {
-            let c = runtime::connectors::find(&done.connector)?;
+            let c = runtime::connectors::find_in(&*tx, &done.project_id, &done.connector).await?;
             let mut all =
                 runtime::connectors::settings_of(&*tx, &done.project_id, &done.connection, &c)
                     .await?;
@@ -5779,7 +5797,7 @@ async fn put_connector_secret(
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     own_keys(&k)?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
-    if signs_in(c.name) && c.secrets.first() == Some(&secret.as_str()) {
+    if signs_in(&c.name) && c.secrets.first().map(String::as_str) == Some(secret.as_str()) {
         return Err(Error::Invalid(format!(
             "{secret} comes from signing in: POST /v1/connections/{}/sign-in",
             k.name
@@ -5808,10 +5826,10 @@ async fn remove_connector_secret(
     let (k, c) = named_connection(&api, &person.project_id, &matched, &name).await?;
     own_keys(&k)?;
     let stored = connection_secret(&person.project_id, &k, &c, &secret)?;
-    if signs_in(c.name) && c.secrets.first() == Some(&secret.as_str()) {
+    if signs_in(&c.name) && c.secrets.first().map(String::as_str) == Some(secret.as_str()) {
         // Signing out: the service forgets the tokens too.
         api.broker
-            .sign_out(&person.project_id, &k.name, c.name)
+            .sign_out(&person.project_id, &k.name, &c.name)
             .await
             .map_err(broker_error)?;
     } else {

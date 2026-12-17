@@ -10,6 +10,7 @@
 //! program to allow. The two speak HTTP over a Unix socket in a directory
 //! only their user may open (`runtime::broker`).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -240,14 +241,11 @@ fn engine_of(secret: &str) -> Option<web::Engine> {
 /// The keys a search may use, in the order tried: the one engine the
 /// connection's setting `engine` names, or with `auto`, its default, every
 /// key of the connector in its order, a model provider's before Brave's.
-fn search_keys(
-    settings: &Map<String, Value>,
-    secrets: &[&'static str],
-) -> Result<Vec<&'static str>, String> {
+fn search_keys(settings: &Map<String, Value>, secrets: &[String]) -> Result<Vec<String>, String> {
     match settings.get("engine").and_then(Value::as_str) {
         None | Some("" | "auto") => Ok(secrets.to_vec()),
         Some(name) => web::Engine::from_name(name)
-            .map(|e| vec![e.secret()])
+            .map(|e| vec![e.secret().to_string()])
             .ok_or_else(|| {
                 format!("the web's engine is {name:?}: it is auto, deepseek, anthropic or brave")
             }),
@@ -379,6 +377,27 @@ impl Broker {
             o.revoke = Some(format!("{at}/revoke"));
         }
         Some(o)
+    }
+
+    /// A connector's files: the catalogue's, borrowed for good, or the
+    /// approved version of a project's own (RFC 0070), read for this call.
+    /// `Cow`, "clone on write", holds either a borrowed or an owned value
+    /// behind one type, so neither path copies what it need not.
+    async fn entry_of(
+        &self,
+        project_id: &str,
+        name: &str,
+    ) -> Result<Option<Cow<'static, agent_armory::catalog::Entry>>, String> {
+        if let Some(e) = agent_armory::catalog::find(name) {
+            return Ok(Some(Cow::Borrowed(e)));
+        }
+        let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+        let found = runtime::project_connectors::in_use(&**conn, project_id, name)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(found.map(|(manifest, provider)| {
+            Cow::Owned(agent_armory::catalog::Entry { provider, manifest })
+        }))
     }
 
     /// A connector's manifest, with a test's stand-in base.
@@ -1112,12 +1131,14 @@ impl Broker {
                 .await
                 .map_err(|e| e.to_string())?
         };
-        let e = agent_armory::catalog::find(c.name)
+        let e = self
+            .entry_of(&m.project_id, &c.name)
+            .await?
             .ok_or_else(|| format!("{} is not a connector", c.name))?;
         let o = self
             .oauth_of(&e.provider)
             .ok_or_else(|| format!("{} does not sign in", c.title))?;
-        let name = connectors::stored_secret_name(&m.project_id, k.keys(), c.name, c.secrets[0]);
+        let name = connectors::stored_secret_name(&m.project_id, k.keys(), &c.name, &c.secrets[0]);
         let kept = match self.coffer.store().read(&name).await {
             Ok(v) => v,
             Err(agent_coffer::Error::NotFound(_)) => {
@@ -1128,9 +1149,9 @@ impl Broker {
         let tokens: agent_armory::oauth::Tokens = serde_json::from_str(kept.expose())
             .map_err(|_| format!("{}'s sign-in is unreadable: sign in again", k.keys()))?;
         let tokens = self
-            .fresh(&m.project_id, k.keys(), &name, tokens, e, &o)
+            .fresh(&m.project_id, k.keys(), &name, tokens, &e, &o)
             .await?;
-        let manifest = self.manifest_of(e);
+        let manifest = self.manifest_of(&e);
         let access = Secret::new(tokens.access_token.clone());
         let made = self
             .armory
@@ -1159,7 +1180,7 @@ impl Broker {
                 why.unwrap_or_else(|| format!("{} does not list its changes", c.connection))
             })?;
         let (settings, kept, key) = self.access(&c.project_id, &c.connection, &found).await?;
-        let m = self.manifest_of(found.0);
+        let m = self.manifest_of(&found.0);
         let changed = self
             .armory
             .changes(
@@ -1276,12 +1297,12 @@ impl Broker {
         connection: &str,
         c: &connectors::Connector,
         tool: &str,
-    ) -> Result<(String, &'static str), String> {
+    ) -> Result<(String, String), String> {
         if !c.one_key {
-            let secret = c.secrets[0];
+            let secret = &c.secrets[0];
             return Ok((
-                connectors::stored_secret_name(project_id, connection, c.name, secret),
-                secret,
+                connectors::stored_secret_name(project_id, connection, &c.name, secret),
+                secret.clone(),
             ));
         }
         self.first_key_set(project_id, connection, c, tool, &c.secrets)
@@ -1295,8 +1316,8 @@ impl Broker {
         connection: &str,
         c: &connectors::Connector,
         tool: &str,
-        secrets: &[&'static str],
-    ) -> Result<(String, &'static str), String> {
+        secrets: &[String],
+    ) -> Result<(String, String), String> {
         let names = self.coffer.store().names().await.map_err(|e| {
             eprintln!("fella-broker: listing the keys for {tool}: {e}");
             format!("{tool}'s key could not be read; the broker's log says why")
@@ -1305,8 +1326,8 @@ impl Broker {
             .iter()
             .map(|s| {
                 (
-                    connectors::stored_secret_name(project_id, connection, c.name, s),
-                    *s,
+                    connectors::stored_secret_name(project_id, connection, &c.name, s),
+                    s.clone(),
                 )
             })
             .find(|(name, _)| names.contains(name))
@@ -1387,7 +1408,7 @@ impl Broker {
             for k in ks {
                 let c = connectors::find(&k.connector).map_err(|e| e.to_string())?;
                 for secret in &c.secrets {
-                    let new = connectors::stored_secret_name(project, &k.name, c.name, secret);
+                    let new = connectors::stored_secret_name(project, &k.name, &c.name, secret);
                     // The name before this connection's keys had its own,
                     // and the one before connections at all.
                     let mut olds = vec![connectors::secret_name(project, &k.name, secret)];
@@ -1403,7 +1424,7 @@ impl Broker {
                         store.remove(&old).await.map_err(|e| e.to_string())?;
                         names.remove(&old);
                         names.insert(new.clone());
-                        let owner = connectors::key_connection(&k.name, c.name, secret);
+                        let owner = connectors::key_connection(&k.name, &c.name, secret);
                         self.record_renamed(project, owner, secret).await?;
                         renamed += 1;
                     }
@@ -1439,7 +1460,7 @@ impl Broker {
             if !seen.insert(var) {
                 return Err(format!("{var} is given twice"));
             }
-            if !models.secrets.contains(&secret.as_str()) {
+            if !models.secrets.contains(secret) {
                 return Err(format!(
                     "{secret} is not a model provider's key; run hands out only {}",
                     models.secrets.join(", ")
@@ -1556,23 +1577,24 @@ impl Broker {
             action,
             ..
         } = found;
-        if let Some(e) = agent_armory::catalog::find(connector.name)
+        if let Some(e) = self.entry_of(&p.project_id, &connector.name).await?
             && e.manifest.connector.kind == agent_armory::manifest::Kind::Http
         {
             // The action's own name, after its connector's.
             let verb = action
                 .name
                 .split_once('.')
-                .map_or(action.name, |(_, verb)| verb);
+                .map_or(action.name.as_str(), |(_, verb)| verb);
             if e.manifest.action(verb).is_some_and(|a| a.file.is_some()) {
-                return self.perform_saving(p, &keys, &connector, e, verb).await;
+                return self.perform_saving(p, &keys, &connector, &e, verb).await;
             }
             if let Some(o) = self.oauth_of(&e.provider) {
                 return self
-                    .perform_signed_in(p, &keys, &connector, e, &o, verb)
+                    .perform_signed_in(p, &keys, &connector, &e, &o, verb)
                     .await;
             }
-            let m = self.manifest_of(e);
+            let m = self.manifest_of(&e);
+            let e = &e;
             let m = &m;
             let engine = &self.armory;
             return self
@@ -1591,7 +1613,7 @@ impl Broker {
                 .await;
         }
         let args = |what: &str| format!("{what}'s arguments");
-        match action.name {
+        match action.name.as_str() {
             "web.search" => {
                 let s: Search = serde_json::from_value(p.arguments.clone())
                     .map_err(|e| format!("{}: {e}", args("web.search")))?;
@@ -2055,7 +2077,7 @@ impl Broker {
         fit: impl Fn(&agent_armory::Manifest) -> bool,
     ) -> Result<
         (
-            &'static agent_armory::catalog::Entry,
+            Cow<'static, agent_armory::catalog::Entry>,
             connectors::Connection,
             connectors::Connector,
             String,
@@ -2068,10 +2090,13 @@ impl Broker {
                 .await
                 .map_err(|_| None)?
         };
-        let e = agent_armory::catalog::find(c.name)
+        let e = self
+            .entry_of(project_id, &c.name)
+            .await
+            .map_err(Some)?
             .filter(|e| fit(&e.manifest))
             .ok_or(None)?;
-        let secret = connectors::stored_secret_name(project_id, k.keys(), c.name, c.secrets[0]);
+        let secret = connectors::stored_secret_name(project_id, k.keys(), &c.name, &c.secrets[0]);
         match self.coffer.store().read(&secret).await {
             Ok(_) => Ok((e, k, c, secret)),
             Err(agent_coffer::Error::NotFound(_)) => Err(Some(format!(
@@ -2089,7 +2114,7 @@ impl Broker {
         project_id: &str,
         name: &str,
         found: &(
-            &'static agent_armory::catalog::Entry,
+            Cow<'static, agent_armory::catalog::Entry>,
             connectors::Connection,
             connectors::Connector,
             String,
@@ -2138,7 +2163,7 @@ impl Broker {
             .await
             .map_err(|why| why.unwrap_or_else(|| not_a_place(save_to)))?;
         let (settings, kept, key) = self.access(project_id, save_to, &found).await?;
-        let e = found.0;
+        let e = &found.0;
         let m = self.manifest_of(e);
         let stamp = chrono::Utc::now().format("%Y-%m-%d-%H%M%S");
         let mut saved = Vec::new();
@@ -2218,11 +2243,11 @@ impl Broker {
                 [one] if connector.secrets.len() > 1 => format!(
                     "{} is set to search with {}, and its key is not set: a signed-in person gives it",
                     p.tool,
-                    engine_of(one).map_or(*one, web::Engine::name)
+                    engine_of(one).map_or(one.clone(), |e| e.name().to_string())
                 ),
                 _ => why,
             })?;
-        let engine = match engine_of(plain) {
+        let engine = match engine_of(&plain) {
             Some(e) => self.engine(e),
             None => return Err(format!("{plain} names no search engine")),
         };
@@ -2273,13 +2298,13 @@ impl Broker {
                 return Err("this project has no judge".into());
             }
             let secret = match text("provider_key").as_str() {
-                "" => connectors::stored_secret_name(project_id, k.keys(), c.name, "api_key"),
+                "" => connectors::stored_secret_name(project_id, k.keys(), &c.name, "api_key"),
                 provider => {
                     let (m, models) =
                         connectors::connection(&**conn, project_id, connectors::MODELS)
                             .await
                             .map_err(|e| e.to_string())?;
-                    connectors::stored_secret_name(project_id, m.keys(), models.name, provider)
+                    connectors::stored_secret_name(project_id, m.keys(), &models.name, provider)
                 }
             };
             (judge, secret)
@@ -2314,12 +2339,13 @@ impl Broker {
                 .await
                 .map_err(|e| e.to_string())?
         };
-        let plain = *c
+        let plain = c
             .secrets
             .iter()
-            .find(|s| **s == secret)
-            .ok_or_else(|| format!("{} has no key {secret}", c.title))?;
-        let secret = connectors::stored_secret_name(project_id, k.keys(), c.name, plain);
+            .find(|s| *s == secret)
+            .ok_or_else(|| format!("{} has no key {secret}", c.title))?
+            .as_str();
+        let secret = connectors::stored_secret_name(project_id, k.keys(), &c.name, plain);
         let key = match self.coffer.store().read(&secret).await {
             Ok(v) => v,
             Err(agent_coffer::Error::NotFound(_)) => {
@@ -2327,7 +2353,7 @@ impl Broker {
             }
             Err(e) => return Err(e.to_string()),
         };
-        let outcome: Result<String, String> = match (c.name, engine_of(plain)) {
+        let outcome: Result<String, String> = match (c.name.as_str(), engine_of(plain)) {
             ("web", Some(engine)) => {
                 let w = self.engine(engine);
                 w.search(&key, "agentfellows", 1, None)
@@ -2934,7 +2960,8 @@ mod tests {
             "deepseek_api_key",
             "anthropic_api_key",
             "brave_search_api_key",
-        ];
+        ]
+        .map(String::from);
         let set = |v: Value| -> Map<String, Value> {
             let mut m = Map::new();
             m.insert("engine".into(), v);

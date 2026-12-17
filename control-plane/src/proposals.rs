@@ -747,7 +747,7 @@ async fn carry_out_for_application(
         pool,
         project_id,
         &resolved.connection,
-        resolved.connector.title,
+        &resolved.connector.title,
         &done,
     )
     .await?;

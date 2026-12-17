@@ -53,21 +53,21 @@ pub const PROPOSAL_GRANT: Duration = Duration::from_secs(5 * 60);
 /// A connector's manifest.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Connector {
-    pub name: &'static str,
-    pub title: &'static str,
+    pub name: String,
+    pub title: String,
     /// What kind of service it is, as its manifest says, such as
     /// `documents`: how an application groups its actions. Empty when it
     /// says none.
-    pub category: &'static str,
+    pub category: String,
     /// The keys it takes, by the manifest's names.
-    pub secrets: Vec<&'static str>,
+    pub secrets: Vec<String>,
     /// Any one of the keys is enough, and the first the project has set is
     /// used: one engine or another. Otherwise it needs every one.
     pub one_key: bool,
     /// What it needs that is not a secret, such as an account's handle.
     pub settings: Vec<Setting>,
     /// The hosts the broker reaches for it.
-    pub hosts: Vec<&'static str>,
+    pub hosts: Vec<String>,
     pub actions: Vec<Action>,
     pub limits: Limits,
 }
@@ -75,11 +75,11 @@ pub struct Connector {
 /// One setting a connector takes from the project.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Setting {
-    pub name: &'static str,
-    pub description: &'static str,
+    pub name: String,
+    pub description: String,
     pub required: bool,
     /// What it is when the project has not set it.
-    pub default: Option<&'static str>,
+    pub default: Option<String>,
     /// It says where the connection's key is sent, such as a server's
     /// address, so only a person may set it: a key with the scope could
     /// otherwise point the key at a server of its own.
@@ -92,11 +92,11 @@ pub struct Setting {
 /// One action of a connector: a tool a project may add.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Action {
-    pub name: &'static str,
+    pub name: String,
     /// What it does, in words for people.
-    pub about: &'static str,
+    pub about: String,
     /// What it does, in words for the model.
-    pub description: &'static str,
+    pub description: String,
     pub input_schema: Value,
     /// Its answers are text from strangers.
     pub outside: bool,
@@ -129,7 +129,7 @@ pub struct Limits {
 pub fn all() -> Vec<Connector> {
     let mut all: Vec<Connector> = agent_armory::catalog::all()
         .iter()
-        .map(|e| from_catalog(e.manifest.connector.name.as_str()))
+        .map(|e| from_catalog(&e.manifest.connector.name))
         .collect();
     all.push(models());
     all.push(judge());
@@ -157,63 +157,66 @@ mod catalog_guard {
     }
 }
 
-/// A connector written as data (RFC 0013): its manifest from agent-armory's
-/// catalogue, as a `Connector`. The catalogue is read once and kept, so its
-/// text is borrowed for good; only the tools' full names are made, once
-/// per connector, and kept with it.
-fn from_catalog(name: &'static str) -> Connector {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    static MADE: OnceLock<Mutex<HashMap<&'static str, Connector>>> = OnceLock::new();
-    let made = MADE.get_or_init(Default::default);
-    let mut made = made.lock().expect("the catalogue's connectors");
-    made.entry(name)
-        .or_insert_with(|| {
-            let e = agent_armory::catalog::find(name).expect("a connector in the catalogue");
-            let m = &e.manifest;
-            let c = &m.connector;
-            Connector {
-                name: &c.name,
-                title: &c.title,
-                category: c.category.as_deref().unwrap_or_default(),
-                secrets: c.secrets.iter().map(String::as_str).collect(),
-                one_key: c.one_key,
-                settings: m
-                    .settings
-                    .iter()
-                    .map(|s| Setting {
-                        name: &s.name,
-                        description: &s.description,
-                        required: s.required,
-                        default: s.default.as_deref(),
-                        sends_key: s.sends_key,
-                        guards: s.guards,
-                    })
-                    .collect(),
-                hosts: c.hosts.iter().map(String::as_str).collect(),
-                actions: m
-                    .actions
-                    .iter()
-                    .map(|a| Action {
-                        // Made once for each action, here, and kept.
-                        name: Box::leak(format!("{}.{}", c.name, a.name).into_boxed_str()),
-                        about: &a.about,
-                        description: &a.description,
-                        input_schema: a.input.clone(),
-                        outside: a.outside,
-                        needs_approval: a.ask_first,
-                        uses_key: a.uses_key,
-                        level: a.level,
-                        public: a.public,
-                    })
-                    .collect(),
-                limits: Limits {
-                    per_minute: c.limits.per_minute,
-                    per_day: c.limits.per_day,
-                },
-            }
-        })
-        .clone()
+/// A connector written as data (RFC 0013), from agent-armory's catalogue.
+/// The catalogue's connectors are made once and kept.
+fn from_catalog(name: &str) -> Connector {
+    use std::sync::OnceLock;
+    static MADE: OnceLock<Vec<Connector>> = OnceLock::new();
+    MADE.get_or_init(|| {
+        agent_armory::catalog::all()
+            .iter()
+            .map(|e| from_manifest(&e.manifest))
+            .collect()
+    })
+    .iter()
+    .find(|c| c.name == name)
+    .expect("a connector in the catalogue")
+    .clone()
+}
+
+/// A connector as its manifest says: one of the catalogue's, or a
+/// project's own (RFC 0070).
+pub fn from_manifest(m: &agent_armory::Manifest) -> Connector {
+    let c = &m.connector;
+    Connector {
+        name: c.name.clone(),
+        title: c.title.clone(),
+        category: c.category.clone().unwrap_or_default(),
+        secrets: c.secrets.clone(),
+        one_key: c.one_key,
+        settings: m
+            .settings
+            .iter()
+            .map(|s| Setting {
+                name: s.name.clone(),
+                description: s.description.clone(),
+                required: s.required,
+                default: s.default.clone(),
+                sends_key: s.sends_key,
+                guards: s.guards,
+            })
+            .collect(),
+        hosts: c.hosts.clone(),
+        actions: m
+            .actions
+            .iter()
+            .map(|a| Action {
+                name: format!("{}.{}", c.name, a.name),
+                about: a.about.clone(),
+                description: a.description.clone(),
+                input_schema: a.input.clone(),
+                outside: a.outside,
+                needs_approval: a.ask_first,
+                uses_key: a.uses_key,
+                level: a.level,
+                public: a.public,
+            })
+            .collect(),
+        limits: Limits {
+            per_minute: c.limits.per_minute,
+            per_day: c.limits.per_day,
+        },
+    }
 }
 
 /// The name of the connector (and its connection) that keeps the project's
@@ -226,10 +229,12 @@ pub const MODELS: &str = "models";
 /// needs it, never through the socket.
 fn models() -> Connector {
     Connector {
-        name: MODELS,
-        title: "Model providers",
-        category: "models",
-        secrets: vec!["anthropic_api_key", "deepseek_api_key", "openai_api_key"],
+        name: MODELS.into(),
+        title: "Model providers".into(),
+        category: "models".into(),
+        secrets: ["anthropic_api_key", "deepseek_api_key", "openai_api_key"]
+            .map(String::from)
+            .to_vec(),
         // A project uses the providers it has; no one is needed.
         one_key: true,
         settings: Vec::new(),
@@ -258,19 +263,19 @@ pub const JUDGE_PROVIDER_KEYS: &[&str] =
 /// its `url`; every setting is a person's, since each says where a key or a
 /// command goes.
 fn judge() -> Connector {
-    let setting = |name, description, required| Setting {
-        name,
-        description,
+    let setting = |name: &str, description: &str, required| Setting {
+        name: name.into(),
+        description: description.into(),
         required,
         default: None,
         sends_key: true,
         guards: false,
     };
     Connector {
-        name: JUDGE,
-        title: "Command judge",
-        category: "judge",
-        secrets: vec!["api_key"],
+        name: JUDGE.into(),
+        title: "Command judge".into(),
+        category: "judge".into(),
+        secrets: vec!["api_key".into()],
         // A judge on the project's own machine needs no key.
         one_key: true,
         settings: vec![
@@ -286,10 +291,10 @@ fn judge() -> Connector {
             ),
             setting("model", "The model, for openai and anthropic.", false),
             Setting {
-                name: "thinking",
-                description: "Whether the model may think before it answers: off, unless set to on. Off asks an openai judge for reasoning_effort none, and asks again without it if the judge refuses the field.",
+                name: "thinking".into(),
+                description: "Whether the model may think before it answers: off, unless set to on. Off asks an openai judge for reasoning_effort none, and asks again without it if the judge refuses the field.".into(),
                 required: false,
-                default: Some("off"),
+                default: Some("off".into()),
                 sends_key: false,
                 guards: false,
             },
@@ -317,6 +322,22 @@ pub fn find(name: &str) -> Result<Connector, Error> {
         .into_iter()
         .find(|c| c.name == name)
         .ok_or_else(|| Error::NotFound(format!("connector {name}")))
+}
+
+/// The connector named `name` in a project: the catalogue's, or the
+/// project's own with an approved version (RFC 0070).
+pub async fn find_in<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Connector, Error> {
+    if let Ok(k) = find(name) {
+        return Ok(k);
+    }
+    match crate::project_connectors::in_use(c, project_id, name).await? {
+        Some((m, _)) => Ok(from_manifest(&m)),
+        None => Err(Error::NotFound(format!("connector {name}"))),
+    }
 }
 
 /// The connector an action belongs to, and the action.
@@ -391,17 +412,27 @@ pub async fn opens_address<C: GenericClient>(
 
 /// The tool an action is, on a connection: `founder_bluesky.post`.
 pub fn tool_name(connection: &str, action: &Action) -> String {
-    let verb = action.name.split_once('.').map_or(action.name, |(_, v)| v);
+    let verb = action
+        .name
+        .split_once('.')
+        .map_or(action.name.as_str(), |(_, v)| v);
     format!("{connection}.{verb}")
 }
 
 /// Every connection of a project: one for each built-in connector, named
-/// as it, then the ones a person added, by name.
+/// as it, one for each of the project's own approved connectors, then the
+/// ones a person added, by name.
 pub async fn connections<C: GenericClient>(
     c: &C,
     project_id: &str,
 ) -> Result<Vec<Connection>, Error> {
-    let mut out: Vec<Connection> = all().into_iter().map(|k| Connection::own(k.name)).collect();
+    let mut out: Vec<Connection> = all()
+        .into_iter()
+        .map(|k| Connection::own(&k.name))
+        .collect();
+    for name in crate::project_connectors::approved_names(c, project_id).await? {
+        out.push(Connection::own(&name));
+    }
     let rows = c
         .query(
             "SELECT name, connector, keys_from FROM agent_runtime.connections
@@ -424,7 +455,10 @@ pub async fn connection<C: GenericClient>(
     name: &str,
 ) -> Result<(Connection, Connector), Error> {
     if let Ok(k) = find(name) {
-        return Ok((Connection::own(k.name), k));
+        return Ok((Connection::own(&k.name), k));
+    }
+    if let Some((m, _)) = crate::project_connectors::in_use(c, project_id, name).await? {
+        return Ok((Connection::own(name), from_manifest(&m)));
     }
     let row = c
         .query_opt(
@@ -435,7 +469,7 @@ pub async fn connection<C: GenericClient>(
         .await?
         .ok_or_else(|| Error::NotFound(format!("a connection {name}")))?;
     let connector: String = row.get(0);
-    let k = find(&connector)?;
+    let k = find_in(c, project_id, &connector).await?;
     Ok((
         Connection {
             name: name.into(),
@@ -460,7 +494,7 @@ pub async fn add_connection(
     name: &str,
     keys_from: Option<&str>,
 ) -> Result<Connection, Error> {
-    let k = find(connector)?;
+    let k = find_in(tx, project_id, connector).await?;
     if !valid_connection_name(name) {
         return Err(Error::Invalid(
             "a connection's name is 2 to 40 lower-case letters, digits and underscores, starting with a letter"
@@ -472,6 +506,9 @@ pub async fn add_connection(
     // connection may take it, nor an MCP server's.
     if all().iter().any(|c| c.name == name)
         || crate::mcp::server(tx, project_id, name).await.is_ok()
+        || crate::project_connectors::version(tx, project_id, name, None)
+            .await
+            .is_ok()
     {
         return Err(Error::Exists(format!("a connection {name}")));
     }
@@ -521,7 +558,7 @@ pub async fn add_connection(
     .await?;
     Ok(Connection {
         name: name.into(),
-        connector: k.name.into(),
+        connector: k.name,
         keys_from: keys_from.map(String::from),
     })
 }
@@ -673,7 +710,7 @@ pub async fn described<C: GenericClient>(
                 .connector
                 .secrets
                 .iter()
-                .map(|s| stored_secret_name(project_id, &r.keys, r.connector.name, s))
+                .map(|s| stored_secret_name(project_id, &r.keys, &r.connector.name, s))
                 .collect(),
             connection: r.connection,
             description,
@@ -742,13 +779,13 @@ pub async fn settings_of<C: GenericClient>(
     let stored = stored.unwrap_or_default();
     let mut out = Map::new();
     for s in &connector.settings {
-        match stored.get(s.name).and_then(Value::as_str) {
+        match stored.get(&s.name).and_then(Value::as_str) {
             Some(v) => {
-                out.insert(s.name.into(), json!(v));
+                out.insert(s.name.clone(), json!(v));
             }
             None => {
-                if let Some(d) = s.default {
-                    out.insert(s.name.into(), json!(d));
+                if let Some(d) = &s.default {
+                    out.insert(s.name.clone(), json!(d));
                 }
             }
         }
@@ -769,7 +806,7 @@ pub async fn set_settings(
 ) -> Result<Map<String, Value>, Error> {
     let mut problems = Vec::new();
     for (name, value) in settings {
-        if !connector.settings.iter().any(|s| s.name == name) {
+        if !connector.settings.iter().any(|s| &s.name == name) {
             problems.push(format!("{} takes no setting {name}", connector.title));
         }
         match value.as_str() {
@@ -799,7 +836,7 @@ pub async fn set_settings(
         .iter()
         .filter(|s| s.required && !no_judge)
     {
-        if !settings.contains_key(s.name) {
+        if !settings.contains_key(&s.name) {
             problems.push(format!(
                 "{} needs {}: {}",
                 connector.title, s.name, s.description
@@ -921,7 +958,7 @@ pub fn secret_name(project_id: &str, connection: &str, secret: &str) -> String {
 /// `models` connection and set once. Any other key is kept under its own
 /// connection.
 pub fn key_connection<'a>(connection: &'a str, connector: &str, secret: &str) -> &'a str {
-    if connector != MODELS && models().secrets.contains(&secret) {
+    if connector != MODELS && models().secrets.iter().any(|s| s == secret) {
         MODELS
     } else {
         connection
@@ -985,7 +1022,7 @@ pub async fn set_application_actions(
 ) -> Result<Vec<String>, Error> {
     let mut problems = Vec::new();
     for name in actions {
-        if !connector.actions.iter().any(|a| a.name == name) {
+        if !connector.actions.iter().any(|a| &a.name == name) {
             problems.push(format!("{} has no action {name}", connector.title));
         }
     }
@@ -1102,7 +1139,7 @@ async fn check_call(
         }
         // The project's own day's limit on the connection (RFC 0016).
         if let Some(o) = crate::upkeep::over(&**conn, project_id, None, &conn_name).await? {
-            return Err(CallError::OverLimit(o.why(connector.title)));
+            return Err(CallError::OverLimit(o.why(&connector.title)));
         }
     }
     let action = manifest.clone();
@@ -1265,7 +1302,7 @@ pub async fn call(
     .await
     .map_err(CallError::from)?;
     tx.commit().await.map_err(Error::from)?;
-    crate::upkeep::after_call(pool, project_id, &conn_name, connector.title, &done)
+    crate::upkeep::after_call(pool, project_id, &conn_name, &connector.title, &done)
         .await
         .map_err(CallError::from)?;
     done.map_err(CallError::Failed)
@@ -1471,13 +1508,13 @@ mod tests {
             for a in &c.actions {
                 assert!(a.name.starts_with(&format!("{}.", c.name)), "{}", a.name);
                 assert_eq!(a.input_schema["type"], "object", "{}", a.name);
-                assert_eq!(action(a.name).unwrap().0.name, c.name);
+                assert_eq!(action(&a.name).unwrap().0.name, c.name);
             }
             for s in &c.secrets {
                 let name = stored_secret_name(
                     "0196f6a2-0000-7000-8000-000000000001",
                     &"x".repeat(40),
-                    c.name,
+                    &c.name,
                     s,
                 );
                 assert!(agent_coffer::valid_name(&name), "{name}");
@@ -1563,12 +1600,13 @@ mod tests {
 
     #[test]
     fn only_the_settings_that_send_a_key_are_a_persons() {
-        let sends: Vec<(&str, &str)> = all()
+        let every = all();
+        let sends: Vec<(&str, &str)> = every
             .iter()
             .flat_map(|c| {
                 c.settings
                     .iter()
-                    .map(move |s| (c.name, s.name, s.sends_key))
+                    .map(move |s| (c.name.as_str(), s.name.as_str(), s.sends_key))
             })
             .filter(|(_, _, sends)| *sends)
             .map(|(c, s, _)| (c, s))

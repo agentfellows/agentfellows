@@ -219,7 +219,7 @@ async fn connections<C: GenericClient>(
 ) -> Result<Vec<ConnectionDoc>, Error> {
     let mut out = Vec::new();
     for k in connectors::connections(c, project_id).await? {
-        let connector = connectors::find(&k.connector)?;
+        let connector = connectors::find_in(c, project_id, &k.connector).await?;
         let limits = upkeep::limits(c, project_id, &k.name).await?;
         out.push(ConnectionDoc {
             settings: connectors::settings_of(c, project_id, &k.name, &connector).await?,
@@ -251,7 +251,7 @@ fn needs(
     c.secrets
         .iter()
         .map(|s| {
-            let stored = connectors::stored_secret_name(project_id, k.keys(), c.name, s);
+            let stored = connectors::stored_secret_name(project_id, k.keys(), &c.name, s);
             Need {
                 secret: (*s).to_string(),
                 set: names.map(|n| n.contains(&stored)),
