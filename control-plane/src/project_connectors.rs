@@ -300,13 +300,21 @@ pub async fn approve(
     }
     // Checked again: what passed when it was saved must still pass with
     // this release's rules.
-    checked(&Save {
+    let (_, provider) = checked(&Save {
         connector: v.connector.clone(),
         provider: v.provider.clone(),
         notes: Vec::new(),
         source: None,
     })
     .await?;
+    // Signing in with OAuth 2 needs a sign-in app per provider, which a
+    // project's own connector cannot name yet.
+    if matches!(provider.sign_in, agent_armory::manifest::SignIn::OAuth2(_)) {
+        return Err(Error::Invalid(format!(
+            "{name} signs in with OAuth 2: a project's own connector signs in with a key for \
+             now, a bearer token or a key in a header or the query"
+        )));
+    }
     tx.execute(
         "UPDATE agent_runtime.project_connectors
          SET approved_by = $4, approved_at = now()
@@ -333,14 +341,73 @@ pub async fn approve(
     version(tx, project_id, name, Some(number)).await
 }
 
-/// Removes every version of `name`. A person's alone, checked by the
-/// caller.
+/// The keys the connector `name` takes, by their names in its manifest:
+/// what removing it must remove from the store first.
+pub async fn secrets<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Vec<String>, Error> {
+    let v = version(c, project_id, name, None).await?;
+    Ok(Manifest::parse(&v.connector)
+        .map(|m| m.connector.secrets)
+        .unwrap_or_default())
+}
+
+/// Refuses while the project has connections of `name` that a person
+/// added: they would be left without a connector.
+pub async fn refuse_while_connected<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<(), Error> {
+    let others: Vec<String> = c
+        .query(
+            "SELECT name FROM agent_runtime.connections
+             WHERE project_id::text = $1 AND connector = $2 ORDER BY name",
+            &[&project_id, &name],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    match others.is_empty() {
+        true => Ok(()),
+        false => Err(Error::Conflict(format!(
+            "{name} has the connections {}: remove them first",
+            others.join(", ")
+        ))),
+    }
+}
+
+/// Removes every version of `name`, with its own connection's settings,
+/// allowed actions and tools. Refused while connections of it that a
+/// person added remain. A person's alone, checked by the caller, who
+/// removes its keys first.
 pub async fn remove(
     tx: &Transaction<'_>,
     actor: &Actor,
     project_id: &str,
     name: &str,
 ) -> Result<(), Error> {
+    refuse_while_connected(tx, project_id, name).await?;
+    tx.execute(
+        "DELETE FROM agent_runtime.connector_settings WHERE project_id::text = $1 AND connector = $2",
+        &[&project_id, &name],
+    )
+    .await?;
+    tx.execute(
+        "UPDATE agent_runtime.connection_application_actions SET actions = '{}', updated_at = now()
+         WHERE project_id::text = $1 AND connection = $2",
+        &[&project_id, &name],
+    )
+    .await?;
+    tx.execute(
+        "DELETE FROM agent_runtime.tools
+         WHERE project_id::text = $1 AND kind = 'connector' AND name LIKE $2",
+        &[&project_id, &format!("{name}.%")],
+    )
+    .await?;
     let removed = tx
         .execute(
             "DELETE FROM agent_runtime.project_connectors WHERE project_id::text = $1 AND name = $2",
@@ -466,6 +533,51 @@ pub async fn approved<C: GenericClient>(
         )
         .await?;
     Ok(row.get(0))
+}
+
+/// The approved version of `name` in use, read and parsed: its manifest
+/// and provider. `None` when the project has no connector of that name,
+/// or none approved.
+pub async fn in_use<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Option<(Manifest, Provider)>, Error> {
+    let row = c
+        .query_opt(
+            "SELECT connector, provider FROM agent_runtime.project_connectors
+             WHERE project_id::text = $1 AND name = $2 AND approved_at IS NOT NULL
+             ORDER BY version DESC LIMIT 1",
+            &[&project_id, &name],
+        )
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let connector: String = row.get(0);
+    let provider: String = row.get(1);
+    // It parsed when it was saved and approved; a release that reads it
+    // differently refuses it, and a person saves it again.
+    let m = Manifest::parse(&connector)
+        .map_err(|e| Error::Invalid(format!("the project's connector {name}: {e}")))?;
+    let p = Provider::parse(&provider)
+        .map_err(|e| Error::Invalid(format!("the project's connector {name}: {e}")))?;
+    Ok(Some((m, p)))
+}
+
+/// The names of the project's connectors with an approved version.
+pub async fn approved_names<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+) -> Result<Vec<String>, Error> {
+    let rows = c
+        .query(
+            "SELECT DISTINCT name FROM agent_runtime.project_connectors
+             WHERE project_id::text = $1 AND approved_at IS NOT NULL ORDER BY name",
+            &[&project_id],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| r.get(0)).collect())
 }
 
 /// The project's connectors, by name.

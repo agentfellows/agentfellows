@@ -21314,3 +21314,123 @@ async fn a_projects_connector_is_saved_and_approved_by_an_admin() {
     let (status, _) = send(Method::GET, "/v1/project-connectors/desk", &key, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// RFC 0070, section 2, and RFC 0059's first exit criterion: a drafted
+/// connector, once an admin approves it, is a connection of the project
+/// whose actions are called through the broker with the project's key,
+/// here against the stand-in drafted from the same description. Removing
+/// it removes its key, its connection and its tools.
+#[tokio::test]
+async fn an_approved_project_connector_is_called_through_the_broker() {
+    use reqwest::Method;
+    let path = format!(
+        "{}/../../armory/tests/fixtures/openapi/desk.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let description: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let stand_in = std::sync::Arc::new(agent_armory::stand_in::StandIn::new(&description).unwrap());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(agent_armory::stand_in::serve(stand_in, listener));
+
+    let s = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (s.addr.as_str(), s.key.as_str());
+    let session = signed_in_person(addr, key, "Ada").await;
+    let (caller, _) = key_with(addr, key, "desk app", &["connectors:call"]).await;
+    let send = |method: Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let res = r.send().await.unwrap();
+            let status = res.status();
+            let body = res.json::<Value>().await.unwrap_or(Value::Null);
+            (status, body)
+        }
+    };
+    let connected = || async {
+        let (_, listed) = send(Method::GET, "/v1/connections", key, None).await;
+        listed["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "desk")
+    };
+
+    let desk = drafted_connector("desk").await;
+    let secret = agent_armory::Manifest::parse(desk["connector"].as_str().unwrap())
+        .unwrap()
+        .connector
+        .secrets[0]
+        .clone();
+    let (status, saved) = send(Method::POST, "/v1/project-connectors", key, Some(desk)).await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+
+    // Saved is not in use: no connection until an admin approves it.
+    assert!(!connected().await);
+    let key_path = format!("/v1/connectors/desk/secrets/{secret}");
+    let given = json!({ "value": "desk-key" });
+    let (status, _) = send(Method::PUT, &key_path, &session, Some(given.clone())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let approval = json!({ "version": 1, "digest": saved["digest"] });
+    let (status, approved) = send(
+        Method::POST,
+        "/v1/project-connectors/desk/approve",
+        &session,
+        Some(approval),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    assert!(connected().await);
+
+    // Its key, its address and an application's allowed action, as for
+    // any connector: the address a person sets is the stand-in's.
+    let (status, set) = send(Method::PUT, &key_path, &session, Some(given)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{set}");
+    let (status, set) = send(
+        Method::PUT,
+        "/v1/connectors/desk/settings",
+        &session,
+        Some(json!({ "api": base })),
+    )
+    .await;
+    assert!(status.is_success(), "{set}");
+    let (status, allowed) = send(
+        Method::PUT,
+        "/v1/connections/desk/application-actions",
+        &session,
+        Some(json!({ "actions": ["desk.list_tickets"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{allowed}");
+    let (status, done) = send(
+        Method::POST,
+        "/v1/connections/desk/calls",
+        &caller,
+        Some(json!({ "action": "desk.list_tickets", "input": {} })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+
+    // Removed: its key, its connection and its tools go with it.
+    let (status, _) = send(
+        Method::DELETE,
+        "/v1/project-connectors/desk",
+        &session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!connected().await);
+    let names = runtime::broker::Client::new(&s.socket)
+        .unwrap()
+        .status()
+        .await
+        .unwrap()
+        .names;
+    assert!(!names.iter().any(|n| n.contains("-desk-")), "{names:?}");
+}
