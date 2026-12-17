@@ -14,6 +14,7 @@
 - [Durable runs](durable-runs.md)
 - [Concurrent runs](runs-at-once.md)
 - [Subagents](subagents.md)
+- [Warm sandboxes](warm-sandboxes.md)
 
 # Govern
 
