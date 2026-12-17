@@ -3,7 +3,8 @@
 //! up the runs that were running, so a restarted server carries on where it
 //! stopped; copying events is safe to repeat. It also ends proposals past
 //! their time, does approved ones a stopped server left undone, revokes
-//! the key grants of runs that have ended, however they ended, runs
+//! the key grants of runs that have ended, however they ended, ends warm
+//! sandboxes whose time is up (RFC 0069), runs
 //! escalations' timed checks, delivers the application's events, and
 //! tidies agents' memory once a day.
 
@@ -197,6 +198,15 @@ pub async fn run_worker(api: Api, every: Duration) {
             && let Err(e) = connection_events::prune(&api.pool).await
         {
             eprintln!("fella-server: worker: deleting old connection events: {e}");
+        }
+        // Warm sandboxes (RFC 0069): those whose time is up or whose
+        // agent changed end, and agent-workspace is told of every one
+        // that ended.
+        if let Err(e) = runtime::warm::expire(&api.pool).await {
+            eprintln!("fella-server: worker: ending warm sandboxes: {e}");
+        }
+        if let Err(e) = runtime::warm::tell_ended(&api.pool, &api.keys).await {
+            eprintln!("fella-server: worker: telling agent-workspace of warm sandboxes: {e}");
         }
         if let Err(e) = connectors::revoke_ended(&api.pool).await {
             eprintln!("fella-server: worker: revoking ended runs' grants: {e}");

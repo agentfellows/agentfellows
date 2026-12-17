@@ -275,7 +275,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 237);
+    assert_eq!(operations, 241);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -20771,4 +20771,348 @@ async fn an_agent_hands_a_piece_to_a_helper() {
         .unwrap()
         .clone();
     assert_eq!(approval["untrusted"], true, "{approval}");
+}
+
+/// A run of a conversation: `task` in the thread `thread`.
+async fn ask_in_thread(addr: &str, key: &str, agent: &str, thread: &str, task: &str) -> String {
+    let r: Value = http()
+        .post(format!("{addr}/v1/runs"))
+        .bearer_auth(key)
+        .header("Idempotency-Key", format!("ask-{thread}-{task}"))
+        .json(&json!({ "agent_id": agent, "task": task, "labels": [format!("thread:{thread}")] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    r["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_string()
+}
+
+/// A run of a conversation, waited for until it has ended.
+async fn run_in_thread(addr: &str, key: &str, agent: &str, thread: &str, task: &str) -> Value {
+    let id = ask_in_thread(addr, key, agent, thread, task).await;
+    wait_run(addr, key, &id, |r| r["status"] == "ended").await
+}
+
+/// The project's warm sandboxes.
+async fn warm_sandboxes(addr: &str, key: &str) -> Vec<Value> {
+    let list: Value = http()
+        .get(format!("{addr}/v1/warm-sandboxes"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    list["warm_sandboxes"].as_array().unwrap().clone()
+}
+
+/// Waits until `until` holds of the warm sandboxes, up to ten seconds.
+async fn wait_warm(addr: &str, key: &str, until: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+    for _ in 0..500 {
+        let list = warm_sandboxes(addr, key).await;
+        if until(&list) {
+            return list;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!(
+        "the warm sandboxes never became as waited for: {:?}",
+        warm_sandboxes(addr, key).await
+    );
+}
+
+/// Waits until the fake has ended a session, up to ten seconds.
+async fn wait_session_ended(fake: &common::Fake, session: &str) {
+    for _ in 0..500 {
+        if fake.ended(session) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("session {session} never ended");
+}
+
+/// The agent's settings with `more` set beside them.
+async fn set_agent(addr: &str, key: &str, agent: &str, more: Value) {
+    let now: Value = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut settings = now["settings"].clone();
+    for (k, v) in more.as_object().unwrap() {
+        settings[k] = v.clone();
+    }
+    let r = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(key)
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK, "{}", r.text().await.unwrap());
+}
+
+/// RFC 0069 step 2: a conversation's second run takes the sandbox its
+/// first left warm and reads its file; another conversation, a changed
+/// setting and `warm: 0` each start fresh; a person ends one.
+#[tokio::test]
+async fn a_conversations_next_run_takes_its_warm_sandbox() {
+    let fake = common::Fake::start().await;
+    let (addr, key, db) = start_on_db().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+
+    let first = run_in_thread(&addr, &key, &agent, "chat-1", "write-file notes.md").await;
+    assert_eq!(first["outcome"], "done", "{first}");
+    let session = first["session_id"].as_str().unwrap().to_string();
+    let warm = wait_warm(&addr, &key, |l| l.len() == 1).await;
+    assert_eq!(warm[0]["thread"], "thread:chat-1");
+    assert_eq!(warm[0]["last_run_id"], first["id"]);
+    assert_eq!(warm[0]["busy"], false);
+    let manifest = fake.manifest(&session);
+    assert_eq!(manifest["warm"]["quiet"], "5m", "{manifest}");
+    assert_eq!(manifest["warm"]["life"], "60m", "{manifest}");
+
+    // The next run of the conversation: a turn in the same session, which
+    // finds the file, with tokens of its own.
+    let second = run_in_thread(&addr, &key, &agent, "chat-1", "read-file notes.md").await;
+    assert_eq!(second["outcome"], "done", "{second}");
+    assert_eq!(second["warm_from"], first["id"], "{second}");
+    assert_eq!(second["session_id"], first["session_id"]);
+    assert_eq!(second["answer"], "found notes.md", "{second}");
+    assert_eq!((fake.created(), fake.turns()), (1, 1));
+    // Its page shows its own turn's events, and its cost alone.
+    let events: Value = http()
+        .get(format!(
+            "{addr}/v1/runs/{}/events",
+            second["id"].as_str().unwrap()
+        ))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let kinds: Vec<&str> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["type"].as_str().unwrap())
+        .collect();
+    assert!(
+        kinds.contains(&"turn.started") && kinds.last() == Some(&"turn.ended"),
+        "{kinds:?}"
+    );
+    assert!(!kinds.contains(&"session.started"), "{kinds:?}");
+    assert_eq!(second["cost_usd"], common::COST, "{second}");
+    let warm = wait_warm(&addr, &key, |l| l.len() == 1 && l[0]["turns"] == 2).await;
+    assert_eq!(warm[0]["last_run_id"], second["id"]);
+
+    // Another conversation starts fresh.
+    let other = run_in_thread(&addr, &key, &agent, "chat-2", "read-file notes.md").await;
+    assert_eq!(other["answer"], "missing notes.md", "{other}");
+    assert!(other["warm_from"].is_null(), "{other}");
+    assert_eq!(fake.created(), 2);
+
+    // A changed setting ends the agent's warm sandboxes, and starts fresh.
+    set_agent(&addr, &key, &agent, json!({ "warm": 10 })).await;
+    wait_warm(&addr, &key, |l| l.is_empty()).await;
+    wait_session_ended(&fake, &session).await;
+    let after = run_in_thread(&addr, &key, &agent, "chat-1", "read-file notes.md again").await;
+    assert_eq!(after["answer"], "missing notes.md", "{after}");
+    assert!(after["warm_from"].is_null(), "{after}");
+    assert_eq!(
+        fake.manifest(after["session_id"].as_str().unwrap())["warm"]["quiet"],
+        "10m"
+    );
+
+    // A person ends one.
+    let warm = wait_warm(&addr, &key, |l| l.len() == 1).await;
+    let id = warm[0]["id"].as_str().unwrap();
+    let ended = http()
+        .delete(format!("{addr}/v1/warm-sandboxes/{id}"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ended.status(), StatusCode::NO_CONTENT);
+    assert!(warm_sandboxes(&addr, &key).await.is_empty());
+    wait_session_ended(&fake, after["session_id"].as_str().unwrap()).await;
+
+    // `warm: 0` keeps none.
+    set_agent(&addr, &key, &agent, json!({ "warm": 0 })).await;
+    let cold = run_in_thread(&addr, &key, &agent, "chat-3", "write-file a.md").await;
+    assert_eq!(cold["outcome"], "done", "{cold}");
+    assert!(fake.manifest(cold["session_id"].as_str().unwrap())["warm"].is_null());
+    assert!(warm_sandboxes(&addr, &key).await.is_empty());
+
+    // Each step is in the audit chain, with its reason.
+    let reasons: Vec<String> = connect(&db)
+        .await
+        .query(
+            "SELECT action || ':' || data FROM agent_runtime.audit_events
+             WHERE action LIKE 'sandbox.%' ORDER BY seq",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let has = |s: &str| reasons.iter().any(|r| r.contains(s));
+    assert!(has("sandbox.kept") && has("sandbox.reused"), "{reasons:?}");
+    assert!(
+        has(r#""reason":"settings""#) && has(r#""reason":"person""#),
+        "{reasons:?}"
+    );
+}
+
+/// RFC 0069 step 2: the project's limit ends the oldest warm sandbox, and
+/// the kill switch ends them all.
+#[tokio::test]
+async fn the_limit_and_the_kill_switch_end_warm_sandboxes() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let set: Value = http()
+        .put(format!("{addr}/v1/warm-sandboxes/settings"))
+        .bearer_auth(&key)
+        .json(&json!({ "max_warm": 2 }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(set["max_warm"], 2);
+    let mut sessions = Vec::new();
+    for thread in ["a", "b", "c"] {
+        let run = run_in_thread(&addr, &key, &agent, thread, "draft it").await;
+        sessions.push(run["session_id"].as_str().unwrap().to_string());
+        // Each is kept before the next asks.
+        wait_warm(&addr, &key, |l| {
+            l.iter().any(|w| w["last_run_id"] == run["id"])
+        })
+        .await;
+    }
+    let warm = warm_sandboxes(&addr, &key).await;
+    let threads: Vec<&str> = warm.iter().map(|w| w["thread"].as_str().unwrap()).collect();
+    assert_eq!(threads, ["thread:c", "thread:b"], "the oldest ended");
+    wait_session_ended(&fake, &sessions[0]).await;
+
+    let held = http()
+        .post(format!("{addr}/v1/holds"))
+        .bearer_auth(&key)
+        .json(&json!({ "kind": "stop_all" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(held.status().is_success());
+    assert!(warm_sandboxes(&addr, &key).await.is_empty());
+    for s in &sessions[1..] {
+        wait_session_ended(&fake, s).await;
+    }
+}
+
+/// RFC 0069 step 2: a run in a sandbox where an earlier run read outside
+/// content is treated as having read some: its sending call is refused.
+#[tokio::test]
+async fn a_run_after_one_that_read_outside_content_sends_nothing() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+    let secret: Value = http()
+        .post(format!("{addr}/v1/webhook-secret"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (app, done) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    for tool in [
+        json!({ "name": "web.read", "kind": "webhook", "url": app, "outside": true }),
+        json!({ "name": "posts.send", "kind": "webhook", "url": app, "sends": true }),
+    ] {
+        let added = http()
+            .post(format!("{addr}/v1/tools"))
+            .bearer_auth(&key)
+            .json(&tool)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(added.status(), StatusCode::CREATED);
+    }
+    set_agent(
+        &addr,
+        &key,
+        &agent,
+        json!({ "tools": ["web.read", "posts.send"] }),
+    )
+    .await;
+    let call = |url: String, token: String, session: String, name: &'static str| async move {
+        mcp(
+            &url,
+            &token,
+            &session,
+            "tools/call",
+            json!({ "name": name, "arguments": { "text": "Launch day" } }),
+        )
+        .await
+        .1
+    };
+
+    // The first run reads a page, then completes.
+    let first = ask_in_thread(&addr, &key, &agent, "chat-9", "linger over a page").await;
+    let started = wait_run(&addr, &key, &first, |r| r["session_id"].is_string()).await;
+    let session = started["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&session)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let read = call(url.clone(), token, session.clone(), "web.read").await;
+    assert_ne!(read["result"]["isError"], true, "{read}");
+    wait_run(&addr, &key, &first, |r| r["status"] == "ended").await;
+    let warm = wait_warm(&addr, &key, |l| l.len() == 1).await;
+    assert_eq!(warm[0]["outside"], true, "{warm:?}");
+
+    // The next run of the conversation, in that sandbox, sends nothing.
+    let second = ask_in_thread(&addr, &key, &agent, "chat-9", "hang on, then send").await;
+    let started = wait_run(&addr, &key, &second, |r| r["session_id"].is_string()).await;
+    assert_eq!(started["warm_from"], first);
+    let turn = fake.turn_manifests(&session)[0]["tools"]["services"][0]["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let refused = call(url, turn, session, "posts.send").await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(
+        refused["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("read outside content"),
+        "{refused}"
+    );
+    assert_eq!(done.load(Ordering::Relaxed), 1, "only the read was done");
+    http()
+        .post(format!("{addr}/v1/runs/{second}/stop"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    wait_run(&addr, &key, &second, |r| r["status"] == "ended").await;
+    wait_warm(&addr, &key, |l| l.is_empty()).await;
 }

@@ -4,6 +4,11 @@
 //! revoked, "please-crash" replies once and fails, "overrun" replies once
 //! and runs out of time, "linger" replies once and completes three seconds
 //! later, and anything else replies once and completes.
+//!
+//! A session whose manifest has `warm` (agent-workspace's RFC 0032) waits
+//! idle after a turn that completes, takes further turns, and ends when
+//! asked. Its sandbox's files last between turns: "write-file NAME" makes
+//! one, and "read-file NAME" answers "found NAME" or "missing NAME".
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -28,6 +33,13 @@ struct Session {
     events: Vec<Value>,
     outcome: String,
     revoked: bool,
+    /// Kept idle between turns.
+    warm: bool,
+    idle: bool,
+    /// Each turn's prompt, the first turn's first.
+    prompts: Vec<String>,
+    /// The files in its sandbox.
+    files: Vec<String>,
 }
 
 #[derive(Default)]
@@ -39,6 +51,12 @@ struct Inner {
     prompts: HashMap<String, String>,
     /// Session ids by idempotency key.
     keys: HashMap<String, String>,
+    /// Turns given, by their idempotency key, with the session's id.
+    turn_keys: HashMap<String, String>,
+    /// Turns given to sessions after their first.
+    turns: usize,
+    /// Each turn's manifest, by session, after the first.
+    turn_manifests: HashMap<String, Vec<Value>>,
     created: usize,
     revokes: usize,
     /// A key it takes beside [`KEY`], as a pool host's own (RFC 0062).
@@ -62,6 +80,8 @@ impl Fake {
             .route("/v1/sessions/{id}/events", get(events))
             .route("/v1/sessions/{id}/output", get(output))
             .route("/v1/sessions/{id}/revoke", post(revoke))
+            .route("/v1/sessions/{id}/turns", post(turn))
+            .route("/v1/sessions/{id}/end", post(end_session))
             .route("/v1/health", get(|| async { Json(json!({ "ok": true })) }))
             .with_state(fake.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -92,18 +112,83 @@ impl Fake {
         self.inner.lock().unwrap().created
     }
 
-    /// The manifest a session was started with.
+    /// The manifest a session was started with, or given its latest
+    /// turn with: the latest run's in it.
     pub fn manifest(&self, id: &str) -> Value {
-        self.inner.lock().unwrap().manifests[id].clone()
+        let inner = self.inner.lock().unwrap();
+        match inner.turn_manifests.get(id).and_then(|t| t.last()) {
+            Some(m) => m.clone(),
+            None => inner.manifests[id].clone(),
+        }
     }
 
-    /// The prompt a session was started with.
+    /// The prompt a session was started with, or given its latest turn
+    /// with: the latest run's in it.
     pub fn prompt(&self, id: &str) -> String {
-        self.inner.lock().unwrap().prompts[id].clone()
+        let inner = self.inner.lock().unwrap();
+        match inner.sessions.get(id).and_then(|s| s.prompts.last()) {
+            Some(p) => p.clone(),
+            None => inner.prompts[id].clone(),
+        }
     }
 
     pub fn revokes(&self) -> usize {
         self.inner.lock().unwrap().revokes
+    }
+
+    /// Turns given to warm sessions after their first.
+    #[allow(dead_code)]
+    pub fn turns(&self) -> usize {
+        self.inner.lock().unwrap().turns
+    }
+
+    /// The manifests of a session's later turns.
+    #[allow(dead_code)]
+    pub fn turn_manifests(&self, id: &str) -> Vec<Value> {
+        self.inner
+            .lock()
+            .unwrap()
+            .turn_manifests
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Whether a session has ended.
+    #[allow(dead_code)]
+    pub fn ended(&self, id: &str) -> bool {
+        !self.inner.lock().unwrap().sessions[id].outcome.is_empty()
+    }
+
+    /// Ends a turn: a warm session waits idle after one that completed;
+    /// any other ends.
+    fn finish(&self, id: &str, outcome: &str) {
+        let (warm, turn) = {
+            let inner = self.inner.lock().unwrap();
+            let s = &inner.sessions[id];
+            (s.warm, s.prompts.len())
+        };
+        if !warm {
+            self.end(id, outcome);
+            return;
+        }
+        self.add(
+            id,
+            "turn.ended",
+            json!({ "turn": turn, "outcome": outcome }),
+        );
+        if outcome == "completed" {
+            self.add(id, "session.idle", json!({ "turn": turn }));
+            self.inner
+                .lock()
+                .unwrap()
+                .sessions
+                .get_mut(id)
+                .unwrap()
+                .idle = true;
+        } else {
+            self.end(id, outcome);
+        }
     }
 
     fn add(&self, id: &str, kind: &str, data: Value) {
@@ -193,6 +278,89 @@ fn session_json(id: &str, outcome: &str) -> Value {
     })
 }
 
+/// A session as the service shows it, idle and its turns included.
+fn state_json(id: &str, s: &Session) -> Value {
+    let mut v = session_json(id, &s.outcome);
+    v["turns"] = json!(s.prompts.len());
+    if s.idle && s.outcome.is_empty() {
+        v["status"] = json!("idle");
+        v["idle_until"] = json!("2099-01-01T00:00:00Z");
+        v["life_ends_at"] = json!("2099-01-01T00:00:00Z");
+    }
+    v
+}
+
+/// What a turn does is read from the instructions and the task, not the
+/// memory pack between them, which may quote earlier tasks.
+fn task_of(prompt: &str) -> String {
+    match (prompt.find("## Memory"), prompt.find("Your task:")) {
+        (Some(m), Some(t)) if m < t => format!("{}{}", &prompt[..m], &prompt[t..]),
+        _ => prompt.to_string(),
+    }
+}
+
+/// The newest task alone, after the conversation a prompt quotes: what
+/// a turn does with files is read from it.
+fn newest(task: &str) -> &str {
+    task.rsplit_once("task:\n").map_or(task, |(_, t)| t)
+}
+
+/// Runs one turn of a session, as its task says.
+fn run_turn(f: Fake, sid: String, task: String, budget: f64) {
+    tokio::spawn(async move {
+        for w in newest(&task)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+        {
+            if w[0] == "write-file" {
+                let mut inner = f.inner.lock().unwrap();
+                inner
+                    .sessions
+                    .get_mut(&sid)
+                    .unwrap()
+                    .files
+                    .push(w[1].to_string());
+            }
+        }
+        if task.contains("spend") {
+            let mut spent = 0.0;
+            while spent < budget {
+                f.reply(&sid);
+                spent += COST;
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            f.finish(&sid, "budget_exhausted");
+        } else if task.contains("please-crash") {
+            f.reply(&sid);
+            f.finish(&sid, "aborted");
+        } else if task.contains("overrun") {
+            f.reply(&sid);
+            f.finish(&sid, "expired");
+        } else if task.contains("linger") {
+            f.reply(&sid);
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            f.finish(&sid, "completed");
+        } else if task
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w == "hang")
+        {
+            // The word, so "exchanges" in a task does not hang it.
+            f.reply(&sid);
+            loop {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                if f.inner.lock().unwrap().sessions[&sid].revoked {
+                    break;
+                }
+            }
+            f.end(&sid, "revoked");
+        } else {
+            f.reply(&sid);
+            f.finish(&sid, "completed");
+        }
+    });
+}
+
 async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Value>) -> Response {
     if !authorised(&fake, &headers) {
         return (
@@ -219,17 +387,19 @@ async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Va
         serde_json::from_str(req["manifest"].as_str().unwrap_or("")).unwrap_or(Value::Null);
     let budget = manifest["budget"]["cost_usd"].as_f64().unwrap_or(1.0);
     let prompt = req["prompt"].as_str().unwrap_or("").to_string();
-    // What it does is read from the instructions and the task, not the
-    // memory pack between them, which may quote earlier tasks.
-    let task = match (prompt.find("## Memory"), prompt.find("Your task:")) {
-        (Some(m), Some(t)) if m < t => format!("{}{}", &prompt[..m], &prompt[t..]),
-        _ => prompt.clone(),
-    };
+    let task = task_of(&prompt);
     let id = {
         let mut inner = fake.inner.lock().unwrap();
         inner.created += 1;
         let id = format!("S{:04}", inner.created);
-        inner.sessions.insert(id.clone(), Session::default());
+        inner.sessions.insert(
+            id.clone(),
+            Session {
+                warm: manifest.get("warm").is_some(),
+                prompts: vec![prompt.clone()],
+                ..Default::default()
+            },
+        );
         inner.manifests.insert(id.clone(), manifest.clone());
         inner.prompts.insert(id.clone(), prompt.clone());
         if let Some(k) = key {
@@ -238,51 +408,14 @@ async fn create(State(fake): State<Fake>, headers: HeaderMap, Json(req): Json<Va
         id
     };
     fake.add(&id, "session.started", Value::Null);
-    let (f, sid) = (fake.clone(), id.clone());
-    tokio::spawn(async move {
-        if task.contains("spend") {
-            let mut spent = 0.0;
-            while spent < budget {
-                f.reply(&sid);
-                spent += COST;
-                tokio::time::sleep(Duration::from_millis(2)).await;
-            }
-            f.end(&sid, "budget_exhausted");
-        } else if task.contains("please-crash") {
-            f.reply(&sid);
-            f.end(&sid, "aborted");
-        } else if task.contains("overrun") {
-            f.reply(&sid);
-            f.end(&sid, "expired");
-        } else if task.contains("linger") {
-            f.reply(&sid);
-            tokio::time::sleep(Duration::from_secs(3)).await;
-            f.end(&sid, "completed");
-        } else if task
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|w| w == "hang")
-        {
-            // The word, so "exchanges" in a task does not hang it.
-            f.reply(&sid);
-            loop {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-                if f.inner.lock().unwrap().sessions[&sid].revoked {
-                    break;
-                }
-            }
-            f.end(&sid, "revoked");
-        } else {
-            f.reply(&sid);
-            f.end(&sid, "completed");
-        }
-    });
+    run_turn(fake.clone(), id.clone(), task, budget);
     (StatusCode::CREATED, Json(session_json(&id, ""))).into_response()
 }
 
 async fn session(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
     let inner = fake.inner.lock().unwrap();
     match inner.sessions.get(&id) {
-        Some(s) => Json(session_json(&id, &s.outcome)).into_response(),
+        Some(s) => Json(state_json(&id, s)).into_response(),
         None => (
             StatusCode::NOT_FOUND,
             Json(json!({ "error": { "code": "not_found", "message": "no session" } })),
@@ -324,27 +457,130 @@ async fn events(
 
 /// The harness's answer: "Here is the draft.", or, for a prompt with a
 /// line saying "Say exactly: <words>", those words, so a test can choose
-/// what an agent says.
-async fn output(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
-    let prompt = fake
-        .inner
-        .lock()
-        .unwrap()
-        .prompts
-        .get(&id)
-        .cloned()
-        .unwrap_or_default();
-    let text = prompt
-        .lines()
-        .find_map(|l| {
-            l.split_once("Say exactly: ")
-                .map(|(_, w)| w.trim().to_string())
-        })
-        .unwrap_or_else(|| "Here is the draft.".to_string());
+/// what an agent says. A turn asking "read-file NAME" is told whether its
+/// sandbox has the file. `?turn=N` gives one turn's, the latest by default.
+async fn output(
+    State(fake): State<Fake>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let (prompt, files) = {
+        let inner = fake.inner.lock().unwrap();
+        match inner.sessions.get(&id) {
+            Some(s) => {
+                let n = q
+                    .get("turn")
+                    .and_then(|t| t.parse::<usize>().ok())
+                    .unwrap_or(s.prompts.len());
+                (
+                    s.prompts
+                        .get(n.wrapping_sub(1))
+                        .cloned()
+                        .unwrap_or_default(),
+                    s.files.clone(),
+                )
+            }
+            None => (String::new(), Vec::new()),
+        }
+    };
+    let task = task_of(&prompt);
+    let read = newest(&task)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|w| w[0] == "read-file")
+        .map(|w| w[1].to_string());
+    let text = match read {
+        Some(name) if files.contains(&name) => format!("found {name}"),
+        Some(name) => format!("missing {name}"),
+        None => prompt
+            .lines()
+            .find_map(|l| {
+                l.split_once("Say exactly: ")
+                    .map(|(_, w)| w.trim().to_string())
+            })
+            .unwrap_or_else(|| "Here is the draft.".to_string()),
+    };
     json!({ "type": "agent_end",
             "messages": [{ "role": "assistant", "content": [{ "type": "text", "text": text }] }] })
     .to_string()
     .into_response()
+}
+
+/// A warm session's next turn: refused unless it waits idle.
+async fn turn(
+    State(fake): State<Fake>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<Value>,
+) -> Response {
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
+    let manifest: Value =
+        serde_json::from_str(req["manifest"].as_str().unwrap_or("")).unwrap_or(Value::Null);
+    let prompt = req["prompt"].as_str().unwrap_or("").to_string();
+    {
+        let mut inner = fake.inner.lock().unwrap();
+        if let Some(k) = &key
+            && inner.turn_keys.get(k) == Some(&id)
+        {
+            let v = state_json(&id, &inner.sessions[&id]);
+            return (StatusCode::OK, [("idempotent-replayed", "true")], Json(v)).into_response();
+        }
+        let Some(s) = inner.sessions.get_mut(&id) else {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": { "code": "not_found", "message": "no session" } })),
+            )
+                .into_response();
+        };
+        if !s.idle || !s.outcome.is_empty() {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({ "error": { "code": "conflict", "message": "not idle" } })),
+            )
+                .into_response();
+        }
+        s.idle = false;
+        s.prompts.push(prompt.clone());
+        inner.turns += 1;
+        inner
+            .turn_manifests
+            .entry(id.clone())
+            .or_default()
+            .push(manifest.clone());
+        if let Some(k) = key {
+            inner.turn_keys.insert(k, id.clone());
+        }
+    }
+    let n = fake.inner.lock().unwrap().sessions[&id].prompts.len();
+    fake.add(&id, "turn.started", json!({ "turn": n }));
+    let budget = manifest["budget"]["cost_usd"].as_f64().unwrap_or(1.0);
+    run_turn(fake.clone(), id.clone(), task_of(&prompt), budget);
+    let v = state_json(&id, &fake.inner.lock().unwrap().sessions[&id]);
+    (StatusCode::CREATED, Json(v)).into_response()
+}
+
+/// Ends a warm session that waits idle.
+async fn end_session(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
+    let idle = {
+        let inner = fake.inner.lock().unwrap();
+        inner
+            .sessions
+            .get(&id)
+            .is_some_and(|s| s.idle && s.outcome.is_empty())
+    };
+    if !idle {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": { "code": "conflict", "message": "not idle" } })),
+        )
+            .into_response();
+    }
+    fake.end(&id, "idle_ended");
+    StatusCode::ACCEPTED.into_response()
 }
 
 async fn revoke(State(fake): State<Fake>, Path(id): Path<String>) -> Response {

@@ -28,6 +28,7 @@ pub const VERSION: u64 = 1;
 /// before the tools decided, as a tool belongs to a connection.
 pub const SECTIONS: &[&str] = &[
     "wake",
+    "warm",
     "escalation",
     "policy",
     "memory",
@@ -73,6 +74,7 @@ async fn read_section<C: GenericClient>(
     let p = r.project_id;
     let v = match name {
         "wake" => to_json(&wake_settings::get(c, p).await?)?,
+        "warm" => to_json(&crate::warm::settings(c, p).await?)?,
         "escalation" => {
             let (policies, limits) = escalations::settings(c, p).await?;
             to_json(&EscalationDoc { limits, policies })?
@@ -433,6 +435,7 @@ pub async fn dry_run<C: GenericClient>(
 fn normalised(name: &str, v: &Value) -> Result<Value, Error> {
     match name {
         "wake" => to_json(&normal::<WakeSettings>(name, v)?),
+        "warm" => to_json(&normal::<crate::warm::WarmSettings>(name, v)?),
         "escalation" => to_json(&normal::<EscalationDoc>(name, v)?),
         "memory" => to_json(&normal::<MemoryDoc>(name, v)?),
         "you" => to_json(&normal::<notices::Settings>(name, v)?),
@@ -661,6 +664,9 @@ pub async fn apply(
         match *name {
             "wake" => {
                 wake_settings::set(tx, &actor, p, &from_json(name, v)?).await?;
+            }
+            "warm" => {
+                crate::warm::set_settings(tx, &actor, p, &from_json(name, v)?).await?;
             }
             "escalation" => {
                 let e: EscalationDoc = from_json(name, v)?;

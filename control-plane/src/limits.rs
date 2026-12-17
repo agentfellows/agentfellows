@@ -277,6 +277,15 @@ fn hold_for(free: Option<u8>, floor: u8, held: bool) -> bool {
     }
 }
 
+/// Whether the memory watch holds new runs back now: warm sandboxes give
+/// way first (RFC 0069 section 5).
+static MEMORY_SHORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the machine is short of memory, as the watch last saw it.
+pub fn memory_short() -> bool {
+    MEMORY_SHORT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Holds new runs back while the machine's free memory is below `floor`
 /// out of 100 (RFC 0036): the machine's limit is set to the runs going
 /// then, so those carry on and none starts, and removed when memory is
@@ -294,6 +303,7 @@ pub async fn watch_memory(runtime: Runtime, floor: u8) {
         match done {
             Ok(()) if held != hold => {
                 held = hold;
+                MEMORY_SHORT.store(hold, std::sync::atomic::Ordering::Relaxed);
                 let free = free.unwrap_or(0);
                 if hold {
                     println!(

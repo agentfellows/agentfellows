@@ -91,7 +91,7 @@ pub struct NewHold {
 }
 
 /// A run.
-#[derive(Clone, Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct Run {
     pub id: String,
     pub agent_id: String,
@@ -162,6 +162,14 @@ pub struct Run {
     /// (RFC 0067): a subagent starts no subagents of its own.
     #[serde(default)]
     pub subagent: bool,
+    /// The run whose sandbox it took, kept warm for it (RFC 0069); `None`
+    /// when it started in a sandbox of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_from: Option<String>,
+    /// Its turn in its session when the session may serve several, the
+    /// first being 1 (RFC 0069); `None` for a session of its own alone.
+    #[serde(skip)]
+    pub session_turn: Option<i32>,
 }
 
 const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, outcome, reason,
@@ -176,7 +184,7 @@ const RUN_COLUMNS: &str = "id::text, member_id::text, revision, task, status, ou
           SELECT c.id FROM agent_runtime.runs c JOIN tree t ON c.parent_run_id = t.id)
       SELECT coalesce(sum(l.cost_usd), 0)::float8 FROM agent_runtime.ledger_entries l
       WHERE l.run_id IN (SELECT id FROM tree)),
-     own_tools, own_skills, host, subagent";
+     own_tools, own_skills, host, subagent, warm_from::text, session_turn";
 
 fn scan_run(r: &tokio_postgres::Row) -> Run {
     Run {
@@ -210,6 +218,8 @@ fn scan_run(r: &tokio_postgres::Row) -> Run {
         skills: r.get(26),
         host: r.get(27),
         subagent: r.get(28),
+        warm_from: r.get(29),
+        session_turn: r.get(30),
     }
 }
 
@@ -326,6 +336,8 @@ pub async fn set_hold(
             )
             .await?;
         }
+        // Warm sandboxes too (RFC 0069): nothing an agent left runs on.
+        crate::warm::end_all(tx, actor, project_id).await?;
         tell_everyone(
             tx,
             project_id,

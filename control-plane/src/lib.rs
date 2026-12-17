@@ -90,6 +90,7 @@ pub mod uploads;
 pub mod waits;
 pub mod wake_settings;
 pub mod wakes;
+pub mod warm;
 pub mod web;
 
 pub use error::Error;

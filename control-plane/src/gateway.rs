@@ -358,6 +358,13 @@ pub async fn call(
         let history = history(&**conn, &run.id).await?;
         (given, history, policy(&**conn, &run.project_id).await?)
     };
+    // A run in a warm sandbox where an earlier run read outside content
+    // is taken to have read some itself (RFC 0069).
+    let carried = {
+        let conn = pool.get().await?;
+        carried_outside(&**conn, &run.id).await?
+    };
+    let read_outside = |history: &[Call], given: &[Tool]| carried || read_outside(history, given);
     let tool = given.iter().find(|t| t.name == name).cloned();
     let refuse = |why: String| Answer {
         decision: "denied",
@@ -632,6 +639,12 @@ pub async fn decide_command(
         )
     };
     let policy = with_default_commands(&policy)?;
+    // Outside content an earlier run left in a warm sandbox (RFC 0069).
+    let carried = {
+        let conn = pool.get().await?;
+        carried_outside(&**conn, &run.id).await?
+    };
+    let read_outside = |history: &[Call], given: &[Tool]| carried || read_outside(history, given);
     let answer =
         |decision: &'static str, rule: &str, reason: String, stopped: bool| CommandAnswer {
             decision,
@@ -1137,6 +1150,17 @@ pub(crate) fn holds_untrusted_text(answer: &Value) -> bool {
         Value::Array(a) => a.iter().any(holds_untrusted_text),
         _ => false,
     }
+}
+
+/// Whether a run started in a warm sandbox where an earlier run read
+/// outside content (RFC 0069): it is treated as having read some.
+pub async fn carried_outside<C: GenericClient>(c: &C, run_id: &str) -> Result<bool, Error> {
+    Ok(c.query_opt(
+        "SELECT warm_outside FROM agent_runtime.runs WHERE id::text = $1",
+        &[&run_id],
+    )
+    .await?
+    .is_some_and(|r| r.get(0)))
 }
 
 /// Whether a run's earlier calls read anything from outside: a call of a

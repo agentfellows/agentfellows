@@ -159,6 +159,44 @@ pub struct Settings {
     /// server`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub helpers: Vec<String>,
+    /// The minutes of quiet a sandbox is kept after one of its runs, 0 to
+    /// 30, for the next run of the same thread (RFC 0069); none is
+    /// [`WARM_MINUTES`], 0 keeps none. See [`warm`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm: Option<i32>,
+    /// Which threads `warm` applies to: `conversations`, `trees` or both;
+    /// none is conversations alone. See [`warm_for`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_for: Option<Vec<String>>,
+}
+
+/// The minutes a sandbox is kept warm when an agent does not say
+/// (RFC 0069).
+pub const WARM_MINUTES: i32 = 5;
+
+/// The most minutes a sandbox may be kept warm (RFC 0069).
+pub const WARM_MAX: i32 = 30;
+
+/// A conversation's runs: the runs of one agent with the same `thread:`
+/// label (RFC 0014).
+pub const WARM_CONVERSATIONS: &str = "conversations";
+
+/// A tree's runs: a lead's runs on its lane, woken with its children's
+/// answers (RFC 0041).
+pub const WARM_TREES: &str = "trees";
+
+/// The minutes an agent's sandboxes are kept warm.
+pub fn warm(settings: &Settings) -> i32 {
+    settings.warm.unwrap_or(WARM_MINUTES)
+}
+
+/// Whether an agent keeps its sandboxes warm for `threads`, one of
+/// [`WARM_CONVERSATIONS`] and [`WARM_TREES`].
+pub fn warm_for(settings: &Settings, threads: &str) -> bool {
+    match &settings.warm_for {
+        Some(list) => list.iter().any(|t| t == threads),
+        None => threads == WARM_CONVERSATIONS,
+    }
 }
 
 /// An agent: its member and its current settings.
@@ -328,6 +366,20 @@ pub async fn check_settings<C: GenericClient>(
         && !(1..=10).contains(&n)
     {
         problems.push("subagents at once are 1 to 10".into());
+    }
+    if let Some(n) = s.warm
+        && !(0..=WARM_MAX).contains(&n)
+    {
+        problems.push(format!("warm is 0 to {WARM_MAX} minutes"));
+    }
+    if let Some(list) = &s.warm_for
+        && let Some(t) = list
+            .iter()
+            .find(|t| ![WARM_CONVERSATIONS, WARM_TREES].contains(&t.as_str()))
+    {
+        problems.push(format!(
+            "warm_for names {t:?}: it takes {WARM_CONVERSATIONS} and {WARM_TREES}"
+        ));
     }
     // An empty line is no line.
     s.about = s

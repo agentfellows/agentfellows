@@ -358,6 +358,12 @@ pub fn router(api: Api) -> Router {
             "/v1/wake-settings",
             get(get_wake_settings).put(set_wake_settings),
         )
+        .route("/v1/warm-sandboxes", get(list_warm_sandboxes))
+        .route(
+            "/v1/warm-sandboxes/settings",
+            get(get_warm_settings).put(set_warm_settings),
+        )
+        .route("/v1/warm-sandboxes/{id}", delete(end_warm_sandbox))
         .route(
             "/v1/shift-hook",
             get(get_shift_hook)
@@ -6457,6 +6463,54 @@ async fn run_prompt(State(api): State<Api>, caller: Caller, Path(id): Path<Strin
 #[serde(deny_unknown_fields)]
 struct MemorySettings {
     tokens: i32,
+}
+
+/// The project's warm sandboxes (RFC 0069), newest first.
+async fn list_warm_sandboxes(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("runs:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let list = runtime::warm::list(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "warm_sandboxes": list })).into_response())
+}
+
+/// Ends a warm sandbox, recorded as `sandbox.ended`; its sandbox goes
+/// soon after. 204, or 409 while a run is going in it.
+async fn end_warm_sandbox(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Answer {
+    caller.needs("runs:stop")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    runtime::warm::end_by(&tx, &caller.actor(), caller.project_id(), &id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// How many warm sandboxes the project holds at once (RFC 0069).
+async fn get_warm_settings(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("runs:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let settings = runtime::warm::settings(&**conn, caller.project_id()).await?;
+    Ok(Json(settings).into_response())
+}
+
+/// Sets the project's limit, recorded as `warm_settings.set`; a lower one
+/// ends the oldest warm sandboxes over it. `runs:stop`, since it can only
+/// end them.
+async fn set_warm_settings(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<runtime::warm::WarmSettings>,
+) -> Answer {
+    caller.needs("runs:stop")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let settings =
+        runtime::warm::set_settings(&tx, &caller.actor(), caller.project_id(), &req).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(settings).into_response())
 }
 
 /// When woken work may start, and what it may spend (RFC 0006).
