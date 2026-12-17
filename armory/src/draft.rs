@@ -196,13 +196,13 @@ pub async fn draft(description: &Value, options: &Options) -> Result<Draft, Stri
 }
 
 /// The description, with its `$ref`s followed.
-struct Doc<'a> {
-    root: &'a Value,
+pub(crate) struct Doc<'a> {
+    pub(crate) root: &'a Value,
 }
 
 impl<'a> Doc<'a> {
     /// `v`, or what its `$ref` points to, followed a few times at most.
-    fn resolve(&self, v: &'a Value) -> &'a Value {
+    pub(crate) fn resolve(&self, v: &'a Value) -> &'a Value {
         let mut v = v;
         for _ in 0..10 {
             let Some(r) = v.get("$ref").and_then(Value::as_str) else {
@@ -219,12 +219,12 @@ impl<'a> Doc<'a> {
 }
 
 /// One operation of the description.
-struct Operation<'a> {
-    method: Method,
-    path: String,
-    op: &'a Value,
+pub(crate) struct Operation<'a> {
+    pub(crate) method: Method,
+    pub(crate) path: String,
+    pub(crate) op: &'a Value,
     /// Parameters the path item gives every operation under it.
-    shared: Vec<&'a Value>,
+    pub(crate) shared: Vec<&'a Value>,
 }
 
 impl Operation<'_> {
@@ -265,9 +265,8 @@ fn base_of(description: &Value, options: &Options) -> Result<String, String> {
     Ok(url.trim_end_matches('/').to_string())
 }
 
-/// The operations to draft: those `only` names by id or tag, or all of
-/// them when there are few enough.
-fn chosen<'a>(doc: &Doc<'a>, only: &[String]) -> Result<Vec<Operation<'a>>, String> {
+/// Every operation of the description, in its order.
+pub(crate) fn operations<'a>(doc: &Doc<'a>) -> Result<Vec<Operation<'a>>, String> {
     let mut all = Vec::new();
     let paths = doc
         .root
@@ -298,6 +297,13 @@ fn chosen<'a>(doc: &Doc<'a>, only: &[String]) -> Result<Vec<Operation<'a>>, Stri
             }
         }
     }
+    Ok(all)
+}
+
+/// The operations to draft: those `only` names by id or tag, or all of
+/// them when there are few enough.
+fn chosen<'a>(doc: &Doc<'a>, only: &[String]) -> Result<Vec<Operation<'a>>, String> {
+    let all = operations(doc)?;
     if only.is_empty() {
         if all.len() > MAX_OPERATIONS {
             let mut tags: BTreeMap<String, usize> = BTreeMap::new();
@@ -826,10 +832,10 @@ fn action_of(doc: &Doc, o: &Operation, used: &mut BTreeSet<String>) -> Result<Dr
 
 /// A cursor the description shows: a query parameter that takes it, and
 /// where the answer gives the next one and says whether there is more.
-struct Paging {
-    parameter: String,
-    cursor: String,
-    more: String,
+pub(crate) struct Paging {
+    pub(crate) parameter: String,
+    pub(crate) cursor: String,
+    pub(crate) more: String,
 }
 
 const CURSOR_PARAMETERS: &[&str] = &[
@@ -857,7 +863,7 @@ const MORE_FIELDS: &[&str] = &[
     "more",
 ];
 
-fn paging_of(doc: &Doc, schema: &Value, params: &[&Value]) -> Option<Paging> {
+pub(crate) fn paging_of(doc: &Doc, schema: &Value, params: &[&Value]) -> Option<Paging> {
     let parameter = params.iter().find_map(|p| {
         let n = p.get("name").and_then(Value::as_str)?;
         (p.get("in").and_then(Value::as_str) == Some("query") && CURSOR_PARAMETERS.contains(&n))
@@ -889,7 +895,7 @@ fn paging_of(doc: &Doc, schema: &Value, params: &[&Value]) -> Option<Paging> {
 }
 
 /// The schema of the first successful JSON answer.
-fn success_schema<'a>(doc: &Doc<'a>, op: &'a Value) -> Option<&'a Value> {
+pub(crate) fn success_schema<'a>(doc: &Doc<'a>, op: &'a Value) -> Option<&'a Value> {
     success_media(doc, op)
         .and_then(|m| m.get("schema"))
         .map(|s| doc.resolve(s))
@@ -897,7 +903,7 @@ fn success_schema<'a>(doc: &Doc<'a>, op: &'a Value) -> Option<&'a Value> {
 
 /// The status the service answers a success with: the first 2xx the
 /// description lists.
-fn success_status(op: &Value) -> u16 {
+pub(crate) fn success_status(op: &Value) -> u16 {
     op.get("responses")
         .and_then(Value::as_object)
         .and_then(|r| {
@@ -907,7 +913,7 @@ fn success_status(op: &Value) -> u16 {
         .unwrap_or(200)
 }
 
-fn success_media<'a>(doc: &Doc<'a>, op: &'a Value) -> Option<&'a Value> {
+pub(crate) fn success_media<'a>(doc: &Doc<'a>, op: &'a Value) -> Option<&'a Value> {
     let responses = op.get("responses")?.as_object()?;
     let response = ["200", "201", "202", "2XX", "2xx"]
         .iter()
@@ -1036,7 +1042,7 @@ fn kept_fields(doc: &Doc, schema: &Value) -> Vec<String> {
 }
 
 /// An object schema's properties, `allOf`'s merged, in order.
-fn object_properties<'a>(doc: &Doc<'a>, schema: &'a Value) -> Vec<(String, &'a Value)> {
+pub(crate) fn object_properties<'a>(doc: &Doc<'a>, schema: &'a Value) -> Vec<(String, &'a Value)> {
     let schema = doc.resolve(schema);
     let mut out: Vec<(String, &Value)> = Vec::new();
     if let Some(p) = schema.get("properties").and_then(Value::as_object) {
@@ -1057,7 +1063,7 @@ fn object_properties<'a>(doc: &Doc<'a>, schema: &'a Value) -> Vec<(String, &'a V
     out
 }
 
-fn schema_required(doc: &Doc, schema: &Value) -> BTreeSet<String> {
+pub(crate) fn schema_required(doc: &Doc, schema: &Value) -> BTreeSet<String> {
     let schema = doc.resolve(schema);
     let mut out: BTreeSet<String> = schema
         .get("required")
@@ -1136,7 +1142,7 @@ fn clean_schema(doc: &Doc, schema: &Value, depth: usize) -> Value {
 }
 
 /// A media type's own example, or its first named one.
-fn example_in(media: &Value) -> Option<Value> {
+pub(crate) fn example_in(media: &Value) -> Option<Value> {
     if let Some(e) = media.get("example") {
         return Some(without_nulls(e));
     }
@@ -1165,7 +1171,7 @@ fn example_of_parameter(doc: &Doc, p: &Value) -> (Value, bool) {
 
 /// A value made from a schema, for a recording with no example: the
 /// schema's own example, default or first choice when it has one.
-fn made_value(doc: &Doc, schema: &Value, depth: usize, only_required: bool) -> Value {
+pub(crate) fn made_value(doc: &Doc, schema: &Value, depth: usize, only_required: bool) -> Value {
     let schema = doc.resolve(schema);
     for k in ["example", "default", "const"] {
         if let Some(v) = schema.get(k).filter(|v| !v.is_null()) {
@@ -1499,7 +1505,7 @@ fn toml_table_body(v: &Value) -> Result<String, String> {
 
 /// `v` with every null left out: TOML cannot write one, and an absent
 /// field means the same to the engine.
-fn without_nulls(v: &Value) -> Value {
+pub(crate) fn without_nulls(v: &Value) -> Value {
     match v {
         Value::Array(a) => Value::Array(
             a.iter()

@@ -18,6 +18,7 @@ pub mod net;
 pub mod oauth;
 pub mod program;
 pub mod recording;
+pub mod stand_in;
 pub mod template;
 
 pub use engine::{Engine, Http};
