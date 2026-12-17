@@ -171,6 +171,7 @@ pub const OPERATIONS: &[&str] = &[
     "addConnection",
     "listProjectConnectors",
     "addProjectConnector",
+    "draftProjectConnector",
     "getProjectConnector",
     "saveProjectConnector",
     "removeProjectConnector",
@@ -1413,6 +1414,16 @@ impl Client {
         connector: &NewProjectConnector,
     ) -> Result<ProjectConnector, Error> {
         self.with_body(Method::POST, "/v1/project-connectors", connector)
+            .await
+    }
+
+    /// Drafts a connector from an OpenAPI 3 description, as `fella
+    /// connectors draft` does, and checks it; nothing is kept.
+    pub async fn draft_project_connector(
+        &self,
+        from: &ProjectConnectorDraftFrom,
+    ) -> Result<ProjectConnectorDrafted, Error> {
+        self.with_body(Method::POST, "/v1/project-connectors/draft", from)
             .await
     }
 
