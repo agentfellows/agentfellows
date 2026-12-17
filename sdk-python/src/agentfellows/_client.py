@@ -3214,6 +3214,33 @@ class Client(SyncBase):
             fields={"connector": connector, "provider": provider, "notes": notes, "source": source},
         )
 
+    def draft_project_connector(
+        self,
+        *,
+        description: dict[str, Any],
+        name: str | None | Omit = OMIT,
+        category: str | None | Omit = OMIT,
+        only: list[str] | Omit = OMIT,
+        base: str | None | Omit = OMIT,
+    ) -> t.ProjectConnectorDrafted:
+        """Draft a connector from an API description.
+
+        `POST /v1/project-connectors/draft`
+
+        Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider from the OpenAPI 3 description in the request, as `fella connectors draft` does: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address; the description travels in the request, at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.
+        """
+        return self._request(
+            "POST",
+            "/v1/project-connectors/draft",
+            fields={
+                "description": description,
+                "name": name,
+                "category": category,
+                "only": only,
+                "base": base,
+            },
+        )
+
     def get_project_connector(
         self, name: str, *, version: int | Omit = OMIT
     ) -> t.ProjectConnectorVersion:
@@ -6517,6 +6544,33 @@ class AsyncClient(AsyncBase):
             "POST",
             "/v1/project-connectors",
             fields={"connector": connector, "provider": provider, "notes": notes, "source": source},
+        )
+
+    async def draft_project_connector(
+        self,
+        *,
+        description: dict[str, Any],
+        name: str | None | Omit = OMIT,
+        category: str | None | Omit = OMIT,
+        only: list[str] | Omit = OMIT,
+        base: str | None | Omit = OMIT,
+    ) -> t.ProjectConnectorDrafted:
+        """Draft a connector from an API description.
+
+        `POST /v1/project-connectors/draft`
+
+        Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider from the OpenAPI 3 description in the request, as `fella connectors draft` does: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address; the description travels in the request, at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.
+        """
+        return await self._request(
+            "POST",
+            "/v1/project-connectors/draft",
+            fields={
+                "description": description,
+                "name": name,
+                "category": category,
+                "only": only,
+                "base": base,
+            },
         )
 
     async def get_project_connector(
