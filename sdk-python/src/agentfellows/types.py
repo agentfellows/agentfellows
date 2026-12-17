@@ -1548,6 +1548,32 @@ class ProjectConnectorListed(TypedDict):
     updated_at: str
 
 
+class ProjectConnectorDraftFrom(TypedDict):
+    description: dict[str, Any]
+    name: NotRequired[str | None]
+    category: NotRequired[str | None]
+    only: NotRequired[list[str]]
+    base: NotRequired[str | None]
+
+
+class ProjectConnectorDrafted(TypedDict):
+    name: str
+    title: str
+    connector: str
+    provider: str
+    notes: list[str]
+    hosts: list[str]
+    actions: list[ProjectConnectorDraftedActionsItem]
+
+
+class ProjectConnectorDraftedActionsItem(TypedDict):
+    name: str
+    about: str
+    level: Literal["read", "write", "destructive"]
+    public: bool
+    outside: bool
+
+
 class HealthAnswer(TypedDict):
     ok: bool
 
