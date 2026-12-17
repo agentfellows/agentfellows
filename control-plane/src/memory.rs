@@ -491,7 +491,9 @@ pub async fn read_outside<C: GenericClient>(c: &C, run: &Run) -> Result<bool, Er
                 .as_ref()
                 .is_some_and(gateway::holds_untrusted_text)
     });
-    Ok(kept || gateway::read_outside(&history, &given))
+    Ok(kept
+        || gateway::read_outside(&history, &given)
+        || gateway::carried_outside(c, &run.id).await?)
 }
 
 /// Marks a run as given untrusted content: what it keeps is untrusted, and
@@ -1308,6 +1310,8 @@ mod tests {
             skills: None,
             host: None,
             subagent: false,
+            warm_from: None,
+            session_turn: None,
         }
     }
 

@@ -13453,6 +13453,150 @@
           }
         }
       }
+    },
+    "/v1/warm-sandboxes": {
+      "get": {
+        "tags": [
+          "durable-runs"
+        ],
+        "operationId": "listWarmSandboxes",
+        "summary": "List the warm sandboxes",
+        "description": "Needs the scope `runs:read`. Sandboxes kept after a run for the next run of the same agent and thread (RFC 0069), newest first, each with when it ends.",
+        "responses": {
+          "200": {
+            "description": "The warm sandboxes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "warm_sandboxes"
+                  ],
+                  "properties": {
+                    "warm_sandboxes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/WarmSandbox"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/warm-sandboxes/settings": {
+      "get": {
+        "tags": [
+          "durable-runs"
+        ],
+        "operationId": "getWarmSettings",
+        "summary": "Get how many sandboxes the project keeps warm",
+        "description": "Needs the scope `runs:read`.",
+        "responses": {
+          "200": {
+            "description": "The settings, with their defaults.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarmSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "durable-runs"
+        ],
+        "operationId": "setWarmSettings",
+        "summary": "Set how many sandboxes the project keeps warm",
+        "description": "Needs the scope `runs:stop`: a lower limit ends the oldest warm sandboxes over it. Recorded as `warm_settings.set`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarmSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The settings as kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarmSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/warm-sandboxes/{id}": {
+      "delete": {
+        "tags": [
+          "durable-runs"
+        ],
+        "operationId": "endWarmSandbox",
+        "summary": "End a warm sandbox",
+        "description": "Needs the scope `runs:stop`. Recorded as `sandbox.ended` with the reason `person`; the sandbox is removed soon after. A sandbox a run is going in is refused: stop the run.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -14558,9 +14702,28 @@
           },
           "helpers": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "maxItems": 8,
             "description": "The agents of its project it may hand work to with `subagent_run`, by id (RFC 0068). Each must have `about`, and not be the agent itself. Only with `subagents: server`."
+          },
+          "warm": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30,
+            "description": "The minutes of quiet a sandbox is kept after one of its runs, for the next run of the same thread (RFC 0069). Absent is 5; 0 keeps none."
+          },
+          "warm_for": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "conversations",
+                "trees"
+              ]
+            },
+            "description": "Which threads `warm` applies to: a conversation's runs (the same `thread:` label), a tree's (a lead's runs on its lane, woken with its children's answers), or both. Absent is `[\"conversations\"]`."
           }
         }
       },
@@ -14820,6 +14983,11 @@
           "subagent": {
             "type": "boolean",
             "description": "Whether its parent run's agent started it with the tool `subagent_run` (RFC 0067). A subagent starts no subagents of its own."
+          },
+          "warm_from": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The run whose sandbox it took, kept warm for it (RFC 0069). Absent when it started in a sandbox of its own."
           }
         }
       },
@@ -17327,7 +17495,7 @@
           },
           "sections": {
             "type": "object",
-            "description": "`wake`, `escalation`, `policy`, `memory`, `models`, `connections`, `decide_with` and, for a person, `you`; each as its own route reads it. No secret is in it: a connection names each key it needs under `needs`, with whether the project has it.",
+            "description": "`wake`, `warm`, `escalation`, `policy`, `memory`, `models`, `connections`, `decide_with` and, for a person, `you`; each as its own route reads it. No secret is in it: a connection names each key it needs under `needs`, with whether the project has it.",
             "additionalProperties": true
           }
         }
@@ -19568,6 +19736,77 @@
           "message": {
             "type": "string",
             "description": "What a command it refuses or holds is told, when set."
+          }
+        }
+      },
+      "WarmSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "max_warm": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The most warm sandboxes the project holds at once; 0 keeps none. Absent is 4."
+          }
+        }
+      },
+      "WarmSandbox": {
+        "type": "object",
+        "required": [
+          "id",
+          "agent_id",
+          "thread",
+          "last_run_id",
+          "host",
+          "busy",
+          "turns",
+          "outside",
+          "ends_at",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "thread": {
+            "type": "string",
+            "description": "`thread:<name>` for a conversation, `lane:<lane>` for a tree."
+          },
+          "last_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The run that last had it, or has it now when `busy`."
+          },
+          "host": {
+            "type": "string",
+            "description": "The sandbox host it is on."
+          },
+          "busy": {
+            "type": "boolean",
+            "description": "Whether a run is going in it now."
+          },
+          "turns": {
+            "type": "integer",
+            "description": "The runs it has served, its first included."
+          },
+          "outside": {
+            "type": "boolean",
+            "description": "Whether a run in it read outside content: every later run in it is treated as having read some (RFC 0050)."
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it ends with no run: its quiet minutes or its 60-minute life, whichever comes first."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

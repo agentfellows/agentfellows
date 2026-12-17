@@ -630,10 +630,10 @@ write_files:
     /// Deletes ready hosts with no run going, above the floor, in the last
     /// minutes of the hour they are billed for.
     async fn delete_idle(&self, db: &Pool, mut active: usize) -> Result<(), Error> {
-        let idle: Vec<(String, Option<i64>)> = {
+        let idle: Vec<(String, Option<i64>, String)> = {
             let conn = db.get().await?;
             conn.query(
-                "SELECT h.name, h.server_id FROM agent_runtime.pool_hosts h
+                "SELECT h.name, h.server_id, h.url FROM agent_runtime.pool_hosts h
                  WHERE h.status = 'ready'
                    AND NOT EXISTS (SELECT 1 FROM agent_runtime.runs r WHERE r.host = h.url AND r.status = 'running')
                    AND (extract(epoch FROM now() - h.created_at)::bigint / 60) % 60 >= $1
@@ -642,12 +642,20 @@ write_files:
             )
             .await?
             .iter()
-            .map(|r| (r.get(0), r.get(1)))
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
             .collect()
         };
-        for (name, server_id) in idle {
+        for (name, server_id, url) in idle {
             if active <= self.config.min {
                 break;
+            }
+            // A host with only warm sandboxes is idle: they end with it
+            // (RFC 0069 section 6).
+            {
+                let mut conn = db.get().await?;
+                let tx = conn.transaction().await?;
+                crate::warm::end_on_host(&tx, &url).await?;
+                tx.commit().await?;
             }
             self.delete(db, &name, server_id, "idle at the end of its billed hour")
                 .await?;

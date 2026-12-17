@@ -822,6 +822,14 @@ pub struct Settings {
     /// server`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub helpers: Vec<String>,
+    /// The minutes of quiet a sandbox is kept after a run, 0 to 30, for
+    /// the next run of the same thread (RFC 0069); none is 5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm: Option<i32>,
+    /// Which threads `warm` applies to: `conversations`, `trees` or both;
+    /// none is conversations alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_for: Option<Vec<String>>,
 }
 
 /// An agent: its member and its current settings.
@@ -905,6 +913,9 @@ pub struct Run {
     /// (RFC 0067).
     #[serde(default)]
     pub subagent: bool,
+    /// The run whose sandbox it took, kept warm for it (RFC 0069).
+    #[serde(default)]
+    pub warm_from: Option<String>,
 }
 
 /// What a queued run waits for while the run before it on its lane is
@@ -1133,6 +1144,38 @@ pub struct WakeSettings {
     /// What runs labelled `woken` may spend in a UTC day and week.
     pub daily_cap_usd: Option<f64>,
     pub weekly_cap_usd: Option<f64>,
+}
+
+/// How many sandboxes the project keeps warm at once (RFC 0069).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct WarmSettings {
+    /// 0 keeps none.
+    pub max_warm: i32,
+}
+
+/// A sandbox kept after a run for the next run of the same agent and
+/// thread (RFC 0069).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct WarmSandbox {
+    pub id: String,
+    pub agent_id: String,
+    /// `thread:<name>` for a conversation, `lane:<lane>` for a tree.
+    pub thread: String,
+    /// The run that last had it, or has it now when `busy`.
+    pub last_run_id: String,
+    pub host: String,
+    pub busy: bool,
+    pub turns: i32,
+    /// Whether a run in it read outside content.
+    pub outside: bool,
+    /// When it ends with no run.
+    pub ends_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct WarmSandboxList {
+    pub warm_sandboxes: Vec<WarmSandbox>,
 }
 
 /// A hold in force: a reason no run starts.

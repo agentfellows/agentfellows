@@ -210,6 +210,10 @@ pub const OPERATIONS: &[&str] = &[
     "importMemory",
     "getWakeSettings",
     "setWakeSettings",
+    "listWarmSandboxes",
+    "endWarmSandbox",
+    "getWarmSettings",
+    "setWarmSettings",
     "listSchedules",
     "getSchedule",
     "putSchedule",
@@ -1661,6 +1665,29 @@ impl Client {
 
     pub async fn set_wake_settings(&self, s: &WakeSettings) -> Result<WakeSettings, Error> {
         self.with_body(Method::PUT, "/v1/wake-settings", s).await
+    }
+
+    /// The project's warm sandboxes, newest first (RFC 0069).
+    pub async fn warm_sandboxes(&self) -> Result<Vec<WarmSandbox>, Error> {
+        let list: WarmSandboxList = self.get("/v1/warm-sandboxes").await?;
+        Ok(list.warm_sandboxes)
+    }
+
+    /// Ends a warm sandbox; one a run is going in is refused.
+    pub async fn end_warm_sandbox(&self, id: &str) -> Result<(), Error> {
+        self.send_empty(self.request(Method::DELETE, &format!("/v1/warm-sandboxes/{id}")))
+            .await
+    }
+
+    pub async fn warm_settings(&self) -> Result<WarmSettings, Error> {
+        self.get("/v1/warm-sandboxes/settings").await
+    }
+
+    /// Sets how many sandboxes the project keeps warm; a lower limit ends
+    /// the oldest over it.
+    pub async fn set_warm_settings(&self, s: &WarmSettings) -> Result<WarmSettings, Error> {
+        self.with_body(Method::PUT, "/v1/warm-sandboxes/settings", s)
+            .await
     }
 
     /// Wakes an agent because something happened. Its wakes that arrive

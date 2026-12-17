@@ -16,7 +16,7 @@ use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
 use serde_json::{Value, json};
 
-use agent_workspace::{Client, CreateSessionRequest};
+use agent_workspace::{Client, CreateSessionRequest, CreateTurnRequest};
 
 use crate::Error;
 use crate::agents;
@@ -99,13 +99,16 @@ fn server_base(tools_url: &str) -> &str {
 /// the run's harness, model, time limit and budget, no network but the
 /// agent's hosts, the tool gateway when the agent has tools, and the
 /// files it was given. The model is always reached through
-/// agent-workspace's own gateway.
+/// agent-workspace's own gateway. With `warm`, the minutes its sandbox is
+/// kept for its thread's next run (RFC 0069), the session waits idle after
+/// the run, for at most [`crate::warm::LIFE_MINUTES`] from its first.
 pub fn manifest(
     run: &Run,
     settings: &agents::Settings,
     tools: Option<&ToolService>,
     inputs: Option<&Inputs>,
     skills: Option<&Skills>,
+    warm: Option<i32>,
 ) -> String {
     let mut agent = json!({
         "harnesses": [run.harness.clone().unwrap_or_else(|| "pi".into())],
@@ -165,6 +168,12 @@ pub fn manifest(
     }
     if let Some(sk) = skills {
         m["skills"] = json!({ "token": sk.token, "files": sk.files });
+    }
+    if let Some(minutes) = warm {
+        m["warm"] = json!({
+            "quiet": format!("{minutes}m"),
+            "life": format!("{}m", crate::warm::LIFE_MINUTES),
+        });
     }
     m.to_string()
 }
@@ -305,18 +314,43 @@ async fn profile_of(pool: &Pool, run: &Run) -> Result<profiles::Profile, Error> 
 
 /// A run's session events after `after`, oldest first, as agent-workspace
 /// keeps them, and the `after` for the next page: what a run's page follows
-/// while it runs. A run with no session yet has none.
+/// while it runs. A run with no session yet has none. A run in a session
+/// that serves several has its own turn's (RFC 0069): those after the run
+/// before it in the session, up to its `turn.ended`.
 pub async fn events(pool: &Pool, keys: &KeyLookup, run: &Run, after: i64) -> Result<Value, Error> {
     let Some(session_id) = run.session_id.as_deref() else {
         return Ok(json!({ "events": [], "next": after }));
     };
+    let from = match &run.warm_from {
+        Some(before) => {
+            let conn = pool.get().await?;
+            conn.query_one(
+                "SELECT last_seq FROM agent_runtime.runs WHERE id::text = $1",
+                &[before],
+            )
+            .await?
+            .get::<_, i64>(0)
+        }
+        None => 0,
+    };
+    let after = after.max(from);
     let page = client_of(pool, keys, run)
         .await?
         .events(session_id, after)
         .await
         .map_err(|e| Error::Invalid(format!("reading the session: {e}")))?;
-    let events: Vec<Value> = page
-        .events
+    let mut mine = Vec::new();
+    for e in &page.events {
+        mine.push(e);
+        if let Some(turn) = run.session_turn
+            && e.kind == "turn.ended"
+            && e.data.as_ref().and_then(|d| d["turn"].as_i64()) == Some(i64::from(turn))
+        {
+            break;
+        }
+    }
+    let next = mine.last().map(|e| e.seq).unwrap_or(after);
+    let events: Vec<Value> = mine
         .iter()
         .map(|e| {
             json!({
@@ -328,7 +362,7 @@ pub async fn events(pool: &Pool, keys: &KeyLookup, run: &Run, after: i64) -> Res
             })
         })
         .collect();
-    Ok(json!({ "events": events, "next": page.next }))
+    Ok(json!({ "events": events, "next": next }))
 }
 
 /// What a run's harness printed: the agent's own account, not evidence.
@@ -337,11 +371,12 @@ pub async fn output(pool: &Pool, keys: &KeyLookup, run: &Run) -> Result<String, 
     let Some(session_id) = run.session_id.as_deref() else {
         return Ok(String::new());
     };
-    let bytes = client_of(pool, keys, run)
-        .await?
-        .output(session_id)
-        .await
-        .map_err(|e| Error::Invalid(format!("reading the session: {e}")))?;
+    let client = client_of(pool, keys, run).await?;
+    let bytes = match run.session_turn {
+        Some(turn) => client.turn_output(session_id, i64::from(turn)).await,
+        None => client.output(session_id).await,
+    }
+    .map_err(|e| Error::Invalid(format!("reading the session: {e}")))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -391,42 +426,89 @@ pub async fn start_with(
         Ok(p) => p,
         Err(e) => return end(pool, run, runs::outcome::FAILED, &e.to_string()).await,
     };
-    // The host it runs on, one of its profile's, kept with the run: placed
-    // once, so a start repeated after a crash goes to the same host.
-    let host = match &run.host {
-        Some(host) => host.clone(),
-        None if profile.service_url == crate::host_pool::POOL_URL => {
-            // The pool's ready hosts with room (RFC 0062, section 4a). With
-            // none, the run waits, saying so, and the pool starts a host;
-            // the worker asks again each pass.
-            let Some(host_pool) = crate::host_pool::get() else {
-                let why = format!(
-                    "profile {:?} names the sandbox host pool, and this server has none: set FELLA_HETZNER_TOKEN",
-                    profile.name
-                );
-                return end(pool, run, runs::outcome::FAILED, &why).await;
-            };
+    // The thread its sandbox may be kept warm for, and the warm sandbox it
+    // takes when one fits (RFC 0069): taken once, so a start repeated after
+    // a crash takes the same one.
+    let thread = crate::warm::thread_of(&agent.settings, run);
+    let max_warm = {
+        let conn = pool.get().await?;
+        crate::warm::settings(&**conn, &run.project_id)
+            .await?
+            .max_warm
+    };
+    let thread = thread.filter(|_| max_warm > 0);
+    let taken = match (&thread, &run.warm_from, &run.host) {
+        (_, Some(_), _) => {
             let conn = pool.get().await?;
-            let room = crate::host_pool::with_room(&**conn, host_pool.config.runs_per_host).await?;
-            if room.is_empty() {
+            let taken = taken_by(&**conn, run).await?;
+            if taken.is_none() {
+                // Ended while this server was away: the run starts afresh.
                 conn.execute(
-                    "UPDATE agent_runtime.runs SET reason = $2 WHERE id::text = $1",
-                    &[&run.id, &crate::host_pool::WAITING],
+                    "UPDATE agent_runtime.runs SET warm_from = NULL, session_turn = NULL
+                     WHERE id::text = $1",
+                    &[&run.id],
                 )
                 .await?;
-                return Ok(run.clone());
             }
-            conn.execute(
-                "UPDATE agent_runtime.runs SET reason = '' WHERE id::text = $1",
-                &[&run.id],
-            )
-            .await?;
-            crate::sandbox_hosts::place(&**conn, run, &room).await?
+            taken
         }
-        None => {
-            let conn = pool.get().await?;
-            crate::sandbox_hosts::place(&**conn, run, &profile.hosts).await?
+        (Some(thread), None, None) => {
+            let mut conn = pool.get().await?;
+            let tx = conn.transaction().await?;
+            let taken = crate::warm::take(&tx, run, agent.revision, thread).await?;
+            tx.commit().await?;
+            taken
         }
+        _ => None,
+    };
+    // The host it runs on, one of its profile's, kept with the run: placed
+    // once, so a start repeated after a crash goes to the same host.
+    let host = match (&taken, &run.host) {
+        (Some(t), _) => t.host.clone(),
+        (None, Some(host)) => host.clone(),
+        (None, None) => match &run.host {
+            Some(host) => host.clone(),
+            None if profile.service_url == crate::host_pool::POOL_URL => {
+                // The pool's ready hosts with room (RFC 0062, section 4a). With
+                // none, the run waits, saying so, and the pool starts a host;
+                // the worker asks again each pass.
+                let Some(host_pool) = crate::host_pool::get() else {
+                    let why = format!(
+                        "profile {:?} names the sandbox host pool, and this server has none: set FELLA_HETZNER_TOKEN",
+                        profile.name
+                    );
+                    return end(pool, run, runs::outcome::FAILED, &why).await;
+                };
+                let conn = pool.get().await?;
+                let room =
+                    crate::host_pool::with_room(&**conn, host_pool.config.runs_per_host).await?;
+                if room.is_empty() {
+                    conn.execute(
+                        "UPDATE agent_runtime.runs SET reason = $2 WHERE id::text = $1",
+                        &[&run.id, &crate::host_pool::WAITING],
+                    )
+                    .await?;
+                    return Ok(run.clone());
+                }
+                conn.execute(
+                    "UPDATE agent_runtime.runs SET reason = '' WHERE id::text = $1",
+                    &[&run.id],
+                )
+                .await?;
+                let host = crate::sandbox_hosts::place(&**conn, run, &room).await?;
+                // A warm sandbox on the host gives way to the run (RFC 0069).
+                drop(conn);
+                let mut conn = pool.get().await?;
+                let tx = conn.transaction().await?;
+                crate::warm::make_room(&tx, &host, host_pool.config.runs_per_host).await?;
+                tx.commit().await?;
+                host
+            }
+            None => {
+                let conn = pool.get().await?;
+                crate::sandbox_hosts::place(&**conn, run, &profile.hosts).await?
+            }
+        },
     };
     let client = match profiles::client_at(&profile, &host, keys) {
         Ok(c) => c,
@@ -715,14 +797,72 @@ pub async fn start_with(
         )
         .await?;
     }
+    let warm = thread.as_ref().map(|_| agents::warm(&agent.settings));
+    let manifest = manifest(
+        run,
+        &agent.settings,
+        tools.as_ref(),
+        inputs.as_ref(),
+        skills.as_ref(),
+        warm,
+    );
+    // In a warm sandbox, the run is the session's next turn. A sandbox that
+    // cannot take it is ended, and the run starts in one of its own: being
+    // warm never fails a run.
+    if let Some(t) = &taken {
+        let turn = CreateTurnRequest {
+            manifest,
+            prompt,
+            idempotency_key: Some(format!("run-{}", run.id)),
+        };
+        match client.create_turn(&t.session_id, &turn).await {
+            Ok(_) => {
+                let conn = pool.get().await?;
+                conn.execute(
+                    "UPDATE agent_runtime.runs SET session_id = $2,
+                         last_seq = (SELECT w.last_seq FROM agent_runtime.runs w
+                                     WHERE w.id::text = $3)
+                     WHERE id::text = $1 AND status = 'running'",
+                    &[&run.id, &t.session_id, &t.warm_from],
+                )
+                .await?;
+                return runs::get(&**conn, &run.project_id, &run.id).await;
+            }
+            Err(e) => {
+                eprintln!(
+                    "fella-server: run {}: the warm sandbox {} refused it: {e}",
+                    run.id, t.id
+                );
+                let fresh = {
+                    let mut conn = pool.get().await?;
+                    let tx = conn.transaction().await?;
+                    crate::warm::release(&tx, run, crate::warm::reason::REFUSED).await?;
+                    tx.execute(
+                        "UPDATE agent_runtime.runs SET warm_from = NULL, session_turn = NULL,
+                             host = NULL, prompt = NULL
+                         WHERE id::text = $1",
+                        &[&run.id],
+                    )
+                    .await?;
+                    let fresh = runs::get(&*tx, &run.project_id, &run.id).await?;
+                    tx.commit().await?;
+                    fresh
+                };
+                // Its carried outside content stays: it was marked so.
+                return Box::pin(start_with(pool, keys, tools_url, &fresh, post, files)).await;
+            }
+        }
+    }
+    if warm.is_some() {
+        let conn = pool.get().await?;
+        conn.execute(
+            "UPDATE agent_runtime.runs SET session_turn = 1 WHERE id::text = $1",
+            &[&run.id],
+        )
+        .await?;
+    }
     let request = CreateSessionRequest {
-        manifest: manifest(
-            run,
-            &agent.settings,
-            tools.as_ref(),
-            inputs.as_ref(),
-            skills.as_ref(),
-        ),
+        manifest,
         prompt,
         output_format: "stream-json".into(),
         // The service's upstream the profile names (agent-workspace RFC
@@ -751,10 +891,33 @@ pub async fn start_with(
     runs::get(&**conn, &run.project_id, &run.id).await
 }
 
+/// The warm sandbox a run took before a restart, if it has it still.
+async fn taken_by<C: tokio_postgres::GenericClient>(
+    c: &C,
+    run: &Run,
+) -> Result<Option<crate::warm::Taken>, Error> {
+    let row = c
+        .query_opt(
+            "SELECT id::text, session_id, host, turns FROM agent_runtime.warm_sandboxes
+             WHERE last_run_id::text = $1 AND busy AND ended_at IS NULL",
+            &[&run.id],
+        )
+        .await?;
+    Ok(row.map(|r| crate::warm::Taken {
+        id: r.get(0),
+        session_id: r.get(1),
+        host: r.get(2),
+        turn: r.get(3),
+        warm_from: run.warm_from.clone().unwrap_or_default(),
+    }))
+}
+
 /// Copies a session's events from where the run stopped, once over: each
 /// metered reply into the ledger, and the run's place, in one transaction
-/// per page. Answers whether the session has ended.
-pub async fn copy_events(pool: &Pool, client: &Client, run: &Run) -> Result<bool, Error> {
+/// per page. Answers whether the run's part of the session has ended: the
+/// session, or, in a session serving several runs, the run's turn, with
+/// what `turn.ended` said (RFC 0069). Nothing after that is the run's.
+pub async fn copy_events(pool: &Pool, client: &Client, run: &Run) -> Result<Copied, Error> {
     let session_id = run
         .session_id
         .as_deref()
@@ -769,6 +932,7 @@ pub async fn copy_events(pool: &Pool, client: &Client, run: &Run) -> Result<bool
     };
     let mut after = run.last_seq;
     let mut ended = false;
+    let mut turn_end = None;
     loop {
         let page = client.events(session_id, after).await.map_err(|e| {
             if e.is_not_found() {
@@ -777,12 +941,15 @@ pub async fn copy_events(pool: &Pool, client: &Client, run: &Run) -> Result<bool
                 Error::Invalid(format!("reading the session: {e}"))
             }
         })?;
-        if page.events.is_empty() {
-            return Ok(ended);
+        if page.events.is_empty() || ended {
+            return Ok(Copied { ended, turn_end });
         }
         let mut conn = pool.get().await?;
         let tx = conn.transaction().await?;
         for event in &page.events {
+            if ended {
+                break;
+            }
             if event.kind == "budget.consumed" {
                 let d = event.data.clone().unwrap_or(Value::Null);
                 let occurred_at = DateTime::parse_from_rfc3339(&event.time)
@@ -812,6 +979,15 @@ pub async fn copy_events(pool: &Pool, client: &Client, run: &Run) -> Result<bool
                 .await?;
             }
             ended = ended || event.kind == "session.ended";
+            if let Some(turn) = run.session_turn
+                && event.kind == "turn.ended"
+            {
+                let data = event.data.clone().unwrap_or(Value::Null);
+                if data["turn"].as_i64() == Some(i64::from(turn)) {
+                    ended = true;
+                    turn_end = Some(data);
+                }
+            }
             after = after.max(event.seq);
         }
         tx.execute(
@@ -821,6 +997,15 @@ pub async fn copy_events(pool: &Pool, client: &Client, run: &Run) -> Result<bool
         .await?;
         tx.commit().await?;
     }
+}
+
+/// What copying a run's events found.
+pub struct Copied {
+    /// Whether the run's part of its session has ended.
+    pub ended: bool,
+    /// What `turn.ended` said of the run's turn, in a session serving
+    /// several runs.
+    pub turn_end: Option<Value>,
 }
 
 /// What a session's outcome means for its run.
@@ -878,18 +1063,24 @@ pub async fn step(
     };
     if run.status == "ended" {
         // Stopped here, by a person, a key or the kill switch: stop its
-        // session too. Revoking twice is harmless.
+        // session too. Revoking twice is harmless. A warm sandbox it was
+        // in goes with it.
         let _ = client.revoke(&session_id).await;
+        release(pool, &run).await?;
         return Ok(true);
     }
     match copy_events(pool, &client, &run).await {
-        Ok(false) => Ok(false),
-        Ok(true) => {
+        Ok(Copied { ended: false, .. }) => Ok(false),
+        Ok(Copied { turn_end, .. }) => {
             let session = client
                 .session(&session_id)
                 .await
                 .map_err(|e| Error::Invalid(format!("reading the session: {e}")))?;
-            if let Ok(out) = client.output(&session_id).await {
+            let out = match run.session_turn {
+                Some(turn) => client.turn_output(&session_id, i64::from(turn)).await,
+                None => client.output(&session_id).await,
+            };
+            if let Ok(out) = out {
                 let answer = answer(run.harness.as_deref().unwrap_or("pi"), &out);
                 let conn = pool.get().await?;
                 conn.execute(
@@ -898,8 +1089,15 @@ pub async fn step(
                 )
                 .await?;
             }
-            let (outcome, reason) = outcome_of(&session.outcome, &session.error);
-            end(pool, &run, outcome, &reason).await?;
+            // A turn's own outcome, in a session serving several runs.
+            let (outcome, reason) = match &turn_end {
+                Some(t) => outcome_of(
+                    t["outcome"].as_str().unwrap_or(""),
+                    t["error"].as_str().unwrap_or(""),
+                ),
+                None => outcome_of(&session.outcome, &session.error),
+            };
+            finish(pool, &run, &client, &session, outcome, &reason).await?;
             Ok(true)
         }
         Err(Error::NotFound(_)) => {
@@ -910,10 +1108,104 @@ pub async fn step(
                 "agent-workspace no longer knows the session",
             )
             .await?;
+            release(pool, &run).await?;
             Ok(true)
         }
         Err(e) => Err(e),
     }
+}
+
+/// Ends a run whose part of its session ended, and keeps its sandbox warm
+/// when it completed, its session waits idle, and its thread is one its
+/// agent keeps (RFC 0069); in one transaction, so the sandbox is offered
+/// only once the run has ended. A session left idle that is not kept is
+/// ended.
+async fn finish(
+    pool: &Pool,
+    run: &Run,
+    client: &Client,
+    session: &agent_workspace::Session,
+    outcome: &str,
+    reason: &str,
+) -> Result<(), Error> {
+    let idle = session.status == agent_workspace::status::IDLE;
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    runs::end(&tx, &system(), &run.project_id, &run.id, outcome, reason).await?;
+    let mut kept = false;
+    if idle && outcome == runs::outcome::DONE {
+        let agent = agents::get(&*tx, &run.project_id, &run.agent_id).await?;
+        let thread = crate::warm::thread_of(&agent.settings, run);
+        // A tree's sandbox is kept only for a lead: a run that started
+        // children, or one that went on in its tree's sandbox.
+        let tree = match &thread {
+            Some(t) if t.starts_with("lane:") && run.warm_from.is_none() => {
+                tx.query_one(
+                    "SELECT EXISTS (SELECT 1 FROM agent_runtime.runs WHERE parent_run_id::text = $1)",
+                    &[&run.id],
+                )
+                .await?
+                .get(0)
+            }
+            _ => true,
+        };
+        if let Some(thread) = thread.filter(|_| tree) {
+            let now = Utc::now();
+            let at = |t: &Option<String>, minutes: i64| {
+                t.as_deref()
+                    .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+                    .map(|t| t.with_timezone(&Utc))
+                    .unwrap_or(now + chrono::Duration::minutes(minutes))
+            };
+            let outside = memory::tainted(&*tx, run).await?
+                || tx
+                    .query_one(
+                        "SELECT warm_outside FROM agent_runtime.runs WHERE id::text = $1",
+                        &[&run.id],
+                    )
+                    .await?
+                    .get::<_, bool>(0);
+            kept = crate::warm::keep(
+                &tx,
+                &crate::warm::Kept {
+                    run,
+                    revision: run.revision.unwrap_or(agent.revision),
+                    thread: &thread,
+                    session_id: &session.id,
+                    host: run.host.as_deref().unwrap_or_default(),
+                    outside,
+                    idle_until: at(
+                        &session.idle_until,
+                        i64::from(agents::warm(&agent.settings)),
+                    ),
+                    life_ends_at: at(&session.life_ends_at, crate::warm::LIFE_MINUTES),
+                },
+            )
+            .await?;
+        }
+    }
+    if !kept {
+        // Its session ended, or ends now: a warm sandbox it was in goes.
+        crate::warm::release(&tx, run, crate::warm::reason::FAILED).await?;
+    }
+    tx.commit().await?;
+    if idle && !kept {
+        let _ = client.end_session(&session.id).await;
+    }
+    Ok(())
+}
+
+/// Ends the warm sandbox a run had taken, when the run ended some other
+/// way than its turn completing: its session has ended or is revoked.
+async fn release(pool: &Pool, run: &Run) -> Result<(), Error> {
+    if run.warm_from.is_none() && run.session_turn.is_none() {
+        return Ok(());
+    }
+    let mut conn = pool.get().await?;
+    let tx = conn.transaction().await?;
+    crate::warm::release(&tx, run, crate::warm::reason::FAILED).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// The harnesses that reach the tool service through `aw-tool` from their

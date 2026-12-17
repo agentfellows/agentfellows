@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 65;
+pub const SCHEMA_VERSION: i32 = 66;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -33,7 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
     V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
-    V60, V61, V62, V63, V64, V65,
+    V60, V61, V62, V63, V64, V65, V66,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -883,6 +883,52 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
 /// old one, after it, for the renames of RFC 0065 (`proposal` is
 /// `approval`, `notice` is `notification`, and the run outcomes): it then
 /// gets new events, and events recorded before still match the old name.
+/// Version 66: warm sandboxes (RFC 0069). A sandbox kept after its run
+/// for the next run of the same thread, with what that run must match and
+/// until when; a project's limit on them; and on a run, the run whose
+/// sandbox it took, its turn in that session, and whether an earlier turn
+/// there read outside content. It only adds.
+const V66: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.warm_sandboxes (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id   uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    member_id    uuid NOT NULL REFERENCES agent_runtime.members (id),
+    -- The agent's settings its runs had.
+    revision     integer NOT NULL,
+    -- `thread:<name>` for a conversation, `lane:<lane>` for a tree.
+    thread       text NOT NULL,
+    -- What else a run must have to take it: its harness, model, profile,
+    -- own tools and own skills.
+    fit          text NOT NULL,
+    host         text NOT NULL,
+    session_id   text NOT NULL,
+    -- The run that last had it, or has it while `busy`.
+    last_run_id  uuid NOT NULL,
+    busy         boolean NOT NULL DEFAULT false,
+    turns        integer NOT NULL DEFAULT 1,
+    -- Whether any run in it read outside content (RFC 0050).
+    outside      boolean NOT NULL DEFAULT false,
+    idle_until   timestamptz NOT NULL,
+    life_ends_at timestamptz NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    ended_at     timestamptz,
+    -- quiet, life, settings, kill, room, limit, person, refused or failed.
+    reason       text,
+    -- Whether agent-workspace was told of its end.
+    told         boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS warm_sandboxes_live ON agent_runtime.warm_sandboxes
+    (project_id, member_id, thread) WHERE ended_at IS NULL;
+CREATE TABLE IF NOT EXISTS agent_runtime.warm_settings (
+    project_id uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    max_warm   integer NOT NULL CHECK (max_warm BETWEEN 0 AND 100),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS warm_from uuid;
+ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS session_turn integer;
+ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS warm_outside boolean NOT NULL DEFAULT false;
+"#;
+
 /// Version 65: subagents (RFC 0067). A run started by an agent's
 /// `subagent_run` is marked `subagent`; `awaited` is true while that
 /// call holds for it, so its end wakes no one. It only adds.
@@ -1658,6 +1704,8 @@ pub fn grant_sql(role: &str) -> String {
              DELETE ON agent_runtime.plugins TO {role};
          GRANT UPDATE (admitted, lane) ON agent_runtime.runs TO {role};
          GRANT UPDATE (awaited) ON agent_runtime.runs TO {role};
+         GRANT UPDATE (warm_from, session_turn, warm_outside) ON agent_runtime.runs TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.warm_sandboxes, agent_runtime.warm_settings TO {role};
          GRANT INSERT ON agent_runtime.briefs, agent_runtime.brief_entries TO {role};
          GRANT UPDATE (state, stopped_reason, updated_at, waiting_for, idle_turns, members)
              ON agent_runtime.briefs TO {role};
