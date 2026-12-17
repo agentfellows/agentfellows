@@ -18,3 +18,6 @@ toml = { version = "0.9", default-features = false, features = ["parse", "serde"
 # Rust client, as any application does (ADR 0005); HTTPS for a server on
 # another machine.
 agentfellows-client = { path = "../control-plane/client", features = ["tls"] }
+# `fella connectors draft` drafts with armory's library (control-plane
+# RFC 0059).
+agent-armory = { path = "../armory" }
