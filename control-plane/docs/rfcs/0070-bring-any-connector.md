@@ -132,11 +132,11 @@ On 2026-12-17, each as recommended:
 
 ## Step 3: progress
 
-Built 2026-12-17, the first two of four parts:
+Built 2026-12-17, the first three of four parts:
 
 1. **Storage, the API and the command line** (built). The table `project_connectors` keeps each version of a connector and its provider as armory's files, with its notes, source, digest, who saved it and who approved it. `/v1/project-connectors` lists, adds, reads, saves a new version, approves and removes. `fella connectors add`, `update`, `list` and `show`.
 2. **Agents use an approved version** through the broker (built): its actions as tools, connections, grants and limits as for a catalogue connector.
-3. **The console:** Add a service, and an admin's approval.
+3. **The console:** Add a service, and an admin's approval (built).
 4. **A guide page.**
 
 What part 1 settled beyond section 2:
@@ -155,3 +155,10 @@ What part 2 settled:
 - **Key sign-in only, for now.** Approving a connector whose provider signs in with OAuth 2 is refused: the broker finds a sign-in app by provider, and a project's own provider has none yet. A bearer token or a key in a header or the query works.
 - **Removing** removes the keys of its own connection first, then its settings, application actions and tools, and is refused while connections of it a person added remain.
 - **Tested end to end:** a connector drafted from a description, approved, given its key and the stand-in's address as a person would, is called by an application through the broker (RFC 0059's first exit criterion).
+
+What part 3 settled:
+
+- **The console drafts from a file, not an address.** A person chooses the OpenAPI description as a JSON file; `POST /v1/project-connectors/draft` drafts it with armory's code, checks it as a save would and keeps nothing. The server fetches no address a request names, as in part 1; a domain or an address typed in comes with step 1's lookup. A description is at most 16 MB, and notes past 200 are cut to what a save keeps.
+- **Reviewing is reading the draft, changing is a new version.** The draft shows each action's level, whether it asks first and whether it reads outside text, the hosts its key goes to, the notes and the files. A person changes levels or marks, or removes an action, by editing the connector file on the service's page, saved as the next version; it waits for an admin again.
+- **Approving in the console** is a button on a version newer than the one in use, shown to admins, which names the version's digest; the server asks for a recent sign-in.
+- **A connection of a project's own service** links to the service's page, where its files and versions are.
