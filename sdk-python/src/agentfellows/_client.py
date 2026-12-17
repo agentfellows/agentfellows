@@ -3185,6 +3185,93 @@ class Client(SyncBase):
         """
         return self._request("DELETE", f"/v1/warm-sandboxes/{segment(id)}")
 
+    def list_project_connectors(self) -> t.ListProjectConnectorsAnswer:
+        """List the project's own connectors.
+
+        `GET /v1/project-connectors`
+
+        Needs the scope `connectors:read`, or a person's session. Each connector the project keeps beside the catalogue (RFC 0070), with its newest version and the one approved.
+        """
+        return self._request("GET", "/v1/project-connectors")
+
+    def add_project_connector(
+        self,
+        *,
+        connector: str,
+        provider: str,
+        notes: list[str] | Omit = OMIT,
+        source: str | Omit = OMIT,
+    ) -> t.ProjectConnectorVersion:
+        """Add a connector of the project's own.
+
+        `POST /v1/project-connectors`
+
+        Needs the scope `connectors:write`, or a person's session. Saves a connector and its provider, as armory's files such as `fella connectors draft` writes, as version 1. The files must parse, name each other, pass armory's checks and carry recordings that pass; each file at most 512 KB. Its name is the connector file's, and may not be a catalogue connector's, a connection's or an MCP server's. No agent uses it until an admin approves a version. Recorded as `project_connector.saved`, with the version, its digest and hosts.
+        """
+        return self._request(
+            "POST",
+            "/v1/project-connectors",
+            fields={"connector": connector, "provider": provider, "notes": notes, "source": source},
+        )
+
+    def get_project_connector(
+        self, name: str, *, version: int | Omit = OMIT
+    ) -> t.ProjectConnectorVersion:
+        """Get a version of the project's connector.
+
+        `GET /v1/project-connectors/{name}`
+
+        Needs the scope `connectors:read`, or a person's session. Its files, the notes its draft gave, its hosts and actions, and who saved and approved it.
+        """
+        return self._request(
+            "GET", f"/v1/project-connectors/{segment(name)}", query={"version": version}
+        )
+
+    def save_project_connector(
+        self,
+        name: str,
+        *,
+        connector: str,
+        provider: str,
+        notes: list[str] | Omit = OMIT,
+        source: str | Omit = OMIT,
+    ) -> t.ProjectConnectorVersion:
+        """Save a new version of the project's connector.
+
+        `PUT /v1/project-connectors/{name}`
+
+        Needs the scope `connectors:write`, or a person's session. Checked as a first version is; the connector file must keep its name. A version the same as the newest makes none and answers the newest. A new version waits for an admin while the version approved before stays in use. Recorded as `project_connector.saved`.
+        """
+        return self._request(
+            "PUT",
+            f"/v1/project-connectors/{segment(name)}",
+            fields={"connector": connector, "provider": provider, "notes": notes, "source": source},
+        )
+
+    def remove_project_connector(self, name: str) -> None:
+        """Remove the project's connector.
+
+        `DELETE /v1/project-connectors/{name}`
+
+        An admin's passkey session only. Removes every version. Recorded as `project_connector.removed`.
+        """
+        return self._request("DELETE", f"/v1/project-connectors/{segment(name)}")
+
+    def approve_project_connector(
+        self, name: str, *, version: int, digest: str
+    ) -> t.ProjectConnectorVersion:
+        """Approve a version of the project's connector.
+
+        `POST /v1/project-connectors/{name}/approve`
+
+        An admin's passkey session from a recent sign-in only, never an API key: approving says where the connection's key may be sent. The version is checked again, and named with its digest, so a person approves the files they read; a digest that differs is rejected with 409. From then on it is the version in use. Recorded as `project_connector.approved`, with the version, its digest and hosts.
+        """
+        return self._request(
+            "POST",
+            f"/v1/project-connectors/{segment(name)}/approve",
+            fields={"version": version, "digest": digest},
+        )
+
 
 class AsyncClient(AsyncBase):
     """As `Client`, each method to be awaited."""
@@ -6402,3 +6489,90 @@ class AsyncClient(AsyncBase):
         Needs the scope `runs:stop`. Recorded as `sandbox.ended` with the reason `person`; the sandbox is removed soon after. A sandbox a run is going in is refused: stop the run.
         """
         return await self._request("DELETE", f"/v1/warm-sandboxes/{segment(id)}")
+
+    async def list_project_connectors(self) -> t.ListProjectConnectorsAnswer:
+        """List the project's own connectors.
+
+        `GET /v1/project-connectors`
+
+        Needs the scope `connectors:read`, or a person's session. Each connector the project keeps beside the catalogue (RFC 0070), with its newest version and the one approved.
+        """
+        return await self._request("GET", "/v1/project-connectors")
+
+    async def add_project_connector(
+        self,
+        *,
+        connector: str,
+        provider: str,
+        notes: list[str] | Omit = OMIT,
+        source: str | Omit = OMIT,
+    ) -> t.ProjectConnectorVersion:
+        """Add a connector of the project's own.
+
+        `POST /v1/project-connectors`
+
+        Needs the scope `connectors:write`, or a person's session. Saves a connector and its provider, as armory's files such as `fella connectors draft` writes, as version 1. The files must parse, name each other, pass armory's checks and carry recordings that pass; each file at most 512 KB. Its name is the connector file's, and may not be a catalogue connector's, a connection's or an MCP server's. No agent uses it until an admin approves a version. Recorded as `project_connector.saved`, with the version, its digest and hosts.
+        """
+        return await self._request(
+            "POST",
+            "/v1/project-connectors",
+            fields={"connector": connector, "provider": provider, "notes": notes, "source": source},
+        )
+
+    async def get_project_connector(
+        self, name: str, *, version: int | Omit = OMIT
+    ) -> t.ProjectConnectorVersion:
+        """Get a version of the project's connector.
+
+        `GET /v1/project-connectors/{name}`
+
+        Needs the scope `connectors:read`, or a person's session. Its files, the notes its draft gave, its hosts and actions, and who saved and approved it.
+        """
+        return await self._request(
+            "GET", f"/v1/project-connectors/{segment(name)}", query={"version": version}
+        )
+
+    async def save_project_connector(
+        self,
+        name: str,
+        *,
+        connector: str,
+        provider: str,
+        notes: list[str] | Omit = OMIT,
+        source: str | Omit = OMIT,
+    ) -> t.ProjectConnectorVersion:
+        """Save a new version of the project's connector.
+
+        `PUT /v1/project-connectors/{name}`
+
+        Needs the scope `connectors:write`, or a person's session. Checked as a first version is; the connector file must keep its name. A version the same as the newest makes none and answers the newest. A new version waits for an admin while the version approved before stays in use. Recorded as `project_connector.saved`.
+        """
+        return await self._request(
+            "PUT",
+            f"/v1/project-connectors/{segment(name)}",
+            fields={"connector": connector, "provider": provider, "notes": notes, "source": source},
+        )
+
+    async def remove_project_connector(self, name: str) -> None:
+        """Remove the project's connector.
+
+        `DELETE /v1/project-connectors/{name}`
+
+        An admin's passkey session only. Removes every version. Recorded as `project_connector.removed`.
+        """
+        return await self._request("DELETE", f"/v1/project-connectors/{segment(name)}")
+
+    async def approve_project_connector(
+        self, name: str, *, version: int, digest: str
+    ) -> t.ProjectConnectorVersion:
+        """Approve a version of the project's connector.
+
+        `POST /v1/project-connectors/{name}/approve`
+
+        An admin's passkey session from a recent sign-in only, never an API key: approving says where the connection's key may be sent. The version is checked again, and named with its digest, so a person approves the files they read; a digest that differs is rejected with 409. From then on it is the version in use. Recorded as `project_connector.approved`, with the version, its digest and hosts.
+        """
+        return await self._request(
+            "POST",
+            f"/v1/project-connectors/{segment(name)}/approve",
+            fields={"version": version, "digest": digest},
+        )
