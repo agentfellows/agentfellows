@@ -1,0 +1,501 @@
+//! A project's own connectors (RFC 0070, section 2): a connector and its
+//! provider, as armory's files, kept by the project beside the catalogue,
+//! for a service the catalogue does not hold.
+//!
+//! Each save is a version that never changes. A version is checked as any
+//! connector is before it is kept: its files parse, `Manifest::check`
+//! finds nothing, and its recordings pass. No agent uses a version until
+//! an admin approves it, as approving says where the connection's key may
+//! be sent; a newer version waits for its own approval while the one
+//! approved before stays the one in use.
+
+use agent_armory::manifest::{Manifest, Provider};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use tokio_postgres::{GenericClient, Transaction};
+
+use crate::Error;
+use crate::audit::{self, Actor, Entry};
+
+/// The most bytes of a connector's file, or of its provider's.
+pub const MAX_FILE_BYTES: usize = 512 << 10;
+
+/// The most notes a version keeps, and the most characters of each.
+const MAX_NOTES: usize = 200;
+const MAX_NOTE: usize = 500;
+const MAX_SOURCE: usize = 2000;
+
+/// A version to save: the files, as `fella connectors draft` writes them
+/// or as a person edited them.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Save {
+    pub connector: String,
+    pub provider: String,
+    /// What the draft said to check.
+    #[serde(default)]
+    pub notes: Vec<String>,
+    /// Where it was drafted from, such as the description's address.
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+/// A version of a project's connector, as the API answers it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Version {
+    pub name: String,
+    pub title: String,
+    pub version: i32,
+    /// The SHA-256 of the two files, which an approval names.
+    pub digest: String,
+    pub connector: String,
+    pub provider: String,
+    pub notes: Vec<String>,
+    pub source: Option<String>,
+    pub hosts: Vec<String>,
+    pub actions: Vec<ActionSummary>,
+    pub created_by: String,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub approved_by: Option<String>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub approved_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// What an admin reads of each action before approving.
+#[derive(Debug, Clone, Serialize)]
+pub struct ActionSummary {
+    pub name: String,
+    pub about: String,
+    pub level: String,
+    pub public: bool,
+    pub outside: bool,
+}
+
+/// A project's connector as it is listed: its newest version, and the one
+/// approved, when there is one.
+#[derive(Debug, Clone, Serialize)]
+pub struct Listed {
+    pub name: String,
+    pub title: String,
+    pub latest: i32,
+    pub approved: Option<i32>,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// The connector and provider `save` holds, checked: each file parses,
+/// the connector names its provider, `Manifest::check` finds nothing and
+/// the recordings pass. Answers the manifest and provider, or every
+/// problem found.
+pub async fn checked(save: &Save) -> Result<(Manifest, Provider), Error> {
+    let mut problems = Vec::new();
+    for (what, text) in [("connector", &save.connector), ("provider", &save.provider)] {
+        if text.len() > MAX_FILE_BYTES {
+            problems.push(format!(
+                "the {what} file is over {} KB",
+                MAX_FILE_BYTES >> 10
+            ));
+        }
+    }
+    if save.notes.len() > MAX_NOTES || save.notes.iter().any(|n| n.chars().count() > MAX_NOTE) {
+        problems.push(format!(
+            "at most {MAX_NOTES} notes of {MAX_NOTE} characters each"
+        ));
+    }
+    if save
+        .source
+        .as_ref()
+        .is_some_and(|s| s.chars().count() > MAX_SOURCE)
+    {
+        problems.push(format!("source is at most {MAX_SOURCE} characters"));
+    }
+    if !problems.is_empty() {
+        return Err(Error::Invalid(problems.join("; ")));
+    }
+    let m = Manifest::parse(&save.connector)
+        .map_err(|e| Error::Invalid(format!("the connector file: {e}")))?;
+    let p = Provider::parse(&save.provider)
+        .map_err(|e| Error::Invalid(format!("the provider file: {e}")))?;
+    if m.connector.provider != p.name {
+        problems.push(format!(
+            "the connector names the provider {}, and the provider file is {}",
+            m.connector.provider, p.name
+        ));
+    }
+    // An action the broker's own code runs exists only in the catalogue.
+    for a in &m.actions {
+        if a.request.is_none() {
+            problems.push(format!(
+                "{} has no request: a project's connector describes each request",
+                a.name
+            ));
+        }
+    }
+    problems.extend(m.check(&p));
+    if problems.is_empty() {
+        problems.extend(agent_armory::recording::run(&m, &p).await);
+    }
+    if m.tests.is_empty() {
+        problems.push("it has no recordings: each connector carries its tests".into());
+    }
+    match problems.is_empty() {
+        true => Ok((m, p)),
+        false => Err(Error::Invalid(problems.join("; "))),
+    }
+}
+
+/// The names a project's connector may not take: the catalogue's
+/// connectors, and the project's connections and MCP servers.
+async fn name_taken(tx: &Transaction<'_>, project_id: &str, name: &str) -> Result<bool, Error> {
+    if crate::connectors::all().iter().any(|c| c.name == name) {
+        return Ok(true);
+    }
+    if crate::mcp::server(tx, project_id, name).await.is_ok() {
+        return Ok(true);
+    }
+    let row = tx
+        .query_opt(
+            "SELECT 1 FROM agent_runtime.connections
+             WHERE project_id::text = $1 AND name = $2",
+            &[&project_id, &name],
+        )
+        .await?;
+    Ok(row.is_some())
+}
+
+fn digest_of(save: &Save) -> String {
+    let mut h = Sha256::new();
+    // Each file's length first, so moving text from one to the other
+    // changes the digest.
+    for text in [&save.connector, &save.provider] {
+        h.update((text.len() as u64).to_be_bytes());
+        h.update(text.as_bytes());
+    }
+    format!("sha256:{:x}", h.finalize())
+}
+
+/// Saves `save` as a new connector, or with `expect_name` as the next
+/// version of the project's connector of that name. A version the same as
+/// the newest makes none, and answers the newest.
+pub async fn save(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    expect_name: Option<&str>,
+    save: &Save,
+) -> Result<Version, Error> {
+    let (m, _) = checked(save).await?;
+    let name = m.connector.name.clone();
+    if let Some(expected) = expect_name
+        && expected != name
+    {
+        return Err(Error::Invalid(format!(
+            "the connector file names {name}, not {expected}"
+        )));
+    }
+    if !crate::connectors::valid_connection_name(&name) {
+        return Err(Error::Invalid(format!(
+            "{name:?} is not a connector's name here: 2 to 40 lower-case letters, digits and \
+             underscores, starting with a letter"
+        )));
+    }
+    crate::keys::project(tx, project_id).await?;
+    // One save at a time for a name, so two never take the same number.
+    tx.execute(
+        "SELECT pg_advisory_xact_lock(hashtext('project connector ' || $1 || ' ' || $2))",
+        &[&project_id, &name],
+    )
+    .await?;
+    let newest = newest_number(tx, project_id, &name).await?;
+    match (newest, expect_name) {
+        (Some(_), None) => {
+            return Err(Error::Exists(format!(
+                "a connector {name}: save a new version of it instead"
+            )));
+        }
+        (None, Some(_)) => {
+            return Err(Error::NotFound(format!("the project's connector {name}")));
+        }
+        (None, None) if name_taken(tx, project_id, &name).await? => {
+            return Err(Error::Exists(format!(
+                "{name}: a connector of the catalogue, a connection or an MCP server has that name"
+            )));
+        }
+        _ => {}
+    }
+    let digest = digest_of(save);
+    if let Some(n) = newest {
+        let same: Option<String> = tx
+            .query_opt(
+                "SELECT digest FROM agent_runtime.project_connectors
+                 WHERE project_id::text = $1 AND name = $2 AND version = $3",
+                &[&project_id, &name, &n],
+            )
+            .await?
+            .map(|r| r.get(0));
+        if same.as_deref() == Some(digest.as_str()) {
+            return version(tx, project_id, &name, Some(n)).await;
+        }
+    }
+    let number = newest.unwrap_or(0) + 1;
+    let notes = json!(save.notes);
+    tx.execute(
+        "INSERT INTO agent_runtime.project_connectors
+             (project_id, name, version, title, connector, provider, notes, source, digest, created_by)
+         VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        &[
+            &project_id,
+            &name,
+            &number,
+            &m.connector.title,
+            &save.connector,
+            &save.provider,
+            &notes,
+            &save.source,
+            &digest,
+            &actor_text(actor),
+        ],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "project_connector.saved".into(),
+            target_kind: "project_connector".into(),
+            target_id: name.clone(),
+            data: audit::data(&json!({
+                "version": number,
+                "digest": digest,
+                "hosts": m.connector.hosts,
+            })),
+        },
+    )
+    .await?;
+    version(tx, project_id, &name, Some(number)).await
+}
+
+/// Approves `number`, a version of `name` whose files have `digest`: from
+/// now on it is the version in use. A person's alone, checked by the
+/// caller.
+pub async fn approve(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+    number: i32,
+    digest: &str,
+) -> Result<Version, Error> {
+    let v = version(tx, project_id, name, Some(number)).await?;
+    if v.digest != digest {
+        return Err(Error::Conflict(format!(
+            "version {number} of {name} has the digest {}, not {digest}: read it again",
+            v.digest
+        )));
+    }
+    if v.approved_at.is_some() {
+        return Ok(v);
+    }
+    // Checked again: what passed when it was saved must still pass with
+    // this release's rules.
+    checked(&Save {
+        connector: v.connector.clone(),
+        provider: v.provider.clone(),
+        notes: Vec::new(),
+        source: None,
+    })
+    .await?;
+    tx.execute(
+        "UPDATE agent_runtime.project_connectors
+         SET approved_by = $4, approved_at = now()
+         WHERE project_id::text = $1 AND name = $2 AND version = $3",
+        &[&project_id, &name, &number, &actor_text(actor)],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "project_connector.approved".into(),
+            target_kind: "project_connector".into(),
+            target_id: name.into(),
+            data: audit::data(&json!({
+                "version": number,
+                "digest": digest,
+                "hosts": v.hosts,
+            })),
+        },
+    )
+    .await?;
+    version(tx, project_id, name, Some(number)).await
+}
+
+/// Removes every version of `name`. A person's alone, checked by the
+/// caller.
+pub async fn remove(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+) -> Result<(), Error> {
+    let removed = tx
+        .execute(
+            "DELETE FROM agent_runtime.project_connectors WHERE project_id::text = $1 AND name = $2",
+            &[&project_id, &name],
+        )
+        .await?;
+    if removed == 0 {
+        return Err(Error::NotFound(format!("the project's connector {name}")));
+    }
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "project_connector.removed".into(),
+            target_kind: "project_connector".into(),
+            target_id: name.into(),
+            data: String::new(),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+async fn newest_number<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Option<i32>, Error> {
+    let row = c
+        .query_one(
+            "SELECT max(version) FROM agent_runtime.project_connectors
+             WHERE project_id::text = $1 AND name = $2",
+            &[&project_id, &name],
+        )
+        .await?;
+    Ok(row.get(0))
+}
+
+/// Version `number` of `name`, or its newest.
+pub async fn version<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+    number: Option<i32>,
+) -> Result<Version, Error> {
+    let missing = || match number {
+        Some(n) => Error::NotFound(format!("version {n} of the project's connector {name}")),
+        None => Error::NotFound(format!("the project's connector {name}")),
+    };
+    let number = match number {
+        Some(n) => n,
+        None => newest_number(c, project_id, name)
+            .await?
+            .ok_or_else(missing)?,
+    };
+    let row = c
+        .query_opt(
+            "SELECT title, connector, provider, notes, source, digest, created_by, created_at,
+                    approved_by, approved_at
+             FROM agent_runtime.project_connectors
+             WHERE project_id::text = $1 AND name = $2 AND version = $3",
+            &[&project_id, &name, &number],
+        )
+        .await?
+        .ok_or_else(missing)?;
+    let connector: String = row.get(1);
+    // Kept only after it parsed, so it parses; a release that reads it
+    // differently shows what it can.
+    let m = Manifest::parse(&connector).ok();
+    let notes: serde_json::Value = row.get(3);
+    Ok(Version {
+        name: name.into(),
+        title: row.get(0),
+        version: number,
+        digest: row.get(5),
+        provider: row.get(2),
+        notes: serde_json::from_value(notes).unwrap_or_default(),
+        source: row.get(4),
+        hosts: m
+            .as_ref()
+            .map(|m| m.connector.hosts.clone())
+            .unwrap_or_default(),
+        actions: m
+            .as_ref()
+            .map(|m| {
+                m.actions
+                    .iter()
+                    .map(|a| ActionSummary {
+                        name: a.name.clone(),
+                        about: a.about.clone(),
+                        level: match a.level {
+                            agent_armory::Level::Read => "read",
+                            agent_armory::Level::Write => "write",
+                            agent_armory::Level::Destructive => "destructive",
+                        }
+                        .into(),
+                        public: a.public,
+                        outside: a.outside,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        connector,
+        created_by: row.get(6),
+        created_at: row.get(7),
+        approved_by: row.get(8),
+        approved_at: row.get(9),
+    })
+}
+
+/// The approved version of `name` now in use, if any.
+pub async fn approved<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    name: &str,
+) -> Result<Option<i32>, Error> {
+    let row = c
+        .query_one(
+            "SELECT max(version) FROM agent_runtime.project_connectors
+             WHERE project_id::text = $1 AND name = $2 AND approved_at IS NOT NULL",
+            &[&project_id, &name],
+        )
+        .await?;
+    Ok(row.get(0))
+}
+
+/// The project's connectors, by name.
+pub async fn list<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Listed>, Error> {
+    let rows = c
+        .query(
+            "SELECT name,
+                    (array_agg(title ORDER BY version DESC))[1],
+                    max(version),
+                    max(version) FILTER (WHERE approved_at IS NOT NULL),
+                    max(greatest(created_at, coalesce(approved_at, created_at)))
+             FROM agent_runtime.project_connectors
+             WHERE project_id::text = $1
+             GROUP BY name ORDER BY name",
+            &[&project_id],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| Listed {
+            name: r.get(0),
+            title: r.get(1),
+            latest: r.get(2),
+            approved: r.get(3),
+            updated_at: r.get(4),
+        })
+        .collect())
+}
+
+/// An actor as one word: `person:<id>`, `key:<id>`.
+fn actor_text(actor: &Actor) -> String {
+    format!("{}:{}", actor.kind, actor.id)
+}

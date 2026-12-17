@@ -13597,6 +13597,298 @@
           }
         }
       }
+    },
+    "/v1/project-connectors": {
+      "get": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "listProjectConnectors",
+        "summary": "List the project's own connectors",
+        "description": "Needs the scope `connectors:read`, or a person's session. Each connector the project keeps beside the catalogue (RFC 0070), with its newest version and the one approved.",
+        "responses": {
+          "200": {
+            "description": "The project's connectors, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "connectors"
+                  ],
+                  "properties": {
+                    "connectors": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ProjectConnectorListed"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "addProjectConnector",
+        "summary": "Add a connector of the project's own",
+        "description": "Needs the scope `connectors:write`, or a person's session. Saves a connector and its provider, as armory's files such as `fella connectors draft` writes, as version 1. The files must parse, name each other, pass armory's checks and carry recordings that pass; each file at most 512 KB. Its name is the connector file's, and may not be a catalogue connector's, a connection's or an MCP server's. No agent uses it until an admin approves a version. Recorded as `project_connector.saved`, with the version, its digest and hosts.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectConnectorSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Saved, waiting for an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConnectorVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/v1/project-connectors/{name}": {
+      "get": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "getProjectConnector",
+        "summary": "Get a version of the project's connector",
+        "description": "Needs the scope `connectors:read`, or a person's session. Its files, the notes its draft gave, its hosts and actions, and who saved and approved it.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connector's name: 2 to 40 lower-case letters, digits and underscores, starting with a letter."
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "An earlier version; the newest when absent."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConnectorVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "saveProjectConnector",
+        "summary": "Save a new version of the project's connector",
+        "description": "Needs the scope `connectors:write`, or a person's session. Checked as a first version is; the connector file must keep its name. A version the same as the newest makes none and answers the newest. A new version waits for an admin while the version approved before stays in use. Recorded as `project_connector.saved`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connector's name: 2 to 40 lower-case letters, digits and underscores, starting with a letter."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectConnectorSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved, or unchanged: the newest version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConnectorVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "removeProjectConnector",
+        "summary": "Remove the project's connector",
+        "description": "An admin's passkey session only. Removes every version. Recorded as `project_connector.removed`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connector's name: 2 to 40 lower-case letters, digits and underscores, starting with a letter."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/project-connectors/{name}/approve": {
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "approveProjectConnector",
+        "summary": "Approve a version of the project's connector",
+        "description": "An admin's passkey session from a recent sign-in only, never an API key: approving says where the connection's key may be sent. The version is checked again, and named with its digest, so a person approves the files they read; a digest that differs is rejected with 409. From then on it is the version in use. Recorded as `project_connector.approved`, with the version, its digest and hosts.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connector's name: 2 to 40 lower-case letters, digits and underscores, starting with a letter."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version",
+                  "digest"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "digest": {
+                    "type": "string",
+                    "description": "The version's digest, `sha256:...`, as read."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Approved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConnectorVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -19805,6 +20097,180 @@
             "description": "When it ends with no run: its quiet minutes or its 60-minute life, whichever comes first."
           },
           "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ProjectConnectorSave": {
+        "type": "object",
+        "required": [
+          "connector",
+          "provider"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "connector": {
+            "type": "string",
+            "description": "The connector file, TOML."
+          },
+          "provider": {
+            "type": "string",
+            "description": "The provider file, TOML."
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "maxItems": 200,
+            "description": "What the draft said to check."
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Where it was drafted from, such as the description's address."
+          }
+        }
+      },
+      "ProjectConnectorVersion": {
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "version",
+          "digest",
+          "connector",
+          "provider",
+          "notes",
+          "hosts",
+          "actions",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string",
+            "description": "The SHA-256 of the two files, which an approval names."
+          },
+          "connector": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "about",
+                "level",
+                "public",
+                "outside"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "about": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "destructive"
+                  ]
+                },
+                "public": {
+                  "type": "boolean"
+                },
+                "outside": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "created_by": {
+            "type": "string",
+            "description": "Who saved it: `person:<id>` or `key:<id>`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ProjectConnectorListed": {
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "latest",
+          "updated_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "latest": {
+            "type": "integer"
+          },
+          "approved": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The approved version in use, if any."
+          },
+          "updated_at": {
             "type": "string",
             "format": "date-time"
           }

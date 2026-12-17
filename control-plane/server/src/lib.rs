@@ -467,6 +467,20 @@ pub fn router(api: Api) -> Router {
         .route("/v1/approvals/{id}/decide/finish", post(finish_decision))
         .route("/v1/connectors", get(list_connectors))
         .route(
+            "/v1/project-connectors",
+            get(list_project_connectors).post(add_project_connector),
+        )
+        .route(
+            "/v1/project-connectors/{name}",
+            get(get_project_connector)
+                .put(save_project_connector)
+                .delete(remove_project_connector),
+        )
+        .route(
+            "/v1/project-connectors/{name}/approve",
+            post(approve_project_connector),
+        )
+        .route(
             "/v1/connections",
             get(list_connections).post(add_connection),
         )
@@ -4040,6 +4054,121 @@ struct NewConnection {
     /// The connection whose keys it uses, of the same connector (RFC 0017).
     #[serde(default)]
     keys_from: Option<String>,
+}
+
+async fn list_project_connectors(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("connectors:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let all = runtime::project_connectors::list(&**conn, caller.project_id()).await?;
+    Ok(Json(json!({ "connectors": all })).into_response())
+}
+
+#[derive(Deserialize)]
+struct VersionQuery {
+    version: Option<i32>,
+}
+
+async fn get_project_connector(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Query(q): Query<VersionQuery>,
+) -> Answer {
+    caller.needs("connectors:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let v = runtime::project_connectors::version(&**conn, caller.project_id(), &name, q.version)
+        .await?;
+    Ok(Json(v).into_response())
+}
+
+/// A project's own connector, its first version (RFC 0070): any member
+/// who may change connectors drafts one; it waits for an admin.
+async fn add_project_connector(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(body): Json<runtime::project_connectors::Save>,
+) -> Answer {
+    caller.needs("connectors:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let v =
+        runtime::project_connectors::save(&tx, &caller.actor(), caller.project_id(), None, &body)
+            .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(v)).into_response())
+}
+
+/// A new version of a project's connector, which waits for an admin while
+/// the version approved before stays in use.
+async fn save_project_connector(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(body): Json<runtime::project_connectors::Save>,
+) -> Answer {
+    caller.needs("connectors:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let v = runtime::project_connectors::save(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        Some(&name),
+        &body,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(v).into_response())
+}
+
+#[derive(Deserialize)]
+struct ApproveIn {
+    version: i32,
+    digest: String,
+}
+
+/// Approves a version of a project's connector: an admin's alone, with a
+/// passkey's session from a recent sign-in, as approving says where the
+/// connection's key may be sent, as a setting that sends the key does.
+async fn approve_project_connector(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(body): Json<ApproveIn>,
+) -> Answer {
+    let what = "approve a project's connector";
+    let person = caller.passkey_person(what).map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, what)?;
+    caller.fresh(what)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let v = runtime::project_connectors::approve(
+        &tx,
+        &person.actor(),
+        &person.project_id,
+        &name,
+        body.version,
+        &body.digest,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(v).into_response())
+}
+
+/// Removes a project's connector, every version: an admin's alone.
+async fn remove_project_connector(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+) -> Answer {
+    let what = "remove a project's connector";
+    let person = caller.passkey_person(what).map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, what)?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    runtime::project_connectors::remove(&tx, &person.actor(), &person.project_id, &name).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// Sets up a connector again under a name of its own: a person's alone.

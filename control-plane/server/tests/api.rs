@@ -275,7 +275,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 241);
+    assert_eq!(operations, 247);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -21115,4 +21115,202 @@ async fn a_run_after_one_that_read_outside_content_sends_nothing() {
         .unwrap();
     wait_run(&addr, &key, &second, |r| r["status"] == "ended").await;
     wait_warm(&addr, &key, |l| l.is_empty()).await;
+}
+
+/// A drafted connector, as `fella connectors draft` writes it, for the
+/// fixture `name` of armory's tests.
+async fn drafted_connector(name: &str) -> Value {
+    let path = format!(
+        "{}/../../armory/tests/fixtures/openapi/{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let description: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let options = agent_armory::draft::Options {
+        name: Some(name.into()),
+        ..Default::default()
+    };
+    let d = agent_armory::draft::draft(&description, &options)
+        .await
+        .unwrap();
+    json!({
+        "connector": d.connector_toml,
+        "provider": d.provider_toml,
+        "notes": d.notes,
+        "source": format!("{name}.json"),
+    })
+}
+
+/// RFC 0070, section 2: a project keeps connectors of its own. A key
+/// saves versions; only an admin's passkey session approves one, naming
+/// its digest; a new version waits while the approved one stays.
+#[tokio::test]
+async fn a_projects_connector_is_saved_and_approved_by_an_admin() {
+    use reqwest::Method;
+    let (addr, key) = start().await;
+    let session = signed_in_person(&addr, &key, "Ada").await;
+    let send = |method: Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let res = r.send().await.unwrap();
+            let status = res.status();
+            let body = res.json::<Value>().await.unwrap_or(Value::Null);
+            (status, body)
+        }
+    };
+
+    let desk = drafted_connector("desk").await;
+    let (status, saved) = send(
+        Method::POST,
+        "/v1/project-connectors",
+        &key,
+        Some(desk.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    assert_eq!(saved["name"], "desk");
+    assert_eq!(saved["version"], 1);
+    assert_eq!(saved["approved_at"], Value::Null);
+    assert_eq!(saved["hosts"], json!(["api.desk.example"]));
+    assert!(saved["digest"].as_str().unwrap().starts_with("sha256:"));
+    let send_reply = saved["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == "send_reply")
+        .unwrap();
+    assert_eq!(send_reply["level"], "write");
+    assert_eq!(send_reply["public"], true);
+    assert!(!saved["notes"].as_array().unwrap().is_empty());
+
+    // Added twice, or under a catalogue connector's name: refused.
+    let (status, _) = send(
+        Method::POST,
+        "/v1/project-connectors",
+        &key,
+        Some(desk.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let mut github = desk.clone();
+    github["connector"] = json!(desk["connector"].as_str().unwrap().replacen(
+        "name = \"desk\"",
+        "name = \"github\"",
+        1
+    ));
+    let (status, refused) = send(Method::POST, "/v1/project-connectors", &key, Some(github)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+
+    // Files that do not pass armory's checks are not kept.
+    let mut broken = desk.clone();
+    broken["connector"] = json!(
+        desk["connector"]
+            .as_str()
+            .unwrap()
+            .replace("https://api.desk.example/v1", "http://api.desk.example/v1")
+    );
+    let (status, refused) = send(Method::POST, "/v1/project-connectors", &key, Some(broken)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+    // A key never approves, nor removes.
+    let approval = json!({ "version": 1, "digest": saved["digest"] });
+    let (status, _) = send(
+        Method::POST,
+        "/v1/project-connectors/desk/approve",
+        &key,
+        Some(approval.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(Method::DELETE, "/v1/project-connectors/desk", &key, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // An admin approves the files they read, by digest.
+    let wrong = json!({ "version": 1, "digest": "sha256:00" });
+    let (status, _) = send(
+        Method::POST,
+        "/v1/project-connectors/desk/approve",
+        &session,
+        Some(wrong),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, approved) = send(
+        Method::POST,
+        "/v1/project-connectors/desk/approve",
+        &session,
+        Some(approval),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    assert!(
+        approved["approved_by"]
+            .as_str()
+            .unwrap()
+            .starts_with("person:")
+    );
+
+    // A new version waits; the approved one stays in use.
+    let mut changed = desk.clone();
+    changed["connector"] = json!(
+        desk["connector"]
+            .as_str()
+            .unwrap()
+            .replace("per_minute = 60", "per_minute = 30")
+    );
+    let (status, v2) = send(
+        Method::PUT,
+        "/v1/project-connectors/desk",
+        &key,
+        Some(changed.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v2}");
+    assert_eq!(v2["version"], 2);
+    let (_, same) = send(
+        Method::PUT,
+        "/v1/project-connectors/desk",
+        &key,
+        Some(changed),
+    )
+    .await;
+    assert_eq!(same["version"], 2, "the same files make no version");
+    let (_, listed) = send(Method::GET, "/v1/project-connectors", &key, None).await;
+    assert_eq!(listed["connectors"][0]["latest"], 2, "{listed}");
+    assert_eq!(listed["connectors"][0]["approved"], 1, "{listed}");
+    let (status, first) = send(
+        Method::GET,
+        "/v1/project-connectors/desk?version=1",
+        &key,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(first["connector"], desk["connector"]);
+
+    // Each change is in the audit chain.
+    let (_, events) = send(Method::GET, "/v1/audit?limit=50", &key, None).await;
+    let actions: Vec<&str> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["action"].as_str())
+        .filter(|a| a.starts_with("project_connector."))
+        .collect();
+    assert_eq!(actions.len(), 3, "{actions:?}");
+
+    let (status, _) = send(
+        Method::DELETE,
+        "/v1/project-connectors/desk",
+        &session,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = send(Method::GET, "/v1/project-connectors/desk", &key, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

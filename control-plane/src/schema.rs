@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 66;
+pub const SCHEMA_VERSION: i32 = 67;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -33,7 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
     V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
-    V60, V61, V62, V63, V64, V65, V66,
+    V60, V61, V62, V63, V64, V65, V66, V67,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -883,6 +883,31 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
 /// old one, after it, for the renames of RFC 0065 (`proposal` is
 /// `approval`, `notice` is `notification`, and the run outcomes): it then
 /// gets new events, and events recorded before still match the old name.
+/// Version 67: a project's own connectors (RFC 0070). Each version of a
+/// connector and its provider as armory's files, never changed once
+/// saved, with who saved it and who approved it. It only adds.
+const V67: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.project_connectors (
+    project_id  uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    name        text NOT NULL,
+    version     integer NOT NULL CHECK (version > 0),
+    title       text NOT NULL,
+    connector   text NOT NULL,
+    provider    text NOT NULL,
+    -- What the draft said to check, a list of sentences.
+    notes       jsonb NOT NULL DEFAULT '[]',
+    -- Where it was drafted from, such as the description's address.
+    source      text,
+    -- The SHA-256 of the two files, which an approval names.
+    digest      text NOT NULL,
+    created_by  text NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    approved_by text,
+    approved_at timestamptz,
+    PRIMARY KEY (project_id, name, version)
+);
+"#;
+
 /// Version 66: warm sandboxes (RFC 0069). A sandbox kept after its run
 /// for the next run of the same thread, with what that run must match and
 /// until when; a project's limit on them; and on a run, the run whose
@@ -1716,6 +1741,8 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.room_leads TO {role};
          GRANT INSERT ON agent_runtime.notes_moved TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.memory_passes TO {role};
-         GRANT INSERT, UPDATE ON agent_runtime.room_summaries TO {role};"
+         GRANT INSERT, UPDATE ON agent_runtime.room_summaries TO {role};
+         GRANT INSERT, DELETE ON agent_runtime.project_connectors TO {role};
+         GRANT UPDATE (approved_by, approved_at) ON agent_runtime.project_connectors TO {role};"
     )
 }

@@ -68,6 +68,7 @@ pub mod plugin_libraries;
 pub mod plugin_scan;
 pub mod plugins;
 pub mod profiles;
+pub mod project_connectors;
 pub mod proposals;
 pub mod rooms;
 pub mod runs;
