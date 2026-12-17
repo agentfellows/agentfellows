@@ -3874,6 +3874,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/warm-sandboxes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the warm sandboxes
+     * @description Needs the scope `runs:read`. Sandboxes kept after a run for the next run of the same agent and thread (RFC 0069), newest first, each with when it ends.
+     */
+    get: operations["listWarmSandboxes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/warm-sandboxes/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get how many sandboxes the project keeps warm
+     * @description Needs the scope `runs:read`.
+     */
+    get: operations["getWarmSettings"];
+    /**
+     * Set how many sandboxes the project keeps warm
+     * @description Needs the scope `runs:stop`: a lower limit ends the oldest warm sandboxes over it. Recorded as `warm_settings.set`.
+     */
+    put: operations["setWarmSettings"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/warm-sandboxes/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * End a warm sandbox
+     * @description Needs the scope `runs:stop`. Recorded as `sandbox.ended` with the reason `person`; the sandbox is removed soon after. A sandbox a run is going in is refused: stop the run.
+     */
+    delete: operations["endWarmSandbox"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4264,6 +4328,10 @@ export interface components {
       about?: string;
       /** @description The agents of its project it may hand work to with `subagent_run`, by id (RFC 0068). Each must have `about`, and not be the agent itself. Only with `subagents: server`. */
       helpers?: string[];
+      /** @description The minutes of quiet a sandbox is kept after one of its runs, for the next run of the same thread (RFC 0069). Absent is 5; 0 keeps none. */
+      warm?: number;
+      /** @description Which threads `warm` applies to: a conversation's runs (the same `thread:` label), a tree's (a lead's runs on its lane, woken with its children's answers), or both. Absent is `["conversations"]`. */
+      warm_for?: ("conversations" | "trees")[];
     };
     Agent: {
       member: components["schemas"]["Member"];
@@ -4352,6 +4420,11 @@ export interface components {
       host?: string | null;
       /** @description Whether its parent run's agent started it with the tool `subagent_run` (RFC 0067). A subagent starts no subagents of its own. */
       subagent?: boolean;
+      /**
+       * Format: uuid
+       * @description The run whose sandbox it took, kept warm for it (RFC 0069). Absent when it started in a sandbox of its own.
+       */
+      warm_from?: string;
     };
     Hold: {
       /** Format: uuid */
@@ -5139,7 +5212,7 @@ export interface components {
       exported_at?: string;
       /** @description The version of the server that read it. */
       server?: string;
-      /** @description `wake`, `escalation`, `policy`, `memory`, `models`, `connections`, `decide_with` and, for a person, `you`; each as its own route reads it. No secret is in it: a connection names each key it needs under `needs`, with whether the project has it. */
+      /** @description `wake`, `warm`, `escalation`, `policy`, `memory`, `models`, `connections`, `decide_with` and, for a person, `you`; each as its own route reads it. No secret is in it: a connection names each key it needs under `needs`, with whether the project has it. */
       sections: {
         [key: string]: unknown;
       };
@@ -5904,6 +5977,38 @@ export interface components {
       default: boolean;
       /** @description What a command it refuses or holds is told, when set. */
       message?: string;
+    };
+    WarmSettings: {
+      /** @description The most warm sandboxes the project holds at once; 0 keeps none. Absent is 4. */
+      max_warm?: number;
+    };
+    WarmSandbox: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      agent_id: string;
+      /** @description `thread:<name>` for a conversation, `lane:<lane>` for a tree. */
+      thread: string;
+      /**
+       * Format: uuid
+       * @description The run that last had it, or has it now when `busy`.
+       */
+      last_run_id: string;
+      /** @description The sandbox host it is on. */
+      host: string;
+      /** @description Whether a run is going in it now. */
+      busy: boolean;
+      /** @description The runs it has served, its first included. */
+      turns: number;
+      /** @description Whether a run in it read outside content: every later run in it is treated as having read some (RFC 0050). */
+      outside: boolean;
+      /**
+       * Format: date-time
+       * @description When it ends with no run: its quiet minutes or its 60-minute life, whichever comes first.
+       */
+      ends_at: string;
+      /** Format: date-time */
+      created_at: string;
     };
   };
   responses: {
@@ -13364,6 +13469,103 @@ export interface operations {
           "application/json": components["schemas"]["RelayError"];
         };
       };
+    };
+  };
+  listWarmSandboxes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The warm sandboxes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            warm_sandboxes: components["schemas"]["WarmSandbox"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getWarmSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The settings, with their defaults. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarmSettings"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  setWarmSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WarmSettings"];
+      };
+    };
+    responses: {
+      /** @description The settings as kept. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarmSettings"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  endWarmSandbox: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ended. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
 }
