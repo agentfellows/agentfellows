@@ -471,6 +471,11 @@ pub fn router(api: Api) -> Router {
             get(list_project_connectors).post(add_project_connector),
         )
         .route(
+            "/v1/project-connectors/draft",
+            post(draft_project_connector)
+                .layer(axum::extract::DefaultBodyLimit::max(DRAFT_REQUEST_BYTES)),
+        )
+        .route(
             "/v1/project-connectors/{name}",
             get(get_project_connector)
                 .put(save_project_connector)
@@ -4096,6 +4101,22 @@ async fn add_project_connector(
             .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::CREATED, Json(v)).into_response())
+}
+
+/// The most bytes of a request to draft a connector: an API description
+/// as JSON, which for a large service runs to megabytes.
+const DRAFT_REQUEST_BYTES: usize = 16 << 20;
+
+/// A connector drafted from the API description the request carries, as
+/// `fella connectors draft` drafts one, and checked as a save is. Nothing
+/// is kept, and no address is fetched.
+async fn draft_project_connector(
+    caller: Caller,
+    Json(body): Json<runtime::project_connectors::DraftFrom>,
+) -> Answer {
+    caller.needs("connectors:write")?;
+    let drafted = runtime::project_connectors::draft(&body).await?;
+    Ok(Json(drafted).into_response())
 }
 
 /// A new version of a project's connector, which waits for an admin while
