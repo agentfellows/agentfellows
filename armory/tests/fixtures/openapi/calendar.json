@@ -1,0 +1,50 @@
+{
+  "openapi": "3.0.0",
+  "info": { "title": "Team Calendar", "version": "1" },
+  "servers": [{ "url": "https://calendar.example.org" }],
+  "components": {
+    "securitySchemes": {
+      "oauth": {
+        "type": "oauth2",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "https://calendar.example.org/oauth/authorize",
+            "tokenUrl": "https://calendar.example.org/oauth/token",
+            "scopes": { "events.read": "Read events", "events.write": "Change events", "admin": "Everything" }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/events": {
+      "get": {
+        "operationId": "listEvents",
+        "summary": "List events",
+        "security": [{ "oauth": ["events.read"] }],
+        "parameters": [
+          { "name": "from", "in": "query", "required": true, "schema": { "type": "string", "format": "date" }, "example": "2026-12-01" },
+          { "name": "pageToken", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object", "properties": { "events": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "starts": { "type": "string" } } } }, "pageInfo": { "type": "object", "properties": { "hasNextPage": { "type": "boolean" }, "endCursor": { "type": "string" } } } } },
+                "examples": { "one": { "value": { "events": [{ "id": "e1", "title": "Launch", "starts": "2026-12-03T10:00:00Z" }], "pageInfo": { "hasNextPage": true, "endCursor": "p2" } } } }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "publishEvent",
+        "summary": "Publish an event to the team calendar",
+        "security": [{ "oauth": ["events.write"] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["title", "starts"], "properties": { "title": { "type": "string" }, "starts": { "type": "string", "format": "date-time" } } } } } },
+        "responses": { "201": { "description": "Created", "content": { "application/json": { "schema": { "type": "object", "properties": { "id": { "type": "string" } } } } } } }
+      }
+    }
+  }
+}

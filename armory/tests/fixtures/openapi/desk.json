@@ -1,0 +1,119 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Desk API", "version": "1.4.0" },
+  "servers": [{ "url": "https://api.desk.example/v1" }],
+  "security": [{ "deskKey": [] }],
+  "components": {
+    "securitySchemes": { "deskKey": { "type": "apiKey", "in": "header", "name": "X-Desk-Key" } },
+    "schemas": {
+      "Ticket": {
+        "type": "object",
+        "required": ["id", "subject"],
+        "properties": {
+          "id": { "type": "string" },
+          "subject": { "type": "string" },
+          "status": { "type": "string", "enum": ["open", "pending", "closed"] },
+          "customer": { "type": "object", "properties": { "email": { "type": "string", "format": "email" } } },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Error": { "type": "object", "properties": { "error": { "type": "object", "properties": { "message": { "type": "string" } } } } }
+    },
+    "responses": {
+      "Problem": { "description": "It went wrong", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    }
+  },
+  "paths": {
+    "/tickets": {
+      "get": {
+        "operationId": "listTickets",
+        "tags": ["tickets"],
+        "summary": "List tickets",
+        "description": "Lists the desk's tickets, newest first.",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["open", "pending", "closed"] } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } },
+          { "name": "X-Request-Id", "in": "header", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tickets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Ticket" } },
+                    "has_more": { "type": "boolean" },
+                    "next_cursor": { "type": "string", "nullable": true }
+                  }
+                },
+                "example": {
+                  "data": [{ "id": "t1", "subject": "Pickup missed", "status": "open", "customer": { "email": "ada@example.com" }, "tags": ["courier"], "created_at": "2026-11-12T08:00:00Z" }],
+                  "has_more": true,
+                  "next_cursor": "c2"
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/tickets/{ticketId}": {
+      "parameters": [{ "name": "ticketId", "in": "path", "required": true, "description": "The ticket's id.", "schema": { "type": "string" } }],
+      "get": {
+        "operationId": "getTicket",
+        "tags": ["tickets"],
+        "summary": "Read a ticket",
+        "responses": { "200": { "description": "The ticket", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ticket" } } } } }
+      },
+      "delete": {
+        "operationId": "deleteTicket",
+        "tags": ["tickets"],
+        "summary": "Delete a ticket",
+        "responses": { "204": { "description": "Deleted" } }
+      }
+    },
+    "/tickets/{ticketId}/replies": {
+      "post": {
+        "operationId": "sendReply",
+        "tags": ["replies"],
+        "summary": "Send a reply to the customer",
+        "parameters": [{ "name": "ticketId", "in": "path", "required": true, "schema": { "type": "string" }, "example": "t1" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["body"],
+                "properties": {
+                  "body": { "type": "string", "maxLength": 10000, "description": "The reply, in plain text." },
+                  "internal": { "type": "boolean", "description": "A note for the team, not sent." }
+                }
+              },
+              "example": { "body": "It is on its way.", "internal": false }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The reply",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "id": { "type": "string" }, "sent_at": { "type": "string" } } }, "example": { "id": "r9", "sent_at": "2026-11-12T09:00:00Z" } } }
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/attachments": {
+      "post": {
+        "operationId": "uploadAttachment",
+        "tags": ["tickets"],
+        "parameters": [{ "name": "ticketId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "content": { "multipart/form-data": { "schema": { "type": "object" } } } },
+        "responses": { "201": { "description": "Uploaded" } }
+      }
+    }
+  }
+}
