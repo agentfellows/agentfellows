@@ -13,6 +13,10 @@
 //! A tool's level comes from its annotations: `readOnlyHint` makes it a
 //! read; otherwise it deletes unless `destructiveHint` says it does not,
 //! as MCP's own default is. Every answer is a stranger's words.
+//!
+//! A tool the server keeps for its own screens is left out (RFC 0051):
+//! MCP Apps lets a tool say who may call it, the model, a screen or
+//! both, and one the model may not call is no agent's tool.
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, WWW_AUTHENTICATE};
 use reqwest::{StatusCode, Url};
@@ -314,6 +318,9 @@ impl Mcp {
             };
             let page = s.call("tools/list", params).await?;
             for t in page["tools"].as_array().into_iter().flatten() {
+                if !for_model(t) {
+                    continue;
+                }
                 if out.len() == MAX_TOOLS {
                     return Ok(out);
                 }
@@ -532,6 +539,17 @@ pub(crate) fn answer_of(name: &str, result: &Value) -> Result<Value, String> {
     }
 }
 
+/// Whether the model may call the tool. MCP Apps puts who may call it in
+/// `_meta.ui.visibility`, a list of `model` and `app` (a screen); with no
+/// list, both may. A list without `model` keeps the tool for the server's
+/// screens, so no agent is given it.
+pub(crate) fn for_model(t: &Value) -> bool {
+    match t["_meta"]["ui"]["visibility"].as_array() {
+        Some(who) => who.iter().any(|w| w == "model"),
+        None => true,
+    }
+}
+
 /// A tool as the server lists it.
 pub(crate) fn tool_of(t: &Value) -> Result<Tool, String> {
     let name = t["name"]
@@ -601,6 +619,23 @@ async fn read_json(resp: reqwest::Response) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_kept_for_screens_is_not_the_models() {
+        let with =
+            |v: Value| for_model(&json!({ "name": "t", "_meta": { "ui": { "visibility": v } } }));
+        assert!(
+            for_model(&json!({ "name": "t" })),
+            "no list: both may call it"
+        );
+        assert!(for_model(
+            &json!({ "name": "t", "_meta": { "ui": { "resourceUri": "ui://t" } } })
+        ));
+        assert!(with(json!(["model", "app"])));
+        assert!(with(json!(["model"])));
+        assert!(!with(json!(["app"])), "for its screens only");
+        assert!(!with(json!([])), "for no one");
+    }
 
     #[test]
     fn a_tools_level_follows_its_annotations() {

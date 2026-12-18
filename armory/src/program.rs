@@ -462,6 +462,10 @@ impl Running {
             };
             let page = self.call_method("tools/list", params).await?;
             for t in page["tools"].as_array().into_iter().flatten() {
+                // A tool kept for the server's screens is no agent's.
+                if !mcp::for_model(t) {
+                    continue;
+                }
                 if out.len() == MAX_TOOLS {
                     return Ok(out);
                 }
