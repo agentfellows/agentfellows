@@ -106,12 +106,14 @@ A plugin's MCP servers wait for a person to add them on the console's Tools page
 
 ## Drafting a connector
 
-`fella connectors draft` writes a connector and its provider from a service's OpenAPI 3 description, a JSON file or an https address, for a person to finish ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)). It reads and writes files only, with armory's drafting code, and needs no server.
+`fella connectors draft` writes a connector and its provider from a service's OpenAPI 3 description, a JSON file, an https address or the service's domain looked up in the APIs.guru directory, for a person to finish ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)). It reads and writes files only, with armory's drafting code, and needs no server.
 
 ```
-fella connectors draft DESCRIPTION [--name NAME] [--category CATEGORY]
+fella connectors draft DESCRIPTION [--api NAME] [--name NAME] [--category CATEGORY]
                        [--only ID_OR_TAG,...] [--base https://...] [--out DIR]
 ```
+
+A domain, such as `stripe.com`, is looked up in the APIs.guru directory, or the one `FELLA_APIS_GURU_URL` names ([control-plane RFC 0070](../control-plane/docs/rfcs/0070-bring-any-connector.md)); a domain with several APIs lists them, and `--api` names one, such as `googleapis.com --api tasks`. `stand-in` and `add` take a domain too.
 
 It writes `DIR/providers/NAME.toml` and `DIR/connectors/NAME.toml`, never over a file that exists, and lists what to check before the connector is used. What it fills in and guesses is in [armory's README](../armory/README.md#drafting-a-connector).
 
@@ -126,7 +128,7 @@ A local server on 127.0.0.1 (port 8790 unless given) that answers like the servi
 A project keeps connectors of its own beside the catalogue, through the server ([control-plane RFC 0070](../control-plane/docs/rfcs/0070-bring-any-connector.md)):
 
 ```
-fella connectors add DESCRIPTION [--name NAME] [--only ...] [--base ...]
+fella connectors add DESCRIPTION [--api NAME] [--name NAME] [--only ...] [--base ...]
 fella connectors add --connector FILE --provider FILE
 fella connectors update NAME --connector FILE --provider FILE
 fella connectors list

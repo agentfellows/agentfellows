@@ -4,13 +4,17 @@
 //! (control-plane RFC 0059), each with armory's library and no server.
 //! `add`, `update`, `list` and `show` keep the project's own connectors
 //! through the server (RFC 0070): drafted here, saved there, approved by
-//! an admin.
+//! an admin. A description is a file, an `https://` address, or a
+//! service's domain looked up in the APIs.guru directory (RFC 0070,
+//! section 1).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use agent_armory::directory::{self, Directory};
 use agent_armory::draft::{self, Options};
 use agent_armory::stand_in::{self, StandIn};
+use serde_json::Value;
 
 use agentfellows_client::{NewProjectConnector, ProjectConnector};
 
@@ -21,16 +25,18 @@ use crate::server::{self, Server};
 pub const HELP: &str = "fella connectors: connectors, the services agents act on
 
 usage:
-  fella connectors draft DESCRIPTION [--name NAME] [--category CATEGORY]
-                         [--only ID_OR_TAG,...] [--base https://...] [--out DIR]
+  fella connectors draft DESCRIPTION [--api NAME] [--name NAME]
+                         [--category CATEGORY] [--only ID_OR_TAG,...]
+                         [--base https://...] [--out DIR]
                                 a connector and its provider from an OpenAPI 3
-                                description, a JSON file or an https address
+                                description: a JSON file, an https address, or
+                                a service's domain, such as stripe.com
   fella connectors stand-in DESCRIPTION [--port N]
                                 a local server answering like the service, from
                                 the same description, until Ctrl-C
 
 the project's own connectors, through its server:
-  fella connectors add DESCRIPTION [--name NAME] [--only ...] [--base ...]
+  fella connectors add DESCRIPTION [--api NAME] [--name NAME] [--only ...]
                                 drafted from a description and saved, version 1
   fella connectors add --connector FILE --provider FILE
                                 saved from files, such as an edited draft
@@ -38,6 +44,11 @@ the project's own connectors, through its server:
                                 a new version, which waits for an admin
   fella connectors list
   fella connectors show NAME [--version N]
+
+A domain is looked up in the APIs.guru directory (FELLA_APIS_GURU_URL names
+another): its API's OpenAPI 3 description, fetched from the directory only.
+A domain with several APIs lists them, and --api names one, such as
+googleapis.com --api drive. DESCRIPTION is a domain for stand-in and add too.
 
 draft writes DIR/providers/NAME.toml and DIR/connectors/NAME.toml (DIR is .
 unless given), never over a file that exists, and lists what a person checks
@@ -72,6 +83,7 @@ const WITH_VALUE: &[&str] = &[
     "--connector",
     "--provider",
     "--version",
+    "--api",
 ];
 
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -92,7 +104,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 );
             };
             let out = PathBuf::from(a.value("--out").unwrap_or("."));
-            write_draft(source, options(&a), &out)
+            write_draft(source, a.value("--api"), options(&a), &out)
         }
         "stand-in" => {
             let [source] = rest else {
@@ -105,11 +117,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 Some(p) => p.parse().map_err(|_| format!("--port {p} is not a port"))?,
                 None => STAND_IN_PORT,
             };
-            run_stand_in(source, port)
+            run_stand_in(source, a.value("--api"), port)
         }
         "add" => {
             let new = match rest {
-                [source] => drafted(source, options(&a))?,
+                [source] => drafted(source, a.value("--api"), options(&a))?,
                 [] => from_files(&a)?,
                 _ => {
                     return Err(
@@ -168,6 +180,7 @@ fn options(a: &Args) -> Options {
         name: a.value("--name").map(String::from),
         category: a.value("--category").map(String::from),
         base: a.value("--base").map(String::from),
+        source: None,
         only: a
             .value("--only")
             .unwrap_or_default()
@@ -179,11 +192,48 @@ fn options(a: &Args) -> Options {
     }
 }
 
-fn write_draft(source: &str, options: Options, out: &Path) -> Result<(), String> {
-    let made = server::block_on(async {
-        let description = draft::read_description(source).await?;
-        draft::draft(&description, &options).await
-    })??;
+/// The description `source` names: a file, an `https://` address, or a
+/// service's domain, looked up in the APIs.guru directory with `api`
+/// naming one of the domain's APIs. Answers it, and its address when it
+/// came from one, which the draft's header names; a file's path is left
+/// out, as it says where it lies on this machine only.
+async fn described(source: &str, api: Option<&str>) -> Result<(Value, Option<String>), String> {
+    if Path::new(source).exists() || !directory::is_domain(source) {
+        if api.is_some() {
+            return Err("--api names one of a domain's APIs; give a domain".into());
+        }
+        let address = source.starts_with("https://").then(|| source.to_string());
+        return Ok((draft::read_description(source).await?, address));
+    }
+    let d = match std::env::var("FELLA_APIS_GURU_URL") {
+        Ok(base) if !base.is_empty() => Directory::at(&base),
+        _ => Directory::apis_guru(),
+    };
+    let found = d.find(source, api).await?;
+    eprintln!("{source}: {} ({}) in APIs.guru", found.title, found.key);
+    let description = d.description(&found).await?;
+    Ok((description, Some(found.url)))
+}
+
+/// The draft of the description `source` names, its header naming where
+/// it came from.
+async fn draft_of(
+    source: &str,
+    api: Option<&str>,
+    mut options: Options,
+) -> Result<(draft::Draft, Option<String>), String> {
+    let (description, address) = described(source, api).await?;
+    options.source = address.clone();
+    Ok((draft::draft(&description, &options).await?, address))
+}
+
+fn write_draft(
+    source: &str,
+    api: Option<&str>,
+    options: Options,
+    out: &Path,
+) -> Result<(), String> {
+    let (made, _) = server::block_on(draft_of(source, api, options))??;
 
     let provider = out.join("providers").join(format!("{}.toml", made.name));
     let connector = out.join("connectors").join(format!("{}.toml", made.name));
@@ -207,16 +257,17 @@ fn write_draft(source: &str, options: Options, out: &Path) -> Result<(), String>
 
 /// A connector drafted from `source`, to save; its notes are printed, as
 /// the server keeps them too.
-fn drafted(source: &str, options: Options) -> Result<NewProjectConnector, String> {
-    let made = server::block_on(async {
-        let description = draft::read_description(source).await?;
-        draft::draft(&description, &options).await
-    })??;
+fn drafted(
+    source: &str,
+    api: Option<&str>,
+    options: Options,
+) -> Result<NewProjectConnector, String> {
+    let (made, address) = server::block_on(draft_of(source, api, options))??;
     Ok(NewProjectConnector {
         connector: made.connector_toml,
         provider: made.provider_toml,
         notes: made.notes,
-        source: Some(source.to_string()),
+        source: Some(address.unwrap_or_else(|| source.to_string())),
     })
 }
 
@@ -340,9 +391,9 @@ fn print_version(v: &ProjectConnector) {
 }
 
 /// Answers like the service on this machine until Ctrl-C.
-fn run_stand_in(source: &str, port: u16) -> Result<(), String> {
+fn run_stand_in(source: &str, api: Option<&str>, port: u16) -> Result<(), String> {
     server::block_on(async {
-        let description = draft::read_description(source).await?;
+        let (description, _) = described(source, api).await?;
         let s = StandIn::new(&description)?;
         // This machine only: the stand-in checks no key.
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
