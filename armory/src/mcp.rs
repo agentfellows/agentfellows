@@ -76,6 +76,44 @@ impl std::fmt::Debug for Registered {
     }
 }
 
+/// What each request to a server carries to sign in: an OAuth access
+/// token, or headers a person gave, each value a key (RFC 0071).
+#[derive(Clone)]
+pub enum SignIn {
+    Bearer(String),
+    Headers(Vec<(String, String)>),
+}
+
+/// Header names HTTP and MCP use themselves, which no key may take.
+const OWN_HEADERS: &[&str] = &[
+    "host",
+    "content-type",
+    "content-length",
+    "accept",
+    "connection",
+    "transfer-encoding",
+    "cookie",
+    "mcp-session-id",
+    "mcp-protocol-version",
+];
+
+/// Whether `name` may carry a key to a server: letters, digits and `-`,
+/// and none HTTP or MCP uses itself.
+pub fn check_header_name(name: &str) -> Result<(), String> {
+    let plain = !name.is_empty()
+        && name.len() <= 64
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !plain {
+        return Err(format!(
+            "{name:?} is not a header's name: letters, digits and -"
+        ));
+    }
+    if OWN_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
+        return Err(format!("{name} is a header HTTP or MCP sets itself"));
+    }
+    Ok(())
+}
+
 /// A client of MCP servers. It follows no redirect, reaches only HTTPS
 /// (plain HTTP on this machine, for tests) and reads at most
 /// [`MAX_BYTES`] of any answer.
@@ -265,8 +303,8 @@ impl Mcp {
     }
 
     /// The server's tools, every page of them, at most [`MAX_TOOLS`].
-    pub async fn tools(&self, server: &str, token: &str) -> Result<Vec<Tool>, String> {
-        let mut s = self.session(server, token).await?;
+    pub async fn tools(&self, server: &str, sign_in: &SignIn) -> Result<Vec<Tool>, String> {
+        let mut s = self.session(server, sign_in).await?;
         let mut out = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_PAGES {
@@ -295,11 +333,11 @@ impl Mcp {
     pub async fn call(
         &self,
         server: &str,
-        token: &str,
+        sign_in: &SignIn,
         name: &str,
         arguments: &Value,
     ) -> Result<Value, String> {
-        let mut s = self.session(server, token).await?;
+        let mut s = self.session(server, sign_in).await?;
         let result = s
             .call(
                 "tools/call",
@@ -311,11 +349,20 @@ impl Mcp {
 
     /// A session with `server`: initialized, its id kept for the requests
     /// that follow.
-    async fn session(&self, server: &str, token: &str) -> Result<Session, String> {
+    async fn session(&self, server: &str, sign_in: &SignIn) -> Result<Session, String> {
+        if let SignIn::Headers(headers) = sign_in {
+            for (name, value) in headers {
+                check_header_name(name)?;
+                // A value is a key: its error never quotes it.
+                if HeaderValue::from_str(value).is_err() {
+                    return Err(format!("the value of {name} is not one a header can carry"));
+                }
+            }
+        }
         let mut s = Session {
             mcp: self.clone(),
             url: self.address(server)?,
-            token: token.to_string(),
+            sign_in: sign_in.clone(),
             id: None,
             next: 1,
         };
@@ -343,7 +390,7 @@ impl Mcp {
 struct Session {
     mcp: Mcp,
     url: Url,
-    token: String,
+    sign_in: SignIn,
     /// `Mcp-Session-Id`, when the server gave one.
     id: Option<String>,
     next: u64,
@@ -351,11 +398,14 @@ struct Session {
 
 impl Session {
     fn request(&self, body: &Value) -> reqwest::RequestBuilder {
-        let mut r = self
-            .mcp
-            .http
-            .post(self.url.clone())
-            .bearer_auth(&self.token)
+        let mut r = self.mcp.http.post(self.url.clone());
+        r = match &self.sign_in {
+            SignIn::Bearer(token) => r.bearer_auth(token),
+            SignIn::Headers(headers) => headers.iter().fold(r, |r, (name, value)| {
+                r.header(name.as_str(), value.as_str())
+            }),
+        };
+        r = r
             .header(CONTENT_TYPE, "application/json")
             .header(ACCEPT, "application/json, text/event-stream")
             .header("MCP-Protocol-Version", PROTOCOL_VERSION)
@@ -376,7 +426,12 @@ impl Session {
             .send()
             .await
             .map_err(|e| format!("{method}: {}", e.without_url()))?;
-        if resp.status() == StatusCode::UNAUTHORIZED {
+        // A key a person gave that is refused, as 401 or 403, needs them to
+        // give it again; OAuth's 403 may be a scope, so only its 401 does.
+        let refused = resp.status() == StatusCode::UNAUTHORIZED
+            || (resp.status() == StatusCode::FORBIDDEN
+                && matches!(self.sign_in, SignIn::Headers(_)));
+        if refused {
             return Err("the server refused the sign-in: sign in again".into());
         }
         if !resp.status().is_success() {
