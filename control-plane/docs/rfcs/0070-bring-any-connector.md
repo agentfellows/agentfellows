@@ -243,6 +243,7 @@ Built 2026-12-18:
   Each draft checks.
 - **Not yet done:**
   - **A published piece run end to end.** Running a piece's code here waits for the maintainer's word; the adaptor's own tests run a piece written for them through the real sandbox and proxy.
-  - **The broker's run of a piece in the server's tests.**
   - **Recordings of a piece's exchanges.**
   - **Pieces on Linux.**
+
+  The server's tests run an approved project connector of a piece through the broker since 2026-12-18. They use the piece written for armory's tests, signed in with a secret text, and are skipped where there is no sandbox-exec or no Node, as on CI's Linux runners.
