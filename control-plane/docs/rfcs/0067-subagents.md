@@ -1,6 +1,6 @@
 # RFC 0067: Subagents
 
-**Status:** Accepted, 2026-12-16. Builds on [RFC 0041](0041-child-runs.md) (child runs), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools and skills), [RFC 0045](0045-a-child-starts-its-own-conversation.md) (a child starts its own conversation), [RFC 0035](0035-every-run-admitted.md) (every run admitted) and [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in). Needs a change in agent-workspace, in an RFC of its own there.
+**Status:** Accepted, 2026-12-16; built, all four steps, and measured, 2026-12-16. Builds on [RFC 0041](0041-child-runs.md) (child runs), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools and skills), [RFC 0045](0045-a-child-starts-its-own-conversation.md) (a child starts its own conversation), [RFC 0035](0035-every-run-admitted.md) (every run admitted) and [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in). Needs a change in agent-workspace, in an RFC of its own there.
 
 ## Summary
 

@@ -1,6 +1,6 @@
 # RFC 0068: Subagents of other agents
 
-**Status:** Accepted, 2026-12-16. Builds on [RFC 0067](0067-subagents.md) (subagents), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools and skills) and [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content).
+**Status:** Accepted, 2026-12-16; built, all three steps, and measured, 2026-12-16. Builds on [RFC 0067](0067-subagents.md) (subagents), [RFC 0041](0041-child-runs.md) (child runs), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools and skills) and [RFC 0050](0050-no-send-after-outside-content.md) (no send after outside content).
 
 ## Summary
 
