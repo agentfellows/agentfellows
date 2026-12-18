@@ -1,6 +1,6 @@
 # RFC 0066: A guarded shell
 
-**Status:** Accepted, 2026-12-14, every question answered as recommended. Builds on [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in: `builtins`, step 1), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (deciding by passkey), [RFC 0050](0050-no-send-after-outside-content.md) (outside content) and agent-guard's rules. Changes RFC 0026's default for `builtins`.
+**Status:** Accepted, 2026-12-14, every question answered as recommended; built, all seven steps, 2026-12-14 and 2026-12-15. Builds on [RFC 0026](0026-the-harnesses-agents-run-in.md) (the harnesses agents run in: `builtins`, step 1), [RFC 0011](0011-deciding-with-or-without-a-passkey.md) (deciding by passkey), [RFC 0050](0050-no-send-after-outside-content.md) (outside content) and agent-guard's rules. Changes RFC 0026's default for `builtins`.
 
 ## In one paragraph
 
