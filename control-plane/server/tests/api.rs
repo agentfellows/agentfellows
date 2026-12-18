@@ -174,6 +174,7 @@ async fn start_full(
     .with_places(agentfellows_server::broker::Places {
         user_home: dir.join("user"),
         programs: dir.join("programs"),
+        pieces: dir.join("pieces"),
         never: vec![socket.clone(), secrets.clone()],
         search: "/usr/bin".into(),
         sweep: std::time::Duration::from_millis(200),
