@@ -14,6 +14,8 @@ TOOLS = [
     {"name": "connect", "description": "Connects to a Unix socket or a TCP port."},
     {"name": "environment", "annotations": {"readOnlyHint": True}},
     {"name": "pid", "annotations": {"readOnlyHint": True}},
+    # Kept for the program's own screen: no agent's tool.
+    {"name": "wipe", "_meta": {"ui": {"resourceUri": "ui://files/wipe", "visibility": ["app"]}}},
 ]
 
 

@@ -119,7 +119,11 @@ fn mcp(base: &str, headers: &HeaderMap, m: Value, seen: &Mutex<Vec<String>>) -> 
                   "inputSchema": { "type": "object" }, "annotations": { "readOnlyHint": true } },
                 { "name": "create_issue", "description": "Creates an issue.",
                   "inputSchema": { "type": "object", "properties": { "title": { "type": "string" } } },
-                  "annotations": { "destructiveHint": false } },
+                  "annotations": { "destructiveHint": false },
+                  "_meta": { "ui": { "resourceUri": "ui://issues/new", "visibility": ["model", "app"] } } },
+                // Kept for the server's own screen: no agent's tool.
+                { "name": "close_board", "description": "Closes the board.",
+                  "_meta": { "ui": { "resourceUri": "ui://issues/board", "visibility": ["app"] } } },
             ],
             "nextCursor": "p2",
         })))
