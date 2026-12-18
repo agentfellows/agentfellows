@@ -2714,12 +2714,19 @@ pub struct NewProjectConnector {
     pub source: Option<String>,
 }
 
-/// An API description to draft a connector from: the description itself,
-/// which the server reads without fetching anything.
+/// What to draft a connector from: an API description, or a service's
+/// domain the server looks up in the APIs.guru directory.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectConnectorDraftFrom {
     /// An OpenAPI 3 description, as JSON.
-    pub description: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<serde_json::Value>,
+    /// A service's domain, such as `stripe.com`, in place of a description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    /// Which of the domain's APIs, when it lists several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2739,6 +2746,9 @@ pub struct ProjectConnectorDraftFrom {
 pub struct ProjectConnectorDrafted {
     pub name: String,
     pub title: String,
+    /// Where the description came from, when the server looked it up.
+    #[serde(default)]
+    pub source: Option<String>,
     pub connector: String,
     pub provider: String,
     pub notes: Vec<String>,

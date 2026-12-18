@@ -1461,7 +1461,7 @@ async fn a_projects_connector_is_saved_read_and_listed() {
     // The server drafts the same files from the same description.
     let drafted = fella
         .draft_project_connector(&agentfellows_client::ProjectConnectorDraftFrom {
-            description: description.clone(),
+            description: Some(description.clone()),
             name: Some("notes".into()),
             ..Default::default()
         })
