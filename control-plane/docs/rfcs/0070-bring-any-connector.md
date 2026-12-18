@@ -162,3 +162,14 @@ What part 3 settled:
 - **Reviewing is reading the draft, changing is a new version.** The draft shows each action's level, whether it asks first and whether it reads outside text, the hosts its key goes to, the notes and the files. A person changes levels or marks, or removes an action, by editing the connector file on the service's page, saved as the next version; it waits for an admin again.
 - **Approving in the console** is a button on a version newer than the one in use, shown to admins, which names the version's digest; the server asks for a recent sign-in.
 - **A connection of a project's own service** links to the service's page, where its files and versions are.
+
+## Step 1: built
+
+Built 2026-12-18.
+
+- **Looked up by provider.** APIs.guru answers each provider's APIs at `https://api.apis.guru/v2/{domain}.json`, a kilobyte for most domains, so the whole index is never read. armory's `directory` module reads the listing and chooses the API; `--api` names one of several by its service, such as `tasks` for `googleapis.com:tasks`.
+- **Fetched from the directory only.** The chosen description is fetched only when its address is under the directory's own, and only in OpenAPI 3; one in Swagger 2 only is refused. A domain is checked as a domain before it becomes part of an address.
+- **The header** of the connector file names the description's address, and its licence when the description gives one.
+- **In the console too.** Add a service takes a domain beside a file. The server looks it up at the directory `FELLA_APIS_GURU_URL` sets, APIs.guru's by default and none with `off`, so it still fetches no address a request names.
+- **Tried for real:** `stripe.com` drafted its customer reads (its writes send form bodies, which drafting leaves out), and `googleapis.com --api tasks` drafted Google Tasks with its licence.
+- Tested on recorded listings served on this machine (`armory/tests/fixtures/apis-guru`).
