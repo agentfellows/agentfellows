@@ -25,7 +25,6 @@
 | `fella plugins trust NAME` | Plans trusting it: an archive at its fingerprint, a repository at the commit installed |
 | `fella plugins remove NAME` | Plans removing it |
 | `fella connectors draft DESCRIPTION` | Writes a connector and its provider from an OpenAPI 3 description, a JSON file, an `https://` address or a service's domain looked up in APIs.guru, and lists what to check. `--api NAME` chooses one of a domain's APIs. `--name`, `--category`, `--only ID_OR_TAG,...`, `--base URL` and `--out DIR`. Needs no server |
-| `fella connectors draft --piece PACKAGE[@VERSION] --host HOST,...` | Writes a connector that runs an Activepieces piece, from its published metadata, its requests allowed to the hosts named alone. `--name` and `--out DIR`. Needs no server |
 | `fella connectors stand-in DESCRIPTION` | Answers like the service on 127.0.0.1 until Ctrl-C. `--port N`, 8790 by default |
 | `fella connectors add DESCRIPTION` | Drafts and saves the project's own service as version 1. `--connector FILE --provider FILE` saves files you edited instead |
 | `fella connectors update NAME` | Saves `--connector FILE --provider FILE` as the next version |
