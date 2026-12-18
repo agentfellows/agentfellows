@@ -45,6 +45,9 @@ pub struct Options {
     /// The service's address, when the description's is missing or not
     /// https.
     pub base: Option<String>,
+    /// Where the description came from, such as its address, named in the
+    /// connector file's header.
+    pub source: Option<String>,
 }
 
 /// A drafted pair of files, and what the person should look at.
@@ -64,22 +67,41 @@ pub const MAX_DESCRIPTION_BYTES: usize = 32 << 20;
 /// Reads an API description from a file or an `https://` address, and
 /// parses it as JSON. One in YAML is refused with how to convert it.
 pub async fn read_description(source: &str) -> Result<Value, String> {
-    let text = if source.starts_with("https://") {
-        let reply = reqwest::get(source)
-            .await
-            .map_err(|e| format!("{source}: {e}"))?;
-        if !reply.status().is_success() {
-            return Err(format!("{source}: {}", reply.status()));
-        }
-        let bytes = reply.bytes().await.map_err(|e| format!("{source}: {e}"))?;
-        if bytes.len() > MAX_DESCRIPTION_BYTES {
-            return Err(format!("{source}: more than {MAX_DESCRIPTION_BYTES} bytes"));
-        }
-        String::from_utf8(bytes.to_vec()).map_err(|_| format!("{source}: not text"))?
-    } else {
-        std::fs::read_to_string(source).map_err(|e| format!("{source}: {e}"))?
-    };
-    serde_json::from_str(&text).map_err(|e| {
+    if source.starts_with("https://") {
+        return fetch_json(source).await;
+    }
+    let text = std::fs::read_to_string(source).map_err(|e| format!("{source}: {e}"))?;
+    parse_json(source, &text)
+}
+
+/// Fetches `url` and parses its answer as JSON, at most
+/// `MAX_DESCRIPTION_BYTES`. Any scheme: the caller chooses the address.
+pub(crate) async fn fetch_json(url: &str) -> Result<Value, String> {
+    let reply = reqwest::get(url).await.map_err(|e| format!("{url}: {e}"))?;
+    if !reply.status().is_success() {
+        return Err(format!("{url}: {}", reply.status()));
+    }
+    json_of(url, reply).await
+}
+
+/// A successful answer's body, as JSON, at most `MAX_DESCRIPTION_BYTES`.
+pub(crate) async fn json_of(url: &str, reply: reqwest::Response) -> Result<Value, String> {
+    if reply
+        .content_length()
+        .is_some_and(|n| n > MAX_DESCRIPTION_BYTES as u64)
+    {
+        return Err(format!("{url}: more than {MAX_DESCRIPTION_BYTES} bytes"));
+    }
+    let bytes = reply.bytes().await.map_err(|e| format!("{url}: {e}"))?;
+    if bytes.len() > MAX_DESCRIPTION_BYTES {
+        return Err(format!("{url}: more than {MAX_DESCRIPTION_BYTES} bytes"));
+    }
+    let text = String::from_utf8(bytes.to_vec()).map_err(|_| format!("{url}: not text"))?;
+    parse_json(url, &text)
+}
+
+fn parse_json(source: &str, text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|e| {
         format!(
             "{source} is not JSON ({e}); a description in YAML is converted first, \
              such as with `yq -o json`"
@@ -154,6 +176,8 @@ pub async fn draft(description: &Value, options: &Options) -> Result<Draft, Stri
             .and_then(Value::as_str)
             .map(|v| format!("{title} {v}"))
             .unwrap_or_else(|| title.clone()),
+        source: options.source.clone(),
+        licence: licence_of(info),
     };
 
     // First without recordings, to run each action through the engine and
@@ -1329,6 +1353,26 @@ struct HeaderParts {
     base: String,
     errors: Option<String>,
     about: String,
+    /// Where the description came from.
+    source: Option<String>,
+    /// The description's licence, when it gives one: its name and address.
+    licence: Option<String>,
+}
+
+/// `text` on one line, for a comment: a line break would end the comment.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The licence `info` gives the description, as one line: its name, then
+/// its address when it has one.
+fn licence_of(info: &Value) -> Option<String> {
+    let licence = info.get("license")?;
+    let name = licence.get("name").and_then(Value::as_str)?;
+    Some(match licence.get("url").and_then(Value::as_str) {
+        Some(url) => format!("{name}, {url}"),
+        None => name.to_string(),
+    })
 }
 
 fn connector_file(h: &HeaderParts, actions: &[DraftAction], tests: &[String]) -> String {
@@ -1336,10 +1380,18 @@ fn connector_file(h: &HeaderParts, actions: &[DraftAction], tests: &[String]) ->
         "# {}: drafted by `fella connectors draft` from its API description ({}).\n\
          # Before it joins the catalogue, a person checks each action's level,\n\
          # marks reads of strangers' text `outside`, rewrites the words, keeps\n\
-         # only the actions wanted, and sets the limits from the service's own.\n\n\
+         # only the actions wanted, and sets the limits from the service's own.\n{}{}\n\
          [connector]\nname = {}\ntitle = {}\n",
         h.title,
         h.about,
+        h.source
+            .as_ref()
+            .map(|s| format!("# The description: {}\n", one_line(s)))
+            .unwrap_or_default(),
+        h.licence
+            .as_ref()
+            .map(|l| format!("# Its licence: {}\n", one_line(l)))
+            .unwrap_or_default(),
         toml_string(&h.name),
         toml_string(&h.title)
     );

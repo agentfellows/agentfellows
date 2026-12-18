@@ -64,6 +64,18 @@ fella connectors draft https://example.com/openapi.json \
 
 The description is JSON: one in YAML is converted first, such as with `yq -o json`.
 
+A service's domain in place of a description is looked up in the [APIs.guru](https://apis.guru) directory, by `directory` ([RFC 0070](../control-plane/docs/rfcs/0070-bring-any-connector.md), section 1):
+
+```sh
+fella connectors draft stripe.com --only GetCustomers,GetCustomersCustomer
+fella connectors draft googleapis.com --api tasks
+```
+
+- The domain's listing, `https://api.apis.guru/v2/{domain}.json`, names its APIs. A domain with several drafts none until `--api` names one by its service, such as `tasks`.
+- The chosen API's OpenAPI 3 description is fetched from the directory's own address only. One in Swagger 2 only is refused.
+- The connector file's header names the description's address, and its licence when the description gives one.
+- `FELLA_APIS_GURU_URL` names another directory, such as a mirror.
+
 ## Trying a connector with no account
 
 `fella connectors stand-in` runs a local server that answers like the service, from the same API description: each operation's example, or an answer made from its schema. It accepts any key, checks the request's shape (the path, the method, required inputs and their types) and answers a clear error when it is wrong.
