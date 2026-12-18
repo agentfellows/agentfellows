@@ -23,7 +23,16 @@ getrandom = "0.3"
 base64 = "0.22"
 # MCP servers that are programs (RFC 0018): started, spoken to over their
 # input and output, and stopped.
-tokio = { version = "1", features = ["process", "io-util", "time", "rt", "net"] }
+tokio = { version = "1", features = ["process", "io-util", "time", "rt", "net", "sync"] }
+# The broker's proxy (control-plane RFC 0070, step 4): it ends a piece's
+# TLS with a certificate from an authority made for it alone, and serves
+# HTTP/1.1 inside. All are what reqwest already brings, on ring.
+rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
