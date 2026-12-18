@@ -5,13 +5,20 @@
 use std::sync::{Arc, Mutex};
 
 use agent_armory::Level;
-use agent_armory::mcp::Mcp;
+use agent_armory::mcp::{Mcp, SignIn};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
 
 const TOKEN: &str = "at-mcp-1";
+
+/// The key the stand-in also takes, in its own header (RFC 0071).
+const KEY: &str = "desk-key-42";
+
+fn bearer() -> SignIn {
+    SignIn::Bearer(TOKEN.into())
+}
 
 async fn stand_in() -> (String, Arc<Mutex<Vec<String>>>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -80,7 +87,11 @@ fn mcp(base: &str, headers: &HeaderMap, m: Value, seen: &Mutex<Vec<String>>) -> 
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
-    if bearer != format!("Bearer {TOKEN}") {
+    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok());
+    if key.is_some_and(|k| k != KEY) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if bearer != format!("Bearer {TOKEN}") && key != Some(KEY) {
         let how = format!(
             r#"Bearer realm="OAuth", resource_metadata="{base}/.well-known/oauth-protected-resource/mcp""#
         );
@@ -183,7 +194,7 @@ async fn a_servers_tools_are_found_and_called() {
         .unwrap();
     assert_eq!(registered.client_id, "dyn-1");
 
-    let tools = m.tools(&server, TOKEN).await.unwrap();
+    let tools = m.tools(&server, &bearer()).await.unwrap();
     let names: Vec<(&str, Level)> = tools.iter().map(|t| (t.name.as_str(), t.level)).collect();
     assert_eq!(
         names,
@@ -198,7 +209,7 @@ async fn a_servers_tools_are_found_and_called() {
     let made = m
         .call(
             &server,
-            TOKEN,
+            &bearer(),
             "create_issue",
             &json!({ "title": "Crossing" }),
         )
@@ -206,11 +217,15 @@ async fn a_servers_tools_are_found_and_called() {
         .unwrap();
     assert_eq!(made, json!({ "text": "Created \"Crossing\"" }));
     let err = m
-        .call(&server, TOKEN, "delete_issue", &json!({ "id": "x" }))
+        .call(&server, &bearer(), "delete_issue", &json!({ "id": "x" }))
         .await
         .unwrap_err();
     assert_eq!(err, "delete_issue: No such issue");
-    assert!(m.tools(&server, "wrong").await.is_err());
+    assert!(
+        m.tools(&server, &SignIn::Bearer("wrong".into()))
+            .await
+            .is_err()
+    );
 
     // Each call is a session of its own: every request after its
     // initialize carries the session the server gave.
@@ -222,4 +237,36 @@ async fn a_servers_tools_are_found_and_called() {
             .all(|s| s.ends_with(" s-1")),
         "{seen:?}"
     );
+}
+
+/// RFC 0071: a server that takes a key in a header of its own. A refused
+/// key, 401 or 403, needs a person to give it again; a name HTTP or MCP
+/// sets itself, or a value no header carries, is refused before anything
+/// is sent.
+#[tokio::test]
+async fn a_server_signed_in_with_a_header_is_called() {
+    let (base, _) = stand_in().await;
+    let server = format!("{base}/mcp");
+    let m = Mcp::new("test").unwrap().reaching_this_machine();
+    let keyed = SignIn::Headers(vec![("X-API-Key".into(), KEY.into())]);
+    let tools = m.tools(&server, &keyed).await.unwrap();
+    assert_eq!(tools.len(), 3);
+    let made = m
+        .call(&server, &keyed, "create_issue", &json!({ "title": "Key" }))
+        .await
+        .unwrap();
+    assert_eq!(made, json!({ "text": "Created \"Key\"" }));
+
+    let wrong = SignIn::Headers(vec![("X-API-Key".into(), "nope".into())]);
+    let why = m.tools(&server, &wrong).await.unwrap_err();
+    assert!(why.contains("sign in again"), "{why}");
+    assert!(!why.contains("nope"), "{why}");
+
+    for name in ["Host", "mcp-session-id", "X Key", ""] {
+        let bad = SignIn::Headers(vec![(name.into(), KEY.into())]);
+        assert!(m.tools(&server, &bad).await.is_err(), "{name:?}");
+    }
+    let broken = SignIn::Headers(vec![("X-API-Key".into(), "a\r\nX-Other: b".into())]);
+    let why = m.tools(&server, &broken).await.unwrap_err();
+    assert!(!why.contains("X-Other"), "{why}");
 }
