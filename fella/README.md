@@ -118,12 +118,6 @@ A domain, such as `stripe.com`, is looked up in the APIs.guru directory, or the 
 It writes `DIR/providers/NAME.toml` and `DIR/connectors/NAME.toml`, never over a file that exists, and lists what to check before the connector is used. What it fills in and guesses is in [armory's README](../armory/README.md#drafting-a-connector).
 
 ```
-fella connectors draft --piece PACKAGE[@VERSION] --host HOST,... [--name NAME] [--out DIR]
-```
-
-This drafts a connector that runs an Activepieces piece, such as `@activepieces/piece-slack@0.24.4`. It works from the metadata Activepieces publishes (`FELLA_PIECES_URL` names another place), and no code of the piece runs. `--host` names the hosts the piece may reach through the broker's proxy. `add --piece` drafts and saves ([armory's README](../armory/README.md#activepieces-pieces)).
-
-```
 fella connectors stand-in DESCRIPTION [--port N]
 ```
 
