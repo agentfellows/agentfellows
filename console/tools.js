@@ -166,14 +166,22 @@ function serverPanel(s, redraw) {
   });
 
   const program = s.program;
+  // A server that takes keys in headers (RFC 0071) has no sign-in page:
+  // a person gives a header's key again here instead.
+  const keyed = s.sign_in === "header";
   const where = program
     ? h("code", { class: "where" }, program.command.join(" "))
     : h("code", { class: "where" }, s.url);
   const state = program
     ? h("span", { class: "status active" }, h("i", { class: "dot", "aria-hidden": "true" }), "program on this machine")
     : s.signed_in && !s.sign_in_lapsed
-      ? h("span", { class: "status active" }, h("i", { class: "dot", "aria-hidden": "true" }), "signed in")
-      : h("span", { class: "status paused" }, h("i", { class: "dot", "aria-hidden": "true" }), "not signed in");
+      ? h("span", { class: "status active" }, h("i", { class: "dot", "aria-hidden": "true" }), keyed ? "keys given" : "signed in")
+      : h(
+          "span",
+          { class: "status paused" },
+          h("i", { class: "dot", "aria-hidden": "true" }),
+          keyed ? (s.sign_in_lapsed ? "key refused" : "keys missing") : "not signed in",
+        );
 
   const lapsed = s.sign_in_lapsed
     ? h(
@@ -197,11 +205,17 @@ function serverPanel(s, redraw) {
           .filter(Boolean)
           .join(" "),
       )
-    : null;
+    : keyed
+      ? h("p", { class: "help" }, `Its keys go in ${s.headers.join(", ")}, kept by the broker.`)
+      : null;
 
   const list =
     s.tools.length === 0
-      ? h("p", { class: "empty" }, program || s.signed_in ? "It lists no tools." : "Sign in to list its tools.")
+      ? h(
+          "p",
+          { class: "empty" },
+          program || s.signed_in ? "It lists no tools." : keyed ? "Give its keys to list its tools." : "Sign in to list its tools.",
+        )
       : h("ul", { class: "checklist switches" }, ...s.tools.map((/** @type {any} */ t) => switchFor(t, said)));
 
   return panel(
@@ -211,16 +225,100 @@ function serverPanel(s, redraw) {
       action: h(
         "div",
         { class: "decide" },
-        program ? null : signIn,
+        program || keyed ? null : signIn,
         program || s.signed_in ? refresh : null,
         remove,
       ),
     },
     h("div", { class: "server-where" }, where, reach),
     lapsed,
+    keyed ? keyAgain(s, redraw) : null,
     said,
     list,
   );
+}
+
+/**
+ * The form that gives one of a server's header keys again (RFC 0071),
+ * as after the server refused one. The key goes to the broker and is
+ * never shown; the server's tools are listed again with it.
+ * @param {any} s
+ * @param {() => void} redraw
+ */
+function keyAgain(s, redraw) {
+  const problems = h("div");
+  const header = /** @type {HTMLSelectElement} */ (
+    h("select", { id: `key-header-${s.name}` }, ...s.headers.map((/** @type {string} */ n) => h("option", { value: n }, n)))
+  );
+  const value = /** @type {HTMLInputElement} */ (
+    h("input", { id: `key-value-${s.name}`, type: "password", autocomplete: "off", required: "" })
+  );
+  const save = h("button", { type: "submit", class: "small" }, "Save the key");
+  const form = /** @type {HTMLFormElement} */ (
+    h(
+      "form",
+      { class: "fields key-again" },
+      problems,
+      s.headers.length > 1 ? field(header.id, "Header", header) : null,
+      field(value.id, s.headers.length > 1 ? "Its key" : `Its key, sent in ${s.headers[0]}`, value),
+      h("div", { class: "decide" }, save),
+    )
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    problems.replaceChildren();
+    save.setAttribute("disabled", "");
+    try {
+      const done = await fresh(() =>
+        api("PUT", `/v1/mcp-servers/${encodeURIComponent(s.name)}/secrets/${encodeURIComponent(header.value)}`, {
+          value: value.value,
+        }),
+      );
+      value.value = "";
+      if (done.tools_error) {
+        alert(`The key was kept, but listing its tools failed: ${done.tools_error}`);
+      }
+      redraw();
+    } catch (e) {
+      save.removeAttribute("disabled");
+      problems.replaceChildren(notDone("Not kept", e));
+    }
+  });
+  return h("details", { class: "key-again-box" }, h("summary", {}, "Give its key again"), form);
+}
+
+/**
+ * A row of the add form for one header that carries a key: its name and
+ * its value, which is never shown again.
+ * @param {number} n the row's number, for ids
+ * @param {string} [fixed] a plugin's header name, not to be changed
+ */
+function headerRow(n, fixed) {
+  const name = /** @type {HTMLInputElement} */ (
+    h("input", {
+      id: `mcp-header-${n}`,
+      spellcheck: "false",
+      placeholder: "X-API-Key",
+      // The browser reads a pattern in its "v" mode, where a "-" in a
+      // class is escaped.
+      pattern: "[A-Za-z0-9\\-]+",
+      value: fixed ?? (n === 0 ? "Authorization" : ""),
+      ...(fixed ? { readonly: "" } : {}),
+    })
+  );
+  const value = /** @type {HTMLInputElement} */ (
+    h("input", { id: `mcp-header-value-${n}`, type: "password", autocomplete: "off", placeholder: "Bearer ..." })
+  );
+  return {
+    name,
+    value,
+    row: h(
+      "div",
+      { class: "header-row" },
+      field(name.id, n === 0 ? "Header" : "Another header", name),
+      field(value.id, "Its whole value", value),
+    ),
+  };
 }
 
 /**
@@ -268,7 +366,8 @@ export function switchFor(t, said) {
 }
 
 /**
- * The form that adds an MCP server: at an address, signed in to next; or
+ * The form that adds an MCP server: at an address, signed in to next on
+ * its own page or with keys in headers given here (RFC 0071); or
  * a program on this machine, which the broker runs in a sandbox. Filled
  * from a plugin's waiting server when `from` names one: its address or
  * command is the plugin's, sent as `from_plugin` and not typed again.
@@ -299,6 +398,29 @@ function addServer(redraw, from = null) {
   const url = /** @type {HTMLInputElement} */ (
     h("input", { id: "mcp-url", name: "url", type: "url", spellcheck: "false", placeholder: "https://mcp.example.com/mcp" })
   );
+  // How a server at an address signs in (RFC 0071): on its own page, or
+  // with keys in headers the person gives here. A plugin's server whose
+  // headers carry keys names them, and takes a value for each.
+  const signIn = /** @type {HTMLSelectElement} */ (
+    h(
+      "select",
+      { name: "sign_in", id: "mcp-sign-in" },
+      h("option", { value: "oauth" }, "On its own sign-in page"),
+      h("option", { value: "header" }, "With a key in a header"),
+    )
+  );
+  const pluginHeaders = /** @type {string[]} */ (from?.server.headers ?? []);
+  const headerRows = pluginHeaders.length ? pluginHeaders.map((n, i) => headerRow(i, n)) : [headerRow(0)];
+  const headerList = h("div", { class: "header-rows" }, ...headerRows.map((r) => r.row));
+  const another = h("button", { type: "button", class: "small secondary" }, "Another header");
+  another.addEventListener("click", () => {
+    const r = headerRow(headerRows.length);
+    headerRows.push(r);
+    headerList.append(r.row);
+    if (headerRows.length >= 8) {
+      another.hidden = true;
+    }
+  });
   const command = /** @type {HTMLTextAreaElement} */ (
     h("textarea", { id: "mcp-command", name: "command", rows: "4", spellcheck: "false", placeholder: "npx\n-y\n@modelcontextprotocol/server-filesystem@2.2.0\n/Users/me/Notes" })
   );
@@ -320,6 +442,11 @@ function addServer(redraw, from = null) {
     title.value = s.name;
     url.value = s.url ?? "";
     url.readOnly = true;
+    if (pluginHeaders.length) {
+      signIn.value = "header";
+      signIn.disabled = true;
+      another.hidden = true;
+    }
     command.value = (s.command ?? []).join("\n");
     command.readOnly = true;
   }
@@ -327,8 +454,20 @@ function addServer(redraw, from = null) {
   const urlFields = h(
     "div",
     { class: "fields" },
-    field("mcp-url", "Address", url, "https. You sign in to it next, on its own page."),
-    field("mcp-client", "Its sign-in page names us", clientName, "What the server shows when it asks you to allow this project."),
+    field("mcp-url", "Address", url, "https."),
+    field("mcp-sign-in", "How it signs in", signIn),
+  );
+  const pageFields = h(
+    "div",
+    { class: "fields" },
+    field("mcp-client", "Its sign-in page names us", clientName, "You sign in next, on its own page. This is what it shows when it asks you to allow this project."),
+  );
+  const keyFields = h(
+    "div",
+    { class: "fields" },
+    h("p", { class: "help" }, "Each value is the header's whole value, such as Bearer and the key. The broker keeps it; agents never see it."),
+    headerList,
+    pluginHeaders.length ? null : h("div", {}, another),
   );
   const programFields = h(
     "div",
@@ -340,13 +479,22 @@ function addServer(redraw, from = null) {
     ...secrets.map(([n, box]) => field(box.id, n, box, "A secret it needs: kept by the broker.")),
   );
   const show = () => {
-    urlFields.hidden = where.value !== "url";
-    programFields.hidden = where.value === "url";
-    url.required = where.value === "url";
-    clientName.required = where.value === "url";
-    command.required = where.value !== "url";
+    const atAddress = where.value === "url";
+    const keys = atAddress && signIn.value === "header";
+    urlFields.hidden = !atAddress;
+    pageFields.hidden = !atAddress || keys;
+    keyFields.hidden = !keys;
+    programFields.hidden = atAddress;
+    url.required = atAddress;
+    clientName.required = atAddress && !keys;
+    command.required = !atAddress;
+    for (const r of headerRows) {
+      r.name.required = keys;
+      r.value.required = keys;
+    }
   };
   where.addEventListener("change", show);
+  signIn.addEventListener("change", show);
   show();
 
   const add = h("button", { type: "submit" }, "Add it");
@@ -367,6 +515,8 @@ function addServer(redraw, from = null) {
       field("mcp-name", "Name", name, "Lower case. Its tools are named after it, such as docs.search."),
       field("mcp-title", "Title", title),
       urlFields,
+      pageFields,
+      keyFields,
       programFields,
       h("div", { class: "decide" }, add),
     )
@@ -376,6 +526,27 @@ function addServer(redraw, from = null) {
     problems.replaceChildren();
     add.setAttribute("disabled", "");
     try {
+      if (where.value === "url" && signIn.value === "header") {
+        // Keys in headers: no sign-in page; its tools are listed at once.
+        const headers = Object.fromEntries(
+          headerRows.filter((r) => r.name.value.trim()).map((r) => [r.name.value.trim(), r.value.value]),
+        );
+        const added = await fresh(() =>
+          api("POST", "/v1/mcp-servers", {
+            name: name.value.trim(),
+            title: title.value.trim(),
+            client_name: clientName.value.trim() || title.value.trim(),
+            sign_in: "header",
+            headers,
+            ...(from ? { from_plugin: { plugin: from.plugin, server: from.server.name } } : { url: url.value.trim() }),
+          }),
+        );
+        if (added.tools_error) {
+          alert(`It was added, but listing its tools failed: ${added.tools_error}`);
+        }
+        redraw();
+        return;
+      }
       if (where.value === "url") {
         await fresh(() =>
           api("POST", "/v1/mcp-servers", {

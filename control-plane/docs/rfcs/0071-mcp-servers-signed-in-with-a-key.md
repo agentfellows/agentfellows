@@ -1,6 +1,6 @@
 # RFC 0071: MCP servers signed in with a key, or with none
 
-**Status:** Accepted, 2026-12-18; step 1 built. Builds on [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers as connections), [RFC 0016](0016-a-connections-upkeep.md) (a connection's upkeep), [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs) and [RFC 0053](0053-a-projects-plugins.md) (a project's plugins).
+**Status:** Accepted, 2026-12-18; steps 1 and 4 built; steps 2 and 3 wait until a project needs them. Builds on [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers as connections), [RFC 0016](0016-a-connections-upkeep.md) (a connection's upkeep), [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs) and [RFC 0053](0053-a-projects-plugins.md) (a project's plugins).
 
 ## In one paragraph
 
@@ -148,3 +148,23 @@ Built 2026-12-18:
   - The plugin test now adds its server with its `Authorization` header.
 - **The SDKs** are regenerated.
 - **The console's form** waits for step 4.
+
+## Step 4: built
+
+Built 2026-12-18. Plugins' servers were done in step 1; this step adds the console.
+
+- **The add form.** Add an MCP server asks how a server at an address signs in: on its own sign-in page, or with a key in a header.
+  - With a key, it takes each header's name and whole value, up to eight. It lists the tools at once, with no sign-in page.
+  - A plugin's server whose headers carry keys arrives set to keys, its header names filled in and fixed, needing a value for each.
+- **The server's panel.**
+  - It says where the keys go.
+  - Its state reads "keys given", "keys missing" or, after the server refused one, "key refused".
+  - "Give its key again" takes a new value, never shown, and lists the tools again.
+- **Tried** in a browser against a stand-in of `/v1`, all requests as the API takes them:
+  - adding a server with two headers;
+  - giving a key again;
+  - adding a plugin's server.
+
+## Steps 2 and 3: waiting
+
+An address that holds a key, and a server on a private address with no sign-in, are left until a project needs one. Each is small, and the design above still holds.
