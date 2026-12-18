@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Changed
+
+- **An MCP server's tools kept for its screens are left out** (RFC 0051): a tool whose MCP Apps `visibility` lacks `model` is not listed, for a server at an address or a program, so no agent can be given it. A tool already listed drops out when its server's tools are listed again.
+
 ## 0.3.0
 
 Agents split their work and keep their sandboxes: subagents, helpers and warm sandboxes. Commands are guarded by default on Claude Code, OpenCode, Kodelet and goose. A project adds a service the catalogue lacks from its OpenAPI description, and MCP servers that take a key in a header. Schema versions 64 to 68: run `fella-server migrate` before starting the new server. The sandboxes need agent-workspace at 435fc64 or later, for warm sessions (its RFC 0032).
