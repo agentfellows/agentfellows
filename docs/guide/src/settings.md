@@ -69,6 +69,7 @@ The examples also accept `FELLA_KEY`, the key itself, in place of `FELLA_KEY_FIL
 | `FELLA_MIN_FREE_MEMORY` | The percentage of memory that must be free to start a run. 0 turns this off | 10 |
 | `FELLA_PLUGINS_DIR` | Where plugins are kept | `~/.fella/plugins` |
 | `FELLA_OSV_URL` | The [OSV](https://osv.dev) server a plugin's scan looks its libraries up at. `off` looks nothing up | OSV's own server |
+| `FELLA_APIS_GURU_URL` | The directory a service's API description is found in by its domain, for [your own services](own-services.md). `off` looks nothing up | APIs.guru's, `https://api.apis.guru/v2` |
 
 ### Sandbox hosts on demand
 
