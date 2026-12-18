@@ -214,3 +214,39 @@ async fn its_authority_vouches_for_no_other_host() {
     let public = Some(Url::parse("http://example.com").unwrap());
     assert!(Proxy::start("svc", &p, &hosts, KEY, public).await.is_err());
 }
+
+#[tokio::test]
+async fn a_request_naming_an_https_address_as_axios_sends_it_is_sent_on_with_the_key() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (url, seen) = service().await;
+    let p = provider("kind = \"bearer\"");
+    let hosts = vec!["api.svc.example".to_string()];
+    let proxy = Proxy::start("svc", &p, &hosts, KEY, Some(url))
+        .await
+        .unwrap();
+    let ask = |target: &str| {
+        format!(
+            "GET {target} HTTP/1.1\r\nHost: api.svc.example\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+            proxy.stand_in()
+        )
+    };
+    let address = proxy.address().trim_start_matches("http://").to_string();
+    let mut answers = Vec::new();
+    for target in [
+        "https://api.svc.example/things/9",
+        "https://elsewhere.example/things/9",
+    ] {
+        let mut s = tokio::net::TcpStream::connect(&address).await.unwrap();
+        s.write_all(ask(target).as_bytes()).await.unwrap();
+        let mut text = String::new();
+        s.read_to_string(&mut text).await.unwrap();
+        answers.push(text);
+    }
+    assert!(answers[0].starts_with("HTTP/1.1 200"), "{}", answers[0]);
+    assert!(!answers[0].contains(KEY) && answers[0].contains(proxy.stand_in()));
+    assert!(answers[1].starts_with("HTTP/1.1 403"), "{}", answers[1]);
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "only the listed host was reached: {got:?}");
+    assert_eq!(got[0]["path"], "/things/9");
+    assert_eq!(got[0]["authorization"], format!("Bearer {KEY}"));
+}

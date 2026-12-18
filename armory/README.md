@@ -81,7 +81,7 @@ fella connectors draft googleapis.com --api tasks
 
 Some connectors run code of their own, such as an Activepieces piece. That code is never given the key. `proxy::Proxy::start` runs a proxy on 127.0.0.1 for one call and gives the code three things: a stand-in token, an address for `HTTPS_PROXY`, and a certificate to trust. Then:
 
-- **Tunnels go only to the connector's hosts, on port 443.** Plain HTTP and every other host are refused.
+- **Only the connector's hosts, over HTTPS.** The proxy opens a tunnel (`CONNECT`) only to one of those hosts on port 443. It also accepts a request naming an `https://` address on one of them, which is how axios sends a request through a proxy. Plain HTTP and every other host are refused.
 - **The proxy ends TLS itself.** It uses a certificate from an authority made for that proxy alone. Name constraints limit the authority to the connector's hosts, and its private key is dropped once the certificates are made.
 - **The key goes only where the provider says.** The stand-in becomes the key in the bearer token, the provider's header or its query parameter, and nowhere else. A stand-in in a body stays a stand-in.
 - **The key never comes back.** Answers are asked for without compression, and every occurrence of the key in them becomes the stand-in.
