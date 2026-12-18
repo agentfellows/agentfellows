@@ -75,13 +75,19 @@ async fn start_with_engines(brave: &str, deepseek: &str) -> Started {
 
 /// The same, with Anthropic's search at `anthropic` too.
 async fn start_with_search(brave: &str, deepseek: &str, anthropic: &str) -> Started {
-    start_full(brave, deepseek, anthropic, None).await
+    start_full(brave, deepseek, anthropic, None, None).await
 }
 
 /// The same, with every OAuth 2 sign-in and Google Drive at `google`.
 async fn start_with_google(google: &str) -> Started {
     let off = "http://127.0.0.1:9/";
-    start_full(off, off, off, Some(google)).await
+    start_full(off, off, off, Some(google), None).await
+}
+
+/// The same, looking services' domains up in the directory at `base`.
+async fn start_with_directory(base: &str) -> Started {
+    let off = "http://127.0.0.1:9/";
+    start_full(off, off, off, None, Some(base)).await
 }
 
 /// The database `url` as the role a server runs as, which `fella-server
@@ -112,7 +118,13 @@ async fn as_app(url: &str) -> String {
     app.to_string()
 }
 
-async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option<&str>) -> Started {
+async fn start_full(
+    brave: &str,
+    deepseek: &str,
+    anthropic: &str,
+    google: Option<&str>,
+    directory: Option<&str>,
+) -> Started {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -183,6 +195,7 @@ async fn start_full(brave: &str, deepseek: &str, anthropic: &str, google: Option
     let mut api = Api::new(pool(&app_url).unwrap(), ORIGIN, fake_keys())
         .await
         .unwrap();
+    api.directory = directory.map(agent_armory::directory::Directory::at);
     let mut conn = api.pool.get().await.unwrap();
     let tx = conn.transaction().await.unwrap();
     let project = keys::create_project(&tx, &Actor::owner(), "Desk")
@@ -21473,4 +21486,96 @@ async fn an_approved_project_connector_is_called_through_the_broker() {
         .unwrap()
         .names;
     assert!(!names.iter().any(|n| n.contains("-desk-")), "{names:?}");
+}
+
+/// RFC 0070, section 1: a service's domain looked up in the directory,
+/// here a recorded APIs.guru listing served on this machine, and its
+/// description fetched from there; a server with no directory refuses a
+/// domain.
+#[tokio::test]
+async fn a_connector_is_drafted_from_a_services_domain() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let fixtures = format!("{}/../../armory/tests/fixtures", env!("CARGO_MANIFEST_DIR"));
+    let read = |path: &str| std::fs::read_to_string(format!("{fixtures}/{path}")).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v2", listener.local_addr().unwrap());
+    let files: std::collections::HashMap<String, String> = [
+        ("/v2/desk.example.json", read("apis-guru/desk.example.json")),
+        (
+            "/v2/suite.example.json",
+            read("apis-guru/suite.example.json"),
+        ),
+        (
+            "/v2/specs/desk.example/1.4.0/openapi.json",
+            read("openapi/desk.json"),
+        ),
+    ]
+    .into_iter()
+    .map(|(path, body)| (path.to_string(), body.replace("BASE", &base)))
+    .collect();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut head = vec![0; 8192];
+            let n = stream.read(&mut head).await.unwrap_or(0);
+            let head = String::from_utf8_lossy(&head[..n]).to_string();
+            let path = head.split_whitespace().nth(1).unwrap_or("/");
+            let (status, body) = match files.get(path) {
+                Some(b) => ("200 OK", b.clone()),
+                None => ("404 Not Found", String::new()),
+            };
+            let reply = format!(
+                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes()).await;
+        }
+    });
+
+    let s = start_with_directory(&base).await;
+    let draft = |body: Value| {
+        let r = http()
+            .post(format!("{}/v1/project-connectors/draft", s.addr))
+            .bearer_auth(&s.key)
+            .json(&body);
+        async move {
+            let res = r.send().await.unwrap();
+            (
+                res.status(),
+                res.json::<Value>().await.unwrap_or(Value::Null),
+            )
+        }
+    };
+    let (status, drafted) = draft(json!({ "domain": "desk.example", "name": "desk" })).await;
+    assert_eq!(status, StatusCode::OK, "{drafted}");
+    let source = format!("{base}/specs/desk.example/1.4.0/openapi.json");
+    assert_eq!(drafted["source"], json!(source));
+    assert!(
+        drafted["connector"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("# The description: {source}"))
+    );
+    assert_eq!(drafted["hosts"], json!(["api.desk.example"]));
+
+    // Several APIs: named, until one is chosen.
+    let (status, several) = draft(json!({ "domain": "suite.example" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(several.to_string().contains("--api"), "{several}");
+    let (status, _) = draft(json!({ "domain": "nothing.example" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = draft(json!({ "domain": "desk.example", "description": {} })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A server with no directory looks no domain up.
+    let (addr, key) = start().await;
+    let refused = http()
+        .post(format!("{addr}/v1/project-connectors/draft"))
+        .bearer_auth(&key)
+        .json(&json!({ "domain": "desk.example" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let said: Value = refused.json().await.unwrap();
+    assert!(said.to_string().contains("looks no domain up"), "{said}");
 }

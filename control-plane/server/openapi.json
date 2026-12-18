@@ -13685,8 +13685,8 @@
           "tools"
         ],
         "operationId": "draftProjectConnector",
-        "summary": "Draft a connector from an API description",
-        "description": "Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider from the OpenAPI 3 description in the request, as `fella connectors draft` does: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address; the description travels in the request, at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.",
+        "summary": "Draft a connector from an API description or a domain",
+        "description": "Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider as `fella connectors draft` does, from the OpenAPI 3 description in the request, or from a service's `domain` looked up in the APIs.guru directory: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address a request names: a domain is looked up at the directory `FELLA_APIS_GURU_URL` sets, APIs.guru's unless `off`, and its description fetched from the directory only. A domain with several APIs is refused with their names until `api` names one. A description in the request is at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.",
         "requestBody": {
           "required": true,
           "content": {
@@ -20323,13 +20323,25 @@
       "ProjectConnectorDraftFrom": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "description"
-        ],
+        "required": [],
         "properties": {
           "description": {
             "type": "object",
             "description": "An OpenAPI 3 description, as JSON."
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A service's domain, such as `stripe.com`, looked up in the APIs.guru directory in place of a description."
+          },
+          "api": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which of the domain's APIs, by its name such as `drive`, when it lists several."
           },
           "name": {
             "type": [
@@ -20359,7 +20371,8 @@
             ],
             "description": "The service's address, when the description's is missing or not https."
           }
-        }
+        },
+        "description": "Exactly one of `description` and `domain`."
       },
       "ProjectConnectorDrafted": {
         "type": "object",
@@ -20378,6 +20391,13 @@
           },
           "title": {
             "type": "string"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the description came from: its address in the directory, for a domain."
           },
           "connector": {
             "type": "string",

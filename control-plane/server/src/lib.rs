@@ -118,6 +118,10 @@ pub struct Api {
     /// `FELLA_PLUGINS_DIR`, or `~/.fella/plugins`; a temporary folder
     /// otherwise.
     pub plugins: runtime::plugins::Home,
+    /// Where a service's API description is looked up by its domain
+    /// (RFC 0070, section 1): `serve` sets APIs.guru's directory, or
+    /// `FELLA_APIS_GURU_URL`'s, or none with `off`; none otherwise.
+    pub directory: Option<agent_armory::directory::Directory>,
     /// Whether `/` serves the console (RFC 0060): on unless `serve` reads
     /// `FELLA_CONSOLE=off`.
     pub console: bool,
@@ -176,6 +180,7 @@ impl Api {
             wakes: None,
             post: None,
             plugins: runtime::plugins::Home::temporary(),
+            directory: None,
             console: true,
         })
     }
@@ -4111,11 +4116,12 @@ const DRAFT_REQUEST_BYTES: usize = 16 << 20;
 /// `fella connectors draft` drafts one, and checked as a save is. Nothing
 /// is kept, and no address is fetched.
 async fn draft_project_connector(
+    State(api): State<Api>,
     caller: Caller,
     Json(body): Json<runtime::project_connectors::DraftFrom>,
 ) -> Answer {
     caller.needs("connectors:write")?;
-    let drafted = runtime::project_connectors::draft(&body).await?;
+    let drafted = runtime::project_connectors::draft(&body, api.directory.as_ref()).await?;
     Ok(Json(drafted).into_response())
 }
 

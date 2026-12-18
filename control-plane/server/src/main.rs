@@ -536,6 +536,14 @@ async fn serve() -> Result<(), String> {
         Some(url) if !url.is_empty() => Some(url.to_string()),
         _ => Some(runtime::plugin_libraries::OSV.to_string()),
     };
+    // Where a service's API description is found by its domain (RFC 0070):
+    // APIs.guru's directory unless `FELLA_APIS_GURU_URL` names another;
+    // `off` looks nothing up.
+    api.directory = match var("FELLA_APIS_GURU_URL").as_deref() {
+        Some("off") => None,
+        Some(url) if !url.is_empty() => Some(agent_armory::directory::Directory::at(url)),
+        _ => Some(agent_armory::directory::Directory::apis_guru()),
+    };
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| format!("listening on {listen}: {e}"))?;
