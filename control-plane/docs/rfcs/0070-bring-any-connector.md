@@ -207,3 +207,18 @@ Built 2026-12-18 in armory, as `agent_armory::proxy`, and tried first with an or
   - The engine, given only the stand-in, reaches a service with the key under each of bearer, header and query sign-in, and gets the service's echo of the key back as the stand-in.
   - Another host and plain HTTP are refused.
   - Node's `fetch` was also tried through the proxy with `HTTPS_PROXY`, `NODE_USE_ENV_PROXY` and `NODE_EXTRA_CA_CERTS`: it trusted the authority, reached the listed host and was refused another.
+
+## Step 5: part 1 built
+
+Built 2026-12-18 in armory, as the connector kind `activepieces` and `agent_armory::pieces`:
+
+- **The manifest** names the piece's package, its exact version and the shape of its sign-in (`secret_text`, `oauth2`, or a `custom` field). Each action names the piece's action and fills the piece's inputs from `props`, a template of the input and the settings, so a setting can fix one, such as a queue or a channel.
+- **Installed apart,** at the exact version, with npm's install scripts off. A call runs only what is already installed.
+- **Run in macOS's sandbox,** under the profile MCP programs run under, with no network except the call's proxy. Each call gets a home of its own, removed after.
+- **The runner** gives the piece a context with the stand-in as its sign-in and clear errors for what Activepieces' own engine offers and this adaptor does not (files, pausing, other connections).
+- **Proxy settings:** Node's `fetch` tunnels through the proxy, and axios sends the whole address to it. Requests to the proxy itself are not proxied again.
+- **Tried with a piece written for the tests,** with the framework's shape and no framework:
+  - it creates and reads a ticket on a desk on this machine, by both of the ways pieces send requests, with the key put in by the proxy;
+  - a host the connector does not list is refused by the proxy, and a connection straight to an internet address is refused by the sandbox;
+  - the key is nowhere in the piece's answer, its sign-in or its environment.
+- **Still to do,** in part 2: the broker running these connectors, `fella connectors draft --piece`, and trying three real pieces of different sign-ins.

@@ -176,10 +176,12 @@ impl<T: Transport> Engine<T> {
             .action(action)
             .ok_or_else(|| format!("{} has no action {action}", c.name))?;
         let Some(request) = &a.request else {
-            return Err(format!(
-                "{}.{action} is native: its program runs it",
-                c.name
-            ));
+            return Err(match c.kind {
+                crate::manifest::Kind::Activepieces => {
+                    format!("{}.{action} runs its piece: agent_armory::pieces", c.name)
+                }
+                _ => format!("{}.{action} is native: its program runs it", c.name),
+            });
         };
         input::check(&a.input, input)?;
         let values = setting_values(m, settings)?;
@@ -608,7 +610,7 @@ fn own_base(m: &Manifest, what: &str, request: &Request, base: Url) -> Result<Ur
 
 /// The connection's settings as text, each part under `name.part`, with
 /// defaults, required ones present and parts well formed.
-fn setting_values(
+pub(crate) fn setting_values(
     m: &Manifest,
     given: &Map<String, Value>,
 ) -> Result<BTreeMap<String, String>, String> {
@@ -814,7 +816,7 @@ fn data_uri(uri: &str, max: usize) -> Option<File> {
     })
 }
 
-fn answer_of(
+pub(crate) fn answer_of(
     a: &Action,
     input: &Value,
     values: &BTreeMap<String, String>,

@@ -32,7 +32,8 @@ pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 /// The directories a program's `PATH` always has, after the one its
 /// command is in.
-const SYSTEM_PATH: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+pub(crate) const SYSTEM_PATH: &[&str] =
+    &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
 
 /// How long a program has to answer `initialize`, which for a package
 /// runner includes downloading it the first time.
@@ -333,12 +334,12 @@ fn quote(s: &str) -> String {
 }
 
 /// The path the kernel sees for `p`, or `p` when it does not exist yet.
-fn real(p: &Path) -> PathBuf {
+pub(crate) fn real(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
 /// `command` found on `PATH`, or as given when it is a path.
-fn find(command: &str, path: &str) -> Option<PathBuf> {
+pub(crate) fn find(command: &str, path: &str) -> Option<PathBuf> {
     if command.contains('/') {
         let p = PathBuf::from(command);
         return p.is_file().then_some(p);
@@ -350,7 +351,7 @@ fn find(command: &str, path: &str) -> Option<PathBuf> {
 
 /// The folder a command is installed in: the one above its `bin`, as
 /// `…/node/26` for `…/node/26/bin/npx`, else its own folder.
-fn installation(command: &Path) -> PathBuf {
+pub(crate) fn installation(command: &Path) -> PathBuf {
     let dir = command.parent().unwrap_or(Path::new("/"));
     match (dir.file_name(), dir.parent()) {
         (Some(name), Some(up)) if name == "bin" && up != Path::new("/") => up.to_path_buf(),
