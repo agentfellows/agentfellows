@@ -102,6 +102,9 @@ pub struct Places {
     /// Paths no program may reach, even in a folder it was given: the
     /// broker's socket and keys, and what `FELLA_PROGRAMS_NEVER` adds.
     pub never: Vec<PathBuf>,
+    /// Where Activepieces pieces are installed, a folder per package and
+    /// version (RFC 0070 step 5).
+    pub pieces: PathBuf,
     /// The `PATH` a program's command is looked for on.
     pub search: String,
     /// How often copies whose runs ended are looked for.
@@ -110,7 +113,8 @@ pub struct Places {
 
 impl Places {
     /// From the broker's environment: `HOME`, `FELLA_PROGRAMS_DIR`
-    /// (default `~/.local/share/fella/programs`), `FELLA_PROGRAMS_NEVER`
+    /// (default `~/.local/share/fella/programs`), `FELLA_PIECES_DIR`
+    /// (default `~/.local/share/fella/pieces`), `FELLA_PROGRAMS_NEVER`
     /// (paths separated by `:`), the socket's folder, the secrets file,
     /// `~/.fella` and `~/.config/fella`.
     pub fn from_env() -> Places {
@@ -119,6 +123,9 @@ impl Places {
         let programs = var("FELLA_PROGRAMS_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".local/share/fella/programs"));
+        let pieces = var("FELLA_PIECES_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share/fella/pieces"));
         let mut never = vec![home.join(".fella"), home.join(".config/fella")];
         if let Ok(socket) = runtime::broker::default_socket()
             && let Some(dir) = socket.parent()
@@ -134,6 +141,7 @@ impl Places {
         Places {
             user_home: home,
             programs,
+            pieces,
             never,
             search: var("PATH")
                 .unwrap_or_else(|| "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin".into()),
@@ -1577,7 +1585,17 @@ impl Broker {
             action,
             ..
         } = found;
-        if let Some(e) = self.entry_of(&p.project_id, &connector.name).await?
+        let entry = self.entry_of(&p.project_id, &connector.name).await?;
+        if let Some(e) = &entry
+            && e.manifest.connector.kind == agent_armory::manifest::Kind::Activepieces
+        {
+            let verb = action
+                .name
+                .split_once('.')
+                .map_or(action.name.as_str(), |(_, verb)| verb);
+            return self.perform_piece(p, &keys, &connector, e, verb).await;
+        }
+        if let Some(e) = entry
             && e.manifest.connector.kind == agent_armory::manifest::Kind::Http
         {
             // The action's own name, after its connector's.
@@ -1679,6 +1697,53 @@ impl Broker {
             }
             other => Err(format!("the broker cannot do {other} yet")),
         }
+    }
+
+    /// An action of an Activepieces piece (RFC 0070 step 5): installed at
+    /// its exact version on first use, then run in the sandbox with a
+    /// stand-in token, the key put in only by the call's proxy.
+    async fn perform_piece(
+        &self,
+        p: &Perform,
+        keys: &str,
+        connector: &connectors::Connector,
+        e: &agent_armory::catalog::Entry,
+        verb: &str,
+    ) -> Result<Value, String> {
+        if self.oauth_of(&e.provider).is_some() {
+            return Err(format!(
+                "{}: a piece that signs in with OAuth 2 is not run yet; give its provider a key",
+                connector.name
+            ));
+        }
+        let piece = e
+            .manifest
+            .connector
+            .piece
+            .as_ref()
+            .ok_or_else(|| format!("{} names no piece", connector.name))?;
+        let pieces = agent_armory::pieces::Pieces {
+            cache: self.places.pieces.clone(),
+            confine: self.places.confine(&p.project_id, "pieces"),
+            search: self.places.search.clone(),
+        };
+        pieces.install(piece).await?;
+        let m = self.manifest_of(e);
+        let (m, pieces) = (&m, &pieces);
+        self.with_key(p, keys, connector, |key| async move {
+            pieces
+                .perform(
+                    m,
+                    &e.provider,
+                    verb,
+                    &p.arguments,
+                    &p.settings,
+                    key.expose(),
+                )
+                .await
+                .map(|ran| ran.answer)
+        })
+        .await
     }
 
     /// An action that answers files (RFC 0019): where they go is found
