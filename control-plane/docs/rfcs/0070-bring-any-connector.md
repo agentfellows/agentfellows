@@ -200,7 +200,8 @@ Built 2026-12-18 in armory, as `agent_armory::proxy`, and tried first with an or
 - **TLS is ended by the proxy.** It is the only way to put a key into an HTTPS request the sandbox sends. Each proxy makes its own authority, limited by name constraints to the connector's hosts, and signs a certificate for each host. It then drops the authority's private key, so nothing can sign another certificate. The sandbox trusts that certificate alone (`NODE_EXTRA_CA_CERTS` for Node).
 - **The key only where the provider says.** The stand-in becomes the key in the bearer token, the provider's header or its query parameter, and nowhere else. A stand-in in a body stays one, so a piece cannot have a service echo the key back.
 - **Answers are scrubbed.** Services are asked for answers without compression, and every occurrence of the key in an answer becomes the stand-in.
-- **Refused:** a tunnel to any other host, any other port, and plain HTTP. A redirect is passed back to the sandbox, whose next request is checked like any other.
+- **Two ways in, both on this machine:** a `CONNECT` tunnel, as Node's `fetch` sends, or a request naming an `https://` address on a listed host, as axios sends (most pieces use axios, which does not tunnel). Either way the service is reached over HTTPS.
+- **Refused:** any other host, any other port, and plain HTTP. A redirect is passed back to the sandbox, whose next request is checked like any other.
 - **What it saw** is kept without the key, for recordings and the audit.
 - **Tests:**
   - The engine, given only the stand-in, reaches a service with the key under each of bearer, header and query sign-in, and gets the service's echo of the key back as the stand-in.

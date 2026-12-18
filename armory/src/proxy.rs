@@ -9,7 +9,9 @@
 //! engine holds:
 //!
 //! - **Only the connector's hosts, only HTTPS.** A tunnel (`CONNECT`) is
-//!   opened only to one of them on port 443; anything else is refused.
+//!   opened only to one of them on port 443, and a request sent to the
+//!   proxy itself, as axios sends one, only when it names an `https://`
+//!   address on one of them; anything else is refused.
 //! - **The key only where the provider says.** Inside the tunnel the
 //!   proxy ends TLS with a certificate for that host, signed by an
 //!   authority made for this proxy alone, limited by name constraints to
@@ -36,7 +38,8 @@ use std::time::Duration;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{ACCEPT_ENCODING, HOST, HeaderMap, HeaderName, HeaderValue};
-use hyper::{Request, Response, StatusCode};
+use hyper::upgrade::OnUpgrade;
+use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, GeneralSubtree, IsCa,
@@ -44,15 +47,11 @@ use rcgen::{
 };
 use reqwest::Url;
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_rustls::TlsAcceptor;
 
 use crate::manifest::{Provider, SignIn};
-
-/// The most bytes of a tunnel's request line and headers.
-const MAX_HEAD: usize = 8 * 1024;
 
 /// The most bytes of a request's or an answer's body.
 pub const MAX_BODY: usize = 32 << 20;
@@ -174,8 +173,7 @@ impl Proxy {
                 let Ok((stream, _)) = listener.accept().await else {
                     continue;
                 };
-                let inner = inner.clone();
-                tunnels.spawn(async move { tunnel(stream, &inner).await });
+                tunnels.spawn(connection(stream, inner.clone()));
                 while tunnels.try_join_next().is_some() {}
             }
         });
@@ -281,39 +279,93 @@ fn authority(
     Ok((ca_cert.pem(), acceptors))
 }
 
-/// One connection from the sandbox: a `CONNECT` to a listed host, then
-/// HTTP/1.1 inside TLS.
-async fn tunnel(mut stream: TcpStream, inner: &Arc<Inner>) {
-    let Ok(head) = read_head(&mut stream).await else {
-        return;
-    };
-    let host = match connect_target(&head) {
-        Ok(host) => host,
-        Err((shown, why)) => {
-            inner.saw(first_word(&head), &shown, 403);
-            refuse(&mut stream, &why).await;
-            return;
-        }
-    };
-    let Some(acceptor) = inner.acceptors.get(&host) else {
-        inner.saw("CONNECT", &format!("https://{host}"), 403);
-        let why = format!("{host} is not one of {}'s hosts", inner.connector);
-        refuse(&mut stream, &why).await;
-        return;
-    };
-    if stream
-        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-        .await
-        .is_err()
+/// One connection from the sandbox, served as HTTP/1.1. A `CONNECT` to a
+/// listed host on 443 opens a tunnel, served in this same task once the
+/// connection is handed over. A request naming an `https://` address on a
+/// listed host, as axios sends one through a proxy, is sent on as it is:
+/// both hops are on this machine, and the service is reached over HTTPS.
+async fn connection(stream: TcpStream, inner: Arc<Inner>) {
+    // Where the service leaves a tunnel to open once its answer is sent.
+    let tunnel: Arc<Mutex<Option<(OnUpgrade, String)>>> = Arc::default();
+    let slot = tunnel.clone();
+    let outer_inner = inner.clone();
+    // `service_fn` turns a function of a request into hyper's service;
+    // each request on the connection is one call of it.
+    let service = hyper::service::service_fn(move |req| {
+        let inner = outer_inner.clone();
+        let slot = slot.clone();
+        async move { Ok::<_, Infallible>(outer(req, &inner, &slot).await) }
+    });
+    let _ = hyper::server::conn::http1::Builder::new()
+        .serve_connection(TokioIo::new(stream), service)
+        .with_upgrades()
+        .await;
+    let opened = tunnel.lock().ok().and_then(|mut t| t.take());
+    if let Some((upgrade, host)) = opened
+        && let Ok(upgraded) = upgrade.await
     {
-        return;
+        inside(TokioIo::new(upgraded), host, inner).await;
     }
-    let Ok(tls) = acceptor.accept(stream).await else {
+}
+
+/// A request to the proxy itself: a tunnel asked for, or a request to
+/// send on.
+async fn outer(
+    mut req: Request<Incoming>,
+    inner: &Arc<Inner>,
+    tunnel: &Mutex<Option<(OnUpgrade, String)>>,
+) -> Response<Full<Bytes>> {
+    if req.method() == Method::CONNECT {
+        let target = req
+            .uri()
+            .authority()
+            .map(|a| a.as_str().to_string())
+            .unwrap_or_default();
+        let host = match connect_target(&target) {
+            Ok(host) if inner.acceptors.contains_key(&host) => host,
+            Ok(host) => {
+                inner.saw("CONNECT", &format!("https://{host}"), 403);
+                return refusal(
+                    StatusCode::FORBIDDEN,
+                    &format!("{host} is not one of {}'s hosts", inner.connector),
+                );
+            }
+            Err(why) => {
+                inner.saw("CONNECT", &format!("https://{target}"), 403);
+                return refusal(StatusCode::FORBIDDEN, &why);
+            }
+        };
+        if let Ok(mut t) = tunnel.lock() {
+            *t = Some((hyper::upgrade::on(&mut req), host));
+        }
+        return Response::new(Full::new(Bytes::new()));
+    }
+    let uri = req.uri().clone();
+    let host = uri.host().unwrap_or("").to_ascii_lowercase();
+    let listed = uri.scheme_str() == Some("https")
+        && uri.port_u16().is_none_or(|p| p == 443)
+        && inner.acceptors.contains_key(&host);
+    if !listed {
+        inner.saw(req.method().as_str(), &uri.to_string(), 403);
+        let why = if uri.scheme_str() == Some("https") {
+            format!("{host} is not one of {}'s hosts", inner.connector)
+        } else {
+            "only HTTPS: a CONNECT tunnel, or a request for an https:// address".into()
+        };
+        return refusal(StatusCode::FORBIDDEN, &why);
+    }
+    forward(req, &host, inner).await
+}
+
+/// A tunnel to `host`: TLS ended with its certificate, then each request
+/// inside sent on.
+async fn inside(io: TokioIo<hyper::upgrade::Upgraded>, host: String, inner: Arc<Inner>) {
+    let Some(acceptor) = inner.acceptors.get(&host) else {
         return;
     };
-    let inner = inner.clone();
-    // `service_fn` turns a function of a request into hyper's service; each
-    // request in the tunnel is one call of it.
+    let Ok(tls) = acceptor.accept(io).await else {
+        return;
+    };
     let service = hyper::service::service_fn(move |req| {
         let inner = inner.clone();
         let host = host.clone();
@@ -324,47 +376,19 @@ async fn tunnel(mut stream: TcpStream, inner: &Arc<Inner>) {
         .await;
 }
 
-/// The request line and headers of a tunnel, read a byte at a time so
-/// that nothing of the TLS that follows is read with them.
-async fn read_head(stream: &mut TcpStream) -> Result<String, ()> {
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        if head.len() >= MAX_HEAD {
-            return Err(());
-        }
-        let byte = stream.read_u8().await.map_err(|_| ())?;
-        head.push(byte);
-    }
-    String::from_utf8(head).map_err(|_| ())
-}
-
-fn first_word(head: &str) -> &str {
-    head.split_whitespace().next().unwrap_or("")
-}
-
-/// The host a `CONNECT host:443` names, or what was asked and why it is
-/// refused.
-fn connect_target(head: &str) -> Result<String, (String, String)> {
-    let mut words = head.split_whitespace();
-    let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
-    if method != "CONNECT" {
-        return Err((target.to_string(), "only HTTPS, through CONNECT".into()));
-    }
-    let shown = format!("https://{target}");
+/// The host a `CONNECT host:443` names, or why it is refused.
+fn connect_target(target: &str) -> Result<String, String> {
     match target.rsplit_once(':') {
-        Some((host, "443")) => Ok(host.to_ascii_lowercase()),
-        _ => Err((shown, format!("{target} is not a host on port 443"))),
+        Some((host, "443")) if !host.is_empty() => Ok(host.to_ascii_lowercase()),
+        _ => Err(format!("{target} is not a host on port 443")),
     }
 }
 
-/// Answers a refusal outside TLS and ends the connection.
-async fn refuse(stream: &mut TcpStream, why: &str) {
-    let text = format!("fella's proxy: {why}");
-    let reply = format!(
-        "HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
-        text.len()
-    );
-    let _ = stream.write_all(reply.as_bytes()).await;
+/// The proxy's own answer when it refuses.
+fn refusal(status: StatusCode, why: &str) -> Response<Full<Bytes>> {
+    let mut r = Response::new(Full::new(Bytes::from(format!("fella's proxy: {why}"))));
+    *r.status_mut() = status;
+    r
 }
 
 impl Inner {
@@ -391,12 +415,7 @@ async fn forward(req: Request<Incoming>, host: &str, inner: &Inner) -> Response<
     let shown = format!("https://{host}{path}");
     let (status, answer) = match send(req, host, &path, inner).await {
         Ok(r) => (r.status().as_u16(), r),
-        Err((status, why)) => {
-            let text = format!("fella's proxy: {why}");
-            let mut r = Response::new(Full::new(Bytes::from(text)));
-            *r.status_mut() = status;
-            (status.as_u16(), r)
-        }
+        Err((status, why)) => (status.as_u16(), refusal(status, &why)),
     };
     inner.saw(&method, &shown, status);
     answer
@@ -563,15 +582,11 @@ mod tests {
     #[test]
     fn only_a_connect_to_port_443_opens_a_tunnel() {
         assert_eq!(
-            connect_target("CONNECT API.svc.example:443 HTTP/1.1\r\n\r\n"),
+            connect_target("API.svc.example:443"),
             Ok("api.svc.example".to_string())
         );
-        for head in [
-            "CONNECT api.svc.example:80 HTTP/1.1\r\n\r\n",
-            "GET http://api.svc.example/ HTTP/1.1\r\n\r\n",
-            "CONNECT api.svc.example HTTP/1.1\r\n\r\n",
-        ] {
-            assert!(connect_target(head).is_err(), "{head}");
+        for target in ["api.svc.example:80", "api.svc.example", ":443"] {
+            assert!(connect_target(target).is_err(), "{target}");
         }
     }
 
