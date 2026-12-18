@@ -6,15 +6,13 @@
 //! through the server (RFC 0070): drafted here, saved there, approved by
 //! an admin. A description is a file, an `https://` address, or a
 //! service's domain looked up in the APIs.guru directory (RFC 0070,
-//! section 1). `draft --piece` drafts a connector that runs an
-//! Activepieces piece, from its published metadata (RFC 0070, step 5).
+//! section 1).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_armory::directory::{self, Directory};
 use agent_armory::draft::{self, Options};
-use agent_armory::pieces;
 use agent_armory::stand_in::{self, StandIn};
 use serde_json::Value;
 
@@ -33,11 +31,6 @@ usage:
                                 a connector and its provider from an OpenAPI 3
                                 description: a JSON file, an https address, or
                                 a service's domain, such as stripe.com
-  fella connectors draft --piece PACKAGE[@VERSION] --host HOST,... [--name NAME]
-                         [--out DIR]
-                                a connector that runs an Activepieces piece, from
-                                its published metadata, its requests allowed to
-                                the hosts named alone
   fella connectors stand-in DESCRIPTION [--port N]
                                 a local server answering like the service, from
                                 the same description, until Ctrl-C
@@ -45,8 +38,6 @@ usage:
 the project's own connectors, through its server:
   fella connectors add DESCRIPTION [--api NAME] [--name NAME] [--only ...]
                                 drafted from a description and saved, version 1
-  fella connectors add --piece PACKAGE[@VERSION] --host HOST,... [--name NAME]
-                                drafted from a piece and saved, version 1
   fella connectors add --connector FILE --provider FILE
                                 saved from files, such as an edited draft
   fella connectors update NAME --connector FILE --provider FILE
@@ -58,11 +49,6 @@ A domain is looked up in the APIs.guru directory (FELLA_APIS_GURU_URL names
 another): its API's OpenAPI 3 description, fetched from the directory only.
 A domain with several APIs lists them, and --api names one, such as
 googleapis.com --api drive. DESCRIPTION is a domain for stand-in and add too.
-
-A piece, such as @activepieces/piece-slack@0.24.4, is drafted from the
-metadata Activepieces publishes (FELLA_PIECES_URL names another place, off
-turns it off); no code of the piece runs. The broker runs it later, in a
-sandbox whose only way out is a proxy that puts the key in.
 
 draft writes DIR/providers/NAME.toml and DIR/connectors/NAME.toml (DIR is .
 unless given), never over a file that exists, and lists what a person checks
@@ -98,8 +84,6 @@ const WITH_VALUE: &[&str] = &[
     "--provider",
     "--version",
     "--api",
-    "--piece",
-    "--host",
 ];
 
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -112,14 +96,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "help" => {
             print!("{HELP}");
             Ok(())
-        }
-        "draft" if a.value("--piece").is_some() => {
-            if !rest.is_empty() {
-                return Err("--piece drafts from a piece alone; give no DESCRIPTION".into());
-            }
-            let out = PathBuf::from(a.value("--out").unwrap_or("."));
-            let (made, _) = server::block_on(piece_draft(&a))??;
-            write_files(&made, &out)
         }
         "draft" => {
             let [source] = rest else {
@@ -145,15 +121,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         "add" => {
             let new = match rest {
-                [] if a.value("--piece").is_some() => {
-                    let (made, source) = server::block_on(piece_draft(&a))??;
-                    NewProjectConnector {
-                        connector: made.connector_toml,
-                        provider: made.provider_toml,
-                        notes: made.notes,
-                        source: Some(source),
-                    }
-                }
                 [source] => drafted(source, a.value("--api"), options(&a))?,
                 [] => from_files(&a)?,
                 _ => {
@@ -260,39 +227,6 @@ async fn draft_of(
     Ok((draft::draft(&description, &options).await?, address))
 }
 
-/// A connector drafted from the piece `--piece` names, its requests
-/// allowed to the hosts `--host` names (control-plane RFC 0070, step 5),
-/// and where its metadata came from.
-async fn piece_draft(a: &Args) -> Result<(draft::Draft, String), String> {
-    let named = a.value("--piece").unwrap_or_default();
-    // A scoped package starts with @; a version follows the last one.
-    let (package, version) = match named.rfind('@') {
-        Some(at) if at > 0 => (&named[..at], Some(&named[at + 1..])),
-        _ => (named, None),
-    };
-    let base = match std::env::var("FELLA_PIECES_URL") {
-        Ok(v) if v == "off" => return Err("FELLA_PIECES_URL is off: no piece is looked up".into()),
-        Ok(v) if !v.is_empty() => v,
-        _ => pieces::METADATA.to_string(),
-    };
-    let meta = pieces::metadata(&base, package, version).await?;
-    let hosts: Vec<String> = a
-        .value("--host")
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|h| !h.is_empty())
-        .map(String::from)
-        .collect();
-    let made = pieces::draft(&meta, &hosts, a.value("--name"))?;
-    let version = meta["version"].as_str().unwrap_or("");
-    eprintln!(
-        "{package} {version}: {} actions",
-        meta["actions"].as_object().map_or(0, |o| o.len())
-    );
-    Ok((made, format!("{package}@{version}")))
-}
-
 fn write_draft(
     source: &str,
     api: Option<&str>,
@@ -300,12 +234,7 @@ fn write_draft(
     out: &Path,
 ) -> Result<(), String> {
     let (made, _) = server::block_on(draft_of(source, api, options))??;
-    write_files(&made, out)
-}
 
-/// Writes a draft's two files under `out`, never over one that exists,
-/// and what to check.
-fn write_files(made: &draft::Draft, out: &Path) -> Result<(), String> {
     let provider = out.join("providers").join(format!("{}.toml", made.name));
     let connector = out.join("connectors").join(format!("{}.toml", made.name));
     for p in [&provider, &connector] {
