@@ -3972,8 +3972,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Draft a connector from an API description
-     * @description Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider from the OpenAPI 3 description in the request, as `fella connectors draft` does: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address; the description travels in the request, at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.
+     * Draft a connector from an API description or a domain
+     * @description Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider as `fella connectors draft` does, from the OpenAPI 3 description in the request, or from a service's `domain` looked up in the APIs.guru directory: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address a request names: a domain is looked up at the directory `FELLA_APIS_GURU_URL` sets, APIs.guru's unless `off`, and its description fetched from the directory only. A domain with several APIs is refused with their names until `api` names one. A description in the request is at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.
      */
     post: operations["draftProjectConnector"];
     delete?: never;
@@ -6148,9 +6148,14 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    /** @description Exactly one of `description` and `domain`. */
     ProjectConnectorDraftFrom: {
       /** @description An OpenAPI 3 description, as JSON. */
-      description: Record<string, never>;
+      description?: Record<string, never>;
+      /** @description A service's domain, such as `stripe.com`, looked up in the APIs.guru directory in place of a description. */
+      domain?: string | null;
+      /** @description Which of the domain's APIs, by its name such as `drive`, when it lists several. */
+      api?: string | null;
       /** @description The connector's name; from the description's title when absent. */
       name?: string | null;
       /** @description How an application groups it, such as `support`. */
@@ -6163,6 +6168,8 @@ export interface components {
     ProjectConnectorDrafted: {
       name: string;
       title: string;
+      /** @description Where the description came from: its address in the directory, for a domain. */
+      source?: string | null;
       /** @description The connector file, TOML. */
       connector: string;
       /** @description The provider file, TOML. */
