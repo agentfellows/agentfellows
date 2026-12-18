@@ -179,9 +179,13 @@ export async function addService(main, { go }) {
   const head = pageHead({
     title: "Add a service",
     back: ["/connections", "Connections"],
-    sub: "A service the catalogue lacks, drafted from its OpenAPI description. Nothing is kept until you save it, and agents use it only once an admin approves it.",
+    sub: "A service the catalogue lacks, drafted from its OpenAPI description, found by its domain or chosen as a file. Nothing is kept until you save it, and agents use it only once an admin approves it.",
   });
-  const pick = /** @type {HTMLInputElement} */ (h("input", { id: "service-file", type: "file", accept: ".json,application/json", required: "" }));
+  const domain = /** @type {HTMLInputElement} */ (
+    h("input", { id: "service-domain", spellcheck: "false", autocomplete: "off", placeholder: "stripe.com" })
+  );
+  const which = /** @type {HTMLInputElement} */ (h("input", { id: "service-api", spellcheck: "false", placeholder: "When it lists several" }));
+  const pick = /** @type {HTMLInputElement} */ (h("input", { id: "service-file", type: "file", accept: ".json,application/json" }));
   const name = /** @type {HTMLInputElement} */ (
     h("input", { id: "service-name", spellcheck: "false", pattern: "[a-z][a-z0-9_]{1,39}", placeholder: "From its title" })
   );
@@ -194,7 +198,9 @@ export async function addService(main, { go }) {
       "form",
       { class: "fields" },
       problems,
-      field("service-file", "API description", pick, "An OpenAPI 3 description as JSON, such as the service publishes for its API."),
+      field("service-domain", "The service's domain", domain, "Its API description is found in the APIs.guru directory."),
+      field("service-api", "Which API", which, "For a domain with several, such as googleapis.com: drive."),
+      field("service-file", "Or its API description", pick, "An OpenAPI 3 description as JSON, such as the service publishes for its API."),
       field("service-name", "Name", name, "Lower case, such as support_desk. Its tools are named after it."),
       field("service-base", "Address", base, "Only when the description has none, or not one at https://."),
       h("div", { class: "decide" }, draftButton),
@@ -205,20 +211,26 @@ export async function addService(main, { go }) {
     problems.replaceChildren();
     shown.replaceChildren();
     const file = pick.files?.[0];
-    if (!file) {
+    const typed = domain.value.trim();
+    if (!file && !typed) {
+      problems.replaceChildren(notDone("Not drafted", new Error("Give the service's domain, or choose its API description.")));
+      return;
+    }
+    if (file && typed) {
+      problems.replaceChildren(notDone("Not drafted", new Error("Give a domain or a file, one of them.")));
       return;
     }
     draftButton.setAttribute("disabled", "");
     try {
-      const description = await described(file);
+      const from = file ? { description: await described(file) } : { domain: typed, api: which.value.trim() || null };
       const drafted = await fresh(() =>
         api("POST", "/v1/project-connectors/draft", {
-          description,
+          ...from,
           name: name.value.trim() || null,
           base: base.value.trim() || null,
         }),
       );
-      shown.replaceChildren(...draftShown(drafted, file.name, go));
+      shown.replaceChildren(...draftShown(drafted, drafted.source ?? file?.name ?? typed, go));
     } catch (err) {
       problems.replaceChildren(notDone("Not drafted", err));
     } finally {
