@@ -1,6 +1,6 @@
 # RFC 0071: MCP servers signed in with a key, or with none
 
-**Status:** Proposed, 2026-12-18. Builds on [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers as connections), [RFC 0016](0016-a-connections-upkeep.md) (a connection's upkeep), [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs) and [RFC 0053](0053-a-projects-plugins.md) (a project's plugins).
+**Status:** Accepted, 2026-12-18. Builds on [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers as connections), [RFC 0016](0016-a-connections-upkeep.md) (a connection's upkeep), [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs) and [RFC 0053](0053-a-projects-plugins.md) (a project's plugins).
 
 ## In one paragraph
 
