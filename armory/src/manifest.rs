@@ -112,9 +112,6 @@ pub struct Header {
     /// the rest of the manifest.
     #[serde(default)]
     pub kind: Kind,
-    /// The piece an `activepieces` connector runs.
-    #[serde(default)]
-    pub piece: Option<Piece>,
     /// Any one of the keys is enough, the first set used: one engine or
     /// another. Otherwise it needs every one.
     #[serde(default)]
@@ -266,36 +263,6 @@ pub enum Kind {
     #[default]
     Http,
     Native,
-    /// An Activepieces piece, run by [`crate::pieces`] in a sandbox whose
-    /// only way out is the broker's proxy (control-plane RFC 0070, step 5).
-    Activepieces,
-}
-
-/// The Activepieces piece an `activepieces` connector runs.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Piece {
-    /// Its package, such as `@activepieces/piece-slack`.
-    pub package: String,
-    /// The exact version run, so the code is the code a person chose.
-    pub version: String,
-    /// How the piece is given its sign-in: the stand-in token, in the
-    /// shape the piece's own sign-in takes.
-    pub auth: PieceAuth,
-}
-
-/// The shapes of a piece's sign-in the adaptor fills with the stand-in
-/// token.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum PieceAuth {
-    /// A secret text: the token alone.
-    SecretText,
-    /// OAuth 2: the token as `access_token`.
-    #[serde(rename = "oauth2")]
-    OAuth2,
-    /// Custom fields: the token in the field named.
-    Custom(String),
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -401,15 +368,6 @@ pub struct Action {
     /// for a service that makes something: at most 300.
     #[serde(default)]
     pub timeout_secs: Option<u64>,
-    /// For an `activepieces` connector: the piece's own name for the
-    /// action it runs.
-    #[serde(default)]
-    pub piece_action: Option<String>,
-    /// For an `activepieces` connector: the piece's inputs, as a template
-    /// filled from the input and the settings, so a setting can fix one,
-    /// such as the channel a message goes to.
-    #[serde(default)]
-    pub props: Option<Value>,
 }
 
 /// The most a file may be, whatever a manifest says.
@@ -620,10 +578,6 @@ impl Manifest {
             self.check_native(provider, &mut problems);
             return problems;
         }
-        if c.kind == Kind::Activepieces {
-            self.check_piece(provider, &mut problems);
-            return problems;
-        }
         let oauth = matches!(provider.sign_in, SignIn::OAuth2(_));
         if c.secrets.len() != 1 || c.one_key {
             problems.push(if oauth {
@@ -802,118 +756,6 @@ impl Manifest {
         }
         if !self.tests.is_empty() {
             problems.push("a native connector is tested by its program's tests".into());
-        }
-    }
-
-    /// An Activepieces piece: its package and version exact, its hosts real,
-    /// and each action naming the piece's action and filling its inputs
-    /// from what there is. The piece sends its own requests, through the
-    /// proxy, so an action says nothing of them.
-    fn check_piece(&self, provider: &Provider, problems: &mut Vec<String>) {
-        let c = &self.connector;
-        match &c.piece {
-            None => problems.push("an Activepieces connector names its piece".into()),
-            Some(p) => {
-                let named = p
-                    .package
-                    .strip_prefix("@activepieces/piece-")
-                    .is_some_and(|n| {
-                        !n.is_empty()
-                            && n.chars().all(|ch| {
-                                ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-'
-                            })
-                    });
-                if !named {
-                    problems.push(format!(
-                        "{:?} is not an Activepieces piece: @activepieces/piece-<name>",
-                        p.package
-                    ));
-                }
-                let exact = p.version.split('.').count() == 3
-                    && p.version
-                        .split('.')
-                        .all(|n| !n.is_empty() && n.chars().all(|ch| ch.is_ascii_digit()));
-                if !exact {
-                    problems.push(format!(
-                        "the piece's version {:?} is exact, as 1.2.3",
-                        p.version
-                    ));
-                }
-                if let PieceAuth::Custom(field) = &p.auth
-                    && field.is_empty()
-                {
-                    problems.push("a custom sign-in names its field".into());
-                }
-            }
-        }
-        if matches!(provider.sign_in, SignIn::Native) {
-            problems.push("a piece is given a token, which a native provider has not".into());
-        }
-        if c.secrets.len() != 1 || c.one_key {
-            problems.push("it takes one key, which the proxy puts in".into());
-        }
-        match base_host(&c.base) {
-            Some(host) if c.hosts.contains(&host) => {}
-            Some(host) => problems.push(format!("its base's host {host} is not one of its hosts")),
-            None => problems.push(format!("its base {:?} is not an https address", c.base)),
-        }
-        if let Some(name) = &c.base_setting
-            && !self.setting(name).is_some_and(|s| s.sends_key)
-        {
-            problems.push(format!(
-                "the setting {name} replaces the base, so only a person may set it: sends_key"
-            ));
-        }
-        let mut seen = BTreeSet::new();
-        for a in &self.actions {
-            let at = |what: &str| format!("{}: {what}", a.name);
-            if !valid_name(&a.name) || !seen.insert(a.name.as_str()) {
-                problems.push(format!("the action {:?} is not a unique name", a.name));
-            }
-            if a.piece_action.as_deref().is_none_or(str::is_empty) {
-                problems.push(at("it names the piece's action: piece_action"));
-            }
-            if a.request.is_some() || a.paging.is_some() || !a.checks.is_empty() || a.file.is_some()
-            {
-                problems.push(at("a piece's action sends its own requests"));
-            }
-            if a.input.get("type").and_then(Value::as_str) != Some("object") {
-                problems.push(at("its input is an object schema"));
-            }
-            for n in &a.needs {
-                if self.setting(n).is_none() {
-                    problems.push(at(&format!("it needs {n}, which is not a setting")));
-                }
-            }
-            let properties: BTreeSet<String> = a
-                .input
-                .get("properties")
-                .and_then(Value::as_object)
-                .map(|p| p.keys().cloned().collect())
-                .unwrap_or_default();
-            let scope = Scope {
-                input: &properties,
-                manifest: self,
-                page: false,
-                answer: false,
-            };
-            match &a.props {
-                Some(Value::Object(_)) => {
-                    let mut texts = Vec::new();
-                    strings_in(a.props.as_ref().unwrap_or(&Value::Null), &mut texts);
-                    for text in texts {
-                        check_templates(text, &scope, &at, problems);
-                    }
-                }
-                Some(_) => problems.push(at("its props are an object")),
-                None => {}
-            }
-            for k in &a.answer.keep {
-                check_pointer(k, &at("a kept field"), problems);
-            }
-        }
-        if !self.tests.is_empty() {
-            problems.push("an Activepieces connector is tried by running its piece".into());
         }
     }
 

@@ -1360,7 +1360,7 @@ struct HeaderParts {
 }
 
 /// `text` on one line, for a comment: a line break would end the comment.
-pub(crate) fn one_line(text: &str) -> String {
+fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -1505,7 +1505,7 @@ fn action_toml(a: &DraftAction) -> String {
 // TOML, written by hand so the file reads as the catalogue's do: tables
 // in order, inline tables for schemas and recordings.
 
-pub(crate) fn toml_string(s: &str) -> String {
+fn toml_string(s: &str) -> String {
     // A JSON string is a valid TOML basic string: the same quotes and
     // escapes, `\uXXXX` included.
     Value::String(s.to_string()).to_string()
@@ -1520,7 +1520,7 @@ fn toml_key(k: &str) -> String {
 
 /// A JSON value as an inline TOML value. TOML has no null, so nulls are
 /// left out before this is called.
-pub(crate) fn toml_inline(v: &Value) -> String {
+fn toml_inline(v: &Value) -> String {
     match v {
         Value::Null => "\"\"".into(),
         Value::Bool(b) => b.to_string(),
