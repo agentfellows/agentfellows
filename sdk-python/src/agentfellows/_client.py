@@ -2584,12 +2584,14 @@ class Client(SyncBase):
         url: str | Omit = OMIT,
         category: str | Omit = OMIT,
         from_plugin: t.AddMcpServerFromPlugin | Omit = OMIT,
+        sign_in: Literal["oauth", "header"] | Omit = OMIT,
+        headers: dict[str, str] | Omit = OMIT,
     ) -> None:
         """Add an MCP server.
 
         `POST /v1/mcp-servers`
 
-        A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409.
+        A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409. With `sign_in` `header`, the values go to the broker and the server's tools are listed at once, each off: the answer adds `tools`, how many, and `tools_error`, why they could not be listed.
         """
         return self._request(
             "POST",
@@ -2601,6 +2603,8 @@ class Client(SyncBase):
                 "category": category,
                 "client_name": client_name,
                 "from_plugin": from_plugin,
+                "sign_in": sign_in,
+                "headers": headers,
             },
         )
 
@@ -2659,6 +2663,21 @@ class Client(SyncBase):
         """
         return self._request(
             "POST", f"/v1/mcp-servers/{segment(name)}/sign-in", fields={"return_to": return_to}
+        )
+
+    def put_mcp_server_secret(
+        self, name: str, header: str, *, value: str
+    ) -> t.PutMcpServerSecretAnswer:
+        """Give an MCP server's key in a header.
+
+        `PUT /v1/mcp-servers/{name}/secrets/{header}`
+
+        A person's passkey session only, an admin's from a recent sign-in. For a server added with `sign_in` `header` (RFC 0071): the value goes to the broker, the audit chain records `mcp.secret_set` with the header's name alone, a lapsed sign-in ends, and the server's tools are listed again with it.
+        """
+        return self._request(
+            "PUT",
+            f"/v1/mcp-servers/{segment(name)}/secrets/{segment(header)}",
+            fields={"value": value},
         )
 
     def refresh_mcp_tools(self, name: str) -> t.RefreshMcpToolsAnswer:
@@ -5902,12 +5921,14 @@ class AsyncClient(AsyncBase):
         url: str | Omit = OMIT,
         category: str | Omit = OMIT,
         from_plugin: t.AddMcpServerFromPlugin | Omit = OMIT,
+        sign_in: Literal["oauth", "header"] | Omit = OMIT,
+        headers: dict[str, str] | Omit = OMIT,
     ) -> None:
         """Add an MCP server.
 
         `POST /v1/mcp-servers`
 
-        A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409.
+        A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409. With `sign_in` `header`, the values go to the broker and the server's tools are listed at once, each off: the answer adds `tools`, how many, and `tools_error`, why they could not be listed.
         """
         return await self._request(
             "POST",
@@ -5919,6 +5940,8 @@ class AsyncClient(AsyncBase):
                 "category": category,
                 "client_name": client_name,
                 "from_plugin": from_plugin,
+                "sign_in": sign_in,
+                "headers": headers,
             },
         )
 
@@ -5977,6 +6000,21 @@ class AsyncClient(AsyncBase):
         """
         return await self._request(
             "POST", f"/v1/mcp-servers/{segment(name)}/sign-in", fields={"return_to": return_to}
+        )
+
+    async def put_mcp_server_secret(
+        self, name: str, header: str, *, value: str
+    ) -> t.PutMcpServerSecretAnswer:
+        """Give an MCP server's key in a header.
+
+        `PUT /v1/mcp-servers/{name}/secrets/{header}`
+
+        A person's passkey session only, an admin's from a recent sign-in. For a server added with `sign_in` `header` (RFC 0071): the value goes to the broker, the audit chain records `mcp.secret_set` with the header's name alone, a lapsed sign-in ends, and the server's tools are listed again with it.
+        """
+        return await self._request(
+            "PUT",
+            f"/v1/mcp-servers/{segment(name)}/secrets/{segment(header)}",
+            fields={"value": value},
         )
 
     async def refresh_mcp_tools(self, name: str) -> t.RefreshMcpToolsAnswer:
