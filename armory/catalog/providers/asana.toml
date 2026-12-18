@@ -1,0 +1,6 @@
+# Asana: a personal access token, sent as a bearer token. It acts as the
+# person who made it, in every workspace they belong to.
+[provider]
+name = "asana"
+title = "Asana"
+kind = "bearer"

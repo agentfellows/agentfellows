@@ -59,6 +59,30 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../catalog/providers/notion.toml"),
         include_str!("../catalog/connectors/notion.toml"),
     ),
+    (
+        include_str!("../catalog/providers/slack.toml"),
+        include_str!("../catalog/connectors/slack.toml"),
+    ),
+    (
+        include_str!("../catalog/providers/asana.toml"),
+        include_str!("../catalog/connectors/asana.toml"),
+    ),
+    (
+        include_str!("../catalog/providers/hubspot.toml"),
+        include_str!("../catalog/connectors/hubspot.toml"),
+    ),
+    (
+        include_str!("../catalog/providers/intercom.toml"),
+        include_str!("../catalog/connectors/intercom.toml"),
+    ),
+    (
+        include_str!("../catalog/providers/sentry.toml"),
+        include_str!("../catalog/connectors/sentry.toml"),
+    ),
+    (
+        include_str!("../catalog/providers/sendgrid.toml"),
+        include_str!("../catalog/connectors/sendgrid.toml"),
+    ),
 ];
 
 /// Every built-in connector.

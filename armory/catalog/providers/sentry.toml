@@ -1,0 +1,6 @@
+# Sentry: an auth token, from an internal integration or a person's
+# settings, sent as a bearer token. It reaches what its scopes allow.
+[provider]
+name = "sentry"
+title = "Sentry"
+kind = "bearer"

@@ -7706,6 +7706,12 @@ async fn two_bluesky_accounts_live_side_by_side() {
             "fal",
             "linear",
             "notion",
+            "slack",
+            "asana",
+            "hubspot",
+            "intercom",
+            "sentry",
+            "sendgrid",
             "models",
             "judge"
         ],

@@ -1,0 +1,7 @@
+# Slack: the bot token (xoxb-) of an app a person creates for their own
+# workspace, sent as a bearer token. The bot reads and posts only in the
+# channels it is invited to.
+[provider]
+name = "slack"
+title = "Slack"
+kind = "bearer"
