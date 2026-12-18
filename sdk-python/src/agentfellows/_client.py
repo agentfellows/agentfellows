@@ -3217,23 +3217,27 @@ class Client(SyncBase):
     def draft_project_connector(
         self,
         *,
-        description: dict[str, Any],
+        description: dict[str, Any] | Omit = OMIT,
+        domain: str | None | Omit = OMIT,
+        api: str | None | Omit = OMIT,
         name: str | None | Omit = OMIT,
         category: str | None | Omit = OMIT,
         only: list[str] | Omit = OMIT,
         base: str | None | Omit = OMIT,
     ) -> t.ProjectConnectorDrafted:
-        """Draft a connector from an API description.
+        """Draft a connector from an API description or a domain.
 
         `POST /v1/project-connectors/draft`
 
-        Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider from the OpenAPI 3 description in the request, as `fella connectors draft` does: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address; the description travels in the request, at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.
+        Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider as `fella connectors draft` does, from the OpenAPI 3 description in the request, or from a service's `domain` looked up in the APIs.guru directory: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address a request names: a domain is looked up at the directory `FELLA_APIS_GURU_URL` sets, APIs.guru's unless `off`, and its description fetched from the directory only. A domain with several APIs is refused with their names until `api` names one. A description in the request is at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.
         """
         return self._request(
             "POST",
             "/v1/project-connectors/draft",
             fields={
                 "description": description,
+                "domain": domain,
+                "api": api,
                 "name": name,
                 "category": category,
                 "only": only,
@@ -6549,23 +6553,27 @@ class AsyncClient(AsyncBase):
     async def draft_project_connector(
         self,
         *,
-        description: dict[str, Any],
+        description: dict[str, Any] | Omit = OMIT,
+        domain: str | None | Omit = OMIT,
+        api: str | None | Omit = OMIT,
         name: str | None | Omit = OMIT,
         category: str | None | Omit = OMIT,
         only: list[str] | Omit = OMIT,
         base: str | None | Omit = OMIT,
     ) -> t.ProjectConnectorDrafted:
-        """Draft a connector from an API description.
+        """Draft a connector from an API description or a domain.
 
         `POST /v1/project-connectors/draft`
 
-        Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider from the OpenAPI 3 description in the request, as `fella connectors draft` does: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address; the description travels in the request, at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.
+        Needs the scope `connectors:write`, or a person's session. Drafts a connector and its provider as `fella connectors draft` does, from the OpenAPI 3 description in the request, or from a service's `domain` looked up in the APIs.guru directory: an action for each operation it can describe, levels guessed from the method, `public` guessed from the words, and recordings made from the description's examples. The draft is checked as a save is. Nothing is kept: the files are answered for a person to read, change and save with `POST /v1/project-connectors`. The server fetches no address a request names: a domain is looked up at the directory `FELLA_APIS_GURU_URL` sets, APIs.guru's unless `off`, and its description fetched from the directory only. A domain with several APIs is refused with their names until `api` names one. A description in the request is at most 16 MB. Notes past 200, or longer than 500 characters, are cut to what a save keeps.
         """
         return await self._request(
             "POST",
             "/v1/project-connectors/draft",
             fields={
                 "description": description,
+                "domain": domain,
+                "api": api,
                 "name": name,
                 "category": category,
                 "only": only,

@@ -1549,7 +1549,11 @@ class ProjectConnectorListed(TypedDict):
 
 
 class ProjectConnectorDraftFrom(TypedDict):
-    description: dict[str, Any]
+    """Exactly one of `description` and `domain`."""
+
+    description: NotRequired[dict[str, Any]]
+    domain: NotRequired[str | None]
+    api: NotRequired[str | None]
     name: NotRequired[str | None]
     category: NotRequired[str | None]
     only: NotRequired[list[str]]
@@ -1559,6 +1563,7 @@ class ProjectConnectorDraftFrom(TypedDict):
 class ProjectConnectorDrafted(TypedDict):
     name: str
     title: str
+    source: NotRequired[str | None]
     connector: str
     provider: str
     notes: list[str]
