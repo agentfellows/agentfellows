@@ -1,6 +1,6 @@
 # RFC 0051: An MCP server's screens
 
-**Status:** Proposed, 2026-11-27. Builds on [RFC 0013](0013-connectors-as-data.md) (MCP servers as connectors), [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs) and [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (application calls).
+**Status:** Proposed, 2026-11-27; accepted in part, 2026-12-18: tools kept for screens are left out, built; the screens themselves wait until an application shows them. Builds on [RFC 0013](0013-connectors-as-data.md) (MCP servers as connectors), [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs) and [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (application calls).
 
 ## Summary
 
@@ -50,10 +50,14 @@ The server hands over HTML and checks calls; it does not decide how a screen is 
 1. **The client's capability.** Should the client advertise MCP Apps support in `initialize`? A server that checks for it would then include `_meta.ui` only for clients that show screens. The standard's wording on this is to be confirmed while building.
 2. **Where the view's origin lives.** A view needs an origin of its own, which the application serves. Should the server help by serving a fixed sandbox page an application can frame, or is that always the application's?
 
+## Decided
+
+Decided 2026-12-18, in two parts.
+
+- **Taken now: a tool kept for screens is no agent's.** Design item 2, for the model: a tool whose `visibility` lacks `model` is left out when a server's tools are listed, for a server at an address and a program alike. It never reaches the catalog, so no person can turn it on and no agent is given it. No schema change: the server keeps no screen yet, so it keeps nothing about one.
+- **Waiting: the screens.** Items 1, 3 to 6 and the example page wait until an application built on AgentFellows wants to show an MCP server's screen. Nothing shows one today: the console is an operations console and draws none, and neither example uses a server that ships one. Built now, they would be code that nothing calls. When they are taken up, the addresses are written again, since MCP servers have moved to `/v1/mcp-servers`, and a screen-only tool is then kept, for screens to call, with its `visibility`.
+
 ## Steps
 
-1. The client: `_meta.ui` on tools and `resources/read`, with tests against a recorded MCP server that has a view.
-2. The catalog and the run's tool list: `view` and `visibility` kept (the next schema version), tools without `model` left out of runs.
-3. `GET /v1/connections/{name}/views`, the checks, the hour's keeping, `connector.view_read`.
-4. `from_view` on application calls, with its two rules.
-5. The SDK and the example page.
+1. **Tools kept for screens left out** (built 2026-12-18). armory's MCP client reads a tool's `_meta.ui.visibility` and skips a tool whose list lacks `model`, for both servers at an address and programs. Exit: a server listing a tool for `app` alone and one for both gives only the second; tested against the stand-in server and the test program.
+2. **Waiting:** the client's `resources/read`, a tool's view and `visibility` kept, `GET` of a view with its checks and its hour, `connector.view_read`, `from_view` on application calls with its two rules, the SDK and the example page.
