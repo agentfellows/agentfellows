@@ -11,11 +11,14 @@ Each save is a new version. No agent uses a version until an admin approves it.
 
 ## Draft it
 
-`fella connectors draft` writes both files from an OpenAPI 3 description, a JSON file or an `https://` address, and needs no server:
+`fella connectors draft` writes both files from an OpenAPI 3 description: a JSON file, an `https://` address, or the service's domain. It needs no server:
 
 ```sh
 fella connectors draft ./desk.json --name support_desk --only listTickets,sendReply
+fella connectors draft stripe.com --only GetCustomers,GetCustomersCustomer
 ```
+
+A domain is looked up in the [APIs.guru](https://apis.guru) directory of API descriptions. A domain with several APIs lists them, and `--api` names one, such as `googleapis.com --api tasks`. The connector file's header names where the description came from, and its licence when it gives one. `FELLA_APIS_GURU_URL` names another directory.
 
 It writes `providers/support_desk.toml` and `connectors/support_desk.toml`, and lists what to check:
 
@@ -47,7 +50,7 @@ fella connectors add --connector connectors/support_desk.toml --provider provide
 
 The first drafts and saves in one step. The second saves files you edited.
 
-In the console, **Connections**, **Add a service**: choose the description as a JSON file. The server drafts it and shows the actions, the hosts and what to check, and **Save it** saves it. The server reads only the file you send.
+In the console, **Connections**, **Add a service**: type the service's domain, or choose its description as a JSON file. The server drafts it and shows the actions, the hosts and what to check, and **Save it** saves it. For a domain, the server fetches the description from the directory only.
 
 Every save is checked:
 
@@ -87,7 +90,7 @@ The examples use the [SDK](sdk.md)'s client, `fella`. Draft from a description a
 
 ```ts
 const draft = await orThrow(
-  fella.POST("/v1/project-connectors/draft", { body: { description, name: "support_desk" } }),
+  fella.POST("/v1/project-connectors/draft", { body: { domain: "desk.example", name: "support_desk" } }),
 );
 // Show draft.actions, draft.hosts and draft.notes to the person deciding.
 await orThrow(
@@ -98,12 +101,14 @@ await orThrow(
 ```
 
 ```python
-draft = fella.draft_project_connector(description=description, name="support_desk")
+draft = fella.draft_project_connector(domain="desk.example", name="support_desk")
 # Show draft["actions"], draft["hosts"] and draft["notes"] to the person deciding.
 fella.add_project_connector(
     connector=draft["connector"], provider=draft["provider"], notes=draft["notes"]
 )
 ```
+
+`description` in place of `domain` sends a description you hold.
 
 A key needs `connectors:write` to draft and save, and `connectors:read` to list and read. Approving and removing take an admin's session.
 
