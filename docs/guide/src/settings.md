@@ -70,7 +70,6 @@ The examples also accept `FELLA_KEY`, the key itself, in place of `FELLA_KEY_FIL
 | `FELLA_PLUGINS_DIR` | Where plugins are kept | `~/.fella/plugins` |
 | `FELLA_OSV_URL` | The [OSV](https://osv.dev) server a plugin's scan looks its libraries up at. `off` looks nothing up | OSV's own server |
 | `FELLA_APIS_GURU_URL` | The directory a service's API description is found in by its domain, for [your own services](own-services.md). `off` looks nothing up | APIs.guru's, `https://api.apis.guru/v2` |
-| `FELLA_PIECES_URL` | Where `fella connectors draft --piece` reads a piece's metadata. `off` looks nothing up | Activepieces', `https://cloud.activepieces.com/api/v1/pieces` |
 
 ### Sandbox hosts on demand
 
@@ -102,7 +101,6 @@ Set `FELLA_HETZNER_TOKEN` and the server starts [sandbox hosts on Hetzner Cloud]
 | `FELLA_KEYCHAIN_SERVICE` | The Keychain item's name, for `keychain` | `fella` |
 | `FELLA_GOOGLE_PROJECT` | The Google Cloud project, for `google` | None |
 | `FELLA_PROGRAMS_DIR` | Where MCP programs are installed | `~/.local/share/fella/programs` |
-| `FELLA_PIECES_DIR` | Where Activepieces pieces are installed, for [your own services](own-services.md#from-an-activepieces-piece) | `~/.local/share/fella/pieces` |
 | `FELLA_PROGRAMS_NEVER` | Paths that MCP programs may never read, separated by colons | None |
 | `FELLA_RELAY_MODEL_KEY` | The model provider's key, for [sandbox hosts'](sandbox-hosts.md) model calls through the server | None: hosts' model calls are refused |
 | `FELLA_RELAY_MODEL_URL` | The model provider, with Anthropic's Messages API | `https://api.anthropic.com` |
