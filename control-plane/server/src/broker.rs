@@ -714,7 +714,8 @@ impl Broker {
             .await
             .map_err(|e| format!("keeping the tokens: {e}"))?;
         let access = Secret::new(tokens.access_token.clone());
-        let tools = self.mcp.tools(&m.url, access.expose()).await;
+        let sign_in = agent_armory::mcp::SignIn::Bearer(tokens.access_token.clone());
+        let tools = self.mcp.tools(&m.url, &sign_in).await;
         let tools = scrub(tools.map(|t| json!(t)), &access)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|why| format!("signed in, but listing its tools: {why}"))?;
@@ -807,6 +808,32 @@ impl Broker {
             return scrub_all(tools.map(|t| json!(t)), &values)
                 .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
         }
+        let server = {
+            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+            runtime::mcp::server(&**conn, &s.project_id, &s.server)
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        if server.sign_in == runtime::mcp::HEADER {
+            // Keys a person gave, read as they asked for the tools.
+            let mut values = std::collections::BTreeMap::new();
+            for h in &server.headers {
+                let name = runtime::mcp::secret_name(
+                    &s.project_id,
+                    &s.server,
+                    &runtime::mcp::header_secret(h),
+                );
+                let kept =
+                    self.coffer.store().read(&name).await.map_err(|_| {
+                        format!("{} has no value for {h}: a person gives it", s.server)
+                    })?;
+                values.insert(h.clone(), kept.expose().to_string());
+            }
+            let sign_in = agent_armory::mcp::SignIn::Headers(values.clone().into_iter().collect());
+            let tools = self.mcp.tools(&s.url, &sign_in).await;
+            return scrub_all(tools.map(|t| json!(t)), &values)
+                .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+        }
         let name = runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::TOKENS);
         let kept = self
             .coffer
@@ -816,7 +843,8 @@ impl Broker {
             .map_err(|_| format!("{} is not signed in to", s.server))?;
         let tokens = self.mcp_fresh(s, &kept).await?;
         let access = Secret::new(tokens.access_token.clone());
-        let tools = self.mcp.tools(&s.url, access.expose()).await;
+        let sign_in = agent_armory::mcp::SignIn::Bearer(tokens.access_token.clone());
+        let tools = self.mcp.tools(&s.url, &sign_in).await;
         scrub(tools.map(|t| json!(t)), &access)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
     }
@@ -844,14 +872,21 @@ impl Broker {
         for key in running {
             self.stop_copy(&key).await;
         }
-        let prefix = runtime::mcp::secret_name(&s.project_id, &s.server, "env_");
+        // A program's environment's keys, and a server's headers' values.
+        let prefixes = [
+            runtime::mcp::secret_name(&s.project_id, &s.server, "env_"),
+            runtime::mcp::secret_name(&s.project_id, &s.server, "header_"),
+        ];
         let mut names = vec![
             tokens,
             runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::CLIENT),
             runtime::mcp::secret_name(&s.project_id, &s.server, runtime::mcp::PROGRAM),
         ];
         if let Ok(all) = self.coffer.store().names().await {
-            names.extend(all.into_iter().filter(|n| n.starts_with(&prefix)));
+            names.extend(
+                all.into_iter()
+                    .filter(|n| prefixes.iter().any(|p| n.starts_with(p.as_str()))),
+            );
         }
         for name in names {
             match self.coffer.store().remove(&name).await {
@@ -869,6 +904,27 @@ impl Broker {
         if let Some(program) = &m.program {
             return self.perform_program(p, &m, program).await;
         }
+        if m.server.sign_in == runtime::mcp::HEADER {
+            // Each header's value on the run's grant; no answer carries one.
+            let mut values = std::collections::BTreeMap::new();
+            for h in &m.server.headers {
+                let name = runtime::mcp::secret_name(
+                    &p.project_id,
+                    &m.server.name,
+                    &runtime::mcp::header_secret(h),
+                );
+                let kept = self
+                    .redeem(&p.project_id, &p.holder, &p.tool, &name)
+                    .await?;
+                values.insert(h.clone(), kept.expose().to_string());
+            }
+            let sign_in = agent_armory::mcp::SignIn::Headers(values.clone().into_iter().collect());
+            let answer = self
+                .mcp
+                .call(&m.server.url, &sign_in, &m.tool.tool, &p.arguments)
+                .await;
+            return scrub_all(answer, &values);
+        }
         let name = runtime::mcp::secret_name(&p.project_id, &m.server.name, runtime::mcp::TOKENS);
         let kept = self
             .redeem(&p.project_id, &p.holder, &p.tool, &name)
@@ -880,9 +936,10 @@ impl Broker {
         };
         let tokens = self.mcp_fresh(&s, &kept).await?;
         let access = Secret::new(tokens.access_token.clone());
+        let sign_in = agent_armory::mcp::SignIn::Bearer(tokens.access_token.clone());
         let answer = self
             .mcp
-            .call(&m.server.url, access.expose(), &m.tool.tool, &p.arguments)
+            .call(&m.server.url, &sign_in, &m.tool.tool, &p.arguments)
             .await;
         scrub(scrub(answer, &kept), &access)
     }

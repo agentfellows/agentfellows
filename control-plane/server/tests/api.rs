@@ -288,7 +288,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 248);
+    assert_eq!(operations, 249);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -12394,6 +12394,230 @@ async fn an_agent_uses_an_mcp_servers_tools() {
     );
 }
 
+/// A stand-in MCP server that takes a key in `X-API-Key` (RFC 0071),
+/// with one tool that reads and echoes the key it was sent. Each call it
+/// answers is kept, with the key it carried.
+async fn keyed_mcp() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    use axum::http::HeaderMap;
+    use axum::response::IntoResponse;
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let kept = seen.clone();
+    let app = axum::Router::new().route(
+        "/mcp",
+        axum::routing::post(move |headers: HeaderMap, axum::Json(m): axum::Json<Value>| {
+            let seen = kept.clone();
+            async move {
+                let key = headers
+                    .get("x-api-key")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_string();
+                if key != "desk-key-1" {
+                    return StatusCode::UNAUTHORIZED.into_response();
+                }
+                let id = m["id"].clone();
+                let reply = |r: Value| {
+                    axum::Json(json!({ "jsonrpc": "2.0", "id": id, "result": r })).into_response()
+                };
+                match m["method"].as_str().unwrap_or_default() {
+                    "initialize" => {
+                        reply(json!({ "protocolVersion": "2025-06-18", "capabilities": {} }))
+                    }
+                    "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
+                    "tools/list" => reply(json!({ "tools": [
+                        { "name": "list_tickets", "description": "Lists the desk's tickets.",
+                          "inputSchema": { "type": "object" }, "annotations": { "readOnlyHint": true } },
+                    ] })),
+                    "tools/call" => {
+                        seen.lock().unwrap().push(format!("call {key}"));
+                        reply(json!({ "content": [{ "type": "text",
+                                                    "text": format!("T-1 Refund, asked with {key}") }] }))
+                    }
+                    _ => StatusCode::BAD_REQUEST.into_response(),
+                }
+            }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("{base}/mcp"), seen)
+}
+
+/// RFC 0071 step 1: a person adds an MCP server that takes a key in a
+/// header. The broker keeps the key and lists its tools at once; an
+/// agent's call carries the key to the server and never back. A refused
+/// key lapses the sign-in until a person gives it again. The key is in
+/// no answer and no audit event, and goes when the server does.
+#[tokio::test]
+async fn an_mcp_server_signed_in_with_a_header_key() {
+    let (server, seen) = keyed_mcp().await;
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+    let new = |sign_in: &str, headers: Value| {
+        json!({ "name": "desk", "url": server, "title": "Desk", "category": "support",
+                "client_name": "Desk", "sign_in": sign_in, "headers": headers })
+    };
+
+    // Names HTTP and MCP set themselves, and headers without keys, are
+    // refused.
+    for bad in [
+        new("header", json!({ "Host": "desk-key-1" })),
+        new("header", json!({ "Mcp-Session-Id": "desk-key-1" })),
+        new("header", json!({})),
+        new("header", json!({ "X-API-Key": "" })),
+        new("oauth", json!({ "X-API-Key": "desk-key-1" })),
+        new("address", json!({})),
+    ] {
+        let (status, why) = send(Method::POST, "/v1/mcp-servers", &session, Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    }
+
+    let (status, added) = send(
+        Method::POST,
+        "/v1/mcp-servers",
+        &session,
+        Some(new("header", json!({ "X-API-Key": "desk-key-1" }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    assert_eq!(added["tools"], 1, "{added}");
+    assert_eq!(added["headers"], json!(["X-API-Key"]));
+    assert!(!added.to_string().contains("desk-key-1"), "{added}");
+    let (status, why) = send(Method::POST, "/v1/mcp-servers/desk/sign-in", &session, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+
+    let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
+    let desk = &listed["servers"][0];
+    assert_eq!(desk["sign_in"], "header");
+    assert_eq!(desk["signed_in"], true, "{listed}");
+    assert_eq!(desk["tools"][0]["name"], "desk.list_tickets");
+
+    // An agent's call carries the key; the answer comes back without it.
+    let (status, tool) = send(
+        Method::POST,
+        "/v1/tools",
+        key,
+        Some(json!({ "name": "desk.list_tickets", "kind": "connector" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tool}");
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let profile = send(Method::GET, &format!("/v1/agents/{agent}"), key, None)
+        .await
+        .1["settings"]["profile_id"]
+        .clone();
+    let (status, _) = send(
+        Method::PUT,
+        &format!("/v1/agents/{agent}/settings"),
+        key,
+        Some(
+            json!({ "instructions": "Triage.", "profile_id": profile, "model": "qwen2.5:7b",
+                     "daily_budget_usd": 5.0, "tools": ["desk.list_tickets"] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let run = ask_run(addr, key, &agent, "hang around").await;
+    let started = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = started["session_id"].as_str().unwrap();
+    let manifest = fake.manifest(session_id);
+    let service = &manifest["tools"]["services"][0];
+    let (url, token) = (
+        service["url"].as_str().unwrap(),
+        service["token"].as_str().unwrap(),
+    );
+    let call = || {
+        mcp(
+            url,
+            token,
+            session_id,
+            "tools/call",
+            json!({ "name": "desk.list_tickets", "arguments": {} }),
+        )
+    };
+    let (_, found) = call().await;
+    let text = found.to_string();
+    assert!(text.contains("T-1 Refund"), "{found}");
+    assert!(!text.contains("desk-key-1"), "{found}");
+    assert_eq!(*seen.lock().unwrap(), ["call desk-key-1"]);
+
+    // A key the server refuses lapses the sign-in, told and listed, until
+    // a person gives the right one.
+    let (status, again) = send(
+        Method::PUT,
+        "/v1/mcp-servers/desk/secrets/x-api-key",
+        &session,
+        Some(json!({ "value": "desk-key-old" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert!(
+        again["tools_error"]
+            .as_str()
+            .unwrap()
+            .contains("sign in again"),
+        "{again}"
+    );
+    let (_, refused) = call().await;
+    assert!(refused.to_string().contains("sign in again"), "{refused}");
+    let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
+    assert!(
+        listed["servers"][0]["sign_in_lapsed"].is_object(),
+        "{listed}"
+    );
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/mcp-servers/desk/secrets/Authorization",
+        &session,
+        Some(json!({ "value": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "only its own headers");
+    let (status, again) = send(
+        Method::PUT,
+        "/v1/mcp-servers/desk/secrets/X-API-Key",
+        &session,
+        Some(json!({ "value": "desk-key-1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["tools"], 1, "{again}");
+    let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
+    assert!(listed["servers"][0]["sign_in_lapsed"].is_null(), "{listed}");
+
+    // The audit chain names the header, never its key.
+    let (_, audit) = send(Method::GET, "/v1/audit?limit=300", key, None).await;
+    let audit = audit.to_string();
+    assert!(audit.contains("mcp.secret_set") && audit.contains("X-API-Key"));
+    for k in ["desk-key-1", "desk-key-old"] {
+        assert!(!audit.contains(k), "{k} in the audit chain");
+    }
+
+    // Removed, the broker forgets its keys.
+    let (status, _) = send(Method::DELETE, "/v1/mcp-servers/desk", &session, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let stored = std::fs::read_to_string(&st.secrets).unwrap_or_default();
+    assert!(!stored.contains("header_"), "{stored}");
+    assert!(!stored.contains("desk-key-1"), "{stored}");
+}
+
 /// RFC 0015: a run as AG-UI events. A run that calls a tool shows the
 /// call, its arguments and the gateway's result, and stopped it ends in
 /// an error event; a run that finishes shows its text and its end. Each
@@ -18698,15 +18922,25 @@ async fn a_plugins_mcp_servers_wait_for_a_person() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(why.to_string().contains("/v1/mcp-programs"), "{why}");
-    let (status, added) = send(
+    // Its Authorization header carries a key (RFC 0071): the person gives
+    // its value as they add it.
+    let (status, why) = send(
         Method::POST,
         "/v1/mcp-servers",
         &session,
         Some(from("tracker", "tracker", None)),
     )
     .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(why.to_string().contains("Authorization"), "{why}");
+    let mut keyed = from("tracker", "tracker", None);
+    keyed["headers"] = json!({ "Authorization": "Bearer tracker-key" });
+    let (status, added) = send(Method::POST, "/v1/mcp-servers", &session, Some(keyed)).await;
     assert_eq!(status, StatusCode::CREATED, "{added}");
     assert_eq!(added["url"], "https://mcp.example.test/mcp", "{added}");
+    assert_eq!(added["sign_in"], "header", "{added}");
+    assert!(added["tools_error"].is_string(), "the server is not there");
+    assert!(!added.to_string().contains("tracker-key"), "{added}");
     let (_, plugin) = send(Method::GET, "/v1/plugins/desk-kit", key, None).await;
     assert_eq!(server(&plugin, "tracker")["added"], "tracker", "{plugin}");
     let (status, _) = send(
@@ -18719,7 +18953,7 @@ async fn a_plugins_mcp_servers_wait_for_a_person() {
     assert_eq!(status, StatusCode::CONFLICT, "added once");
     let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
     assert_eq!(listed["servers"][0]["name"], "tracker", "{listed}");
-    assert_eq!(listed["servers"][0]["signed_in"], false, "{listed}");
+    assert_eq!(listed["servers"][0]["signed_in"], true, "{listed}");
 
     // Removed: what the person added stays.
     let (_, plan) = send(

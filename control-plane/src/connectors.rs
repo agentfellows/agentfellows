@@ -734,17 +734,18 @@ pub async fn described<C: GenericClient>(
                 m.server.title
             ),
             // A program's keys are its environment's; a server's, its
-            // sign-in's tokens.
+            // sign-in's tokens or its headers' values.
             secrets: match &m.program {
                 Some(p) => std::iter::once(crate::mcp::PROGRAM.to_string())
                     .chain(p.env.iter().map(|v| crate::mcp::Program::secret(v)))
                     .map(|secret| crate::mcp::secret_name(project_id, &m.server.name, &secret))
                     .collect(),
-                None => vec![crate::mcp::secret_name(
-                    project_id,
-                    &m.server.name,
-                    crate::mcp::TOKENS,
-                )],
+                None => m
+                    .server
+                    .secrets()
+                    .iter()
+                    .map(|secret| crate::mcp::secret_name(project_id, &m.server.name, secret))
+                    .collect(),
             },
             connection: m.server.name,
             input_schema: schema,

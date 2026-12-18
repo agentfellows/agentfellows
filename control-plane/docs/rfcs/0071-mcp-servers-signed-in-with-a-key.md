@@ -1,6 +1,6 @@
 # RFC 0071: MCP servers signed in with a key, or with none
 
-**Status:** Accepted, 2026-12-18. Builds on [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers as connections), [RFC 0016](0016-a-connections-upkeep.md) (a connection's upkeep), [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs) and [RFC 0053](0053-a-projects-plugins.md) (a project's plugins).
+**Status:** Accepted, 2026-12-18; step 1 built. Builds on [RFC 0013](0013-connectors-as-data.md) step 4 (MCP servers as connections), [RFC 0016](0016-a-connections-upkeep.md) (a connection's upkeep), [RFC 0018](0018-mcp-servers-that-are-programs.md) (MCP servers that are programs) and [RFC 0053](0053-a-projects-plugins.md) (a project's plugins).
 
 ## In one paragraph
 
@@ -129,3 +129,22 @@ A plugin's waiting remote server whose headers carry a secret (RFC 0053) is adde
 
 1. **Public servers with no sign-in.** Some useful servers are public and take no key, such as documentation search. Allowing them is simple, but an agent could then send what it read to any public server a project adds. RFC 0050 already makes sending tools wait after outside content. The proposal is a later RFC with an operator's switch, once a project needs it.
 2. **One key for several servers.** A company may use one key for several of its servers. This RFC keeps a value per server. Sharing values waits for a second real use.
+
+## Step 1: built
+
+Built 2026-12-18:
+
+- **Storage.** Schema version 68 adds `sign_in` and `headers` to `agent_runtime.mcp_servers`. It only adds, and a server added before is `oauth`.
+- **armory.** `mcp::SignIn` is a bearer token or headers. `mcp::check_header_name` refuses names HTTP and MCP set themselves. A value a header cannot carry is refused without quoting it. A 403 counts as a refused key for headers alone, since OAuth's 403 may be a scope.
+- **The API:**
+  - `POST /v1/mcp-servers` takes `sign_in` and `headers`, a name and value each. The values go to the broker as `header_<name>`, and the tools are listed at once.
+  - `PUT /v1/mcp-servers/{name}/secrets/{header}` gives a value again. It records `mcp.secret_set` with the header's name, ends a lapsed sign-in, and lists the tools again.
+  - The list answers `sign_in` and `headers`. A server signed in with headers refuses `/sign-in`.
+- **The broker** lists and calls with the values, each on the run's grant, and scrubs them from answers. Removing the server removes them.
+- **Plugins.** A plugin's waiting server whose headers carry secrets is added as `header` unless told otherwise, and needs a value for each of its headers.
+- **Tests:**
+  - armory: a stand-in that takes `X-API-Key`, with refused names and values.
+  - The server: a server added with a key and called by an agent, a refused key lapsing the sign-in until it is given again, the audit chain without the key, and the keys gone on removal.
+  - The plugin test now adds its server with its `Authorization` header.
+- **The SDKs** are regenerated.
+- **The console's form** waits for step 4.

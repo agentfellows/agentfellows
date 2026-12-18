@@ -109,6 +109,7 @@ pub const OPERATIONS: &[&str] = &[
     "addMcpProgram",
     "removeMcpServer",
     "signInMcpServer",
+    "putMcpServerSecret",
     "refreshMcpTools",
     "listSignInApps",
     "setSignInApp",
