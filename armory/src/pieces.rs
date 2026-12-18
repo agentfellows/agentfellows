@@ -31,6 +31,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
+use crate::draft::Draft;
 use crate::manifest::{Kind, Manifest, Piece, PieceAuth, Provider};
 use crate::program::{self, Confine, Program, SANDBOX_EXEC};
 use crate::proxy::{self, Proxy, Seen};
@@ -357,6 +358,254 @@ impl Pieces {
         }
         said(&out, &errors)
     }
+}
+
+/// Where Activepieces publishes each piece's metadata: its actions,
+/// their inputs and its sign-in, as data.
+pub const METADATA: &str = "https://cloud.activepieces.com/api/v1/pieces";
+
+/// A piece's published metadata from `base` ([`METADATA`] or a stand-in),
+/// at `version` or the latest. Read as data: no code of the piece runs.
+pub async fn metadata(base: &str, package: &str, version: Option<&str>) -> Result<Value, String> {
+    let named = package
+        .strip_prefix("@activepieces/piece-")
+        .is_some_and(|n| {
+            !n.is_empty()
+                && n.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        });
+    if !named {
+        return Err(format!(
+            "{package} is not an Activepieces piece: @activepieces/piece-<name>"
+        ));
+    }
+    let mut url = reqwest::Url::parse(&format!("{}/{package}", base.trim_end_matches('/')))
+        .map_err(|_| format!("{base} is not an address"))?;
+    if let Some(v) = version {
+        url.query_pairs_mut().append_pair("version", v);
+    }
+    crate::draft::fetch_json(url.as_str()).await
+}
+
+/// A connector and its provider drafted from a piece's metadata, its
+/// requests allowed to `hosts` alone. Each action's inputs come from the
+/// piece's props; its level from the piece's own classification.
+pub fn draft(meta: &Value, hosts: &[String], name: Option<&str>) -> Result<Draft, String> {
+    use crate::draft::{one_line, snake, toml_inline, toml_string};
+    let package = meta["name"]
+        .as_str()
+        .ok_or("the metadata names no package")?;
+    let version = meta["version"]
+        .as_str()
+        .ok_or("the metadata names no version")?;
+    let short = package
+        .strip_prefix("@activepieces/piece-")
+        .ok_or_else(|| format!("{package} is not an Activepieces piece"))?;
+    let name = name.map_or_else(|| format!("{}_piece", snake(short)), String::from);
+    let title = meta["displayName"].as_str().unwrap_or(short);
+    let auths: Vec<&Value> = match &meta["auth"] {
+        Value::Array(list) => list.iter().collect(),
+        Value::Null => Vec::new(),
+        one => vec![one],
+    };
+    if hosts.is_empty() {
+        let mut seen: Vec<String> = auths
+            .iter()
+            .flat_map(|a| [&a["authUrl"], &a["tokenUrl"]])
+            .filter_map(Value::as_str)
+            .filter_map(|u| reqwest::Url::parse(u).ok()?.host_str().map(String::from))
+            .collect();
+        seen.dedup();
+        let hint = if seen.is_empty() {
+            String::new()
+        } else {
+            format!(" (its sign-in is at {})", seen.join(", "))
+        };
+        return Err(format!(
+            "name the hosts {package} reaches with --host{hint}: the proxy lets it reach those alone"
+        ));
+    }
+    let mut notes = vec![format!(
+        "{package} reaches {} alone, through the proxy: a host it needs and is not listed is refused",
+        hosts.join(", ")
+    )];
+    // The sign-in: a secret text, else a custom field holding a secret,
+    // else OAuth 2's token, which a person pastes for now.
+    let of = |kind: &str| auths.iter().find(|a| a["type"] == kind);
+    // A custom sign-in's field that holds a secret, the required one first.
+    let custom = of("CUSTOM_AUTH").and_then(|c| {
+        let props = c["props"].as_object()?;
+        let secret = |required: bool| {
+            props
+                .iter()
+                .find(|(_, v)| v["type"] == "SECRET_TEXT" && (!required || v["required"] == true))
+        };
+        let (field, _) = secret(true).or_else(|| secret(false))?;
+        let others: Vec<String> = props.keys().filter(|k| *k != field).cloned().collect();
+        Some((field.clone(), others))
+    });
+    let auth = if of("SECRET_TEXT").is_some() {
+        "\"secret_text\"".to_string()
+    } else if let Some((field, others)) = custom {
+        if !others.is_empty() {
+            notes.push(format!(
+                "its sign-in's other fields are left empty: {}",
+                others.join(", ")
+            ));
+        }
+        format!("{{ custom = {} }}", toml_string(&field))
+    } else if of("OAUTH2").is_some() {
+        notes.push(
+            "it signs in with OAuth 2: its token is a key a person gives for now, as the broker does not yet sign pieces in".into(),
+        );
+        "\"oauth2\"".to_string()
+    } else {
+        return Err(format!("{package} signs in no way the adaptor offers"));
+    };
+    let category = meta["categories"][0]
+        .as_str()
+        .map(|c| format!("category = {}\n", toml_string(&snake(c))))
+        .unwrap_or_default();
+    let base = format!("https://{}", hosts[0]);
+    let mut c = format!(
+        "# Drafted from the Activepieces piece {package} {version} (MIT),\n\
+         # https://github.com/activepieces/activepieces. Check every line before\n\
+         # it is used.\n\n\
+         [connector]\nname = {}\ntitle = {}\n{category}kind = \"activepieces\"\n\
+         provider = {}\nsecrets = [{}]\nhosts = {}\nbase = {}\n\
+         # A stand-in on this machine instead, for trying it; only a person sets it.\n\
+         base_setting = \"api\"\nlimits = {{ per_minute = 60, per_day = 2000 }}\n\n\
+         [connector.piece]\npackage = {}\nversion = {}\nauth = {auth}\n\n\
+         [[setting]]\nname = \"api\"\n\
+         description = \"Where the piece's requests go instead: a stand-in on this machine, for trying it.\"\n\
+         default = {}\nsends_key = true\n",
+        toml_string(&name),
+        toml_string(title),
+        toml_string(&name),
+        toml_string(&format!("{name}_token")),
+        toml_inline(&json!(hosts)),
+        toml_string(&base),
+        toml_string(package),
+        toml_string(version),
+        toml_string(&base),
+    );
+    let actions = meta["actions"]
+        .as_object()
+        .ok_or("the metadata lists no actions")?;
+    let mut used = std::collections::BTreeSet::new();
+    for (key, a) in actions.iter().collect::<std::collections::BTreeMap<_, _>>() {
+        let mut action = snake(key);
+        while !used.insert(action.clone()) {
+            action.push('_');
+        }
+        let level = match a["classification"].as_str() {
+            Some("READ" | "SEARCH") => "read",
+            Some("DESTRUCTIVE") => "destructive",
+            _ => "write",
+        };
+        let (input, left_out) = input_of(&a["props"]);
+        if !left_out.is_empty() {
+            notes.push(format!("{action}: left out {}", left_out.join(", ")));
+        }
+        let words = a["aiMetadata"]["description"]
+            .as_str()
+            .or_else(|| a["description"].as_str())
+            .unwrap_or("");
+        c.push_str(&format!(
+            "\n[[action]]\nname = {}\nabout = {}\ndescription = {}\nlevel = \"{level}\"\n{}piece_action = {}\ninput = {}\n",
+            toml_string(&action),
+            toml_string(&one_line(a["displayName"].as_str().unwrap_or(key))),
+            toml_string(&one_line(words)),
+            if level == "read" { "outside = true\n" } else { "" },
+            toml_string(key),
+            toml_inline(&input),
+        ));
+    }
+    notes.push("levels are the piece's own classification: check each".into());
+    notes.push("mark `public` each action whose result reaches people outside the project".into());
+    notes.push("answers are the piece's whole result: cut each with answer.keep".into());
+    let provider = format!(
+        "# {title}: the token the piece's sign-in holds, sent as a bearer token\n\
+         # by the broker's proxy. Check how the service takes it.\n\
+         [provider]\nname = {}\ntitle = {}\nkind = \"bearer\"\n",
+        toml_string(&name),
+        toml_string(title),
+    );
+    let m = Manifest::parse(&c)?;
+    let p = Provider::parse(&provider)?;
+    let problems = m.check(&p);
+    if !problems.is_empty() {
+        return Err(format!("the draft does not check: {}", problems.join("; ")));
+    }
+    Ok(Draft {
+        name,
+        provider_toml: provider,
+        connector_toml: c,
+        notes,
+    })
+}
+
+/// A piece's props as an input schema, and the props left out: those
+/// only shown (markdown), and those the adaptor cannot fill (files, and
+/// props that depend on others).
+fn input_of(props: &Value) -> (Value, Vec<String>) {
+    let mut properties = Map::new();
+    let mut required = Vec::new();
+    let mut left_out = Vec::new();
+    for (k, p) in props.as_object().into_iter().flatten() {
+        let ty = p["type"].as_str().unwrap_or("");
+        let schema = match ty {
+            "SHORT_TEXT" | "LONG_TEXT" | "DATE_TIME" | "DROPDOWN" | "SECRET_TEXT" => {
+                json!({ "type": "string" })
+            }
+            "STATIC_DROPDOWN" => {
+                let values: Vec<Value> = p["options"]["options"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|o| o["value"].clone())
+                    .collect();
+                if values.iter().all(Value::is_string) && !values.is_empty() {
+                    json!({ "type": "string", "enum": values })
+                } else {
+                    json!({})
+                }
+            }
+            "NUMBER" => json!({ "type": "number" }),
+            "CHECKBOX" => json!({ "type": "boolean" }),
+            "JSON" | "OBJECT" => json!({ "type": "object" }),
+            "ARRAY" | "MULTI_SELECT_DROPDOWN" | "STATIC_MULTI_SELECT_DROPDOWN" => {
+                json!({ "type": "array" })
+            }
+            "MARKDOWN" => continue,
+            _ => {
+                left_out.push(format!("{k} ({})", ty.to_ascii_lowercase()));
+                continue;
+            }
+        };
+        let mut schema = schema;
+        let words = [p["displayName"].as_str(), p["description"].as_str()]
+            .into_iter()
+            .flatten()
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(": ");
+        if !words.is_empty()
+            && let Some(o) = schema.as_object_mut()
+        {
+            o.insert("description".into(), json!(crate::draft::one_line(&words)));
+        }
+        if p["required"] == true {
+            required.push(json!(k));
+        }
+        properties.insert(k.clone(), schema);
+    }
+    let mut input =
+        json!({ "type": "object", "properties": properties, "additionalProperties": false });
+    if !required.is_empty() {
+        input["required"] = Value::Array(required);
+    }
+    (input, left_out)
 }
 
 /// What the runner said: an answer or an error.

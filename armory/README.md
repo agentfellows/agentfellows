@@ -121,6 +121,14 @@ props = { title = "{{input.title}}", queue = "{{setting.queue}}" }
 
 It answers what the piece sent beside its answer, without the key.
 
+`pieces::metadata` reads a piece's published metadata, and `pieces::draft` drafts a connector from it:
+- **Actions and inputs** come from the piece's fields. Files, and fields that depend on another field's value, are left out and noted.
+- **Levels** come from the piece's own classification.
+- **The sign-in shape:** a secret text first, then a custom field holding a secret, then OAuth 2.
+- **Hosts** are the ones the caller names.
+
+The draft is checked before it is answered.
+
 ## Trying a connector with no account
 
 `fella connectors stand-in` runs a local server that answers like the service, from the same API description: each operation's example, or an answer made from its schema. It accepts any key, checks the request's shape (the path, the method, required inputs and their types) and answers a clear error when it is wrong.

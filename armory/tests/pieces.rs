@@ -298,3 +298,51 @@ fn a_piece_s_manifest_is_checked() {
         );
     }
 }
+
+/// Slack's piece's published metadata, three of its actions kept
+/// (Activepieces, MIT).
+fn slack_metadata() -> Value {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pieces/slack-metadata.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn a_piece_is_drafted_from_its_metadata_and_checks() {
+    let meta = slack_metadata();
+    let e = agent_armory::pieces::draft(&meta, &[], None).unwrap_err();
+    assert!(e.contains("--host") && e.contains("slack.com"), "{e}");
+
+    let d = agent_armory::pieces::draft(&meta, &["slack.com".into()], None).unwrap();
+    assert_eq!(d.name, "slack_piece");
+    let m = Manifest::parse(&d.connector_toml).unwrap();
+    let p = Provider::parse(&d.provider_toml).unwrap();
+    assert_eq!(m.check(&p), Vec::<String>::new());
+    let piece = m.connector.piece.as_ref().unwrap();
+    assert_eq!(piece.package, "@activepieces/piece-slack");
+    assert_eq!(piece.version, "0.24.4");
+    // Its custom sign-in's bot token holds the stand-in.
+    assert_eq!(
+        piece.auth,
+        agent_armory::manifest::PieceAuth::Custom("botToken".into())
+    );
+    assert_eq!(m.connector.hosts, ["slack.com"]);
+    let level = |n: &str| m.action(n).unwrap().level;
+    use agent_armory::manifest::Level;
+    assert_eq!(level("send_channel_message"), Level::Write);
+    assert_eq!(level("slack_find_user_by_email"), Level::Read);
+    assert_eq!(level("delete_message"), Level::Destructive);
+    let send = m.action("send_channel_message").unwrap();
+    assert_eq!(send.piece_action.as_deref(), Some("send_channel_message"));
+    assert_eq!(send.input["required"], json!(["channel"]));
+    assert_eq!(send.input["properties"]["text"]["type"], "string");
+    // A file is left out, and said so.
+    assert!(send.input["properties"].get("file").is_none());
+    assert!(
+        d.notes
+            .iter()
+            .any(|n| n.contains("send_channel_message: left out") && n.contains("file")),
+        "{:?}",
+        d.notes
+    );
+}
