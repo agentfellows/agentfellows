@@ -1,0 +1,6 @@
+# SendGrid: an API key, sent as a bearer token. A key with Mail Send and
+# Template Engine read access is enough.
+[provider]
+name = "sendgrid"
+title = "SendGrid"
+kind = "bearer"

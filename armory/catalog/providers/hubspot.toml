@@ -1,0 +1,6 @@
+# HubSpot: a private app's access token, sent as a bearer token. It
+# reaches only what the scopes chosen for the app allow.
+[provider]
+name = "hubspot"
+title = "HubSpot"
+kind = "bearer"

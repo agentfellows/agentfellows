@@ -1,0 +1,6 @@
+# Intercom: an app's access token from the Developer Hub, sent as a
+# bearer token.
+[provider]
+name = "intercom"
+title = "Intercom"
+kind = "bearer"

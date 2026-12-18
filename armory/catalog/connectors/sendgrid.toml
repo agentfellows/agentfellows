@@ -1,0 +1,140 @@
+# SendGrid: email sent from one address, as plain text or from a dynamic
+# template. The address is a person's choice, a sender verified in
+# SendGrid, so an agent never chooses who a message seems to come from.
+
+[connector]
+name = "sendgrid"
+title = "SendGrid"
+category = "email"
+provider = "sendgrid"
+secrets = ["sendgrid_api_key"]
+hosts = ["api.sendgrid.com"]
+base = "https://api.sendgrid.com"
+# Another address instead, such as a local stand-in for tests; only a
+# person may set it, as it receives the key.
+base_setting = "api"
+# SendGrid's own limits are far higher; a free account sends 100 a day.
+limits = { per_minute = 60, per_day = 1000 }
+
+[connector.errors]
+message = "/errors/0/message"
+
+[[setting]]
+name = "from"
+description = "The address mail is sent from: a sender verified in SendGrid, under Settings, Sender Authentication."
+required = true
+guards = true
+
+[[setting]]
+name = "from_name"
+description = "The name shown with that address, such as Support Desk."
+guards = true
+
+[[setting]]
+name = "api"
+description = "The API's address: SendGrid's, or a stand-in for tests."
+default = "https://api.sendgrid.com"
+sends_key = true
+
+[[action]]
+name = "send"
+about = "Send an email"
+description = """Sends an email as plain text to one address, from the connection's sender. It \
+cannot be taken back. Answers `to` and `subject` once SendGrid has accepted it."""
+level = "write"
+public = true
+input = { type = "object", properties = { to = { type = "string", format = "email", description = "Who it is for." }, subject = { type = "string", maxLength = 200 }, text = { type = "string", maxLength = 50000, description = "The message, as plain text." } }, required = ["to", "subject", "text"], additionalProperties = false }
+request = { method = "POST", path = "/v3/mail/send", json = { personalizations = [{ to = [{ email = "{{input.to}}" }] }], from = { email = "{{setting.from}}", name = "{{setting.from_name}}" }, subject = "{{input.subject}}", content = [{ type = "text/plain", value = "{{input.text}}" }] } }
+# SendGrid answers 202 with no body.
+answer = { json = { to = "{{input.to}}", subject = "{{input.subject}}" } }
+
+[[action]]
+name = "send_template"
+about = "Send an email from a template"
+description = """Sends an email to one address from one of the account's dynamic templates, as \
+`templates` lists them, filling its {{handlebars}} from `data`. It cannot be taken back. Answers \
+`to` and `template` once SendGrid has accepted it."""
+level = "write"
+public = true
+input = { type = "object", properties = { to = { type = "string", format = "email", description = "Who it is for." }, template = { type = "string", description = "The template's id, d-…" }, data = { type = "object", description = "The template's values by name." } }, required = ["to", "template"], additionalProperties = false }
+request = { method = "POST", path = "/v3/mail/send", json = { personalizations = [{ to = [{ email = "{{input.to}}" }], dynamic_template_data = "{{input.data}}" }], from = { email = "{{setting.from}}", name = "{{setting.from_name}}" }, template_id = "{{input.template}}" } }
+answer = { json = { to = "{{input.to}}", template = "{{input.template}}" } }
+
+[[action]]
+name = "templates"
+about = "List the email templates"
+description = """Lists the account's dynamic templates, the first 50. Answers `templates`, each \
+with `id`, `name` and `updated_at`."""
+level = "read"
+input = { type = "object", properties = {}, additionalProperties = false }
+request = { method = "GET", path = "/v3/templates", query = { generations = "dynamic", page_size = "50" } }
+answer = { items = "/result", as = "templates", keep = ["/id", "/name", "/updated_at"] }
+
+[[action]]
+name = "bounces"
+about = "Check an address for bounces"
+description = """Says whether mail to an address has bounced, and SendGrid now refuses to send \
+to it. Answers `bounces`: empty when it has not, else each with `created` (a Unix time), \
+`reason` and `status`."""
+level = "read"
+input = { type = "object", properties = { email = { type = "string", format = "email" } }, required = ["email"], additionalProperties = false }
+request = { method = "GET", path = "/v3/suppression/bounces/{{input.email}}" }
+answer = { items = "", as = "bounces", keep = ["/created", "/reason", "/status"] }
+
+# Recordings: what the engine must send, and what each action answers.
+
+[[test]]
+action = "send"
+settings = { from = "help@desk.example", from_name = "Support Desk" }
+input = { to = "ana@shop.example", subject = "Your order", text = "It left the depot this morning." }
+[[test.exchange]]
+method = "POST"
+url = "https://api.sendgrid.com/v3/mail/send"
+json = { personalizations = [{ to = [{ email = "ana@shop.example" }] }], from = { email = "help@desk.example", name = "Support Desk" }, subject = "Your order", content = [{ type = "text/plain", value = "It left the depot this morning." }] }
+status = 202
+[test.expect]
+to = "ana@shop.example"
+subject = "Your order"
+
+[[test]]
+action = "send"
+input = { to = "ana@shop.example", subject = "Hi", text = "Hello." }
+[test.expect]
+error = "sendgrid's from is not set: a person sets it in the connection's settings"
+
+[[test]]
+action = "send_template"
+settings = { from = "help@desk.example" }
+input = { to = "ana@shop.example", template = "d-1", data = { order = "A-77" } }
+[[test.exchange]]
+method = "POST"
+url = "https://api.sendgrid.com/v3/mail/send"
+json = { personalizations = [{ to = [{ email = "ana@shop.example" }], dynamic_template_data = { order = "A-77" } }], from = { email = "help@desk.example" }, template_id = "d-1" }
+status = 403
+answer = { errors = [{ message = "The from address does not match a verified Sender Identity.", field = "from" }] }
+[test.expect]
+error = "sendgrid: 403: The from address does not match a verified Sender Identity."
+
+[[test]]
+action = "templates"
+settings = { from = "help@desk.example" }
+input = {}
+[[test.exchange]]
+method = "GET"
+url = "https://api.sendgrid.com/v3/templates?generations=dynamic&page_size=50"
+status = 200
+answer = { result = [{ id = "d-1", name = "Order shipped", generation = "dynamic", updated_at = "2026-12-01 10:00:00", versions = [] }], _metadata = { count = 1 } }
+[test.expect]
+templates = [{ id = "d-1", name = "Order shipped", updated_at = "2026-12-01 10:00:00" }]
+
+[[test]]
+action = "bounces"
+settings = { from = "help@desk.example" }
+input = { email = "old@shop.example" }
+[[test.exchange]]
+method = "GET"
+url = "https://api.sendgrid.com/v3/suppression/bounces/old@shop.example"
+status = 200
+answer = [{ created = 1734500000, email = "old@shop.example", reason = "550 5.1.1 The email account does not exist.", status = "5.1.1" }]
+[test.expect]
+bounces = [{ created = 1734500000, reason = "550 5.1.1 The email account does not exist.", status = "5.1.1" }]

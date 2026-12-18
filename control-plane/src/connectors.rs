@@ -1618,6 +1618,12 @@ mod tests {
                 ("github", "api"),
                 ("linear", "api"),
                 ("notion", "api"),
+                ("slack", "api"),
+                ("asana", "api"),
+                ("hubspot", "api"),
+                ("intercom", "api"),
+                ("sentry", "api"),
+                ("sendgrid", "api"),
                 // Each says where commands, or a key, go.
                 ("judge", "way"),
                 ("judge", "url"),
