@@ -44,8 +44,12 @@ Each run gets a grant for the keys its tools need. The grant ends with the run.
 | Connection | What it does |
 |---|---|
 | `web` | Search the web and read pages |
-| `github`, `linear`, `notion` | Read and change issues and pages |
-| `gmail`, `gmail_inbox` | Send and read email |
+| `github`, `linear`, `notion`, `asana` | Read and change issues, pages and tasks |
+| `sentry` | Read errors, resolve and assign them |
+| `slack` | Read and post in one channel |
+| `intercom` | Read and answer customers' conversations |
+| `hubspot` | Find, change and note contacts |
+| `gmail`, `gmail_inbox`, `sendgrid` | Send and read email |
 | `google_drive`, `google_sheets` | Work with documents and spreadsheets |
 | `bluesky` | Search and post |
 | `elevenlabs`, `fal` | Make speech and images |
