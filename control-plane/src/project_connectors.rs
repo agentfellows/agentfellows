@@ -92,11 +92,19 @@ fn summaries(m: &Manifest) -> Vec<ActionSummary> {
 }
 
 /// What to draft a connector from: an OpenAPI 3 description the person
-/// chose, never an address, so the server fetches nothing a request names.
+/// chose, or a service's domain looked up in the APIs.guru directory.
+/// Never an address: the server fetches only from the directory.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DraftFrom {
-    pub description: serde_json::Value,
+    #[serde(default)]
+    pub description: Option<serde_json::Value>,
+    /// A service's domain, such as `stripe.com`, in place of a description.
+    #[serde(default)]
+    pub domain: Option<String>,
+    /// Which of the domain's APIs, when it lists several, such as `drive`.
+    #[serde(default)]
+    pub api: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
@@ -116,6 +124,8 @@ pub struct DraftFrom {
 pub struct Drafted {
     pub name: String,
     pub title: String,
+    /// Where the description came from: its address in the directory.
+    pub source: Option<String>,
     pub connector: String,
     pub provider: String,
     pub notes: Vec<String>,
@@ -123,17 +133,46 @@ pub struct Drafted {
     pub actions: Vec<ActionSummary>,
 }
 
-/// Drafts a connector from a description as `fella connectors draft`
-/// does, and checks it as a save would. Nothing is kept: the person reads
-/// it, then saves it.
-pub async fn draft(from: &DraftFrom) -> Result<Drafted, Error> {
+/// Drafts a connector from a description, or from a domain looked up in
+/// `directory`, as `fella connectors draft` does, and checks it as a save
+/// would. Nothing is kept: the person reads it, then saves it. With no
+/// directory, a domain is refused.
+pub async fn draft(
+    from: &DraftFrom,
+    directory: Option<&agent_armory::directory::Directory>,
+) -> Result<Drafted, Error> {
+    let (description, source) = match (&from.description, &from.domain) {
+        (Some(d), None) => (d.clone(), None),
+        (None, Some(domain)) => {
+            let directory = directory.ok_or_else(|| {
+                Error::Invalid(
+                    "this server looks no domain up: send the description instead".into(),
+                )
+            })?;
+            let found = directory
+                .find(domain, from.api.as_deref().filter(|a| !a.is_empty()))
+                .await
+                .map_err(Error::Invalid)?;
+            let description = directory
+                .description(&found)
+                .await
+                .map_err(Error::Invalid)?;
+            (description, Some(found.url))
+        }
+        _ => {
+            return Err(Error::Invalid(
+                "give a description or a domain, one of them".into(),
+            ));
+        }
+    };
     let options = agent_armory::draft::Options {
         name: from.name.clone().filter(|n| !n.is_empty()),
         category: from.category.clone().filter(|c| !c.is_empty()),
         only: from.only.clone(),
         base: from.base.clone().filter(|b| !b.is_empty()),
+        source: source.clone(),
     };
-    let mut d = agent_armory::draft::draft(&from.description, &options)
+    let mut d = agent_armory::draft::draft(&description, &options)
         .await
         .map_err(Error::Invalid)?;
     d.notes = fitted(d.notes);
@@ -141,10 +180,11 @@ pub async fn draft(from: &DraftFrom) -> Result<Drafted, Error> {
         connector: d.connector_toml.clone(),
         provider: d.provider_toml.clone(),
         notes: d.notes.clone(),
-        source: None,
+        source: source.clone(),
     })
     .await?;
     Ok(Drafted {
+        source,
         name: d.name,
         title: m.connector.title.clone(),
         hosts: m.connector.hosts.clone(),
