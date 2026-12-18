@@ -2989,7 +2989,7 @@ export interface paths {
     put?: never;
     /**
      * Add an MCP server
-     * @description A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409.
+     * @description A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409. With `sign_in` `header`, the values go to the broker and the server's tools are listed at once, each off: the answer adds `tools`, how many, and `tools_error`, why they could not be listed.
      */
     post: operations["addMcpServer"];
     delete?: never;
@@ -3052,6 +3052,26 @@ export interface paths {
      * @description A person's passkey session only. The broker finds how from the server (its protected resource's and authorization server's metadata), registers the application with it once as `client_name`, and returns its approval page, with PKCE and the server as the token's resource. The server sends the person back to `/v1/oauth/callback`, which keeps the tokens and the tools the server lists, each off.
      */
     post: operations["signInMcpServer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/mcp-servers/{name}/secrets/{header}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Give an MCP server's key in a header
+     * @description A person's passkey session only, an admin's from a recent sign-in. For a server added with `sign_in` `header` (RFC 0071): the value goes to the broker, the audit chain records `mcp.secret_set` with the header's name alone, a lapsed sign-in ends, and the server's tools are listed again with it.
+     */
+    put: operations["putMcpServerSecret"];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -11901,6 +11921,13 @@ export interface operations {
                 /** @description Whether it may reach the internet; never this machine. */
                 network: boolean;
               };
+              /**
+               * @description How it is signed in to (RFC 0071).
+               * @enum {string}
+               */
+              sign_in: "oauth" | "header" | "address" | "none";
+              /** @description For `header`, the names of the headers that carry its keys. */
+              headers: string[];
             }[];
           };
         };
@@ -11931,6 +11958,15 @@ export interface operations {
           from_plugin?: {
             plugin: string;
             server: string;
+          };
+          /**
+           * @description How it is signed in to (RFC 0071): `oauth`, MCP's own sign-in, unless given; `header` for keys in headers. A plugin's server whose headers carry secrets is `header` unless given.
+           * @enum {string}
+           */
+          sign_in?: "oauth" | "header";
+          /** @description For `header`, each header's name and its value, a key, such as `{"X-API-Key": "..."}`. The values go to the broker and are never answered. Names HTTP and MCP set themselves are refused. */
+          headers?: {
+            [key: string]: string;
           };
         };
       };
@@ -12068,6 +12104,47 @@ export interface operations {
         content: {
           "application/json": {
             url: string;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  putMcpServerSecret: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection's name, such as linear. */
+        name: string;
+        /** @description One of the headers the server was added with, such as X-API-Key, in any case. */
+        header: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The key. Never answered. */
+          value: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Kept; the tools listed again. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description How many tools the server listed. */
+            tools: number;
+            /** @description Why its tools could not be listed. */
+            tools_error: string | null;
           };
         };
       };
