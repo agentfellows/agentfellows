@@ -1,0 +1,377 @@
+{
+ "name": "@activepieces/piece-slack",
+ "displayName": "Slack",
+ "version": "0.24.4",
+ "categories": [
+  "COMMUNICATION"
+ ],
+ "auth": [
+  {
+   "description": "Authenticate via a Slack OAuth flow.",
+   "authUrl": "https://slack.com/oauth/v2/authorize?user_scope=search:read,users.profile:write,reactions:read,reactions:write,im:history,stars:read,channels:write,groups:write,im:write,mpim:write,channels:write.invites,groups:write.invites,channels:history,groups:history,chat:write,users:read,usergroups:write",
+   "tokenUrl": "https://slack.com/api/oauth.v2.access",
+   "required": true,
+   "scope": [
+    "channels:read",
+    "channels:manage",
+    "channels:history",
+    "chat:write",
+    "groups:read",
+    "groups:write",
+    "groups:history",
+    "reactions:read",
+    "mpim:read",
+    "mpim:write",
+    "mpim:history",
+    "im:write",
+    "im:read",
+    "im:history",
+    "users:read",
+    "files:write",
+    "files:read",
+    "users:read.email",
+    "reactions:write",
+    "usergroups:read",
+    "usergroups:write",
+    "chat:write.customize",
+    "links:read",
+    "links:write",
+    "emoji:read",
+    "users.profile:read",
+    "channels:write.invites",
+    "groups:write.invites",
+    "channels:join",
+    "conversations.connect:write"
+   ],
+   "type": "OAUTH2",
+   "displayName": "Connection",
+   "hasConnectionIdentifier": true
+  },
+  {
+   "displayName": "Bot Token",
+   "description": "Authenticate using a Slack bot token (and optional user token).",
+   "required": true,
+   "props": {
+    "botToken": {
+     "displayName": "Bot Token",
+     "description": "The bot token for your Slack app (starts with xoxb-)",
+     "required": true,
+     "type": "SECRET_TEXT"
+    },
+    "userToken": {
+     "displayName": "User Token",
+     "description": "Optional user token for actions that require user-level access (starts with xoxp-)",
+     "required": false,
+     "type": "SECRET_TEXT"
+    }
+   },
+   "type": "CUSTOM_AUTH",
+   "hasConnectionIdentifier": false
+  }
+ ],
+ "actions": {
+  "send_channel_message": {
+   "name": "send_channel_message",
+   "displayName": "Send Message To A Channel",
+   "description": "Send message to a channel",
+   "requireAuth": true,
+   "props": {
+    "info": {
+     "displayName": "Markdown",
+     "required": false,
+     "description": "The list shows the first 2000 channels. Can't find yours? Invite the bot: type **/invite** in the channel, choose **Add apps** and pick the bot. Or click **\u0192** and paste the channel ID.",
+     "type": "MARKDOWN",
+     "variant": "INFO"
+    },
+    "onlyBotChannels": {
+     "displayName": "Only Channels the Bot Is In",
+     "description": "Show only channels the bot is a member of.",
+     "required": false,
+     "defaultValue": true,
+     "type": "CHECKBOX"
+    },
+    "channel": {
+     "auth": [
+      {
+       "description": "Authenticate via a Slack OAuth flow.",
+       "authUrl": "https://slack.com/oauth/v2/authorize?user_scope=search:read,users.profile:write,reactions:read,reactions:write,im:history,stars:read,channels:write,groups:write,im:write,mpim:write,channels:write.invites,groups:write.invites,channels:history,groups:history,chat:write,users:read,usergroups:write",
+       "tokenUrl": "https://slack.com/api/oauth.v2.access",
+       "required": true,
+       "scope": [
+        "channels:read",
+        "channels:manage",
+        "channels:history",
+        "chat:write",
+        "groups:read",
+        "groups:write",
+        "groups:history",
+        "reactions:read",
+        "mpim:read",
+        "mpim:write",
+        "mpim:history",
+        "im:write",
+        "im:read",
+        "im:history",
+        "users:read",
+        "files:write",
+        "files:read",
+        "users:read.email",
+        "reactions:write",
+        "usergroups:read",
+        "usergroups:write",
+        "chat:write.customize",
+        "links:read",
+        "links:write",
+        "emoji:read",
+        "users.profile:read",
+        "channels:write.invites",
+        "groups:write.invites",
+        "channels:join",
+        "conversations.connect:write"
+       ],
+       "type": "OAUTH2",
+       "displayName": "Connection"
+      },
+      {
+       "displayName": "Bot Token",
+       "description": "Authenticate using a Slack bot token (and optional user token).",
+       "required": true,
+       "props": {
+        "botToken": {
+         "displayName": "Bot Token",
+         "description": "The bot token for your Slack app (starts with xoxb-)",
+         "required": true,
+         "type": "SECRET_TEXT"
+        },
+        "userToken": {
+         "displayName": "User Token",
+         "description": "Optional user token for actions that require user-level access (starts with xoxp-)",
+         "required": false,
+         "type": "SECRET_TEXT"
+        }
+       },
+       "type": "CUSTOM_AUTH"
+      }
+     ],
+     "displayName": "Channel",
+     "description": "Private channels appear only after the bot is added to them.",
+     "required": true,
+     "refreshers": [
+      "onlyBotChannels"
+     ],
+     "type": "DROPDOWN"
+    },
+    "text": {
+     "displayName": "Message",
+     "description": "Slack mrkdwn is supported. Empty sends blocks only.",
+     "required": false,
+     "type": "LONG_TEXT"
+    },
+    "sendAsBot": {
+     "displayName": "Send as Bot",
+     "description": "Off posts as the connected user and needs a user token.",
+     "required": false,
+     "defaultValue": true,
+     "type": "CHECKBOX"
+    },
+    "threadTs": {
+     "displayName": "Reply to Thread",
+     "description": "Timestamp or link of the parent message to reply under.",
+     "placeholder": "1710304378.475129",
+     "required": false,
+     "type": "SHORT_TEXT"
+    },
+    "file": {
+     "displayName": "Attachment",
+     "description": "Sent with the message as its comment. Other options are skipped.",
+     "required": false,
+     "type": "FILE"
+    },
+    "username": {
+     "displayName": "Username",
+     "description": "Overrides the bot's display name for this message.",
+     "required": false,
+     "advanced": true,
+     "type": "SHORT_TEXT"
+    },
+    "profilePicture": {
+     "displayName": "Profile Picture",
+     "description": "Image URL used as the sender's avatar.",
+     "placeholder": "https://example.com/avatar.png",
+     "required": false,
+     "advanced": true,
+     "type": "SHORT_TEXT"
+    },
+    "iconEmoji": {
+     "displayName": "Icon Emoji",
+     "description": "Emoji used as the sender's avatar.",
+     "placeholder": ":robot_face:",
+     "required": false,
+     "advanced": true,
+     "type": "SHORT_TEXT"
+    },
+    "replyBroadcast": {
+     "displayName": "Also Post to Channel",
+     "description": "When replying in a thread, also show the reply in the channel.",
+     "required": false,
+     "defaultValue": false,
+     "advanced": true,
+     "type": "CHECKBOX"
+    },
+    "mentionOriginFlow": {
+     "displayName": "Mention Origin Flow",
+     "description": "Append a link to this flow at the end of the message.",
+     "required": false,
+     "defaultValue": false,
+     "advanced": true,
+     "type": "CHECKBOX"
+    },
+    "unfurlLinks": {
+     "displayName": "Unfurl Links",
+     "description": "Show link previews in the message.",
+     "required": false,
+     "defaultValue": true,
+     "advanced": true,
+     "type": "CHECKBOX"
+    },
+    "blocks": {
+     "displayName": "Block Kit Blocks",
+     "description": "JSON array of blocks from the Block Kit Builder.",
+     "required": false,
+     "defaultValue": [],
+     "type": "JSON"
+    }
+   },
+   "classification": "WRITE",
+   "aiMetadata": {
+    "description": "Post a message to a channel, with optional Block Kit blocks, file attachment, custom username/icon, and link unfurling; can post as the bot or as the authenticated user. Provide a thread timestamp to reply within a thread (and optionally broadcast that reply to the channel). Each call posts a new message, so it is not idempotent; requires either message text or blocks. Use Send Message To A User for a private DM.",
+    "idempotent": false
+   }
+  },
+  "slack-find-user-by-email": {
+   "name": "slack-find-user-by-email",
+   "displayName": "Find User by Email",
+   "description": "Finds a user by matching against their email address.",
+   "requireAuth": true,
+   "props": {
+    "email": {
+     "displayName": "Email",
+     "description": "Must match the email on the Slack profile.",
+     "placeholder": "jane@example.com",
+     "required": true,
+     "type": "SHORT_TEXT"
+    }
+   },
+   "classification": "READ",
+   "aiMetadata": {
+    "description": "Look up a single Slack user by their exact email address, returning their profile and user ID. Pick this to resolve an email into a Slack user ID before messaging or referencing that user. Read-only and idempotent; errors if no workspace member matches the email.",
+    "idempotent": true
+   }
+  },
+  "delete-message": {
+   "name": "delete-message",
+   "displayName": "Delete Message",
+   "description": "Deletes a message. Needs a user token.",
+   "requireAuth": true,
+   "props": {
+    "info": {
+     "displayName": "Markdown",
+     "required": false,
+     "description": "The list shows the first 2000 channels. Can't find yours? Invite the bot: type **/invite** in the channel, choose **Add apps** and pick the bot. Or click **\u0192** and paste the channel ID.",
+     "type": "MARKDOWN",
+     "variant": "INFO"
+    },
+    "onlyBotChannels": {
+     "displayName": "Only Channels the Bot Is In",
+     "description": "Show only channels the bot is a member of.",
+     "required": false,
+     "defaultValue": true,
+     "type": "CHECKBOX"
+    },
+    "channel": {
+     "auth": [
+      {
+       "description": "Authenticate via a Slack OAuth flow.",
+       "authUrl": "https://slack.com/oauth/v2/authorize?user_scope=search:read,users.profile:write,reactions:read,reactions:write,im:history,stars:read,channels:write,groups:write,im:write,mpim:write,channels:write.invites,groups:write.invites,channels:history,groups:history,chat:write,users:read,usergroups:write",
+       "tokenUrl": "https://slack.com/api/oauth.v2.access",
+       "required": true,
+       "scope": [
+        "channels:read",
+        "channels:manage",
+        "channels:history",
+        "chat:write",
+        "groups:read",
+        "groups:write",
+        "groups:history",
+        "reactions:read",
+        "mpim:read",
+        "mpim:write",
+        "mpim:history",
+        "im:write",
+        "im:read",
+        "im:history",
+        "users:read",
+        "files:write",
+        "files:read",
+        "users:read.email",
+        "reactions:write",
+        "usergroups:read",
+        "usergroups:write",
+        "chat:write.customize",
+        "links:read",
+        "links:write",
+        "emoji:read",
+        "users.profile:read",
+        "channels:write.invites",
+        "groups:write.invites",
+        "channels:join",
+        "conversations.connect:write"
+       ],
+       "type": "OAUTH2",
+       "displayName": "Connection"
+      },
+      {
+       "displayName": "Bot Token",
+       "description": "Authenticate using a Slack bot token (and optional user token).",
+       "required": true,
+       "props": {
+        "botToken": {
+         "displayName": "Bot Token",
+         "description": "The bot token for your Slack app (starts with xoxb-)",
+         "required": true,
+         "type": "SECRET_TEXT"
+        },
+        "userToken": {
+         "displayName": "User Token",
+         "description": "Optional user token for actions that require user-level access (starts with xoxp-)",
+         "required": false,
+         "type": "SECRET_TEXT"
+        }
+       },
+       "type": "CUSTOM_AUTH"
+      }
+     ],
+     "displayName": "Channel",
+     "description": "Private channels appear only after the bot is added to them.",
+     "required": true,
+     "refreshers": [
+      "onlyBotChannels"
+     ],
+     "type": "DROPDOWN"
+    },
+    "ts": {
+     "displayName": "Message Timestamp",
+     "description": "Timestamp of the target message, from its link or a trigger output.",
+     "placeholder": "1710304378.475129",
+     "required": true,
+     "type": "SHORT_TEXT"
+    }
+   },
+   "classification": "DESTRUCTIVE",
+   "aiMetadata": {
+    "description": "Permanently delete one Slack message from a channel, identified by its timestamp (ts) and channel. Pick this to remove a previously posted message; to instead edit its content use Update Message. Not idempotent in effect though re-deleting an already-gone message errors, and deletion requires a user token with rights to remove that message.",
+    "idempotent": false
+   }
+  }
+ }
+}
