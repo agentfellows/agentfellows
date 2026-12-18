@@ -222,3 +222,27 @@ Built 2026-12-18 in armory, as the connector kind `activepieces` and `agent_armo
   - a host the connector does not list is refused by the proxy, and a connection straight to an internet address is refused by the sandbox;
   - the key is nowhere in the piece's answer, its sign-in or its environment.
 - **Still to do,** in part 2: the broker running these connectors, `fella connectors draft --piece`, and trying three real pieces of different sign-ins.
+
+## Step 5: part 2 built
+
+Built 2026-12-18:
+
+- **The broker runs a piece's actions.** It installs the piece at its exact version on first use, in `FELLA_PIECES_DIR`, then runs the action with the connection's key held by the call's proxy alone. A piece whose provider signs in with OAuth 2 is refused for now; its token can be given as a key.
+- **A project's own connector may be a piece's.** It has no requests or recordings to check, since the piece sends its own requests. It is approved like any other.
+- **`fella connectors draft --piece PACKAGE[@VERSION] --host HOST,...`** (and `add --piece`) drafts from the metadata Activepieces publishes for each piece, read as data, so no code of the piece runs while drafting. The draft takes from the metadata:
+  - the actions and their inputs, from the piece's own fields, with files and fields that depend on another field left out and noted;
+  - the levels, from the piece's own classification;
+  - the sign-in's shape: a secret text first, then a custom field holding a secret, then OAuth 2.
+
+  The hosts are the ones a person names: the metadata does not say which hosts a piece reaches, and the proxy lets it reach those alone. When none are named, the hosts of its sign-in are offered as a hint.
+- **Drafted from real metadata, one of each sign-in:**
+  - Slack (a custom `botToken`, 29 actions);
+  - SendGrid and GitHub (a secret text; GitHub's piece also offers OAuth 2);
+  - Gmail (OAuth 2 only; its custom sign-in holds no secret, which the first try found).
+
+  Each draft checks.
+- **Not yet done:**
+  - **A published piece run end to end.** Running a piece's code here waits for the maintainer's word; the adaptor's own tests run a piece written for them through the real sandbox and proxy.
+  - **The broker's run of a piece in the server's tests.**
+  - **Recordings of a piece's exchanges.**
+  - **Pieces on Linux.**
