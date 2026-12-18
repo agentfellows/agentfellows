@@ -9,12 +9,15 @@ const net = require('node:net');
 
 const DESK = 'https://api.desk.example';
 
+// The token, as a piece signed in with OAuth 2 or with a secret text gets it.
+const token = (ctx) => ctx.auth.access_token ?? ctx.auth.secret_text;
+
 // As Node's fetch sends through a proxy: a CONNECT tunnel.
 async function post(ctx, path, body) {
   const r = await fetch(DESK + path, {
     method: 'POST',
     headers: {
-      authorization: `Bearer ${ctx.auth.access_token}`,
+      authorization: `Bearer ${token(ctx)}`,
       'content-type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -35,7 +38,7 @@ function getAsAxiosDoes(ctx, path) {
         path: DESK + path,
         headers: {
           host: 'api.desk.example',
-          authorization: `Bearer ${ctx.auth.access_token}`,
+          authorization: `Bearer ${token(ctx)}`,
         },
       },
       (res) => {
@@ -85,7 +88,7 @@ const actions = {
           }),
       ),
       environment: Object.keys(process.env).sort(),
-      token: ctx.auth.access_token,
+      token: token(ctx),
     }),
   },
   fails: {
