@@ -708,12 +708,23 @@ fn url_of(base: &Url, action: &str, request: &Request, cx: &Context) -> Result<U
             .path_segments_mut()
             .map_err(|_| "the base cannot take a path".to_string())?;
         segments.pop_if_empty();
-        for raw in request.path.trim_start_matches('/').split('/') {
+        // A path the manifest ends with `/`, as some services' paths do,
+        // keeps it. That last empty segment is the manifest's own: a
+        // filled value is still never empty.
+        let path = request.path.trim_start_matches('/');
+        let (path, slash) = match path.strip_suffix('/') {
+            Some(p) => (p, true),
+            None => (path, false),
+        };
+        for raw in path.split('/') {
             let filled = template::fill_text(&template::parse(raw)?, cx)?;
             if filled.is_empty() || filled == "." || filled == ".." {
                 return Err(format!("a path segment of {action} is empty or relative"));
             }
             segments.push(&filled);
+        }
+        if slash {
+            segments.push("");
         }
     }
     let mut query = Vec::new();

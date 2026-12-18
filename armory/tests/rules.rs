@@ -174,6 +174,48 @@ async fn a_redirect_to_another_host_is_not_followed() {
     assert!(e.contains("not one of its hosts"), "{e}");
 }
 
+#[tokio::test]
+async fn a_path_the_manifest_ends_with_a_slash_keeps_it_and_a_value_is_never_empty() {
+    let (addr, seen) = server(None).await;
+    let engine = Engine::new(Http::new("armory-test"));
+    let m = manifest(
+        r#"
+[[action]]
+name = "issue"
+about = "Get an issue"
+description = "Gets an issue."
+level = "read"
+input = { type = "object", properties = { id = { type = "string" } }, required = ["id"] }
+request = { method = "GET", path = "/issues/{{input.id}}/" }
+"#,
+    );
+    let bearer = provider("kind = \"bearer\"");
+    engine
+        .perform(
+            &m,
+            &bearer,
+            "issue",
+            &json!({ "id": "7" }),
+            &settings(&addr),
+            KEY,
+        )
+        .await
+        .unwrap();
+    assert_eq!(seen.lock().unwrap()[0]["path"], "/issues/7/");
+    let e = engine
+        .perform(
+            &m,
+            &bearer,
+            "issue",
+            &json!({ "id": "" }),
+            &settings(&addr),
+            KEY,
+        )
+        .await
+        .unwrap_err();
+    assert!(e.contains("empty or relative"), "{e}");
+}
+
 #[test]
 fn the_check_refuses_what_a_manifest_may_not_say() {
     let bearer = provider("kind = \"bearer\"");
