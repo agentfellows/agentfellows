@@ -173,3 +173,21 @@ Built 2026-12-18.
 - **In the console too.** Add a service takes a domain beside a file. The server looks it up at the directory `FELLA_APIS_GURU_URL` sets, APIs.guru's by default and none with `off`, so it still fetches no address a request names.
 - **Tried for real:** `stripe.com` drafted its customer reads (its writes send form bodies, which drafting leaves out), and `googleapis.com --api tasks` drafted Google Tasks with its licence.
 - Tested on recorded listings served on this machine (`armory/tests/fixtures/apis-guru`).
+
+## Step 2: in progress
+
+The first six, built 2026-12-18: services a work desk asks for first, each drafted from its own API description and reviewed by hand to the catalogue's bar. Each is kept to a place a person chooses where the service has one, its answers of others' words marked as outside content, and what reaches people outside the project marked public.
+
+| Connector | Kept to | Actions |
+|---|---|---|
+| `slack` | one channel | messages, thread, post, react, user |
+| `asana` | one project, each task checked | tasks, task, create_task, update_task, comment, comments |
+| `hubspot` | the private app's scopes | find_contacts, contact, create_contact, update_contact, add_note |
+| `intercom` | one teammate replies as | conversations, conversation, reply, note, close, contact |
+| `sentry` | one project, each issue checked | issues, issue, latest_event, set_status, assign |
+| `sendgrid` | one verified sender | send, send_template, templates, bounces |
+
+- **Their descriptions:** APIs.guru's for Slack, Asana and SendGrid; the services' own published ones for HubSpot, Intercom and Sentry, which APIs.guru lacks or keeps only in part.
+- **Tried against the stand-in** made from each description: every request had the shape the description gives. What the stand-in refused, the description's own mistakes, such as HubSpot's search with every field required and SendGrid's template mail with a subject, matches what the services' documentation says.
+- **One change to the format:** a path the manifest ends with `/` keeps it, as each of Sentry's paths does. A filled value is still never empty.
+- **Left for later batches:** services that sign in with Basic auth or OAuth 2 only, or take form bodies, as Jira, Zendesk, Twilio and Stripe's writes do.
