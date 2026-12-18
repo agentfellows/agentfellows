@@ -1,6 +1,6 @@
 [package]
 name = "agentfellows-server"
-version = "0.2.0"
+version = "0.3.0"
 description = "fella-server: an agent system's runtime behind one HTTP API, /v1"
 edition.workspace = true
 license.workspace = true

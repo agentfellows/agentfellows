@@ -14,11 +14,11 @@ The examples on this page are in both languages. Choose one above any example, a
 Install it from the [release](https://github.com/agentfellows/agentfellows/releases/latest). Neither is on npm or PyPI yet.
 
 ```sh,ts
-npm install ./agentfellows-sdk-0.2.0.tgz
+npm install ./agentfellows-sdk-0.3.0.tgz
 ```
 
 ```sh,python
-pip install ./agentfellows-0.2.0-py3-none-any.whl    # or: uv add ./agentfellows-0.2.0-py3-none-any.whl
+pip install ./agentfellows-0.3.0-py3-none-any.whl    # or: uv add ./agentfellows-0.3.0-py3-none-any.whl
 ```
 
 From a clone of the repository, `pnpm add ../agentfellows/sdk` or `uv add ../agentfellows/sdk-python`.
