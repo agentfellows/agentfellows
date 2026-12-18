@@ -1,0 +1,32 @@
+{
+  "apis": {
+    "suite.example:calendar": {
+      "added": "2023-03-01T09:00:00.000Z",
+      "info": { "title": "Team Calendar", "version": "1.0.0", "x-providerName": "suite.example", "x-serviceName": "calendar" },
+      "updated": "2025-01-15T12:00:00.000Z",
+      "swaggerUrl": "BASE/specs/suite.example/calendar/1.0.0/openapi.json",
+      "openapiVer": "3.0.0"
+    },
+    "suite.example:notes": {
+      "added": "2023-03-01T09:00:00.000Z",
+      "info": { "title": "Notes", "version": "2.0.0", "x-providerName": "suite.example", "x-serviceName": "notes" },
+      "updated": "2025-01-15T12:00:00.000Z",
+      "swaggerUrl": "BASE/specs/suite.example/notes/2.0.0/openapi.json",
+      "openapiVer": "3.1.0"
+    },
+    "suite.example:legacy": {
+      "added": "2019-05-01T09:00:00.000Z",
+      "info": { "title": "Legacy", "version": "1.0", "x-providerName": "suite.example", "x-serviceName": "legacy" },
+      "updated": "2019-05-01T09:00:00.000Z",
+      "swaggerUrl": "BASE/specs/suite.example/legacy/1.0/swagger.json",
+      "openapiVer": "2.0"
+    },
+    "suite.example:elsewhere": {
+      "added": "2019-05-01T09:00:00.000Z",
+      "info": { "title": "Elsewhere", "version": "1.0", "x-providerName": "suite.example", "x-serviceName": "elsewhere" },
+      "updated": "2019-05-01T09:00:00.000Z",
+      "swaggerUrl": "https://descriptions.example/elsewhere.json",
+      "openapiVer": "3.0.0"
+    }
+  }
+}

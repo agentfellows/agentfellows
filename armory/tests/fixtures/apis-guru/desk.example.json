@@ -1,0 +1,18 @@
+{
+  "apis": {
+    "desk.example": {
+      "added": "2024-01-10T09:00:00.000Z",
+      "info": {
+        "title": "Desk API",
+        "version": "1.4.0",
+        "x-apisguru-categories": ["support"],
+        "x-providerName": "desk.example"
+      },
+      "updated": "2025-06-02T12:00:00.000Z",
+      "swaggerUrl": "BASE/specs/desk.example/1.4.0/openapi.json",
+      "swaggerYamlUrl": "BASE/specs/desk.example/1.4.0/openapi.yaml",
+      "openapiVer": "3.0.3",
+      "link": "BASE/specs/desk.example/1.4.0.json"
+    }
+  }
+}
