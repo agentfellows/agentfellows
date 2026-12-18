@@ -29,6 +29,26 @@ It writes `providers/support_desk.toml` and `connectors/support_desk.toml`, and 
 
 `--only` takes operation ids or tags. `--base` gives the service's address when the description has none, or not one at `https://`.
 
+## From an Activepieces piece
+
+[Activepieces](https://github.com/activepieces/activepieces) publishes hundreds of integrations, called pieces, under the MIT licence. A connector can run one in place of requests it describes:
+
+```sh
+fella connectors draft --piece @activepieces/piece-slack@0.24.4 --host slack.com
+```
+
+The draft comes from the metadata Activepieces publishes for the piece, and no code of the piece runs while drafting. `FELLA_PIECES_URL` names another place to read it from.
+
+**What the draft takes from the piece:**
+- **Its actions and their inputs,** from the piece's own fields. Files, and fields whose shape depends on another field's value, are left out, and the draft says so.
+- **Levels** from the piece's own classification of each action.
+
+**`--host` names the hosts the piece may reach.** When the broker runs the piece, its only way out is a proxy that reaches those hosts alone. When `--host` is missing, the draft names the hosts of the piece's sign-in as a hint.
+
+**How it runs.** The broker installs the piece at its exact version, with npm's install scripts off. It runs each call in macOS's sandbox, holding a stand-in token in place of the key. The proxy puts the key in on the way to the service, so the key never enters the sandbox. A piece that signs in with OAuth 2 takes a token a person gives, for now. Pieces need Node on the broker's machine, and run on macOS only for now.
+
+Add it with `fella connectors add --piece` and the same options; an admin approves it as any other.
+
 ## Try it with no account
 
 `fella connectors stand-in` answers like the service from the same description, on this machine:
