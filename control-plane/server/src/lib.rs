@@ -226,6 +226,10 @@ pub fn router(api: Api) -> Router {
         .route("/v1/mcp-programs", post(add_mcp_program))
         .route("/v1/mcp-servers/{name}/sign-in", post(sign_in_mcp_server))
         .route(
+            "/v1/mcp-servers/{name}/secrets/{header}",
+            put(put_mcp_secret),
+        )
+        .route(
             "/v1/mcp-servers/{name}/tools/refresh",
             post(refresh_mcp_tools),
         )
@@ -4975,6 +4979,15 @@ struct NewMcpServer {
     category: String,
     /// The name the server's sign-in page shows the application by.
     client_name: String,
+    /// How it is signed in to (RFC 0071): `oauth`, MCP's own, unless
+    /// given; `header` for keys in headers. A plugin's server whose
+    /// headers carry secrets is `header` unless given.
+    #[serde(default)]
+    sign_in: Option<String>,
+    /// For `header`, each header's name and its value, a key: the values
+    /// go to the broker and are never answered.
+    #[serde(default)]
+    headers: std::collections::BTreeMap<String, String>,
 }
 
 /// A plugin's waiting MCP server, which a person adds (RFC 0053).
@@ -5168,21 +5181,21 @@ async fn list_mcp_servers(State(api): State<Api>, caller: Caller) -> Answer {
                         "description": t.description, "level": t.level, "on": is_on })
             })
             .collect();
-        // A program has no sign-in: its key stands for one.
+        // A program has no sign-in: its key stands for one. A server with
+        // keys in headers is signed in to once each has its value.
         let program = runtime::mcp::program(&**conn, caller.project_id(), &s.name).await?;
-        let key = if program.is_some() {
-            runtime::mcp::PROGRAM
+        let keys = if program.is_some() {
+            vec![runtime::mcp::PROGRAM.to_string()]
         } else {
-            runtime::mcp::TOKENS
+            s.secrets()
         };
-        let signed_in = names.contains(&runtime::mcp::secret_name(
-            caller.project_id(),
-            &s.name,
-            key,
-        ));
+        let signed_in = keys
+            .iter()
+            .all(|k| names.contains(&runtime::mcp::secret_name(caller.project_id(), &s.name, k)));
         out.push(
             json!({ "name": s.name, "url": s.url, "title": s.title, "category": s.category,
-                         "client_name": s.client_name, "signed_in": signed_in, "tools": tools,
+                         "client_name": s.client_name, "sign_in": s.sign_in, "headers": s.headers,
+                         "signed_in": signed_in, "tools": tools,
                          "sign_in_lapsed": lapsed_of(&lapsed, &s.name), "program": program }),
         );
     }
@@ -5275,6 +5288,7 @@ async fn add_mcp_server(
     let person = caller.passkey_person("add an MCP server").map(|(p, _)| p)?;
     caller.role(people::Role::Admin, "add an MCP server")?;
     let mut url = req.url.trim().to_string();
+    let mut sign_in = req.sign_in.clone();
     if let Some(from) = &req.from_plugin {
         let w = plugin_server(&api, &person.project_id, from, "http").await?;
         let theirs = w.url.clone().unwrap_or_default();
@@ -5283,6 +5297,28 @@ async fn add_mcp_server(
         } else if url != theirs {
             return Err(Error::Invalid(format!("the plugin's server is at {theirs}")).into());
         }
+        // Its headers that carry secrets are the ones a person gives.
+        if !w.headers.is_empty() {
+            let lower = |names: Vec<&String>| -> std::collections::BTreeSet<String> {
+                names.into_iter().map(|n| n.to_ascii_lowercase()).collect()
+            };
+            if sign_in.is_none() {
+                sign_in = Some(runtime::mcp::HEADER.into());
+            }
+            if sign_in.as_deref() == Some(runtime::mcp::HEADER)
+                && lower(w.headers.iter().collect()) != lower(req.headers.keys().collect())
+            {
+                return Err(Error::Invalid(format!(
+                    "the plugin's server takes its keys in {}: give a value for each",
+                    w.headers.join(", ")
+                ))
+                .into());
+            }
+        }
+    }
+    let sign_in = sign_in.unwrap_or_else(|| runtime::mcp::OAUTH.into());
+    if req.headers.values().any(|v| v.is_empty()) {
+        return Err(Error::Invalid("each header needs its value".into()).into());
     }
     let server = runtime::mcp::Server {
         name: req.name,
@@ -5290,6 +5326,8 @@ async fn add_mcp_server(
         title: req.title.trim().to_string(),
         category: req.category,
         client_name: req.client_name.trim().to_string(),
+        sign_in,
+        headers: req.headers.keys().cloned().collect(),
     };
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
@@ -5306,7 +5344,96 @@ async fn add_mcp_server(
         .await?;
     }
     tx.commit().await.map_err(Error::from)?;
-    Ok((StatusCode::CREATED, Json(added)).into_response())
+    if added.sign_in != runtime::mcp::HEADER {
+        return Ok((StatusCode::CREATED, Json(added)).into_response());
+    }
+    // Keys in headers: the values go to the broker, then its tools are
+    // listed, each off until a person switches it on. A server whose
+    // tools cannot be listed stays, with why.
+    for (header, value) in req.headers {
+        let stored = runtime::mcp::secret_name(
+            &person.project_id,
+            &added.name,
+            &runtime::mcp::header_secret(&header),
+        );
+        api.broker
+            .put(&stored, &agent_coffer::Secret::new(value))
+            .await
+            .map_err(broker_error)?;
+    }
+    let (tools, why) = list_mcp_tools(&api, person, &added).await?;
+    let mut out = json!(added);
+    out["tools"] = json!(tools);
+    out["tools_error"] = json!(why);
+    Ok((StatusCode::CREATED, Json(out)).into_response())
+}
+
+/// Lists a server's tools with the keys the broker holds, and keeps them:
+/// how many, or why they could not be listed.
+async fn list_mcp_tools(
+    api: &Api,
+    person: &people::Person,
+    s: &runtime::mcp::Server,
+) -> Result<(usize, Option<String>), ApiError> {
+    let listed = api
+        .broker
+        .mcp_tools(&runtime::broker::McpServer {
+            project_id: person.project_id.clone(),
+            server: s.name.clone(),
+            url: s.url.clone(),
+        })
+        .await;
+    match listed {
+        Ok(tools) => {
+            let mut conn = api.pool.get().await.map_err(Error::from)?;
+            let tx = conn.transaction().await.map_err(Error::from)?;
+            runtime::mcp::listed(&tx, &person.actor(), &person.project_id, &s.name, &tools).await?;
+            runtime::upkeep::clear(&tx, &person.project_id, &s.name).await?;
+            tx.commit().await.map_err(Error::from)?;
+            Ok((tools.len(), None))
+        }
+        Err(why) => Ok((0, Some(why))),
+    }
+}
+
+/// Gives the value of an MCP server's header again (RFC 0071), a
+/// passkey's person's alone: the broker keeps it, the audit chain records
+/// the header's name, and the tools are listed again with it.
+async fn put_mcp_secret(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((name, header)): Path<(String, String)>,
+    Json(req): Json<NewSecret>,
+) -> Answer {
+    let person = caller
+        .passkey_person("give an MCP server's key")
+        .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "give an MCP server's key")?;
+    caller.fresh("give an MCP server's key")?;
+    if req.value.is_empty() {
+        return Err(Error::Invalid("the header needs its value".into()).into());
+    }
+    let (s, header) = {
+        let mut conn = api.pool.get().await.map_err(Error::from)?;
+        let tx = conn.transaction().await.map_err(Error::from)?;
+        let header =
+            runtime::mcp::secret_set(&tx, &person.actor(), &person.project_id, &name, &header)
+                .await?;
+        let s = runtime::mcp::server(&*tx, &person.project_id, &name).await?;
+        tx.commit().await.map_err(Error::from)?;
+        (s, header)
+    };
+    let stored = runtime::mcp::secret_name(
+        &person.project_id,
+        &s.name,
+        &runtime::mcp::header_secret(&header),
+    );
+    api.broker
+        .put(&stored, &agent_coffer::Secret::new(req.value))
+        .await
+        .map_err(broker_error)?;
+    let (tools, why) = list_mcp_tools(&api, person, &s).await?;
+    Ok(Json(json!({ "tools": tools, "tools_error": why })).into_response())
 }
 
 /// Removes an MCP server, its tools and its sign-in: a passkey's person's.
@@ -5360,6 +5487,12 @@ async fn sign_in_mcp_server(
         let conn = api.pool.get().await.map_err(Error::from)?;
         runtime::mcp::server(&**conn, &person.project_id, &name).await?
     };
+    if s.sign_in != runtime::mcp::OAUTH {
+        return Err(Error::Invalid(format!(
+            "{name} takes keys in headers: give one at PUT /v1/mcp-servers/{name}/secrets/HEADER"
+        ))
+        .into());
+    }
     let host = headers
         .get(axum::http::header::HOST)
         .and_then(|h| h.to_str().ok())

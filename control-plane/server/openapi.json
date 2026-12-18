@@ -10109,7 +10109,9 @@
                           "client_name",
                           "signed_in",
                           "tools",
-                          "sign_in_lapsed"
+                          "sign_in_lapsed",
+                          "sign_in",
+                          "headers"
                         ],
                         "properties": {
                           "name": {
@@ -10230,6 +10232,23 @@
                               }
                             ],
                             "description": "When the server is a program on this machine; `null` for one at an address."
+                          },
+                          "sign_in": {
+                            "type": "string",
+                            "enum": [
+                              "oauth",
+                              "header",
+                              "address",
+                              "none"
+                            ],
+                            "description": "How it is signed in to (RFC 0071)."
+                          },
+                          "headers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "For `header`, the names of the headers that carry its keys."
                           }
                         }
                       }
@@ -10250,7 +10269,7 @@
         ],
         "operationId": "addMcpServer",
         "summary": "Add an MCP server",
-        "description": "A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409.",
+        "description": "A person's passkey session only. Adds the MCP server at `url` under `name`, which no connection may have. Recorded as `mcp.added`. Sign in to it next. With `from_plugin`, the address is the plugin's server's, a different one is rejected, and a server added already is 409. With `sign_in` `header`, the values go to the broker and the server's tools are listed at once, each off: the answer adds `tools`, how many, and `tools_error`, why they could not be listed.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10299,6 +10318,21 @@
                         "type": "string"
                       }
                     }
+                  },
+                  "sign_in": {
+                    "type": "string",
+                    "enum": [
+                      "oauth",
+                      "header"
+                    ],
+                    "description": "How it is signed in to (RFC 0071): `oauth`, MCP's own sign-in, unless given; `header` for keys in headers. A plugin's server whose headers carry secrets is `header` unless given."
+                  },
+                  "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "For `header`, each header's name and its value, a key, such as `{\"X-API-Key\": \"...\"}`. The values go to the broker and are never answered. Names HTTP and MCP set themselves are refused."
                   }
                 }
               }
@@ -10587,6 +10621,97 @@
                   "properties": {
                     "url": {
                       "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/mcp-servers/{name}/secrets/{header}": {
+      "put": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "putMcpServerSecret",
+        "summary": "Give an MCP server's key in a header",
+        "description": "A person's passkey session only, an admin's from a recent sign-in. For a server added with `sign_in` `header` (RFC 0071): the value goes to the broker, the audit chain records `mcp.secret_set` with the header's name alone, a lapsed sign-in ends, and the server's tools are listed again with it.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection's name, such as linear."
+          },
+          {
+            "name": "header",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the headers the server was added with, such as X-API-Key, in any case."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "description": "The key. Never answered."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Kept; the tools listed again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tools",
+                    "tools_error"
+                  ],
+                  "properties": {
+                    "tools": {
+                      "type": "integer",
+                      "description": "How many tools the server listed."
+                    },
+                    "tools_error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Why its tools could not be listed."
                     }
                   }
                 }

@@ -30,6 +30,20 @@ pub const PROGRAM: &str = "mcp_program";
 /// The key the server's client registration is stored under.
 pub const CLIENT: &str = "mcp_client";
 
+/// How a remote server is signed in to (RFC 0071): MCP's OAuth, or keys
+/// a person gives in headers.
+pub const OAUTH: &str = "oauth";
+pub const HEADER: &str = "header";
+
+/// The most headers a server's keys go in.
+const MAX_HEADERS: usize = 8;
+
+/// The key a header's value is stored under, after the connection, such
+/// as `header_x-api-key`: header names are the same in any case.
+pub fn header_secret(header: &str) -> String {
+    format!("header_{}", header.to_ascii_lowercase())
+}
+
 /// An MCP server a project added.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Server {
@@ -42,6 +56,22 @@ pub struct Server {
     pub category: String,
     /// The name its sign-in page shows the application by.
     pub client_name: String,
+    /// How it is signed in to: [`OAUTH`] or [`HEADER`].
+    pub sign_in: String,
+    /// For [`HEADER`], the names of the headers that carry its keys.
+    pub headers: Vec<String>,
+}
+
+impl Server {
+    /// The names its keys are stored under, after the connection: a
+    /// header's value each, or the sign-in's tokens.
+    pub fn secrets(&self) -> Vec<String> {
+        if self.sign_in == HEADER {
+            self.headers.iter().map(|h| header_secret(h)).collect()
+        } else {
+            vec![TOKENS.to_string()]
+        }
+    }
 }
 
 /// One of a server's tools, as it last listed it.
@@ -141,7 +171,7 @@ pub fn verb_of(tool: &str) -> String {
     v
 }
 
-const SERVER_COLUMNS: &str = "name, url, title, category, client_name";
+const SERVER_COLUMNS: &str = "name, url, title, category, client_name, sign_in, headers";
 
 fn server_of(r: &tokio_postgres::Row) -> Server {
     Server {
@@ -150,6 +180,8 @@ fn server_of(r: &tokio_postgres::Row) -> Server {
         title: r.get(2),
         category: r.get(3),
         client_name: r.get(4),
+        sign_in: r.get(5),
+        headers: r.get(6),
     }
 }
 
@@ -180,6 +212,33 @@ pub async fn add(
             "an MCP server has a title and a client_name".into(),
         ));
     }
+    match s.sign_in.as_str() {
+        OAUTH if s.headers.is_empty() => {}
+        OAUTH => {
+            return Err(Error::Invalid(
+                "headers are for a server signed in with keys: sign_in header".into(),
+            ));
+        }
+        HEADER => {
+            if s.headers.is_empty() || s.headers.len() > MAX_HEADERS {
+                return Err(Error::Invalid(format!(
+                    "a server signed in with keys names 1 to {MAX_HEADERS} headers"
+                )));
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for h in &s.headers {
+                agent_armory::mcp::check_header_name(h).map_err(Error::Invalid)?;
+                if !seen.insert(h.to_ascii_lowercase()) {
+                    return Err(Error::Invalid(format!("the header {h} is named twice")));
+                }
+            }
+        }
+        other => {
+            return Err(Error::Invalid(format!(
+                "{other:?} is not a sign-in an MCP server is added with: oauth or header"
+            )));
+        }
+    }
     if !s.category.is_empty() && !connectors::valid_connection_name(&s.category) {
         return Err(Error::Invalid(
             "a category is lower-case letters, digits and _".into(),
@@ -195,9 +254,19 @@ pub async fn add(
     }
     let added = tx
         .execute(
-            "INSERT INTO agent_runtime.mcp_servers (project_id, name, url, title, category, client_name)
-             VALUES ($1::text::uuid, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
-            &[&project_id, &s.name, &s.url, &s.title, &s.category, &s.client_name],
+            "INSERT INTO agent_runtime.mcp_servers
+               (project_id, name, url, title, category, client_name, sign_in, headers)
+             VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
+            &[
+                &project_id,
+                &s.name,
+                &s.url,
+                &s.title,
+                &s.category,
+                &s.client_name,
+                &s.sign_in,
+                &s.headers,
+            ],
         )
         .await?;
     if added == 0 {
@@ -209,7 +278,7 @@ pub async fn add(
         project_id,
         "mcp.added",
         &s.name,
-        json!({ "url": s.url }),
+        json!({ "url": s.url, "sign_in": s.sign_in, "headers": s.headers }),
     )
     .await?;
     Ok(s.clone())
@@ -241,6 +310,9 @@ pub async fn add_program(
             title: title.trim().into(),
             category: category.into(),
             client_name: title.trim().into(),
+            // A program has no sign-in; its keys are its environment's.
+            sign_in: OAUTH.into(),
+            headers: Vec::new(),
         },
     )
     .await?;
@@ -476,6 +548,36 @@ pub async fn resolve<C: GenericClient>(
         program: program(c, project_id, server_name).await?,
         server,
     }))
+}
+
+/// Records that a person gave the value of a server's `header`, as
+/// `mcp.secret_set`, with the header's name alone. The header must be one
+/// the server was added with; its name as added is answered.
+pub async fn secret_set(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+    header: &str,
+) -> Result<String, Error> {
+    let s = server(tx, project_id, name).await?;
+    let found = s
+        .headers
+        .iter()
+        .find(|h| h.eq_ignore_ascii_case(header))
+        .filter(|_| s.sign_in == HEADER)
+        .cloned()
+        .ok_or_else(|| Error::NotFound(format!("a header {header} of the MCP server {name}")))?;
+    record(
+        tx,
+        actor,
+        project_id,
+        "mcp.secret_set",
+        name,
+        json!({ "header": found }),
+    )
+    .await?;
+    Ok(found)
 }
 
 /// Removes an MCP server, its tools and theirs in the catalog, recorded as
