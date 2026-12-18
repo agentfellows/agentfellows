@@ -89,6 +89,38 @@ Some connectors run code of their own, such as an Activepieces piece. That code 
 
 Dropping the proxy stops it and forgets the key.
 
+## Activepieces pieces
+
+A connector of kind `activepieces` runs an [Activepieces](https://github.com/activepieces/activepieces) piece (MIT) in place of a request ([control-plane RFC 0070](../control-plane/docs/rfcs/0070-bring-any-connector.md), step 5):
+
+```toml
+[connector]
+name = "desk_pieces"
+kind = "activepieces"
+provider = "desk"
+hosts = ["api.desk.example"]
+# …
+
+[connector.piece]
+package = "@activepieces/piece-desk"
+version = "1.0.0"
+auth = "oauth2"          # or "secret_text", or { custom = "botToken" }
+
+[[action]]
+name = "create_ticket"
+piece_action = "create_ticket"
+level = "write"
+props = { title = "{{input.title}}", queue = "{{setting.queue}}" }
+```
+
+- **`pieces::Pieces::install`** installs the package at its exact version in a folder of its own, with npm's install scripts off. Nothing is installed when an action runs.
+- **`perform`** runs the action:
+  - **Sandbox:** macOS's sandbox, under the same profile as an MCP program. The one change is the network: none at all except the port where the call's proxy listens.
+  - **Sign-in:** the piece's sign-in holds the proxy's stand-in token, in the shape `auth` names.
+  - **The manifest's rules around it:** the input is checked against the schema, the settings an action `needs` must be set, the piece's inputs are filled from `props`, and the answer is cut.
+
+It answers what the piece sent beside its answer, without the key.
+
 ## Trying a connector with no account
 
 `fella connectors stand-in` runs a local server that answers like the service, from the same API description: each operation's example, or an answer made from its schema. It accepts any key, checks the request's shape (the path, the method, required inputs and their types) and answers a clear error when it is wrong.
@@ -101,7 +133,7 @@ Set the connection's base setting (`api` in a drafted connector) to `http://127.
 
 ## Status
 
-Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), files a service answers, such as audio or images, for the caller to save ([RFC 0019](../control-plane/docs/rfcs/0019-files-a-service-makes.md)), and in the catalogue the web, Bluesky, GitHub, Linear, Google Drive, Gmail, Gmail inbox (read-only, for [connection events](../control-plane/docs/rfcs/0028-connection-events.md)), Google Sheets, ElevenLabs, fal.ai, Notion (one database's pages), Slack (one channel), Asana (one project), HubSpot (contacts and notes), Intercom (the inbox), Sentry (one project's issues) and SendGrid (mail from one sender). MCP servers' client (`mcp`): sign-in found from a server's metadata, a client registered with it, its tools listed with levels from their annotations, and called. Drafting a connector from an OpenAPI description (`agent_armory::draft`, run by `fella connectors draft`). A stand-in for trying a connector with no account (`agent_armory::stand_in`, run by `fella connectors stand-in`). The proxy for code that holds a stand-in token (`agent_armory::proxy`). Not built yet: `fella connectors draft --words`, and MCP connections in the broker ([RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
+Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), files a service answers, such as audio or images, for the caller to save ([RFC 0019](../control-plane/docs/rfcs/0019-files-a-service-makes.md)), and in the catalogue the web, Bluesky, GitHub, Linear, Google Drive, Gmail, Gmail inbox (read-only, for [connection events](../control-plane/docs/rfcs/0028-connection-events.md)), Google Sheets, ElevenLabs, fal.ai, Notion (one database's pages), Slack (one channel), Asana (one project), HubSpot (contacts and notes), Intercom (the inbox), Sentry (one project's issues) and SendGrid (mail from one sender). MCP servers' client (`mcp`): sign-in found from a server's metadata, a client registered with it, its tools listed with levels from their annotations, and called. Drafting a connector from an OpenAPI description (`agent_armory::draft`, run by `fella connectors draft`). A stand-in for trying a connector with no account (`agent_armory::stand_in`, run by `fella connectors stand-in`). The proxy for code that holds a stand-in token (`agent_armory::proxy`), and Activepieces pieces run behind it (`agent_armory::pieces`, macOS only for now). Not built yet: `fella connectors draft --words`, and MCP connections in the broker ([RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
 
 ## Testing
 
