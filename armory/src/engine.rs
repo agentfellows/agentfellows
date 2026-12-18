@@ -886,15 +886,32 @@ pub struct Http {
 impl Http {
     pub fn new(user_agent: &str) -> Http {
         Http {
-            client: reqwest::Client::builder()
-                .user_agent(user_agent)
-                .timeout(std::time::Duration::from_secs(20))
-                // Redirects are followed by hand, each checked.
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .expect("an HTTP client"),
+            client: builder(user_agent).build().expect("an HTTP client"),
         }
     }
+
+    /// The same, sending every request through a proxy and trusting the
+    /// authority whose certificate (PEM) it gives, as code behind the
+    /// broker's proxy does ([`crate::proxy`]).
+    pub fn through(user_agent: &str, proxy: &str, certificate: &str) -> Result<Http, String> {
+        let proxy = reqwest::Proxy::all(proxy).map_err(|e| format!("the proxy: {e}"))?;
+        let authority = reqwest::Certificate::from_pem(certificate.as_bytes())
+            .map_err(|e| format!("the proxy's certificate: {e}"))?;
+        let client = builder(user_agent)
+            .proxy(proxy)
+            .add_root_certificate(authority)
+            .build()
+            .map_err(|e| format!("an HTTP client: {e}"))?;
+        Ok(Http { client })
+    }
+}
+
+fn builder(user_agent: &str) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .user_agent(user_agent)
+        .timeout(std::time::Duration::from_secs(20))
+        // Redirects are followed by hand, each checked.
+        .redirect(reqwest::redirect::Policy::none())
 }
 
 impl Transport for Http {

@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod net;
 pub mod oauth;
 pub mod program;
+pub mod proxy;
 pub mod recording;
 pub mod stand_in;
 pub mod template;
