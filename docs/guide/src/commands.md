@@ -24,10 +24,16 @@
 | `fella plugins scan NAME` | Scans the plugin's files |
 | `fella plugins trust NAME` | Plans trusting it: an archive at its fingerprint, a repository at the commit installed |
 | `fella plugins remove NAME` | Plans removing it |
+| `fella connectors draft DESCRIPTION` | Writes a connector and its provider from an OpenAPI 3 description, a JSON file or an `https://` address, and lists what to check. `--name`, `--category`, `--only ID_OR_TAG,...`, `--base URL` and `--out DIR`. Needs no server |
+| `fella connectors stand-in DESCRIPTION` | Answers like the service on 127.0.0.1 until Ctrl-C. `--port N`, 8790 by default |
+| `fella connectors add DESCRIPTION` | Drafts and saves the project's own service as version 1. `--connector FILE --provider FILE` saves files you edited instead |
+| `fella connectors update NAME` | Saves `--connector FILE --provider FILE` as the next version |
+| `fella connectors list` | Lists the project's own services, each with its newest and approved versions |
+| `fella connectors show NAME` | Shows what an admin reads before approving. `--version N` shows an earlier one |
 
 Each command takes `-c FILE`, the system's `fella.toml`. Without it, `fella` uses `FELLA_CONFIG`, or `fella.toml` in the current folder.
 
-`fella skills` and `fella plugins` reach the server named in the system's `app.env`, or `FELLA_URL` and `FELLA_KEY`. Each takes `--json` for the server's answer. A plugin's `add`, `update`, `trust` and `remove` print the plan and ask; `--yes --fingerprint <f>` applies the plan with that fingerprint without asking. See [Skills & plugins](skills.md).
+`fella skills` and `fella plugins` reach the server named in the system's `app.env`, or `FELLA_URL` and `FELLA_KEY`. Each takes `--json` for the server's answer. A plugin's `add`, `update`, `trust` and `remove` print the plan and ask; `--yes --fingerprint <f>` applies the plan with that fingerprint without asking. See [Skills & plugins](skills.md). `fella connectors add`, `update`, `list` and `show` reach the server the same way; see [Your own services](own-services.md).
 
 ## fella-server
 
