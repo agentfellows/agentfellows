@@ -56,6 +56,8 @@ Mark a tool with `outside` when it reads outside content, and with `sends` when 
 
 To add an MCP server, a signed-in person uses `POST /v1/mcp-servers`, signs in to it, and turns on the tools you need.
 
+A server may keep some tools for screens of its own, which MCP Apps marks with a `visibility` that lacks `model`. Those tools are not listed, so no agent can be given them.
+
 Some servers take a key in a header instead of a sign-in page, such as `X-API-Key` or `Authorization: Bearer ...`. Add one with `sign_in` set to `header` and each header's whole value:
 
 ```json
