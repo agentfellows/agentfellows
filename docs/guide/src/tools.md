@@ -56,6 +56,16 @@ Mark a tool with `outside` when it reads outside content, and with `sends` when 
 
 To add an MCP server, a signed-in person uses `POST /v1/mcp-servers`, signs in to it, and turns on the tools you need.
 
+Some servers take a key in a header instead of a sign-in page, such as `X-API-Key` or `Authorization: Bearer ...`. Add one with `sign_in` set to `header` and each header's whole value:
+
+```json
+{ "name": "desk", "url": "https://mcp.desk.example/mcp", "title": "Desk",
+  "client_name": "Your app", "sign_in": "header",
+  "headers": { "X-API-Key": "..." } }
+```
+
+The broker keeps each value and sends it to that server alone. Agents never see it, and answers and the audit log never hold it. The server's tools are listed at once, each off until you turn it on. When the server refuses a key, its sign-in is marked as stopped working and people are told. Give the value again with `PUT /v1/mcp-servers/{name}/secrets/{header}`. A plugin's server whose headers carry keys is added the same way, from the plugin, with a value for each.
+
 ## Example
 
 The [news desk](https://github.com/agentfellows/agentfellows/tree/main/examples/news-desk) has an agent that searches the web and drafts posts. A person approves each post with a passkey before it is published. Its README explains how to run it.
