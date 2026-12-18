@@ -191,3 +191,18 @@ The first six, built 2026-12-18: services a work desk asks for first, each draft
 - **Tried against the stand-in** made from each description: every request had the shape the description gives. What the stand-in refused, the description's own mistakes, such as HubSpot's search with every field required and SendGrid's template mail with a subject, matches what the services' documentation says.
 - **One change to the format:** a path the manifest ends with `/` keeps it, as each of Sentry's paths does. A filled value is still never empty.
 - **Left for later batches:** services that sign in with Basic auth or OAuth 2 only, or take form bodies, as Jira, Zendesk, Twilio and Stripe's writes do.
+
+## Step 4: built
+
+Built 2026-12-18 in armory, as `agent_armory::proxy`, and tried first with an ordinary connector, as planned.
+
+- **One proxy per call,** on 127.0.0.1. It holds the key in the broker's memory for that call and forgets it when dropped.
+- **TLS is ended by the proxy.** It is the only way to put a key into an HTTPS request the sandbox sends. Each proxy makes its own authority, limited by name constraints to the connector's hosts, and signs a certificate for each host. It then drops the authority's private key, so nothing can sign another certificate. The sandbox trusts that certificate alone (`NODE_EXTRA_CA_CERTS` for Node).
+- **The key only where the provider says.** The stand-in becomes the key in the bearer token, the provider's header or its query parameter, and nowhere else. A stand-in in a body stays one, so a piece cannot have a service echo the key back.
+- **Answers are scrubbed.** Services are asked for answers without compression, and every occurrence of the key in an answer becomes the stand-in.
+- **Refused:** a tunnel to any other host, any other port, and plain HTTP. A redirect is passed back to the sandbox, whose next request is checked like any other.
+- **What it saw** is kept without the key, for recordings and the audit.
+- **Tests:**
+  - The engine, given only the stand-in, reaches a service with the key under each of bearer, header and query sign-in, and gets the service's echo of the key back as the stand-in.
+  - Another host and plain HTTP are refused.
+  - Node's `fetch` was also tried through the proxy with `HTTPS_PROXY`, `NODE_USE_ENV_PROXY` and `NODE_EXTRA_CA_CERTS`: it trusted the authority, reached the listed host and was refused another.
