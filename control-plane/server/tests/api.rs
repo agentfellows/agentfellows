@@ -19745,6 +19745,18 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
     };
     let (ada, bo) = (agent("Ada").await, agent("Bo").await);
 
+    // Today's runs start at midnight (UTC) at the earliest and last up to
+    // five minutes; a run may not end in the future, so just after
+    // midnight the test waits until they can have ended.
+    let midnight = Utc::now()
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .unwrap()
+        .and_utc();
+    let ready = midnight + Duration::minutes(6);
+    if let Ok(wait) = (ready - Utc::now()).to_std() {
+        tokio::time::sleep(wait).await;
+    }
     let now = Utc::now();
     let at = |t: chrono::DateTime<Utc>| t.to_rfc3339_opts(SecondsFormat::Secs, true);
     let day = |t: chrono::DateTime<Utc>| t.format("%Y-%m-%d").to_string();
@@ -19770,7 +19782,6 @@ async fn insights_add_up_spend_runs_and_decisions_by_day() {
     let yesterday = now - Duration::days(1);
     // Half an hour ago, or midnight (UTC) if that was nearer: within half an
     // hour of midnight, half an hour ago is yesterday.
-    let midnight = now.date_naive().and_hms_opt(0, 0, 0).unwrap().and_utc();
     let today = (now - Duration::minutes(30)).max(midnight);
     let r1 = "0196f6a2-0000-7000-8000-0000000000c1";
     for (id, who, outcome, when, seconds, usd) in [
