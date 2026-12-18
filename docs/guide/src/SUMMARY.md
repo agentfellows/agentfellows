@@ -28,6 +28,7 @@
 # Equip
 
 - [Tools & MCP](tools.md)
+- [Your own services](own-services.md)
 - [Skills & plugins](skills.md)
 - [Memory](memory.md)
 - [Files](files.md)
