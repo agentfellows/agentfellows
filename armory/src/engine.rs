@@ -176,12 +176,10 @@ impl<T: Transport> Engine<T> {
             .action(action)
             .ok_or_else(|| format!("{} has no action {action}", c.name))?;
         let Some(request) = &a.request else {
-            return Err(match c.kind {
-                crate::manifest::Kind::Activepieces => {
-                    format!("{}.{action} runs its piece: agent_armory::pieces", c.name)
-                }
-                _ => format!("{}.{action} is native: its program runs it", c.name),
-            });
+            return Err(format!(
+                "{}.{action} is native: its program runs it",
+                c.name
+            ));
         };
         input::check(&a.input, input)?;
         let values = setting_values(m, settings)?;
@@ -610,7 +608,7 @@ fn own_base(m: &Manifest, what: &str, request: &Request, base: Url) -> Result<Ur
 
 /// The connection's settings as text, each part under `name.part`, with
 /// defaults, required ones present and parts well formed.
-pub(crate) fn setting_values(
+fn setting_values(
     m: &Manifest,
     given: &Map<String, Value>,
 ) -> Result<BTreeMap<String, String>, String> {
@@ -816,7 +814,7 @@ fn data_uri(uri: &str, max: usize) -> Option<File> {
     })
 }
 
-pub(crate) fn answer_of(
+fn answer_of(
     a: &Action,
     input: &Value,
     values: &BTreeMap<String, String>,
@@ -888,32 +886,15 @@ pub struct Http {
 impl Http {
     pub fn new(user_agent: &str) -> Http {
         Http {
-            client: builder(user_agent).build().expect("an HTTP client"),
+            client: reqwest::Client::builder()
+                .user_agent(user_agent)
+                .timeout(std::time::Duration::from_secs(20))
+                // Redirects are followed by hand, each checked.
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("an HTTP client"),
         }
     }
-
-    /// The same, sending every request through a proxy and trusting the
-    /// authority whose certificate (PEM) it gives, as code behind the
-    /// broker's proxy does ([`crate::proxy`]).
-    pub fn through(user_agent: &str, proxy: &str, certificate: &str) -> Result<Http, String> {
-        let proxy = reqwest::Proxy::all(proxy).map_err(|e| format!("the proxy: {e}"))?;
-        let authority = reqwest::Certificate::from_pem(certificate.as_bytes())
-            .map_err(|e| format!("the proxy's certificate: {e}"))?;
-        let client = builder(user_agent)
-            .proxy(proxy)
-            .add_root_certificate(authority)
-            .build()
-            .map_err(|e| format!("an HTTP client: {e}"))?;
-        Ok(Http { client })
-    }
-}
-
-fn builder(user_agent: &str) -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .user_agent(user_agent)
-        .timeout(std::time::Duration::from_secs(20))
-        // Redirects are followed by hand, each checked.
-        .redirect(reqwest::redirect::Policy::none())
 }
 
 impl Transport for Http {
