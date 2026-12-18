@@ -174,9 +174,8 @@ async fn start_full(
     .with_places(agentfellows_server::broker::Places {
         user_home: dir.join("user"),
         programs: dir.join("programs"),
-        pieces: dir.join("pieces"),
         never: vec![socket.clone(), secrets.clone()],
-        search: search_path(),
+        search: "/usr/bin".into(),
         sweep: std::time::Duration::from_millis(200),
     });
     let broker = match google {
@@ -251,18 +250,6 @@ async fn start_full(
 
 fn http() -> reqwest::Client {
     reqwest::Client::new()
-}
-
-/// Where the broker finds programs: `/usr/bin`, and the folder Node is
-/// in when it is installed, for the Activepieces piece's test.
-fn search_path() -> String {
-    std::env::var("PATH")
-        .ok()
-        .and_then(|p| std::env::split_paths(&p).find(|d| d.join("node").is_file()))
-        .filter(|d| d != std::path::Path::new("/usr/bin"))
-        .map_or("/usr/bin".to_string(), |d| {
-            format!("/usr/bin:{}", d.display())
-        })
 }
 
 #[tokio::test]
@@ -21505,189 +21492,6 @@ async fn an_approved_project_connector_is_called_through_the_broker() {
         .unwrap()
         .names;
     assert!(!names.iter().any(|n| n.contains("-desk-")), "{names:?}");
-}
-
-/// RFC 0070, step 5: a project's own connector that runs an Activepieces
-/// piece, approved by an admin, is called through the broker: the piece
-/// (one written for armory's tests, put where the broker installs pieces)
-/// runs in macOS's sandbox with a stand-in, and the broker's proxy puts
-/// the person's key in on the way to a desk on this machine. Skipped
-/// where there is no sandbox-exec or no node.
-#[tokio::test]
-async fn a_project_connector_running_a_piece_is_called_through_the_broker() {
-    use reqwest::Method;
-    if !std::path::Path::new("/usr/bin/sandbox-exec").exists() || search_path() == "/usr/bin" {
-        eprintln!("skipped: needs macOS's sandbox-exec and node");
-        return;
-    }
-    const KEY: &str = "real-desk-key-0123456789";
-    let connector = r#"
-[connector]
-name = "desk_piece"
-title = "Desk"
-kind = "activepieces"
-provider = "desk_piece"
-secrets = ["desk_token"]
-hosts = ["api.desk.example"]
-base = "https://api.desk.example"
-base_setting = "api"
-limits = { per_minute = 10, per_day = 100 }
-
-[connector.piece]
-package = "@activepieces/piece-desk"
-version = "1.0.0"
-auth = "secret_text"
-
-[[setting]]
-name = "queue"
-description = "The queue tickets go to."
-guards = true
-
-[[setting]]
-name = "api"
-description = "The desk's address, or a stand-in."
-default = "https://api.desk.example"
-sends_key = true
-
-[[action]]
-name = "create_ticket"
-about = "Create a ticket"
-description = "Creates a ticket in the connection's queue."
-level = "write"
-needs = ["queue"]
-piece_action = "create_ticket"
-input = { type = "object", properties = { title = { type = "string" } }, required = ["title"], additionalProperties = false }
-props = { title = "{{input.title}}", queue = "{{setting.queue}}" }
-answer = { keep = ["/id", "/title", "/queue", "/authorization"] }
-"#;
-    let provider = "[provider]\nname = \"desk_piece\"\ntitle = \"Desk\"\nkind = \"bearer\"\n";
-
-    // The desk on this machine keeps the authorization it was sent and
-    // echoes it.
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let kept = seen.clone();
-    let app = axum::Router::new().fallback(
-        move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
-            let kept = kept.clone();
-            async move {
-                let authorization = headers
-                    .get("authorization")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("")
-                    .to_string();
-                kept.lock().unwrap().push(authorization.clone());
-                let sent: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-                axum::Json(json!({
-                    "id": "t1", "title": sent["title"], "queue": sent["queue"],
-                    "authorization": authorization,
-                }))
-            }
-        },
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let desk = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-
-    let s = start_with_broker("http://127.0.0.1:9/").await;
-    let (addr, key) = (s.addr.as_str(), s.key.as_str());
-
-    // The piece, where the broker installs pieces, so npm is not asked.
-    let m = agent_armory::Manifest::parse(connector).unwrap();
-    let cache = s.secrets.parent().unwrap().join("pieces");
-    let pieces = agent_armory::pieces::Pieces {
-        cache,
-        confine: agent_armory::program::Confine {
-            user_home: std::path::PathBuf::new(),
-            home: std::path::PathBuf::new(),
-            never: Vec::new(),
-        },
-        search: String::new(),
-    };
-    let piece = m.connector.piece.as_ref().unwrap();
-    let installed = pieces
-        .folder(piece)
-        .join("node_modules")
-        .join(&piece.package);
-    std::fs::create_dir_all(&installed).unwrap();
-    let fixture = format!(
-        "{}/../../armory/tests/fixtures/pieces/piece-desk",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    for f in ["package.json", "index.js"] {
-        std::fs::copy(format!("{fixture}/{f}"), installed.join(f)).unwrap();
-    }
-
-    let session = signed_in_person(addr, key, "Ada").await;
-    let (caller, _) = key_with(addr, key, "desk app", &["connectors:call"]).await;
-    let send = |method: Method, path: &str, auth: &str, body: Option<Value>| {
-        let mut r = http()
-            .request(method, format!("{addr}{path}"))
-            .bearer_auth(auth);
-        if let Some(b) = body {
-            r = r.json(&b);
-        }
-        async move {
-            let res = r.send().await.unwrap();
-            let status = res.status();
-            let body = res.json::<Value>().await.unwrap_or(Value::Null);
-            (status, body)
-        }
-    };
-
-    let files = json!({ "connector": connector, "provider": provider, "notes": [] });
-    let (status, saved) = send(Method::POST, "/v1/project-connectors", key, Some(files)).await;
-    assert_eq!(status, StatusCode::CREATED, "{saved}");
-    let approval = json!({ "version": 1, "digest": saved["digest"] });
-    let (status, approved) = send(
-        Method::POST,
-        "/v1/project-connectors/desk_piece/approve",
-        &session,
-        Some(approval),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{approved}");
-
-    let (status, _) = send(
-        Method::PUT,
-        "/v1/connectors/desk_piece/secrets/desk_token",
-        &session,
-        Some(json!({ "value": KEY })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, set) = send(
-        Method::PUT,
-        "/v1/connectors/desk_piece/settings",
-        &session,
-        Some(json!({ "api": desk, "queue": "billing" })),
-    )
-    .await;
-    assert!(status.is_success(), "{set}");
-    let (status, allowed) = send(
-        Method::PUT,
-        "/v1/connections/desk_piece/application-actions",
-        &session,
-        Some(json!({ "actions": ["desk_piece.create_ticket"] })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{allowed}");
-
-    let (status, done) = send(
-        Method::POST,
-        "/v1/connections/desk_piece/calls",
-        &caller,
-        Some(json!({ "action": "desk_piece.create_ticket", "input": { "title": "Refund" } })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{done}");
-    let text = done.to_string();
-    assert!(text.contains("billing") && text.contains("t1"), "{text}");
-    assert!(
-        !text.contains(KEY),
-        "the key never reaches the piece: {text}"
-    );
-    assert!(text.contains("fella-stand-in-"), "{text}");
-    assert_eq!(*seen.lock().unwrap(), vec![format!("Bearer {KEY}")]);
 }
 
 /// RFC 0070, section 1: a service's domain looked up in the directory,

@@ -1,10 +1,10 @@
 # RFC 0070: Bring any connector
 
-**Status:** Accepted, 2026-12-17; step 3 being built: storage, the API and the command line built. Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data) and [RFC 0059](0059-growing-the-catalogue.md) (growing the catalogue).
+**Status:** Accepted, 2026-12-17; steps 1 and 3 built, step 2 begun; steps 4 and 5 withdrawn 2026-12-18 (see the end). Builds on [RFC 0013](0013-connectors-as-data.md) (connectors as data) and [RFC 0059](0059-growing-the-catalogue.md) (growing the catalogue).
 
 ## In one paragraph
 
-A project can connect a service in four ways: a connector from the catalogue, a connector drafted from the service's API description, an Activepieces piece, or the service's own MCP server. Each runs under the same rules: the broker holds the key, every action has a level, a `public` action asks a person first, and answers carrying strangers' text are marked `outside`. This RFC adds three things: `fella connectors draft` finds an API description by the service's domain in the APIs.guru directory; a project keeps connectors of its own, drafted in the console and approved by an admin before any agent uses them; and an adaptor runs Activepieces pieces in a sandbox whose traffic passes through the broker, which puts the key in. It also sets how armory is described.
+A project can connect a service in three ways: a connector from the catalogue, a connector drafted from the service's API description, or the service's own MCP server. A fourth, an Activepieces piece, was built and withdrawn (see the end). Each runs under the same rules: the broker holds the key, every action has a level, a `public` action asks a person first, and answers carrying strangers' text are marked `outside`. This RFC adds three things: `fella connectors draft` finds an API description by the service's domain in the APIs.guru directory; a project keeps connectors of its own, drafted in the console and approved by an admin before any agent uses them; and an adaptor runs Activepieces pieces in a sandbox whose traffic passes through the broker, which puts the key in (withdrawn). It also sets how armory is described.
 
 ## Words used here
 
@@ -33,7 +33,7 @@ Only Activepieces' pieces and APIs.guru's descriptions are open for armory to us
 
 ## How armory is described
 
-> Armory: bring any connector, and your agent never holds the key. A connector from the catalogue, an API description, an Activepieces piece or an MCP server runs with the key held by the broker, a level on every action, a person asked before public ones, and strangers' text marked before your agent reads it.
+> Armory: bring any connector, and your agent never holds the key. A connector from the catalogue, an API description or an MCP server runs with the key held by the broker, a level on every action, a person asked before public ones, and strangers' text marked before your agent reads it.
 
 The armory README, the landing page's armory line and the Ecosystem menu card take this wording once this RFC is accepted.
 
@@ -45,8 +45,6 @@ flowchart LR
     guru["APIs.guru<br/>by domain"] --> draft["fella connectors draft"]
     own["The service's own<br/>API description"] --> draft
     draft --> proj["A project connector<br/>approved by an admin"]
-    piece["An Activepieces piece"] --> adapt["The adaptor<br/>with a manifest"]
-    adapt --> proj
     mcp["An official MCP server<br/>(RFC 0059 step 3)"] --> conn
     proj --> conn
     conn --> broker["fella-broker<br/>holds the key, levels, outside"]
@@ -71,7 +69,9 @@ A project keeps connectors of its own beside the catalogue.
 - **Into the catalogue.** A project connector never joins the catalogue by itself. The maintainers may draft the same service, review it and ship it; a project then moves to the catalogue's connector when it chooses.
 - From the command line, `fella connectors add <description>` drafts and saves, and prints the same summary. Approving is the console's alone (see Step 3: built).
 
-### 3. Activepieces pieces through an adaptor
+### 3. Activepieces pieces through an adaptor (withdrawn)
+
+Withdrawn on 2026-12-18, after it was built; why is at the end. The design stays here as it was accepted.
 
 A connector of kind `activepieces` names a piece and its actions, and gives each the rules a manifest gives any action.
 
@@ -111,15 +111,15 @@ public = true
 1. The APIs.guru lookup in `fella connectors draft`, with `--api`, tested on a recorded index.
 2. The maintainers draft and review the 30 services projects most ask for into the catalogue, each tried against RFC 0059's stand-in once it is built.
 3. Project connectors: storage, the API, Add a service and approval in the console, `fella connectors add` and `approve`, a guide page.
-4. The broker's proxy with stand-in tokens, tested first with an ordinary connector.
-5. The Activepieces adaptor, `fella connectors draft --piece`, tried on three pieces of different sign-ins.
+4. The broker's proxy with stand-in tokens, tested first with an ordinary connector. Withdrawn.
+5. The Activepieces adaptor, `fella connectors draft --piece`, tried on three pieces of different sign-ins. Withdrawn.
 6. The new description in the README, the landing page and the Ecosystem menu.
 
 ## Exit criteria
 
 1. `fella connectors draft <domain>` drafts a connector from APIs.guru that passes its checks.
 2. A person adds a service in the console, an admin approves it, and an agent uses it in a run, with no release of armory.
-3. An Activepieces piece sends a message through the adaptor, asking first, with the key absent from the sandbox's memory, files and environment.
+3. An Activepieces piece sends a message through the adaptor, asking first, with the key absent from the sandbox's memory, files and environment. Withdrawn with step 5.
 4. No step adds a place a key is held, or a way for an agent to reach a host its connector does not list.
 
 ## Decided
@@ -127,7 +127,7 @@ public = true
 On 2026-12-17, each as recommended:
 
 1. **Who adds a project connector.** Any member drafts one; an admin approves it.
-2. **Node in the broker's sandboxes.** One Node image for pieces, started warm as RFC 0069 does.
+2. **Node in the broker's sandboxes.** One Node image for pieces, started warm as RFC 0069 does. Withdrawn with step 5.
 3. **Which 30 services.** A list the maintainers choose first, then those most asked for in Add a service once step 3 ships.
 
 ## Step 3: built
@@ -192,58 +192,24 @@ The first six, built 2026-12-18: services a work desk asks for first, each draft
 - **One change to the format:** a path the manifest ends with `/` keeps it, as each of Sentry's paths does. A filled value is still never empty.
 - **Left for later batches:** services that sign in with Basic auth or OAuth 2 only, or take form bodies, as Jira, Zendesk, Twilio and Stripe's writes do.
 
-## Step 4: built
+## Steps 4 and 5: withdrawn
 
-Built 2026-12-18 in armory, as `agent_armory::proxy`, and tried first with an ordinary connector, as planned.
+Steps 4 and 5 were built and merged on 2026-12-18:
+- the broker's proxy, a TLS proxy with a certificate authority of its own;
+- the adaptor that ran a piece in macOS's sandbox with a stand-in token;
+- the broker running pieces;
+- `fella connectors draft --piece`.
 
-- **One proxy per call,** on 127.0.0.1. It holds the key in the broker's memory for that call and forgets it when dropped.
-- **TLS is ended by the proxy.** It is the only way to put a key into an HTTPS request the sandbox sends. Each proxy makes its own authority, limited by name constraints to the connector's hosts, and signs a certificate for each host. It then drops the authority's private key, so nothing can sign another certificate. The sandbox trusts that certificate alone (`NODE_EXTRA_CA_CERTS` for Node).
-- **The key only where the provider says.** The stand-in becomes the key in the bearer token, the provider's header or its query parameter, and nowhere else. A stand-in in a body stays one, so a piece cannot have a service echo the key back.
-- **Answers are scrubbed.** Services are asked for answers without compression, and every occurrence of the key in an answer becomes the stand-in.
-- **Two ways in, both on this machine:** a `CONNECT` tunnel, as Node's `fetch` sends, or a request naming an `https://` address on a listed host, as axios sends (most pieces use axios, which does not tunnel). Either way the service is reached over HTTPS.
-- **Refused:** any other host, any other port, and plain HTTP. A redirect is passed back to the sandbox, whose next request is checked like any other.
-- **What it saw** is kept without the key, for recordings and the audit.
-- **Tests:**
-  - The engine, given only the stand-in, reaches a service with the key under each of bearer, header and query sign-in, and gets the service's echo of the key back as the stand-in.
-  - Another host and plain HTTP are refused.
-  - Node's `fetch` was also tried through the proxy with `HTTPS_PROXY`, `NODE_USE_ENV_PROXY` and `NODE_EXTRA_CA_CERTS`: it trusted the authority, reached the listed host and was refused another.
+They were removed the same day, before any release, for four reasons:
 
-## Step 5: part 1 built
+- **Pieces are code, and armory's connectors are data.** A piece builds its own requests. The proxy kept the listed hosts, HTTPS and the key's place, but the engine's own rules no longer applied. Those rules are paths encoded segment by segment, a request's shape checked against the manifest, and recordings for every connector, and pieces had to be exempted from recordings.
+- **Armory stopped being small.** The proxy brought a TLS stack and a certificate authority into a library whose rules ask for few dependencies.
+- **It could not be claimed.** No published piece was run end to end. Pieces ran on macOS alone, and a piece signed in with OAuth 2 was refused.
+- **It added a way in that another covers.** MCP programs (RFC 0018) already run someone else's code in a sandbox with its keys held by the broker. Activepieces offers its pieces through an MCP server too (RFC 0059). So a project that wants a piece can reach it as an MCP server, under the same rules as any other.
 
-Built 2026-12-18 in armory, as the connector kind `activepieces` and `agent_armory::pieces`:
+What remains of this RFC:
+- the APIs.guru lookup (step 1);
+- the catalogue's growth (step 2);
+- project connectors (step 3).
 
-- **The manifest** names the piece's package, its exact version and the shape of its sign-in (`secret_text`, `oauth2`, or a `custom` field). Each action names the piece's action and fills the piece's inputs from `props`, a template of the input and the settings, so a setting can fix one, such as a queue or a channel.
-- **Installed apart,** at the exact version, with npm's install scripts off. A call runs only what is already installed.
-- **Run in macOS's sandbox,** under the profile MCP programs run under, with no network except the call's proxy. Each call gets a home of its own, removed after.
-- **The runner** gives the piece a context with the stand-in as its sign-in and clear errors for what Activepieces' own engine offers and this adaptor does not (files, pausing, other connections).
-- **Proxy settings:** Node's `fetch` tunnels through the proxy, and axios sends the whole address to it. Requests to the proxy itself are not proxied again.
-- **Tried with a piece written for the tests,** with the framework's shape and no framework:
-  - it creates and reads a ticket on a desk on this machine, by both of the ways pieces send requests, with the key put in by the proxy;
-  - a host the connector does not list is refused by the proxy, and a connection straight to an internet address is refused by the sandbox;
-  - the key is nowhere in the piece's answer, its sign-in or its environment.
-- **Still to do,** in part 2: the broker running these connectors, `fella connectors draft --piece`, and trying three real pieces of different sign-ins.
-
-## Step 5: part 2 built
-
-Built 2026-12-18:
-
-- **The broker runs a piece's actions.** It installs the piece at its exact version on first use, in `FELLA_PIECES_DIR`, then runs the action with the connection's key held by the call's proxy alone. A piece whose provider signs in with OAuth 2 is refused for now; its token can be given as a key.
-- **A project's own connector may be a piece's.** It has no requests or recordings to check, since the piece sends its own requests. It is approved like any other.
-- **`fella connectors draft --piece PACKAGE[@VERSION] --host HOST,...`** (and `add --piece`) drafts from the metadata Activepieces publishes for each piece, read as data, so no code of the piece runs while drafting. The draft takes from the metadata:
-  - the actions and their inputs, from the piece's own fields, with files and fields that depend on another field left out and noted;
-  - the levels, from the piece's own classification;
-  - the sign-in's shape: a secret text first, then a custom field holding a secret, then OAuth 2.
-
-  The hosts are the ones a person names: the metadata does not say which hosts a piece reaches, and the proxy lets it reach those alone. When none are named, the hosts of its sign-in are offered as a hint.
-- **Drafted from real metadata, one of each sign-in:**
-  - Slack (a custom `botToken`, 29 actions);
-  - SendGrid and GitHub (a secret text; GitHub's piece also offers OAuth 2);
-  - Gmail (OAuth 2 only; its custom sign-in holds no secret, which the first try found).
-
-  Each draft checks.
-- **Not yet done:**
-  - **A published piece run end to end.** Running a piece's code here waits for the maintainer's word; the adaptor's own tests run a piece written for them through the real sandbox and proxy.
-  - **Recordings of a piece's exchanges.**
-  - **Pieces on Linux.**
-
-  The server's tests run an approved project connector of a piece through the broker since 2026-12-18. They use the piece written for armory's tests, signed in with a secret text, and are skipped where there is no sandbox-exec or no Node, as on CI's Linux runners.
+A connector is described as data, or it is an MCP server ([RFC 0071](0071-mcp-servers-signed-in-with-a-key.md) widens how one signs in). Reviving pieces would need a new RFC, with a published piece run end to end and pieces on Linux.

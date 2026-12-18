@@ -268,11 +268,9 @@ pub async fn checked(save: &Save) -> Result<(Manifest, Provider), Error> {
             m.connector.provider, p.name
         ));
     }
-    // An action the broker's own code runs exists only in the catalogue. A
-    // piece's actions send their own requests, through the broker's proxy.
-    let piece = m.connector.kind == agent_armory::manifest::Kind::Activepieces;
+    // An action the broker's own code runs exists only in the catalogue.
     for a in &m.actions {
-        if a.request.is_none() && !piece {
+        if a.request.is_none() {
             problems.push(format!(
                 "{} has no request: a project's connector describes each request",
                 a.name
@@ -283,7 +281,7 @@ pub async fn checked(save: &Save) -> Result<(Manifest, Provider), Error> {
     if problems.is_empty() {
         problems.extend(agent_armory::recording::run(&m, &p).await);
     }
-    if m.tests.is_empty() && !piece {
+    if m.tests.is_empty() {
         problems.push("it has no recordings: each connector carries its tests".into());
     }
     match problems.is_empty() {
