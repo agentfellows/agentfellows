@@ -3640,12 +3640,7 @@ async fn start_assertion<C: tokio_postgres::GenericClient>(
     person: Person,
     purpose: Purpose,
 ) -> Answer {
-    let mut passkeys = Vec::new();
-    for stored in people::passkeys(c, &person.id).await? {
-        let passkey = serde_json::from_value(stored.credential)
-            .map_err(|e| Error::Invalid(format!("a stored passkey: {e}")))?;
-        passkeys.push((stored.id, passkey));
-    }
+    let passkeys = passkeys_of(c, &person.id).await?;
     let (ceremony, options) = api.passkeys.start_sign_in(person, passkeys, purpose)?;
     Ok(Json(json!({ "ceremony": ceremony, "options": options })).into_response())
 }
