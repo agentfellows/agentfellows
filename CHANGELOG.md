@@ -4,13 +4,17 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+## 0.4.1
+
+Fixes, a TypeScript SDK that runs when installed, `install.sh`, and `[[process]]` in `fella.toml`.
+
 ### Added
 
 - **`install.sh`** installs `fella` and the programs it runs from a release, after checking the package's checksum: `curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/install.sh | sh`. `FELLA_BIN_DIR` says where (`~/.local/bin` by default) and `FELLA_VERSION` which release (the latest by default).
 
-## 0.4.1
+### Changed
 
-Fixes, and a TypeScript SDK that runs when installed.
+- **`fella.toml` names each program it runs a process** (fella ADR 0006): `[[process]]` replaces `[[part]]`, `fella status` heads its column `PROCESS`, the status file lists `processes`, and `fella logs PROCESS` follows one. A file with `[[part]]` is refused with a message to rename it. Files written by `fella init` before 0.4.1 need each `[[part]]` renamed.
 
 ### Fixed
 
