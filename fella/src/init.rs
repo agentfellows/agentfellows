@@ -1,6 +1,6 @@
 //! `fella init`: a new AgentFellows system in a folder of its own (RFC
-//! 0004). It only writes files: a parts file for `fella up`, the database's
-//! compose file, and the settings and keys the parts read. Everything the
+//! 0004). It only writes files: a system file for `fella up`, the database's
+//! compose file, and the settings and keys the processes read. Everything the
 //! system keeps stays in that folder, on ports that are free when it is
 //! made, so a second system on the machine is never touched.
 
@@ -23,14 +23,14 @@ const USAGE: &str = "usage: fella init DIR [--model MODEL] [--aw PATH]";
 /// the systems fella runs on.
 const MAX_SOCKET: usize = 103;
 
-/// The programs the parts run, as absolute paths.
+/// The programs the processes run, as absolute paths.
 struct Programs {
     server: PathBuf,
     broker: PathBuf,
     aw: PathBuf,
 }
 
-/// The ports the parts answer on.
+/// The ports the processes answer on.
 struct Ports {
     server: u16,
     postgres: u16,
@@ -169,7 +169,7 @@ fn shorter(dir: &Path) -> String {
     }
 }
 
-/// Writes the system's files. A folder that has a parts file is refused:
+/// Writes the system's files. A folder that has a system file is refused:
 /// its keys open a database already made.
 fn write(dir: &Path, model: &str, programs: &Programs, ports: &Ports) -> Result<(), String> {
     let name = dir
@@ -206,13 +206,13 @@ fn write(dir: &Path, model: &str, programs: &Programs, ports: &Ports) -> Result<
         postgres,
         aw,
     } = ports;
-    // Each part's own file, so none holds a key it does not need: the
+    // Each process's own file, so none holds a key it does not need: the
     // program that runs agents has no way into the database, and only
     // `migrate` enters it as its owner.
     let database = format!(
         "FELLA_DATABASE_URL=postgres://{APP_ROLE}:{app_password}@127.0.0.1:{postgres}/fella"
     );
-    for (part, lines) in [
+    for (process, lines) in [
         (
             "postgres",
             format!("POSTGRES_PASSWORD={password}\nFELLA_APP_PASSWORD={app_password}"),
@@ -248,8 +248,8 @@ GIT_CONFIG_VALUE_2=30"
         ),
     ] {
         private(
-            &dir.join("env").join(part),
-            &format!("# Keys for this part alone. Never commit this file.\n{lines}\n"),
+            &dir.join("env").join(process),
+            &format!("# Keys for this process alone. Never commit this file.\n{lines}\n"),
         )?;
     }
     private(
@@ -299,15 +299,15 @@ volumes:
 "
         ),
     )?;
-    // Last, so a folder with a parts file is a whole system.
+    // Last, so a folder with a system file is a whole system.
     plain(
         &dir.join("fella.toml"),
-        &parts(name, &at.to_string(), programs, ports),
+        &processes(name, &at.to_string(), programs, ports),
     )
 }
 
-/// The parts file.
-fn parts(name: &str, at: &str, programs: &Programs, ports: &Ports) -> String {
+/// The system file.
+fn processes(name: &str, at: &str, programs: &Programs, ports: &Ports) -> String {
     let (server_bin, broker_bin, aw_bin) = (
         programs.server.display(),
         programs.broker.display(),
@@ -334,7 +334,7 @@ FELLA_PLUGINS_DIR = "{at}/plugins"
 FELLA_PROGRAMS_NEVER = "{at}/env:{at}/key:{at}/aw"
 AW_HOME = "{at}/aw"
 
-[[part]]
+[[process]]
 name = "postgres"
 run = ["docker", "compose", "up"]
 ready = "tcp://127.0.0.1:{postgres}"
@@ -343,7 +343,7 @@ ready_timeout = 300
 # Docker opens the port before Postgres takes connections. The first time,
 # the server's and the broker's role is made, its password read inside the
 # container.
-[[part]]
+[[process]]
 name = "database"
 run = ["docker", "compose", "exec", "-T", "postgres", "sh", "-ec", '''
 until pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done
@@ -353,7 +353,7 @@ psql -U postgres -d fella -tAc "SELECT 1 FROM pg_roles WHERE rolname = '{APP_ROL
 after = ["postgres"]
 once = true
 
-[[part]]
+[[process]]
 name = "migrate"
 run = ["{server_bin}", "migrate"]
 env_files = ["env/migrate"]
@@ -361,7 +361,7 @@ after = ["database"]
 once = true
 
 # The project and its first key, the first time only.
-[[part]]
+[[process]]
 name = "project"
 run = ["{server_bin}", "init", "{name}", "--key-file", "{at}/key"]
 env_files = ["env/server"]
@@ -369,7 +369,7 @@ after = ["migrate"]
 once = true
 
 # The only program that reads keys to outside services.
-[[part]]
+[[process]]
 name = "broker"
 run = ["{broker_bin}", "serve"]
 env_files = ["env/broker"]
@@ -377,13 +377,13 @@ after = ["migrate"]
 ready = "unix://{at}/broker/broker.sock"
 
 # Runs the agents, on the models Ollama serves.
-[[part]]
+[[process]]
 name = "agent-workspace"
 run = ["{aw_bin}", "serve", "--addr", "127.0.0.1:{aw}", "--upstream", "http://127.0.0.1:11434"]
 env_files = ["env/agent-workspace"]
 ready = "http://127.0.0.1:{aw}/v1/health"
 
-[[part]]
+[[process]]
 name = "server"
 run = ["{server_bin}", "serve"]
 env_files = ["env/server"]
@@ -548,12 +548,12 @@ mod tests {
     }
 
     #[test]
-    fn a_new_system_reads_as_a_parts_file_and_keeps_its_keys_private() {
+    fn a_new_system_reads_as_a_system_file_and_keeps_its_keys_private() {
         let dir = folder("desk");
         write(&dir, MODEL, &programs(), &PORTS).unwrap();
         let config = crate::config::load(&dir.join("fella.toml")).unwrap();
         assert_eq!(config.name, "desk");
-        assert_eq!(config.parts.last().unwrap().name, "server");
+        assert_eq!(config.processes.last().unwrap().name, "server");
         for file in ["env/migrate", "env/server", "app.env"] {
             let mode = fs::metadata(dir.join(file)).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600, "{file}");
@@ -561,11 +561,11 @@ mod tests {
         let app = fs::read_to_string(dir.join("app.env")).unwrap();
         assert!(!app.contains("postgres"), "an application gets no database");
 
-        // Only the parts that need a key have it.
+        // Only the processes that need a key have it.
         let holds = |name: &str| -> Vec<&str> {
-            let has = |p: &&crate::config::Part| p.env.iter().any(|(k, _)| k == name);
+            let has = |p: &&crate::config::Process| p.env.iter().any(|(k, _)| k == name);
             config
-                .parts
+                .processes
                 .iter()
                 .filter(has)
                 .map(|p| p.name.as_str())

@@ -17,7 +17,7 @@ pub struct Server {
     folder: Option<PathBuf>,
 }
 
-/// Finds the server of the system whose parts file is `config`.
+/// Finds the server of the system whose system file is `config`.
 ///
 /// Each of `FELLA_URL`, `FELLA_KEY` and `FELLA_KEY_FILE` in the
 /// environment takes the place of what `app.env` says, so a server on

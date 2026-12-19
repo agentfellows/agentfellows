@@ -1,6 +1,6 @@
 //! The supervisor end to end, as `fella supervise` runs it: real
-//! processes, a readiness check over HTTP, a part run once, an optional
-//! part that always fails and is given up on without holding back the part
+//! processes, a readiness check over HTTP, a process run once, an optional
+//! process that always fails and is given up on without holding back the process
 //! after it, a second supervisor refused, and everything stopped cleanly.
 
 use std::path::{Path, PathBuf};
@@ -44,12 +44,12 @@ fn status(home: &Path) -> Option<Value> {
     serde_json::from_str(&text).ok()
 }
 
-fn state_of(s: &Value, part: &str) -> String {
-    s["parts"]
+fn state_of(s: &Value, process: &str) -> String {
+    s["processes"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["name"] == part)
+        .find(|p| p["name"] == process)
         .map(|p| p["state"].as_str().unwrap().to_string())
         .unwrap_or_default()
 }
@@ -80,7 +80,7 @@ fn stop(mut child: Child) -> std::process::ExitStatus {
 }
 
 #[test]
-fn parts_start_in_order_fail_alone_and_stop_cleanly() {
+fn processes_start_in_order_fail_alone_and_stop_cleanly() {
     let scratch = Scratch::new("order");
     let home = scratch.0.join("home");
     let port = free_port();
@@ -92,29 +92,29 @@ fn parts_start_in_order_fail_alone_and_stop_cleanly() {
 name = "demo"
 env = {{ GREETING = "hello" }}
 
-[[part]]
+[[process]]
 name = "worker"
 run = ["sh", "-c", "echo $GREETING from the worker; exec sleep 60"]
 after = ["setup"]
 
-[[part]]
+[[process]]
 name = "setup"
 run = ["sh", "-c", "echo set up > setup.out"]
 after = ["web"]
 once = true
 
-[[part]]
+[[process]]
 name = "web"
 run = ["python3", "-m", "http.server", "{port}", "--bind", "127.0.0.1"]
 ready = "http://127.0.0.1:{port}/"
 ready_timeout = 20
 
-[[part]]
+[[process]]
 name = "flaky"
 run = ["sh", "-c", "echo broken >&2; exit 3"]
 optional = true
 
-[[part]]
+[[process]]
 name = "after-flaky"
 run = ["sleep", "60"]
 after = ["flaky"]
@@ -139,14 +139,14 @@ after = ["flaky"]
         .spawn()
         .unwrap();
 
-    let s = wait_for("every part settled", &home, |s| {
+    let s = wait_for("every process settled", &home, |s| {
         state_of(s, "web") == "ready"
             && state_of(s, "setup") == "done"
             && state_of(s, "worker") == "running"
             && state_of(s, "flaky") == "failed"
             && state_of(s, "after-flaky") == "running"
     });
-    let flaky = s["parts"]
+    let flaky = s["processes"]
         .as_array()
         .unwrap()
         .iter()
@@ -199,13 +199,13 @@ after = ["flaky"]
     assert!(ended.success(), "{ended}");
     let s = status(&home).unwrap();
     assert_eq!(s["ended"], true);
-    for part in ["web", "worker", "after-flaky"] {
-        assert_eq!(state_of(&s, part), "stopped", "{part}");
+    for process in ["web", "worker", "after-flaky"] {
+        assert_eq!(state_of(&s, process), "stopped", "{process}");
     }
     assert_eq!(state_of(&s, "setup"), "done");
     assert!(
         std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
-        "the web part's server is gone"
+        "the web process's server is gone"
     );
     let shown = run(fella()
         .args(["status", "-c"])
@@ -215,7 +215,7 @@ after = ["flaky"]
 }
 
 #[test]
-fn a_part_not_ready_in_time_is_restarted_then_given_up() {
+fn a_process_not_ready_in_time_is_restarted_then_given_up() {
     let scratch = Scratch::new("ready");
     let home = scratch.0.join("home");
     let port = free_port();
@@ -226,7 +226,7 @@ fn a_part_not_ready_in_time_is_restarted_then_given_up() {
             r#"
 name = "demo"
 
-[[part]]
+[[process]]
 name = "silent"
 # Exits 0 when stopped, as a server that shuts down cleanly does: still a
 # failure when fella stopped it for not being ready.
@@ -234,7 +234,7 @@ run = ["sh", "-c", "trap 'exit 0' TERM; sleep 60 & wait"]
 ready = "tcp://127.0.0.1:{port}"
 ready_timeout = 1
 
-[[part]]
+[[process]]
 name = "needs-silent"
 run = ["sleep", "60"]
 after = ["silent"]
@@ -253,7 +253,7 @@ after = ["silent"]
         state_of(s, "silent") == "failed"
     });
     assert_eq!(state_of(&s, "needs-silent"), "waiting", "it never started");
-    let silent = &s["parts"][0];
+    let silent = &s["processes"][0];
     assert!(
         silent["note"].as_str().unwrap().contains("gave up"),
         "{silent}"
@@ -271,7 +271,7 @@ fn restart_leaves_a_system_it_could_not_start_again() {
     let config = scratch.0.join("fella.toml");
     std::fs::write(
         &config,
-        "name = \"demo\"\n[[part]]\nname = \"worker\"\nrun = [\"sleep\", \"60\"]\n",
+        "name = \"demo\"\n[[process]]\nname = \"worker\"\nrun = [\"sleep\", \"60\"]\n",
     )
     .unwrap();
     let supervisor = fella()
@@ -290,17 +290,17 @@ fn restart_leaves_a_system_it_could_not_start_again() {
     assert!(stop(supervisor).success());
 }
 
-/// RFC 0003: `[start] before` runs before any part starts, with the
+/// RFC 0003: `[start] before` runs before any process starts, with the
 /// file's variables and `FELLA_CONFIG`; the file it rewrites is read again,
-/// so the parts start as the command left it. A command that fails does
-/// not keep the parts from starting.
+/// so the processes start as the command left it. A command that fails does
+/// not keep the processes from starting.
 #[test]
 fn a_command_before_start_may_rewrite_the_file() {
     let dir = Scratch::new("before-start");
     let home = dir.0.join("home");
     let config = dir.0.join("fella.toml");
     let before = dir.0.join("before.sh");
-    // The command sees the file's variables, and swaps the word the part
+    // The command sees the file's variables, and swaps the word the process
     // writes in the file it was given.
     std::fs::write(
         &before,
@@ -316,7 +316,7 @@ env = { GREETING = "hello" }
 [start]
 before = ["./before.sh"]
 
-[[part]]
+[[process]]
 name = "say"
 run = ["/bin/sh", "-c", "echo morning > said"]
 once = true
@@ -336,7 +336,7 @@ once = true
         .env("FELLA_TEST_FAST", "1")
         .spawn()
         .unwrap();
-    wait_for("the part ran", &home, |s| state_of(s, "say") == "done");
+    wait_for("the process ran", &home, |s| state_of(s, "say") == "done");
     stop(supervisor);
     assert_eq!(
         std::fs::read_to_string(dir.0.join("ran")).unwrap(),
@@ -345,10 +345,10 @@ once = true
     assert_eq!(
         std::fs::read_to_string(dir.0.join("said")).unwrap(),
         "evening\n",
-        "the part started as the command left the file"
+        "the process started as the command left the file"
     );
 
-    // A command that fails is said, and the parts start all the same.
+    // A command that fails is said, and the processes start all the same.
     std::fs::write(&before, "#!/bin/sh\nexit 3\n").unwrap();
     let _ = std::fs::remove_file(dir.0.join("said"));
     let _ = std::fs::remove_dir_all(&home);
@@ -359,7 +359,7 @@ once = true
         .env("FELLA_TEST_FAST", "1")
         .spawn()
         .unwrap();
-    wait_for("the part ran anyway", &home, |s| {
+    wait_for("the process ran anyway", &home, |s| {
         state_of(s, "say") == "done"
     });
     stop(supervisor);

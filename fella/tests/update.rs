@@ -61,7 +61,7 @@ backup = {backup}
 check = ["sh", "-c", "{check}"]
 resume = {resume}
 
-[[part]]
+[[process]]
 name = "web"
 run = ["python3", "-I", "-u", "-c", '{SERVER}', "{port}"]
 ready = "http://127.0.0.1:{port}/VERSION"
@@ -87,7 +87,7 @@ fn serving(port: u16, home: &Path) -> String {
         }
         assert!(
             Instant::now() < deadline,
-            "nothing serves on {port}; the part's log:\n{}",
+            "nothing serves on {port}; the process's log:\n{}",
             std::fs::read_to_string(home.join("logs/update-demo/web.log")).unwrap_or_default()
         );
         std::thread::sleep(Duration::from_millis(100));

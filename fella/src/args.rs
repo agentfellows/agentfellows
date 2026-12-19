@@ -53,7 +53,7 @@ impl Args {
             .and_then(|(_, v)| v.as_deref())
     }
 
-    /// The parts file, which names the system's folder: `--config`, or
+    /// The system file, which names the system's folder: `--config`, or
     /// `FELLA_CONFIG`, or `fella.toml` here.
     pub fn config(&self) -> PathBuf {
         match self.value("--config") {

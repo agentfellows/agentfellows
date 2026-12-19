@@ -1,4 +1,4 @@
-//! `fella logs`: the end of a part's log, and what is written to it after,
+//! `fella logs`: the end of a process's log, and what is written to it after,
 //! like `tail -f`. Read with plain file reads every few hundred
 //! milliseconds: simple, and the same on every system.
 
