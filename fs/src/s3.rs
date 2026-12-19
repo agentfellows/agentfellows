@@ -233,8 +233,7 @@ impl S3 {
 
     /// Reads at most `max` bytes of an answer's body, and whether there
     /// were more.
-    async fn body(resp: reqwest::Response, max: usize) -> Result<(Vec<u8>, bool), Error> {
-        let mut resp = resp;
+    async fn body(mut resp: reqwest::Response, max: usize) -> Result<(Vec<u8>, bool), Error> {
         let mut out = Vec::new();
         while let Some(chunk) = resp
             .chunk()
