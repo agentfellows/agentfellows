@@ -6,7 +6,67 @@ The examples use two clients of the [SDK](sdk.md): `fella`, with your applicatio
 
 ## Choose where files are kept
 
-A project keeps its files in one folder on the server's machine. On macOS, a person adds the folder as a connection, then chooses it:
+A project keeps its files in a bucket, or in one folder on the server's machine. A bucket suits any machine, and is the one to use in Docker or on [Kubernetes](kubernetes.md): it outlives the server's containers, and every server reaches the same files. A folder suits one Mac.
+
+### In a bucket
+
+Any store that speaks S3's API will do: Cloudflare R2, AWS S3, Backblaze B2, MinIO or SeaweedFS. A person sets the connection `bucket`, gives its key, then chooses it:
+
+```ts
+await orThrow(
+  person.PUT("/v1/connections/{name}/settings", {
+    params: { path: { name: "bucket" } },
+    body: {
+      endpoint: "https://<account-id>.r2.cloudflarestorage.com",
+      bucket: "desk-files",
+      prefix: "agentfellows/desk",
+      region: "auto",
+    },
+  }),
+);
+for (const [secret, value] of [
+  ["access_key_id", keyId],
+  ["secret_access_key", secretKey],
+]) {
+  await orThrow(
+    person.PUT("/v1/connections/{name}/secrets/{secret}", {
+      params: { path: { name: "bucket", secret } },
+      body: { value },
+    }),
+  );
+}
+await orThrow(person.PUT("/v1/knowledge", { body: { place: "bucket" } }));
+```
+
+```python
+person.set_connection_settings(
+    "bucket",
+    body={
+        "endpoint": "https://<account-id>.r2.cloudflarestorage.com",
+        "bucket": "desk-files",
+        "prefix": "agentfellows/desk",
+        "region": "auto",
+    },
+)
+person.put_connection_secret("bucket", "access_key_id", value=key_id)
+person.put_connection_secret("bucket", "secret_access_key", value=secret_key)
+person.set_knowledge_place(place="bucket")
+```
+
+| Setting | What it is |
+|---|---|
+| `endpoint` | The store's address alone: `https://<account-id>.r2.cloudflarestorage.com` for R2, `https://s3.<region>.amazonaws.com` for AWS |
+| `bucket` | The bucket's name |
+| `prefix` | Optional: the folder inside the bucket the files are kept under. Nothing else in the bucket is reached |
+| `region` | `auto` for R2, the default; the bucket's region for AWS |
+
+The server tries the bucket once before choosing it, so a wrong key, name or prefix is refused at once. The key stays with the [credential broker](credentials.md): no agent and no page is ever given it. Give it read and write on this bucket alone; R2 calls that an API token with Object Read & Write.
+
+The console's Files page has the same form, under *Keep files in a bucket*.
+
+### In a folder
+
+On macOS, a person adds the folder as a connection, then chooses it:
 
 ```ts
 await orThrow(
@@ -35,6 +95,10 @@ person.set_knowledge_place(place="project_files")
 ```
 
 `network` lets `npx` download the package.
+
+### Moving them
+
+Choosing another place starts it as it is: nothing is copied, and the files in the old place stay there. The index is built again from the new place.
 
 ## Save and read
 
