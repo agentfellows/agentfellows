@@ -39,6 +39,15 @@ impl Owner {
             Owner::Agent => "agent",
         }
     }
+
+    /// Reads the text `as_str` wrote. The column only ever holds the two.
+    fn from_stored(s: &str) -> Owner {
+        if s == "agent" {
+            Owner::Agent
+        } else {
+            Owner::App
+        }
+    }
 }
 
 impl<G: Gate, E: Executor> Runtime<G, E> {
@@ -112,16 +121,8 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         Ok(rows
             .iter()
             .map(|r| {
-                let cron: Option<String> = r.get(2);
-                let interval_ms: Option<i64> = r.get(4);
-                let every = match (cron, interval_ms) {
-                    (Some(expr), _) => Some(Every::Cron {
-                        expr,
-                        time_zone: r.get(3),
-                    }),
-                    (None, Some(ms)) => Some(Every::Interval(Duration::from_millis(ms as u64))),
-                    (None, None) => None,
-                };
+                // A timer's row has neither, and so no `every`.
+                let every = every_from_row(r.get(2), r.get(3), r.get(4)).ok();
                 let remaining: Option<i32> = r.get(5);
                 Planned {
                     key: r.get(0),
@@ -366,19 +367,19 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             .await?;
         for s in &schedules {
             let (agent, key): (String, String) = (s.get(0), s.get(1));
-            let backfill: String = s.get(5);
+            let backfill = Backfill::from_stored(&s.get::<_, String>(5));
             let reason: Value = s.get(9);
-            let owner: String = s.get(10);
+            let owner = Owner::from_stored(&s.get::<_, String>(10));
             let lane: String = s.get(11);
-            let source = if owner == "agent" { "self" } else { "schedule" };
+            let source = if owner == Owner::Agent {
+                "self"
+            } else {
+                "schedule"
+            };
             let due = match every_from_row(s.get(2), s.get(3), s.get(4)).and_then(|every| {
                 let stored = Stored {
                     every,
-                    backfill: if backfill == "all" {
-                        Backfill::All
-                    } else {
-                        Backfill::Skip
-                    },
+                    backfill,
                     next_at: timestamp(s.get::<_, SystemTime>(6))?,
                     until: s
                         .get::<_, Option<SystemTime>>(7)
