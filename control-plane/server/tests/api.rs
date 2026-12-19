@@ -12489,6 +12489,15 @@ async fn an_mcp_server_signed_in_with_a_header_key() {
         let (status, why) = send(Method::POST, "/v1/mcp-servers", &session, Some(bad)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
     }
+    // The check allows http as well as https, and the message says so.
+    let mut ftp = new("header", json!({ "X-API-Key": "desk-key-1" }));
+    ftp["url"] = json!("ftp://desk.example/mcp");
+    let (status, why) = send(Method::POST, "/v1/mcp-servers", &session, Some(ftp)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    assert!(
+        why.to_string().contains("an http or https address"),
+        "{why}"
+    );
 
     let (status, added) = send(
         Method::POST,
