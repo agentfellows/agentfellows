@@ -469,13 +469,12 @@ async fn serve() -> Result<(), String> {
     if let Some(warning) = origin_warning(&origin()) {
         eprintln!("fella-server: warning: {warning}");
     }
-    let api = Api::new(
+    let mut api = Api::new(
         pool(&database_url()?)?,
         &origin(),
         runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
     )
     .await?;
-    let mut api = api;
     // Passkeys at more than one address, such as the console at the
     // server's own beside an application's pages (RFC 0060).
     let others: Vec<String> = var("FELLA_PASSKEY_ORIGINS")
@@ -533,7 +532,7 @@ async fn serve() -> Result<(), String> {
     // server unless `FELLA_OSV_URL` names another; `off` looks nothing up.
     api.plugins.osv = match var("FELLA_OSV_URL").as_deref() {
         Some("off") => None,
-        Some(url) if !url.is_empty() => Some(url.to_string()),
+        Some(url) => Some(url.to_string()),
         _ => Some(runtime::plugin_libraries::OSV.to_string()),
     };
     // Where a service's API description is found by its domain (RFC 0070):
@@ -541,7 +540,7 @@ async fn serve() -> Result<(), String> {
     // `off` looks nothing up.
     api.directory = match var("FELLA_APIS_GURU_URL").as_deref() {
         Some("off") => None,
-        Some(url) if !url.is_empty() => Some(agent_armory::directory::Directory::at(url)),
+        Some(url) => Some(agent_armory::directory::Directory::at(url)),
         _ => Some(agent_armory::directory::Directory::apis_guru()),
     };
     let listener = tokio::net::TcpListener::bind(&listen)
