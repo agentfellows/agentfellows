@@ -88,27 +88,44 @@ pub async fn store<C: GenericClient>(c: &C, project_id: &str) -> Result<Store, E
     })
 }
 
-/// Keeps the store in the folder connection `place`: one that may change
-/// exactly one folder. Moving it forgets the index, which the next use
-/// builds from the new folder. Recorded as `knowledge.place_set`.
+/// Whether `place` is a bucket connection of the project (RFC 0072).
+pub async fn is_bucket<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    place: &str,
+) -> Result<bool, Error> {
+    match crate::connectors::connection(c, project_id, place).await {
+        Ok((_, connector)) => Ok(connector.name == crate::connectors::BUCKET),
+        Err(Error::NotFound(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Keeps the store in `place`: a folder connection that may change exactly
+/// one folder, or a bucket connection (RFC 0072), whose key and bucket the
+/// caller has the broker check first. Moving it forgets the index, which
+/// the next use builds from the new place. Recorded as
+/// `knowledge.place_set`.
 pub async fn set_place(
     tx: &Transaction<'_>,
     actor: &Actor,
     project_id: &str,
     place: &str,
 ) -> Result<Store, Error> {
-    let program = crate::mcp::program(tx, project_id, place)
-        .await?
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "{place} is not a folder connection of this project"
-            ))
-        })?;
-    if program.change.len() != 1 {
-        return Err(Error::Invalid(format!(
-            "{place} may change {} folders: knowledge is kept in a connection that may change exactly one",
-            program.change.len()
-        )));
+    match crate::mcp::program(tx, project_id, place).await? {
+        Some(program) if program.change.len() != 1 => {
+            return Err(Error::Invalid(format!(
+                "{place} may change {} folders: knowledge is kept in a connection that may change exactly one",
+                program.change.len()
+            )));
+        }
+        Some(_) => {}
+        None if is_bucket(tx, project_id, place).await? => {}
+        None => {
+            return Err(Error::Invalid(format!(
+                "{place} is not a folder or bucket connection of this project"
+            )));
+        }
     }
     let before: Option<String> = tx
         .query_opt(

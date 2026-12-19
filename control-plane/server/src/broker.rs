@@ -33,6 +33,8 @@ use runtime::broker::{
 };
 use runtime::secrets::SecretStore;
 use runtime::{bluesky, connectors, github, web};
+
+use crate::place::Place;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::net::UnixListener;
@@ -1836,22 +1838,78 @@ impl Broker {
         Ok(folder)
     }
 
-    /// A project's knowledge folder (RFC 0020): the one folder of the
-    /// program connection `place`, read and written through agent-fs, so
-    /// nothing outside it is reached, links included.
-    async fn knowledge_folder(
-        &self,
-        project_id: &str,
-        place: &str,
-    ) -> Result<agent_fs::Local, String> {
-        let program = {
-            let conn = self.pool.get().await.map_err(|e| e.to_string())?;
-            runtime::mcp::program(&**conn, project_id, place)
-                .await
-                .map_err(|e| e.to_string())?
+    /// A project's files place, read and written through agent-fs, so
+    /// nothing outside it is reached: the one folder of the program
+    /// connection `place` (RFC 0020), links included, or the bucket of the
+    /// bucket connection `place` (RFC 0072), its prefix included.
+    async fn knowledge_place(&self, project_id: &str, place: &str) -> Result<Place, String> {
+        let conn = self.pool.get().await.map_err(|e| e.to_string())?;
+        if let Some(program) = runtime::mcp::program(&**conn, project_id, place)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            return Ok(Place::Folder(agent_fs::Local::new(
+                &self.only_folder(place, &program)?,
+            )?));
         }
-        .ok_or_else(|| format!("{place} is not a folder connection of this project"))?;
-        agent_fs::Local::new(&self.only_folder(place, &program)?)
+        let not_a_place =
+            || format!("{place} is not a folder or bucket connection of this project");
+        let (k, c) = connectors::connection(&**conn, project_id, place)
+            .await
+            .map_err(|_| not_a_place())?;
+        if c.name != connectors::BUCKET {
+            return Err(not_a_place());
+        }
+        let settings = connectors::settings_of(&**conn, project_id, place, &c)
+            .await
+            .map_err(|e| e.to_string())?;
+        drop(conn);
+        let text = |name: &str| {
+            settings
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        // The key is read for this use and dropped with the place after it.
+        let mut key = Vec::new();
+        for secret in ["access_key_id", "secret_access_key"] {
+            let name = connectors::stored_secret_name(project_id, k.keys(), &c.name, secret);
+            match self.coffer.store().read(&name).await {
+                Ok(v) => key.push(v.expose().to_string()),
+                Err(agent_coffer::Error::NotFound(_)) => {
+                    return Err(format!(
+                        "the bucket {place} has no {secret} yet: a person gives it"
+                    ));
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        let [access_key_id, secret_access_key] =
+            <[String; 2]>::try_from(key).map_err(|_| "the bucket's key".to_string())?;
+        let s3 = agent_fs::S3::new(agent_fs::Bucket {
+            endpoint: text("endpoint"),
+            bucket: text("bucket"),
+            prefix: text("prefix"),
+            region: text("region"),
+            access_key_id,
+            secret_access_key,
+        })
+        .map_err(|why| format!("the bucket {place}: {why}"))?;
+        Ok(Place::Bucket(s3))
+    }
+
+    /// Whether a files place can be reached: its top folder listed once,
+    /// so a bucket's wrong key, name or prefix is told when it is chosen,
+    /// not at the first upload.
+    pub async fn knowledge_check(&self, k: &KnowledgePlace) -> Result<(), String> {
+        use agent_fs::{Backend, Rel};
+        let place = self.knowledge_place(&k.project_id, &k.place).await?;
+        place
+            .list(&Rel::root(), 1)
+            .await
+            .map(|_| ())
+            .map_err(|e| format!("{}: {e}", k.place))
     }
 
     /// Every file of a knowledge folder, of every kind, at most
@@ -1860,7 +1918,7 @@ impl Broker {
     /// into its index (RFC 0023).
     pub async fn knowledge_scan(&self, k: &KnowledgePlace) -> Result<Vec<KnownFile>, String> {
         use agent_fs::{Backend, Kind, Rel};
-        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        let place = self.knowledge_place(&k.project_id, &k.place).await?;
         let mut found = Vec::new();
         let mut folders = vec![Rel::root()];
         while let Some(folder) = folders.pop() {
@@ -1900,7 +1958,7 @@ impl Broker {
     /// file that is not text is said so, not read.
     pub async fn knowledge_read(&self, k: &KnowledgeRead) -> Result<Vec<KnowledgeText>, String> {
         use agent_fs::{Backend, Rel};
-        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        let place = self.knowledge_place(&k.project_id, &k.place).await?;
         let mut out = Vec::new();
         for path in &k.paths {
             let read = match Rel::parse(path) {
@@ -1945,7 +2003,7 @@ impl Broker {
         if k.path.split('/').any(|s| s.starts_with('.')) {
             return Err("a name beginning with a dot is the store's own".into());
         }
-        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        let place = self.knowledge_place(&k.project_id, &k.place).await?;
         if let Some(parent) = rel.parent() {
             place
                 .make_folder(&parent)
@@ -2001,7 +2059,7 @@ impl Broker {
         &self,
         k: &KnowledgeVersions,
     ) -> Result<Vec<KnownFile>, String> {
-        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        let place = self.knowledge_place(&k.project_id, &k.place).await?;
         versions_of(&place, &k.path).await
     }
 
@@ -2016,7 +2074,7 @@ impl Broker {
             }
         }
         let (from, to) = (Rel::parse(&k.from)?, Rel::parse(&k.to)?);
-        let place = self.knowledge_folder(&k.project_id, &k.place).await?;
+        let place = self.knowledge_place(&k.project_id, &k.place).await?;
         match place.info(&to).await {
             Ok(_) => return Err(format!("{} is taken", k.to)),
             Err(Error::NotFound(_)) => {}
@@ -2076,7 +2134,7 @@ impl Broker {
             return Err("a name beginning with a dot is the store's own".into());
         }
         let name = rel.name().ok_or("a file needs a name")?.to_string();
-        let place = self.knowledge_folder(&a.project_id, &a.place).await?;
+        let place = self.knowledge_place(&a.project_id, &a.place).await?;
         let parent = rel.parent();
         if let Some(parent) = &parent {
             place.make_folder(parent).await.map_err(|e| e.to_string())?;
@@ -2116,7 +2174,7 @@ impl Broker {
     pub async fn file_get(&self, g: &FileGet) -> Result<Vec<u8>, String> {
         use agent_fs::{Backend, Rel};
         let rel = Rel::parse(&g.path)?;
-        let place = self.knowledge_folder(&g.project_id, &g.place).await?;
+        let place = self.knowledge_place(&g.project_id, &g.place).await?;
         match place.read(&rel, g.max).await {
             Ok((_, true)) => Err(format!("{} is over {} bytes", g.path, g.max)),
             Ok((bytes, false)) => Ok(bytes),
@@ -2511,6 +2569,7 @@ impl Broker {
             .route("/v1/sign-in/finish", post(sign_in_finish))
             .route("/v1/make", post(make))
             .route("/v1/changes", post(changes))
+            .route("/v1/knowledge/check", post(knowledge_check))
             .route("/v1/knowledge/scan", post(knowledge_scan))
             .route("/v1/knowledge/read", post(knowledge_read))
             .route("/v1/knowledge/write", post(knowledge_write))
@@ -2641,6 +2700,13 @@ async fn changes(State(b): Shared, Json(c): Json<ChangesSince>) -> Json<Result<V
     Json(b.changes(&c).await)
 }
 
+async fn knowledge_check(
+    State(b): Shared,
+    Json(k): Json<KnowledgePlace>,
+) -> Json<Result<(), String>> {
+    Json(b.knowledge_check(&k).await)
+}
+
 async fn knowledge_scan(
     State(b): Shared,
     Json(k): Json<KnowledgePlace>,
@@ -2679,7 +2745,7 @@ async fn knowledge_move(
 /// The earlier copies of the Markdown file `path` in `place`, newest
 /// first, as `knowledge_write` keeps them: `.versions/<stem>.<time>.md`,
 /// the time `YYYY-mm-dd-HHMMSS`.
-async fn versions_of(place: &agent_fs::Local, path: &str) -> Result<Vec<KnownFile>, String> {
+async fn versions_of(place: &Place, path: &str) -> Result<Vec<KnownFile>, String> {
     use agent_fs::{Backend, Error, Rel};
     let Some(stem) = path.strip_suffix(".md") else {
         return Ok(Vec::new());
