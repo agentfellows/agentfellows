@@ -6,12 +6,10 @@
 
 import { api, fresh } from "./api.js";
 import { readAgent } from "./agents.js";
-import { failure, h, icon, pageHead, panel, quiet } from "./dom.js";
+import { HARNESSES, HARNESS_SUBAGENTS, failure, h, icon, pageHead, panel, quiet } from "./dom.js";
 import { skillPath } from "./skills.js";
 
 /** @typedef {import("./dom.js").Context} Context */
-
-const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "goose", "talk"];
 
 // What the harness's own tools may do (RFC 0066), each with a line on it.
 const LEVELS = [
@@ -27,9 +25,6 @@ const SUBAGENT_WAYS = [
   ["harness", "The harness's own", "The harness's subagent tool, inside the run: its cost is the run's, and it has no page of its own."],
   ["off", "None", "It works alone."],
 ];
-
-// The harnesses that have a subagent tool of their own.
-const HARNESS_SUBAGENTS = ["claude-code", "opencode", "goose"];
 
 // The harnesses whose commands can be decided first.
 const GUARDED_HARNESSES = ["claude-code", "opencode", "kodelet", "goose"];

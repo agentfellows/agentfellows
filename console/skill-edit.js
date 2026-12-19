@@ -6,7 +6,7 @@
 // refused and the newer one shown.
 
 import { ApiError, api, fresh } from "./api.js";
-import { h, pageHead, panel, quiet } from "./dom.js";
+import { h, pageHead, panel, quiet, size } from "./dom.js";
 import { skillPath } from "./skills.js";
 import { field, notDone } from "./tools.js";
 
@@ -37,16 +37,6 @@ const SOURCE = "console";
  */
 function nameOk(name) {
   return name.length > 0 && name.length <= 64 && name.split("-").every((part) => /^[a-z0-9]+$/.test(part));
-}
-
-/**
- * A size as people read it.
- * @param {number} bytes
- */
-function size(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 /**

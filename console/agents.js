@@ -2,7 +2,7 @@
 // revisions, paused, resumed or given a task from here.
 
 import { ApiError, access, api, fresh } from "./api.js";
-import { ago, avatar, badge, dollars, failure, h, names, pageHead, panel, quiet, when } from "./dom.js";
+import { HARNESS_SUBAGENTS, ago, avatar, badge, dollars, failure, h, names, pageHead, panel, quiet, when } from "./dom.js";
 import { markdown } from "./markdown.js";
 import { runTable } from "./runs.js";
 import { skillPath } from "./skills.js";
@@ -55,7 +55,7 @@ async function helpedBy(id, signal) {
  * @param {any} s its settings
  */
 function subagentsOf(s) {
-  const way = s.subagents ?? (["claude-code", "opencode", "goose"].includes(s.harness ?? "pi") ? "harness" : "off");
+  const way = s.subagents ?? (HARNESS_SUBAGENTS.includes(s.harness ?? "pi") ? "harness" : "off");
   return way === "off" ? "none" : way === "harness" ? "the harness's own" : `runs, ${s.max_subagents ?? 3} at once`;
 }
 

@@ -4,13 +4,12 @@
 // is named by its environment variable: the server never holds the key.
 
 import { access, api, fresh } from "./api.js";
-import { failure, h, pageHead, panel, when } from "./dom.js";
+import { HARNESSES, failure, h, pageHead, panel, when } from "./dom.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
 /** The tiers an agent may name, 0 the smallest. */
 const TIERS = [0, 1, 2, 3, 4, 5];
-const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "goose", "talk"];
 const KINDS = [
   ["anthropic", "Anthropic's API"],
   ["compatible", "Compatible with Anthropic's API"],

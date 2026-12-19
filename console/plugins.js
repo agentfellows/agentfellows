@@ -9,7 +9,7 @@
 import { ApiError, access, api, fresh } from "./api.js";
 import { ago, h, pageHead, panel, quiet, when } from "./dom.js";
 import { skillPath, skillTabs } from "./skills.js";
-import { field, notDone } from "./tools.js";
+import { field, notDone, tag } from "./tools.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -19,15 +19,6 @@ import { field, notDone } from "./tools.js";
  */
 export function pluginPath(name) {
   return `/plugins/${encodeURIComponent(name)}`;
-}
-
-/**
- * A small word beside a plugin.
- * @param {string} text
- * @param {string} [kind] `warn` for one worth noticing
- */
-function tag(text, kind) {
-  return h("span", { class: kind ? `tag ${kind}` : "tag" }, text);
 }
 
 /**
