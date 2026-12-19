@@ -1,26 +1,26 @@
 # agent-armory
 
-Connectors as data: a manifest file says how to sign in to a service and what each action sends and keeps, and one engine runs any action so described, the key never leaving the program that links it.
+Connectors as data: a manifest file says how to sign in to a service and what each action sends and keeps, and one engine runs any action so described. The key never leaves the program that links the library.
 
-An agent that may act on GitHub, Linear or Notion should never hold their keys, and adding a service should not mean writing and releasing code. agent-armory is the library a trusted program (a broker that alone reads keys) links to do that: it reads a connector's manifest, checks it, and performs one action with a key borrowed for that call, putting the key only where the service's provider says.
+An agent that may act on GitHub, Linear or Notion is safer when it doesn't hold their keys, and adding a service is easier when it doesn't mean writing and releasing code. agent-armory is the library a trusted program (a broker that alone reads keys) links to get both: it reads a connector's manifest, checks it, and performs one action with a key borrowed for that call, putting the key only where the service's provider says.
 
 | Part | What it is |
 |---|---|
-| A **provider** | how a service is signed in to: a bearer token, a key in a header or the query, or OAuth 2 with PKCE, whose tokens the program linking this keeps and refreshes |
+| A **provider** | how a service is signed in to: a bearer token, a key in a header or the query, or OAuth 2 with PKCE, whose tokens the program that links this library keeps and refreshes |
 | A **connector** | its hosts, its settings, and each action: words for people and for the model, a level (read, write, destructive), the input's schema, the request, paging and the answer kept; the settings an action `needs`, and its `check`s, guardrails passed before its request; and what it makes `after_sign_in`, such as a folder; how a file another connection made is saved into it (`saves`, RFC 0019 step 2), and how what changed at the service since a token is listed (`changes`, RFC 0020) |
 | The **engine** | fills the request from the input and settings, sends it, follows the cursor, cuts the answer |
 | **Recordings** | each manifest's tests: the request the engine must make and the answer to give it, run with no network |
 | The **catalogue** | the built-in providers and connectors in [`catalog/`](catalog/), compiled in |
 
-## What it refuses, whatever a manifest says
+## What the engine turns away, whatever a manifest says
 
-- A request to a host the manifest does not list, or over plain HTTP, except to a private address a person set.
-- A key anywhere but where its provider says: templates cannot name a key, and only the transport puts it on a request.
-- A value filled into a path as more than one segment, or as none: `a/b` is sent as `a%2Fb`, and an empty value is refused. Only the manifest's own path may end with `/`.
-- A redirect to a host the manifest does not list.
+- A request to a host the manifest doesn't list, or over plain HTTP, except to a private address a person set.
+- A key anywhere but where its provider says: templates can't name a key, and only the transport puts it on a request.
+- A value filled into a path as more than one segment, or as none: `a/b` is sent as `a%2Fb`, and an empty value is turned away. Only the manifest's own path may end with `/`.
+- A redirect to a host the manifest doesn't list.
 - An answer larger than the action's limit.
-- An action missing a setting it `needs`, or failing one of its checks: the engine first asks the service (a GET) and finds the value the check names, such as a document's folders including the connection's folder. A check that cannot be made refuses too.
-- Templates that compute: they fill values, take a default, or look a value up in a table the manifest writes out. Nothing else. The one more is `{{input | email}}`, which turns an input object into the message Gmail's API sends and refuses any header value holding a line break, so an input cannot add headers of its own.
+- An action missing a setting it `needs`, or failing one of its checks: the engine first asks the service (a GET) and finds the value the check names, such as a document's folders including the connection's folder. A check that can't be made turns the action away too.
+- Templates that compute. Templates fill values, take a default, or look a value up in a table the manifest writes out, and that is all they do. The one addition is `{{input | email}}`, which turns an input object into the message Gmail's API sends and turns away any header value holding a line break, so an input can't add headers of its own.
 
 ## Use
 
@@ -56,11 +56,11 @@ fella connectors draft https://example.com/openapi.json \
   --name desk --only listTickets,sendReply --out catalog
 ```
 
-- One action for each operation, or for those `--only` names by operation id or tag; a description with more than 40 operations needs `--only`.
-- Levels guessed towards caution: a `GET` reads, `POST`, `PUT` and `PATCH` write, `DELETE` destroys, and an operation whose words say it sends, publishes, posts, emails or charges is `public`.
-- Answers cut to their first level, a wrapped list gathered, and a cursor followed when the description shows one.
-- Each recording is the action run through the engine against the description's example; one made from a schema says `made_up = true`.
-- The draft is checked and its recordings run before anything is written. It never overwrites a file, and it lists what to check: reads of strangers' text to mark `outside`, the words, the limits, and what it left out and why.
+- One action is made for each operation, or for those that `--only` names by operation id or tag. A description with more than 40 operations needs `--only`.
+- Levels are guessed towards caution: a `GET` reads, `POST`, `PUT` and `PATCH` write, `DELETE` destroys, and an operation whose words say it sends, publishes, posts, emails or charges is `public`.
+- Answers are cut to their first level, a wrapped list is gathered, and a cursor is followed when the description shows one.
+- Each recording is the action run through the engine against the description's example, and one made from a schema says `made_up = true`.
+- The draft is checked and its recordings run before anything is written. It doesn't overwrite a file, and it lists what to check: reads of strangers' text to mark `outside`, the words, the limits, and what it left out and why.
 
 The description is JSON: one in YAML is converted first, such as with `yq -o json`.
 
@@ -71,25 +71,25 @@ fella connectors draft stripe.com --only GetCustomers,GetCustomersCustomer
 fella connectors draft googleapis.com --api tasks
 ```
 
-- The domain's listing, `https://api.apis.guru/v2/{domain}.json`, names its APIs. A domain with several drafts none until `--api` names one by its service, such as `tasks`.
-- The chosen API's OpenAPI 3 description is fetched from the directory's own address only. One in Swagger 2 only is refused.
+- The domain's listing, `https://api.apis.guru/v2/{domain}.json`, names its APIs. A domain with several APIs drafts none until `--api` names one by its service, such as `tasks`.
+- The chosen API's OpenAPI 3 description is fetched from the directory's own address only. A description that exists only in Swagger 2 isn't accepted.
 - The connector file's header names the description's address, and its licence when the description gives one.
 - `FELLA_APIS_GURU_URL` names another directory, such as a mirror.
 
 ## Trying a connector with no account
 
-`fella connectors stand-in` runs a local server that answers like the service, from the same API description: each operation's example, or an answer made from its schema. It accepts any key, checks the request's shape (the path, the method, required inputs and their types) and answers a clear error when it is wrong.
+`fella connectors stand-in` runs a local server that answers like the service, from the same API description: each operation's example, or an answer made from its schema. It accepts any key, checks the request's shape (the path, the method, required inputs and their types) and answers with a clear error when the shape is wrong.
 
 ```sh
 fella connectors stand-in desk.json --port 8790
 ```
 
-Set the connection's base setting (`api` in a drafted connector) to `http://127.0.0.1:8790`, and each action reaches the stand-in in place of the service. The stand-in listens on this machine only; it is for trying and tests, never a connector.
+Set the connection's base setting (`api` in a drafted connector) to `http://127.0.0.1:8790`, and each action reaches the stand-in in place of the service. The stand-in listens on this machine only, and it is meant for trying things out and for tests, so a real connector keeps using the service.
 
 ## Status
 
-Early development, not ready for use. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), files a service answers, such as audio or images, for the caller to save ([RFC 0019](../control-plane/docs/rfcs/0019-files-a-service-makes.md)), and in the catalogue the web, Bluesky, GitHub, Linear, Google Drive, Gmail, Gmail inbox (read-only, for [connection events](../control-plane/docs/rfcs/0028-connection-events.md)), Google Sheets, ElevenLabs, fal.ai, Notion (one database's pages), Slack (one channel), Asana (one project), HubSpot (contacts and notes), Intercom (the inbox), Sentry (one project's issues) and SendGrid (mail from one sender). MCP servers' client (`mcp`): sign-in found from a server's metadata, a client registered with it, its tools listed with levels from their annotations, and called. Drafting a connector from an OpenAPI description (`agent_armory::draft`, run by `fella connectors draft`). A stand-in for trying a connector with no account (`agent_armory::stand_in`, run by `fella connectors stand-in`). Not built yet: `fella connectors draft --words`, and MCP connections in the broker ([RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
+Early development, and not ready for use yet. Built: the format, the checker, the engine, recordings, levels, native manifests, OAuth 2 providers with PKCE and refresh (`oauth`), files a service answers, such as audio or images, for the caller to save ([RFC 0019](../control-plane/docs/rfcs/0019-files-a-service-makes.md)), and in the catalogue the web, Bluesky, GitHub, Linear, Google Drive, Gmail, Gmail inbox (read-only, for [connection events](../control-plane/docs/rfcs/0028-connection-events.md)), Google Sheets, ElevenLabs, fal.ai, Notion (one database's pages), Slack (one channel), Asana (one project), HubSpot (contacts and notes), Intercom (the inbox), Sentry (one project's issues) and SendGrid (mail from one sender). MCP servers' client (`mcp`): sign-in found from a server's metadata, a client registered with it, its tools listed with levels from their annotations, and called. Drafting a connector from an OpenAPI description (`agent_armory::draft`, run by `fella connectors draft`). A stand-in for trying a connector with no account (`agent_armory::stand_in`, run by `fella connectors stand-in`). Still to come: `fella connectors draft --words`, and MCP connections in the broker ([RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
 
 ## Testing
 
-`cargo test -p agent-armory` needs nothing else running.
+`cargo test -p agent-armory` runs on its own, with nothing else needing to be started.
