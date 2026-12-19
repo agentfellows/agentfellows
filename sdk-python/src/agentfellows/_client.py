@@ -2901,11 +2901,11 @@ class Client(SyncBase):
         return self._request("GET", "/v1/knowledge")
 
     def set_knowledge_place(self, *, place: str) -> t.KnowledgeStore:
-        """Keep the knowledge store in a folder connection.
+        """Choose where the project's files are kept.
 
         `PUT /v1/knowledge`
 
-        A person's passkey session only, never an API key or a device's session. The connection must be a folder connection of the project that may change exactly one folder. Moving the store forgets the index, which the next use builds from the new folder; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before.
+        A person's passkey session only, never an API key or a device's session. The connection is a folder connection of the project that may change exactly one folder, or a bucket connection (RFC 0072), which is reached once first: a bucket whose key, name or prefix does not answer is refused. Moving the store forgets the index, which the next use builds from the new place; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before.
         """
         return self._request("PUT", "/v1/knowledge", fields={"place": place})
 
@@ -6248,11 +6248,11 @@ class AsyncClient(AsyncBase):
         return await self._request("GET", "/v1/knowledge")
 
     async def set_knowledge_place(self, *, place: str) -> t.KnowledgeStore:
-        """Keep the knowledge store in a folder connection.
+        """Choose where the project's files are kept.
 
         `PUT /v1/knowledge`
 
-        A person's passkey session only, never an API key or a device's session. The connection must be a folder connection of the project that may change exactly one folder. Moving the store forgets the index, which the next use builds from the new folder; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before.
+        A person's passkey session only, never an API key or a device's session. The connection is a folder connection of the project that may change exactly one folder, or a bucket connection (RFC 0072), which is reached once first: a bucket whose key, name or prefix does not answer is refused. Moving the store forgets the index, which the next use builds from the new place; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before.
         """
         return await self._request("PUT", "/v1/knowledge", fields={"place": place})
 

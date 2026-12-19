@@ -3391,8 +3391,8 @@ export interface paths {
      */
     get: operations["getKnowledgeStore"];
     /**
-     * Keep the knowledge store in a folder connection
-     * @description A person's passkey session only, never an API key or a device's session. The connection must be a folder connection of the project that may change exactly one folder. Moving the store forgets the index, which the next use builds from the new folder; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before.
+     * Choose where the project's files are kept
+     * @description A person's passkey session only, never an API key or a device's session. The connection is a folder connection of the project that may change exactly one folder, or a bucket connection (RFC 0072), which is reached once first: a bucket whose key, name or prefix does not answer is refused. Moving the store forgets the index, which the next use builds from the new place; choosing the same place again keeps it. Recorded as `knowledge.place_set`, naming the connection and the place before.
      */
     put: operations["setKnowledgePlace"];
     post?: never;
@@ -12756,7 +12756,7 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          /** @description The folder connection. */
+          /** @description The folder or bucket connection. */
           place: string;
         };
       };
