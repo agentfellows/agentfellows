@@ -1,6 +1,6 @@
 # RFC 0072: A project's files in a bucket
 
-**Status:** Proposed, 2026-12-19. Builds on [RFC 0023](0023-a-projects-files.md) (a project's files), [RFC 0020](0020-a-projects-knowledge.md) (the store and its index), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and their settings), [RFC 0066](0066-a-guarded-shell.md) (the `judge` connection, a connection with no actions) and agent-fs's RFC 0001 step 2 (a bucket as a place).
+**Status:** Accepted, 2026-12-19: one bucket per project; the live run on Cloudflare R2 first. Builds on [RFC 0023](0023-a-projects-files.md) (a project's files), [RFC 0020](0020-a-projects-knowledge.md) (the store and its index), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and their settings), [RFC 0066](0066-a-guarded-shell.md) (the `judge` connection, a connection with no actions) and agent-fs's RFC 0001 step 2 (a bucket as a place).
 
 ## In one paragraph
 
@@ -58,7 +58,7 @@ A project's files, the folders people and agents share, are kept today in one fo
 
 1. **The server and the broker:** the `bucket` connector, the place check, `Place`, every file path through it. Exit: the server's file tests, run against a stand-in S3 as well as a folder, pass unchanged; choosing a bucket with a wrong key is refused with the reason; no answer or audit entry holds a secret.
 2. **The console and the guide.** Exit: a person adds a bucket and makes it the place from the console, and the guide's Files page shows it for Linux and Kubernetes.
-3. **A live run.** A server in Docker on Linux, its files in a SeaweedFS or MinIO bucket: upload, share, an agent's read and write, a version restored. Recorded here.
+3. **A live run.** A server in Docker on Linux, its files in a Cloudflare R2 bucket first, then a SeaweedFS one on the same machine: upload, share, an agent's read and write, a version restored. Recorded here.
 
 ## Exit criteria
 
@@ -68,3 +68,11 @@ A server with no macOS anywhere keeps a project's files in a bucket, with every 
 
 1. **One bucket per project, or one for the server?** Recommended: per project, as a connection, so each project brings its own and a person decides. An operator-wide bucket with a prefix per project could come later, as a server setting.
 2. **Move folder places into a bucket?** Recommended: no tool for it now. A project changing place starts with an empty index, as today; copying files across is the person's.
+
+## Decided
+
+Accepted 2026-12-19.
+
+1. **One bucket per project,** as a connection its admin adds. A bucket for the whole server, set by the operator, is left for later.
+2. **No tool moves a folder place's files into a bucket** for now, as recommended.
+3. **The live run is on Cloudflare R2 first,** the store the first projects will use.
