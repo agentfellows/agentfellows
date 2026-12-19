@@ -385,6 +385,11 @@ pub fn time_from_now(ms: i64) -> String {
     let at = jiff::Timestamp::now()
         .checked_add(jiff::SignedDuration::from_millis(ms))
         .unwrap_or(jiff::Timestamp::now());
+    format_time(at)
+}
+
+/// A time as the API writes it: UTC, to the millisecond.
+pub fn format_time(at: jiff::Timestamp) -> String {
     at.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
 }
 
@@ -397,7 +402,7 @@ pub fn millis_until(time: &str) -> i64 {
     }
 }
 
-/// A new identifier with a prefix: `msg_` or `th_`, then a time-ordered UUID.
+/// A new identifier with a prefix such as `msg_`, `th_` or `mcp_`, then a time-ordered UUID.
 pub fn new_id(prefix: &str) -> String {
     format!("{prefix}{}", uuid::Uuid::now_v7().simple())
 }
