@@ -1,6 +1,6 @@
 # RFC 0072: A project's files in a bucket
 
-**Status:** Accepted, 2026-12-19: one bucket per project; the live run on Cloudflare R2 first. Steps 1 and 2 built. Builds on [RFC 0023](0023-a-projects-files.md) (a project's files), [RFC 0020](0020-a-projects-knowledge.md) (the store and its index), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and their settings), [RFC 0066](0066-a-guarded-shell.md) (the `judge` connection, a connection with no actions) and agent-fs's RFC 0001 step 2 (a bucket as a place).
+**Status:** Accepted, 2026-12-19: one bucket per project; the live run on Cloudflare R2 first. Built: steps 1 and 2, and the live run on Cloudflare R2 on 2026-12-19. Builds on [RFC 0023](0023-a-projects-files.md) (a project's files), [RFC 0020](0020-a-projects-knowledge.md) (the store and its index), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and their settings), [RFC 0066](0066-a-guarded-shell.md) (the `judge` connection, a connection with no actions) and agent-fs's RFC 0001 step 2 (a bucket as a place).
 
 ## In one paragraph
 
@@ -88,3 +88,14 @@ Accepted 2026-12-19.
 
 - **The console.** The Files page offers *Keep files in a bucket* first, its address, bucket, folder, region and key given in one form: the settings saved, the keys given, then the bucket chosen, the server's refusal shown when it cannot reach it. A key already given is kept when its box is left empty. A folder connection is offered beside it, for macOS. At the top folder, *Where files are kept* says which bucket or folder it is, and *Keep them elsewhere* chooses another, saying nothing is copied.
 - **The guide.** The Files page describes a bucket first, then a folder, then what moving does; the Kubernetes page sends a project there.
+
+## Step 3: the live run
+
+On 2026-12-19, `deploy/control-plane.yaml` ran the server, the broker and Postgres in Docker on Linux (arm64), the programs built on Debian. The test `files_in_a_live_bucket`, ignored unless asked for, drove it from another Linux container: a person signed in with a passkey, the bucket a Cloudflare R2 one, the agent's sandbox host the tests' stand-in for agent-workspace.
+
+- **Chosen** as the console's form does: the settings, the keys, then the bucket. A wrong secret was refused when it was chosen, with R2's answer, `SignatureDoesNotMatch`; the right one was chosen.
+- **A person's files:** a note saved twice with its earlier copy kept and put back, an upload under a taken name numbered, a note moved aside with its history.
+- **An agent's:** given the plan alone, it read the plan and was refused the diary beside it, saved a note into its own folder, and searched both, the diary left out.
+- **In the bucket,** read apart from the server, every file under the run's own folder.
+
+Two things only R2 showed, before this run: an address given with the bucket on its end, as Cloudflare's dashboard shows it, which the connection's check refuses; and that R2 refuses a PUT without `Content-Length`, which agent-fs sent for an empty body (fixed in agent-fs). The exit criteria are met.
