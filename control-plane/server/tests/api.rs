@@ -21973,3 +21973,251 @@ async fn a_projects_files_are_kept_in_a_bucket() {
         "{keys:?}"
     );
 }
+
+/// RFC 0072 step 3: a project's files in a real bucket, through a server
+/// started apart from the test, as on a Linux machine in Docker. Ignored
+/// unless asked for: `cargo test -p agentfellows-server --test api --
+/// --ignored files_in_a_live_bucket`, with
+///
+/// - `FELLA_LIVE_ADDR`, the server, and `FELLA_LIVE_KEY`, its project's
+///   API key; the server's `FELLA_ORIGIN` is `http://localhost:7080`, the
+///   origin these tests' passkeys are made for;
+/// - `FELLA_LIVE_FAKE_ADDR`, where the stand-in agent-workspace listens,
+///   which the server's `FELLA_SERVICES` names as `AW_FAKE_KEY`, its key
+///   `fake-aw-key`;
+/// - `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+///
+/// Everything is kept under a new folder of the bucket, named for the run.
+#[tokio::test]
+#[ignore]
+async fn files_in_a_live_bucket() {
+    let env = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("{n} is not set"));
+    let (addr, key) = (env("FELLA_LIVE_ADDR"), env("FELLA_LIVE_KEY"));
+    let (addr, key) = (addr.as_str(), key.as_str());
+    let prefix = chrono::Utc::now()
+        .format("fella-live-%Y%m%d-%H%M%S")
+        .to_string();
+    println!("the run's folder in the bucket: {prefix}");
+    let fake = common::Fake::start().await;
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    // As the console's form does: the settings, the keys, then the
+    // bucket chosen. A wrong secret is refused when it is chosen.
+    let settings = json!({ "endpoint": env("R2_ENDPOINT"), "bucket": env("R2_BUCKET"),
+                           "prefix": prefix, "region": "auto" });
+    let (status, set) = send(
+        Method::PUT,
+        "/v1/connections/bucket/settings",
+        &session,
+        Some(settings),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    let give = |secret: &str, value: String| {
+        send(
+            Method::PUT,
+            &format!("/v1/connections/bucket/secrets/{secret}"),
+            &session,
+            Some(json!({ "value": value })),
+        )
+    };
+    give("access_key_id", env("R2_ACCESS_KEY_ID")).await;
+    give("secret_access_key", "0".repeat(64)).await;
+    let choose = || {
+        send(
+            Method::PUT,
+            "/v1/knowledge",
+            &session,
+            Some(json!({ "place": "bucket" })),
+        )
+    };
+    let (status, why) = choose().await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    println!("a wrong secret: {}", why["error"]["message"]);
+    give("secret_access_key", env("R2_SECRET_ACCESS_KEY")).await;
+    let (status, store) = choose().await;
+    assert_eq!(status, StatusCode::OK, "{store}");
+    println!("chosen: {store}");
+
+    // A person's notes: saved twice, an earlier copy kept and put back;
+    // an upload under a taken name numbered.
+    for text in ["# Plan\nShip on Friday.\n", "# Plan\nShip on Thursday.\n"] {
+        let (status, saved) = send(
+            Method::PUT,
+            "/v1/files/text",
+            key,
+            Some(json!({ "path": "Notes/plan.md", "text": text })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+    }
+    send(
+        Method::PUT,
+        "/v1/files/text",
+        key,
+        Some(json!({ "path": "Notes/diary.md", "text": "# Diary\nPrivate.\n" })),
+    )
+    .await;
+    let (_, listed) = send(
+        Method::GET,
+        "/v1/files/versions?path=Notes/plan.md",
+        key,
+        None,
+    )
+    .await;
+    let versions = listed["versions"].as_array().unwrap().clone();
+    assert_eq!(versions.len(), 1, "{listed}");
+    let (status, _) = send(
+        Method::POST,
+        "/v1/files/restore",
+        key,
+        Some(json!({ "path": "Notes/plan.md", "version": versions[0]["version"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, now) = send(Method::GET, "/v1/files/text?path=Notes/plan.md", key, None).await;
+    assert_eq!(now["text"], "# Plan\nShip on Friday.\n", "put back");
+    for expected in ["brief.pdf", "brief (2).pdf"] {
+        let r = http()
+            .post(format!("{addr}/v1/files/upload"))
+            .query(&[("folder", "Notes"), ("name", "brief.pdf")])
+            .bearer_auth(key)
+            .body("%PDF-1.7 a brief")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::CREATED);
+        assert_eq!(
+            r.json::<Value>().await.unwrap()["path"],
+            format!("Notes/{expected}")
+        );
+    }
+
+    // An agent, given the plan alone, reads it and not the diary, and
+    // saves a note of its own.
+    for t in ["knowledge_read", "knowledge_save", "knowledge_search"] {
+        send(
+            Method::POST,
+            "/v1/tools",
+            key,
+            Some(json!({ "name": t, "kind": "library" })),
+        )
+        .await;
+    }
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    let profile = send(Method::GET, &format!("/v1/agents/{agent}"), key, None)
+        .await
+        .1["settings"]["profile_id"]
+        .clone();
+    let (status, why) = send(
+        Method::PUT,
+        &format!("/v1/agents/{agent}/settings"),
+        key,
+        Some(
+            json!({ "instructions": "Plan.", "profile_id": profile, "model": "qwen2.5:7b",
+                     "daily_budget_usd": 5.0,
+                     "tools": ["knowledge_read", "knowledge_save", "knowledge_search"] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    let (status, shared) = send(
+        Method::PUT,
+        "/v1/files/shares",
+        &session,
+        Some(json!({ "folder": "Notes/plan.md", "member": { "kind": "agent", "id": agent }, "role": "read" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    let run = ask_run(addr, key, &agent, "Read the plan; hang on.").await;
+    let run = wait_run(addr, key, &run, |r| r["session_id"].is_string()).await;
+    let session_id = run["session_id"].as_str().unwrap().to_string();
+    let service = fake.manifest(&session_id)["tools"]["services"][0].clone();
+    let (url, token) = (
+        service["url"].as_str().unwrap().to_string(),
+        service["token"].as_str().unwrap().to_string(),
+    );
+    let call = |name: &str, arguments: Value| {
+        let params = json!({ "name": name, "arguments": arguments });
+        let (url, token, session_id) = (url.clone(), token.clone(), session_id.clone());
+        async move { mcp(&url, &token, &session_id, "tools/call", params).await.1["result"].clone() }
+    };
+    let plan = call("knowledge_read", json!({ "path": "Notes/plan.md" })).await;
+    assert_eq!(
+        plan["structuredContent"]["text"], "# Plan\nShip on Friday.\n",
+        "{plan}"
+    );
+    let diary = call("knowledge_read", json!({ "path": "Notes/diary.md" })).await;
+    assert_eq!(diary["isError"], true, "{diary}");
+    let saved = call(
+        "knowledge_save",
+        json!({ "name": "summary.md", "text": "# Summary\nThe plan ships on Friday.\n" }),
+    )
+    .await;
+    assert_ne!(saved["isError"], true, "{saved}");
+    let own_note = saved["structuredContent"]["path"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{saved}"))
+        .to_string();
+    let found = call("knowledge_search", json!({ "query": "Friday" })).await;
+    assert_ne!(found["isError"], true, "{found}");
+    println!("the agent's search: {}", found["structuredContent"]);
+
+    // Moved aside with its history; listed from the bucket.
+    let (status, moved) = send(
+        Method::POST,
+        "/v1/files/move",
+        key,
+        Some(json!({ "from": "Notes/plan.md", "to": "Notes/Put aside/plan.md" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let (_, listed) = send(
+        Method::GET,
+        "/v1/files/versions?path=Notes/Put%20aside/plan.md",
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(listed["versions"].as_array().unwrap().len(), 2, "{listed}");
+    let (_, notes) = send(Method::GET, "/v1/files?folder=Notes", key, None).await;
+    println!("Notes: {notes}");
+
+    // The bucket itself, read apart from the server: the run's keys.
+    use agent_fs::Backend;
+    let bucket = agent_fs::S3::new(agent_fs::Bucket {
+        endpoint: env("R2_ENDPOINT"),
+        bucket: env("R2_BUCKET"),
+        prefix: prefix.clone(),
+        region: "auto".into(),
+        access_key_id: env("R2_ACCESS_KEY_ID"),
+        secret_access_key: env("R2_SECRET_ACCESS_KEY"),
+    })
+    .unwrap();
+    for path in [
+        "Notes/Put aside/plan.md",
+        "Notes/diary.md",
+        "Notes/brief (2).pdf",
+        own_note.as_str(),
+    ] {
+        let info = bucket
+            .info(&agent_fs::Rel::parse(path).unwrap())
+            .await
+            .unwrap_or_else(|e| panic!("{path} in the bucket: {e}"));
+        println!("in the bucket: {prefix}/{path}, {:?} bytes", info.size);
+    }
+}
