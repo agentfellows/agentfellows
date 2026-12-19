@@ -1,17 +1,46 @@
 # Licensing
 
-Every product in this repository is under the [Apache License 2.0](LICENSE).
+License identifiers in this document follow the [SPDX License List](https://spdx.org/licenses/).
 
-| What | Licence | File |
-|---|---|---|
-| The repository | Apache-2.0 | [LICENSE](LICENSE) |
-| Each product's folder: `armory`, `coffer`, `control-plane`, `fella`, `fs`, `guard`, `herald`, `lore`, `post`, `shift`, `sdk`, `sdk-python` | Apache-2.0 | its own `LICENSE`, the same text as the root's |
-| `vendor/agent-workspace`, a copy of agent-workspace's Rust SDK | Apache-2.0 | [vendor/agent-workspace/LICENSE](vendor/agent-workspace/LICENSE) |
+## Default license
 
-Each package declares the same licence: the Rust crates in `Cargo.toml`, `@agentfellows/sdk` in `package.json` and `agentfellows` in `pyproject.toml`.
+AgentFellows is licensed under the Apache License, Version 2.0 (Apache-2.0), unless explicitly stated otherwise.
 
-[NOTICE](NOTICE) holds the copyright line and the attribution for the vendored code. A redistribution of this code keeps it, as section 4 of the licence says.
+See [LICENSE](LICENSE) for the full license text.
 
-A contribution is under the same licence, as [CONTRIBUTING.md](CONTRIBUTING.md) says. There is no contributor licence agreement.
+## Open-source components
 
-Dependencies keep their own licences.
+The following components and their subdirectories are licensed under Apache-2.0, subject to the third-party exceptions below.
+
+- `armory/`
+- `coffer/`
+- `control-plane/`
+- `fella/`
+- `fs/`
+- `guard/`
+- `herald/`
+- `lore/`
+- `post/`
+- `shift/`
+- `sdk/`
+- `sdk-python/`
+
+Each independently distributed component includes a copy of the Apache License 2.0.
+
+## Enterprise components
+
+AgentFellows may offer additional enterprise capabilities under a separate commercial license.
+
+Any such components will be explicitly identified and distributed under their respective license terms.
+
+Enterprise licensing does not alter the rights granted under Apache-2.0 for open-source components.
+
+## Third-party software
+
+Third-party software, including vendored dependencies, retains its original license and copyright notices. `vendor/agent-workspace`, a copy of agent-workspace's Rust SDK, is under Apache-2.0 with its own [LICENSE](vendor/agent-workspace/LICENSE).
+
+See [NOTICE](NOTICE) for additional attribution information.
+
+## Contributions
+
+Unless explicitly agreed otherwise, contributions to this repository are licensed under Apache-2.0.
