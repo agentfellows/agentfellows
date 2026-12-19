@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" width="64" height="64" alt="AgentFellows">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo.svg">
+    <img src="docs/assets/logo-light.svg" width="64" height="64" alt="AgentFellows">
+  </picture>
 </p>
 
 <h1 align="center">AgentFellows</h1>
