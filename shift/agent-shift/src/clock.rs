@@ -458,7 +458,8 @@ fn named(agent: &str, key: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn timestamp(t: SystemTime) -> Result<Timestamp, Error> {
+/// A time as a `jiff` timestamp, or an error if it is out of range.
+pub(crate) fn timestamp(t: SystemTime) -> Result<Timestamp, Error> {
     Timestamp::try_from(t).map_err(|e| Error::Invalid(format!("time out of range: {e}")))
 }
 

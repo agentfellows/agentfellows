@@ -297,6 +297,39 @@ async fn wait_until_wakes_the_agent_then_across_a_restart() {
     db.drop().await;
 }
 
+/// A time the record cannot hold (past the year 9999) fails the shift, with
+/// no wait and no timer, instead of being recorded as an empty string.
+#[tokio::test(flavor = "multi_thread")]
+async fn wait_until_a_time_out_of_range_fails_the_shift() {
+    let db = TestDb::new().await;
+    let mut worker = Worker::start(&[
+        ("SHIFT_DB_URL", db.runtime_url.as_str()),
+        // About 18,000 years.
+        ("WAIT_UNTIL_MS", "570000000000000"),
+        ("WAKE", "writer-1"),
+    ]);
+    let c = db.runtime().await;
+    eventually(LONG, "the shift to fail", || async {
+        count(
+            &c,
+            "SELECT count(*) FROM agent_shift.shifts
+             WHERE agent = 'writer-1' AND status = 'failed'
+               AND outcome->>'error' LIKE '%out of range%'",
+        )
+        .await
+            == 1
+    })
+    .await;
+    let timers = count(
+        &c,
+        "SELECT count(*) FROM agent_shift.timers WHERE agent = 'writer-1'",
+    )
+    .await;
+    assert_eq!(timers, 0, "no timer for a time out of range");
+    worker.stop().await;
+    db.drop().await;
+}
+
 /// A kill right after a timeout is promoted into a wake loses nothing, and
 /// wakes the agent once: the next worker runs its shift.
 #[tokio::test(flavor = "multi_thread")]
