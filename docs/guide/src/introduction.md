@@ -1,10 +1,10 @@
 <div class="dots"><div>
 <h1>The open-source backend for agent apps.</h1>
-<p>Agent execution, durable state, memory and governance through a single API. Run on your own infrastructure.</p>
+<p>Run your choice of agent harness with isolated execution, durable state, memory and governance through a single API. On your own infrastructure.</p>
 <div class="cta"><a class="btn hot" href="quickstart.html">Quickstart</a><a class="btn" href="concepts.html">Main ideas</a></div>
 </div></div>
 
-AgentFellows runs AI agents for your application. Your application calls one API. AgentFellows runs the agents, checks what they may do and keeps a record.
+AgentFellows is an open-source backend for applications that run AI agents. Your application starts agent runs through one API, and AgentFellows runs each agent in its harness inside a sandbox, keeps its state and memory, and enforces approvals, budgets and an audit log.
 
 ## How it works
 
