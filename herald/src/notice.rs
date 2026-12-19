@@ -246,7 +246,8 @@ fn notice_record(row: &Row) -> Result<NoticeRecord, Error> {
     let status = match row.get::<_, &str>(8) {
         "new" => NoticeStatus::New,
         "routed" => NoticeStatus::Routed,
-        _ => NoticeStatus::Suppressed,
+        "suppressed" => NoticeStatus::Suppressed,
+        other => return Err(Error::Schema(format!("unknown notice status {other:?}"))),
     };
     Ok(NoticeRecord {
         id: row.get(0),

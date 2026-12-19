@@ -12,7 +12,7 @@ use agent_herald::{
 };
 use jiff::civil::Time;
 
-use common::{TestDb, at};
+use common::{TestDb, at, connect};
 
 /// A database with the recipient "owner", reached through the feed, in UTC
 /// with quiet hours from 23:00 to 07:00 and the digest at 08:00, and the
@@ -330,6 +330,28 @@ async fn a_notice_for_a_recipient_with_no_channels_is_routed_to_none() {
     let record = agent_herald::notice(&c, id).await.unwrap().unwrap();
     assert_eq!(record.status, NoticeStatus::Routed);
     assert_eq!(record.recipient.as_deref(), Some("night-shift"));
+}
+
+#[tokio::test]
+async fn a_notice_with_an_unknown_status_is_an_error_not_suppressed() {
+    let db = setup().await;
+    let id = notify(&db, Notice::new("job.failed", Severity::Urgent, "Odd")).await;
+    // The schema refuses an unknown status; lift that to stand in for a
+    // newer version that wrote one.
+    let owner = connect(&db.owner_url).await;
+    owner
+        .batch_execute(&format!(
+            "ALTER TABLE agent_herald.notices DROP CONSTRAINT notices_status_check;
+             UPDATE agent_herald.notices SET status = 'archived' WHERE id = {id}"
+        ))
+        .await
+        .unwrap();
+    let c = db.app().await;
+    let read = agent_herald::notice(&c, id).await;
+    assert!(
+        matches!(read, Err(Error::Schema(_))),
+        "an unknown status was read as {read:?}"
+    );
 }
 
 #[tokio::test]
