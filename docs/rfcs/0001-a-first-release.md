@@ -1,6 +1,6 @@
 # RFC 0001: A first release
 
-- **Status:** Accepted, 2026-11-07: private for now, the SDK kept private too, every other question as recommended
+- **Status:** Accepted, 2026-11-07: private for now, the SDK kept private too, every other question as recommended. Done: v0.1.0 released, private, on 2026-12-12. Going public is decided apart from this RFC, and publishing the SDKs is [RFC 0003](0003-publishing-the-sdks.md).
 - **Date:** 2026-11-07
 
 ## Summary
