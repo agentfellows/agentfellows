@@ -5539,7 +5539,7 @@ export interface components {
     };
     /** @description The project's knowledge store and its index. */
     KnowledgeStore: {
-      /** @description The folder connection the store is kept in; none until a person sets it. */
+      /** @description The folder or bucket connection the store is kept in; none until a person sets it. */
       place: string | null;
       /**
        * Format: int64
@@ -5553,7 +5553,7 @@ export interface components {
       passages: number;
       /**
        * Format: date-time
-       * @description When the folder was last asked what changed; none after a rebuild.
+       * @description When the place was last asked what changed; none after a rebuild.
        */
       checked_at: string | null;
     };
