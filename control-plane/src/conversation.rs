@@ -45,7 +45,6 @@ const MAX_RUNS: i64 = 60;
 /// A summary run's label begins with this, then the thread's name.
 pub const SUMMARY_LABEL: &str = "summary:";
 
-/// Who asks for a summary run.
 /// The label of the quiet turn an agent is given before older exchanges
 /// are folded (RFC 0034 step 5), followed by the thread.
 pub const SAVE_LABEL: &str = "save:";
@@ -106,6 +105,7 @@ pub fn save_task(exchanges: &[Exchange]) -> String {
     t
 }
 
+/// Who asks for a summary run.
 pub fn summariser() -> Actor {
     Actor {
         kind: "system".into(),

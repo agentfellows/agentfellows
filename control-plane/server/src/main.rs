@@ -1,10 +1,10 @@
 //! `fella-server migrate | init NAME | key renew --key-file PATH | serve`.
 //!
 //! - `migrate` installs or updates the server's schema and those of the
-//!   libraries it uses: agent-coffer's, whose grants let runs use
-//!   connectors' keys, agent-herald's, agent-shift's and agent-lore's,
-//!   where agents' memory is kept, in one transaction, as
-//!   the role that owns the database (`FELLA_OWNER_DATABASE_URL`, or
+//!   libraries it uses, in one transaction: agent-coffer's, whose grants
+//!   let runs use connectors' keys, agent-herald's, agent-shift's,
+//!   agent-post's (rooms) and agent-lore's, where agents' memory is kept,
+//!   as the role that owns the database (`FELLA_OWNER_DATABASE_URL`, or
 //!   `FELLA_DATABASE_URL`), and with `FELLA_APP_ROLE` grants that role
 //!   what the server and the broker need.
 //! - `init NAME` makes the project and its first key, with every scope

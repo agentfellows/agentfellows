@@ -107,7 +107,7 @@ fn scan(r: &tokio_postgres::Row) -> Proposal {
     }
 }
 
-/// Keeps a call as a proposal, recorded as `proposal.made` by the agent.
+/// Keeps a call as a proposal, recorded as `approval.made` by the agent.
 /// The gateway calls it in the transaction that records the call.
 pub(crate) async fn create(
     tx: &Transaction<'_>,
@@ -236,7 +236,7 @@ async fn insert(
 }
 
 /// Keeps an application's call of a connector's action as a proposal,
-/// recorded as `proposal.made` by the key (RFC 0027). It has no run and no
+/// recorded as `approval.made` by the key (RFC 0027). It has no run and no
 /// agent, and nothing it read from outside, so it is not `untrusted`: an
 /// application's own words are its own. It waits as long as the tool's
 /// catalog entry says, or 48 hours when the project never added the tool.
@@ -379,7 +379,7 @@ pub async fn may_decide<C: GenericClient>(c: &C, person: &Person, tool: &str) ->
 }
 
 /// Records `person`'s decision on a pending proposal, as
-/// `proposal.approved` or `proposal.declined` by that person, saying
+/// `approval.approved` or `approval.declined` by that person, saying
 /// `with` what. Call it with [`With::Passkey`] only for a person whose
 /// passkey has just signed this decision; a decision made with a session
 /// is refused for a tool that decides with a passkey (RFC 0011).
@@ -562,7 +562,7 @@ fn told(p: &Proposal, task: &str, trusted_tool: bool) -> String {
 }
 
 /// Does an approved proposal's action, once, and keeps what it answered:
-/// recorded as `proposal.done` by the server, with the failure if it
+/// recorded as `approval.done` by the server, with the failure if it
 /// failed. A proposal not approved, or already done, is left as it is.
 pub async fn carry_out(
     pool: &Pool,
@@ -769,7 +769,7 @@ pub async fn unfinished(pool: &Pool) -> Result<Vec<(String, String)>, Error> {
 }
 
 /// Ends every pending proposal past its time as `expired`, recorded as
-/// `proposal.expired` by the server. Answers how many.
+/// `approval.expired` by the server. Answers how many.
 pub async fn expire(pool: &Pool) -> Result<usize, Error> {
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;

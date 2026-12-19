@@ -2376,9 +2376,6 @@ impl Broker {
         scrub(answer, &key)
     }
 
-    /// Tries a project's key `secret` of the connection `connection`
-    /// against its service, once. The key is read without a grant: a
-    /// person asked, and only what came of it goes back.
     /// Asks the project's command judge about `case` (RFC 0066), at the
     /// address a person set, with the judge's own key, or the model
     /// provider's key its settings name, or none. The key never leaves
@@ -2441,6 +2438,9 @@ impl Broker {
         }
     }
 
+    /// Tries a project's key `secret` of the connection `connection`
+    /// against its service, once. The key is read without a grant: a
+    /// person asked, and only what came of it goes back.
     pub async fn check(
         &self,
         project_id: &str,
@@ -2634,8 +2634,6 @@ fn actor() -> Actor {
     }
 }
 
-/// Takes any trace of the key out of an answer, or its error: a service
-/// that echoes what it was sent cannot pass the key on.
 /// [`scrub`] for each of a program's values.
 fn scrub_all(
     mut answer: Result<Value, String>,
@@ -2647,6 +2645,7 @@ fn scrub_all(
     answer
 }
 
+/// Takes any trace of a program's values out of an error's text.
 fn scrub_text(why: String, values: &std::collections::BTreeMap<String, String>) -> String {
     values
         .values()
@@ -2654,6 +2653,8 @@ fn scrub_text(why: String, values: &std::collections::BTreeMap<String, String>) 
         .fold(why, |w, v| w.replace(v.as_str(), "[key removed]"))
 }
 
+/// Takes any trace of the key out of an answer, or its error: a service
+/// that echoes what it was sent cannot pass the key on.
 fn scrub(answer: Result<Value, String>, key: &Secret) -> Result<Value, String> {
     let k = key.expose();
     if k.is_empty() {

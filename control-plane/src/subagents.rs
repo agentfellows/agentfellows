@@ -41,7 +41,6 @@ const POLL: Duration = Duration::from_secs(1);
 /// The most of a child's answer the call gives back, in characters.
 const ANSWER_MAX: usize = 16_000;
 
-/// The tool, as a run whose agent's subagents are the server's is given it.
 /// `subagent_run`'s description: what it does, then when to use it and
 /// when not to.
 const SUBAGENT_GUIDANCE: &str = "Hand a piece of your task to a subagent: a run of your own \

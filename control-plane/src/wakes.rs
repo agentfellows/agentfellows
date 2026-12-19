@@ -324,7 +324,7 @@ fn lane_ok(lane: &str) -> bool {
 /// agent-shift starts its lane's shift, under the agent's and the project's
 /// limits, the most urgent lane first. A run with no lane has one of its
 /// own, `run:<id>`, so it waits for no other run, only for a place. A run
-/// already refused is left as it is.
+/// already blocked is left as it is.
 pub async fn queue(
     tx: &Transaction<'_>,
     run: &runs::Run,
@@ -453,7 +453,7 @@ pub struct Gatekeeper {
 impl Gatekeeper {
     async fn decide(&self, shift: &Work) -> Result<Verdict, String> {
         let decision = self.check(shift).await.map_err(|e| e.to_string())?;
-        // A run asked for directly whose shift is refused ends refused, so
+        // A run asked for directly whose shift is refused ends blocked, so
         // it never waits for a shift that will not come.
         if let Verdict::Refuse { reason } = &decision {
             refuse_admitted(&self.pool, shift, reason)
@@ -925,7 +925,7 @@ pub async fn start_with(
     AgentShift::start(database_url, pool, Arc::new(worker), settings, shutdown).await
 }
 
-/// Ends as refused the runs asked for directly that a refused shift was to
+/// Ends as blocked the runs asked for directly that a refused shift was to
 /// admit.
 async fn refuse_admitted(pool: &Pool, shift: &Work, reason: &str) -> Result<(), Error> {
     let ids: Vec<String> = reasons(shift).into_iter().filter_map(|r| r.admit).collect();

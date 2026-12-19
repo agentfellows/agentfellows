@@ -8,7 +8,7 @@
 //! The server raises three kinds itself: an agent's runs ending in error
 //! as many times in a row as the project's limit (`errors`), a guardrail
 //! stopping a run (`breaker`), and a proposal waiting past the project's
-//! limit (`proposal`). An application raises its own through the API.
+//! limit (`approval`). An application raises its own through the API.
 //!
 //! A step whose target cannot act is passed over, with why on record: no
 //! such member, the agent whose work is stuck, an agent for a proposal
