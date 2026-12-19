@@ -10,6 +10,7 @@ A release is a tag, `vX.Y.Z`, of fella's version in `fella/Cargo.toml`. The tag 
 | The images, both architectures, to `ghcr.io/agentfellows` | `release.yml` | `CI_RUNNER` |
 | The SDKs' package files, TypeScript (`pnpm pack`) and Python (wheel and source) | `release.yml` | `CI_RUNNER` |
 | The Mac package, Apple silicon, and the Homebrew formula | `scripts/release-mac.sh` | A maintainer's Mac |
+| The SDKs on npm and PyPI, from the published release's files | `publish.yml` | GitHub's runners |
 
 GitHub's own runners are past the organization's usage limit, so nothing runs on them. The repository variables `CI_RUNNER` (`ubicloud-standard-2`) and `CI_RUNNER_ARM` (`ubicloud-standard-2-arm`) name the runners; without them the jobs fall back to GitHub's.
 
@@ -25,7 +26,7 @@ GitHub's own runners are past the organization's usage limit, so nothing runs on
    ```
 
    It builds the Mac package with the agent-workspace commit `release.yml` names, adds it to the draft, and writes the formula again with every package's checksum.
-4. Read the draft, then publish it.
+4. Read the draft, then publish it. Publishing it starts `.github/workflows/publish.yml`, which puts the SDK files attached to it on npm and PyPI ([RFC 0003](rfcs/0003-publishing-the-sdks.md)). It runs only while the repository is public.
 5. Put the release's formula in the tap, [agentfellows/homebrew-tap](https://github.com/agentfellows/homebrew-tap), so `brew install agentfellows/tap/fella` installs it:
 
    ```sh
