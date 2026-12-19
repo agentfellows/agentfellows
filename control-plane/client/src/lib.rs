@@ -1513,23 +1513,15 @@ impl Client {
             .send()
             .await?;
         if response.status() == reqwest::StatusCode::CONFLICT {
-            let request_id = response
-                .headers()
-                .get("X-Request-Id")
-                .and_then(|v| v.to_str().ok())
-                .map(String::from);
+            let status = response.status();
+            let request_id = request_id_of(&response);
             let body: Value = response.json().await.unwrap_or(Value::Null);
             if body["error"]["code"] == "changed" {
                 let plan = serde_json::from_value(body["plan"].clone())
                     .map_err(|e| Error::Transport(format!("an answer not as described: {e}")))?;
                 return Ok(PluginApplied::Changed(plan));
             }
-            return Err(Error::Api {
-                status: 409,
-                code: body["error"]["code"].as_str().unwrap_or("conflict").into(),
-                message: body["error"]["message"].as_str().unwrap_or("").into(),
-                request_id,
-            });
+            return Err(api_error(status, request_id, &body));
         }
         let answer: Value = refused(response)
             .await?
@@ -3357,13 +3349,24 @@ async fn refused(response: reqwest::Response) -> Result<reqwest::Response, Error
     if status.is_success() {
         return Ok(response);
     }
-    let request_id = response
+    let request_id = request_id_of(&response);
+    let body: Value = response.json().await.unwrap_or(Value::Null);
+    Err(api_error(status, request_id, &body))
+}
+
+/// The id the server gave the request, to quote when asking about it.
+fn request_id_of(response: &reqwest::Response) -> Option<String> {
+    response
         .headers()
         .get("X-Request-Id")
         .and_then(|v| v.to_str().ok())
-        .map(String::from);
-    let body: Value = response.json().await.unwrap_or(Value::Null);
-    Err(Error::Api {
+        .map(String::from)
+}
+
+/// The server's refusal, read from its JSON error body: the code and the
+/// message it gave, or `unknown` and the status when it gave none.
+fn api_error(status: reqwest::StatusCode, request_id: Option<String>, body: &Value) -> Error {
+    Error::Api {
         status: status.as_u16(),
         code: body["error"]["code"]
             .as_str()
@@ -3374,7 +3377,7 @@ async fn refused(response: reqwest::Response) -> Result<reqwest::Response, Error
             .map(String::from)
             .unwrap_or_else(|| format!("the server answered {status}")),
         request_id,
-    })
+    }
 }
 
 /// An enum's word, as the wire has it, for a query.
