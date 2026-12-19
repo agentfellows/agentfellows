@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use tokio_postgres::GenericClient;
 
 use crate::Error;
+use crate::audit::like_escape;
 use crate::broker;
 use crate::files;
 use crate::knowledge::{self, Writer};
@@ -80,7 +81,7 @@ pub async fn index<C: GenericClient>(
              FROM agent_runtime.knowledge_files f
              WHERE f.project_id::text = $1 AND f.path LIKE $2
              ORDER BY f.modified DESC, f.path",
-            &[&project_id, &format!("{}/%", like_escaped(&folder))],
+            &[&project_id, &format!("{}/%", like_escape(&folder))],
         )
         .await?;
     let notes: Vec<(String, i64, Option<String>)> = rows
@@ -172,12 +173,6 @@ fn is_note(path: &str) -> bool {
         && !path
             .split('/')
             .any(|part| part.starts_with('.') || part == ASIDE)
-}
-
-fn like_escaped(s: &str) -> String {
-    s.replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_")
 }
 
 fn day(seconds: i64) -> String {
@@ -397,7 +392,7 @@ pub async fn forget(
             .query(
                 "SELECT path FROM agent_runtime.knowledge_files
                  WHERE project_id::text = $1 AND path LIKE $2",
-                &[&project_id, &format!("{}/{ASIDE}/%", like_escaped(&folder))],
+                &[&project_id, &format!("{}/{ASIDE}/%", like_escape(&folder))],
             )
             .await?
             .iter()
@@ -479,7 +474,7 @@ pub async fn export(
             .query(
                 "SELECT path FROM agent_runtime.knowledge_files
                  WHERE project_id::text = $1 AND path LIKE $2 ORDER BY path COLLATE \"C\"",
-                &[&project_id, &format!("{}/%", like_escaped(&folder))],
+                &[&project_id, &format!("{}/%", like_escape(&folder))],
             )
             .await?
             .iter()

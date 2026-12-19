@@ -323,7 +323,7 @@ pub async fn search<C: GenericClient>(
 }
 
 /// `text` for a LIKE pattern: its own % and _ match only themselves.
-fn like_escape(text: &str) -> String {
+pub(crate) fn like_escape(text: &str) -> String {
     text.replace('\\', "\\\\")
         .replace('%', "\\%")
         .replace('_', "\\_")
