@@ -59,8 +59,11 @@ const MAX_REDIRECTS: usize = 5;
 /// How pages are asked for, and the name a site's robots.txt may address
 /// the reader by, until the application gives its own with
 /// [`Web::with_identity`].
-pub const USER_AGENT: &str =
-    "Mozilla/5.0 (compatible; agentfellows/0.1; reading a page an agent found)";
+pub const USER_AGENT: &str = concat!(
+    "Mozilla/5.0 (compatible; agentfellows/",
+    env!("CARGO_PKG_VERSION"),
+    "; reading a page an agent found)"
+);
 pub const ROBOTS_AGENT: &str = "agentfellows";
 
 /// How long a site's robots.txt is kept before it is read again.
@@ -950,6 +953,15 @@ mod tests {
             Duration::ZERO
         );
         assert_eq!(cut("héllo", 2), "hé");
+    }
+
+    #[test]
+    fn the_default_reader_names_this_version() {
+        assert!(
+            USER_AGENT.contains(&format!("agentfellows/{}", env!("CARGO_PKG_VERSION"))),
+            "{USER_AGENT}"
+        );
+        assert!(!USER_AGENT.contains("agentfellows/0.1;"), "{USER_AGENT}");
     }
 
     #[test]
