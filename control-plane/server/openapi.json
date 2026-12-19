@@ -18623,7 +18623,7 @@
               "string",
               "null"
             ],
-            "description": "The folder connection the store is kept in; none until a person sets it."
+            "description": "The folder or bucket connection the store is kept in; none until a person sets it."
           },
           "files": {
             "type": "integer",
@@ -18641,7 +18641,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the folder was last asked what changed; none after a rebuild."
+            "description": "When the place was last asked what changed; none after a rebuild."
           }
         }
       },
