@@ -16,7 +16,7 @@ package() {
 cat <<EOF
 # Written by scripts/homebrew-formula.sh in the agentfellows repository.
 class Fella < Formula
-  desc "Run AI agents for your application, on your own machine"
+  desc "Open-source backend for agent apps"
   homepage "https://github.com/agentfellows/agentfellows"
   version "$version"
   license "Apache-2.0"
