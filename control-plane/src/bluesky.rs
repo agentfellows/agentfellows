@@ -9,7 +9,7 @@
 //!
 //! Signing in for every call spends Bluesky's strictest limit: an account
 //! may sign in 30 times in five minutes and 300 times a day. A `Limiter`
-//! keeps the company well below that and spaces calls apart. How often one
+//! keeps the project well below that and spaces calls apart. How often one
 //! run may search is a guardrail, not this client's business.
 
 use std::collections::VecDeque;
@@ -45,7 +45,7 @@ pub struct Account {
     pub limiter: Arc<Limiter>,
 }
 
-/// Counts the company's sign-ins. It lives in the
+/// Counts the project's sign-ins. It lives in the
 /// control plane's memory: a restart forgets it, and then Bluesky's own
 /// "too many requests" is the guard, reported as such.
 #[derive(Debug, Default)]
@@ -74,7 +74,7 @@ impl Limiter {
         if c.sign_ins.len() >= SIGN_INS_PER_DAY {
             let free = c.sign_ins[0] + DAY;
             return Err(format!(
-                "the company has used its {SIGN_INS_PER_DAY} Bluesky calls for today; try again in {}",
+                "the project has used its {SIGN_INS_PER_DAY} Bluesky calls for today; try again in {}",
                 minutes(free.saturating_duration_since(now))
             ));
         }
@@ -124,7 +124,7 @@ pub struct Found {
     pub cid: String,
 }
 
-/// What a post shows under the company's text: another post, quoted, or
+/// What a post shows under the project's text: another post, quoted, or
 /// a card for a web page. It goes to the broker as JSON, tagged by kind.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -469,6 +469,7 @@ mod tests {
         let at = start + Duration::from_secs(60 * SIGN_INS_PER_DAY as u64);
         let refused = l.book_sign_in(at).unwrap_err();
         assert!(refused.contains("for today"), "{refused}");
+        assert!(refused.starts_with("the project has used"), "{refused}");
         assert!(l.book_sign_in(start + DAY + Duration::from_secs(1)).is_ok());
     }
 
