@@ -1,0 +1,55 @@
+name: publish
+
+# When a person publishes a release, the SDK files attached to it go to
+# npm and PyPI (RFC 0003): the files read in the draft, not new ones.
+#
+# Trusted publishing: each job swaps GitHub's OIDC token for a short-lived
+# one on the registry, so no registry token is stored. npm accepts that
+# only from GitHub's own runners, which are free for a public repository,
+# so these jobs do not use CI_RUNNER. Nothing runs while the repository is
+# private.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    # The environment's deployment rule allows tags only.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install --global npm@11
+      - name: Download the package from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "agentfellows-sdk-${GITHUB_REF_NAME#v}.tgz"
+      - run: npm publish "agentfellows-sdk-${GITHUB_REF_NAME#v}.tgz" --access public
+
+  pypi:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download the wheel and source archive from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern "agentfellows-$v-py3-none-any.whl" --pattern "agentfellows-$v.tar.gz"
+      - uses: pypa/gh-action-pypi-publish@release/v1
