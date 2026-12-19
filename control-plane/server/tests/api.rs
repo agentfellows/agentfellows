@@ -1691,6 +1691,19 @@ async fn a_past_run_is_imported_once_with_its_ledger_and_tool_calls() {
     );
     assert_eq!(again.json::<Value>().await.unwrap(), run);
 
+    // An outcome that was renamed is refused, and the message lists the
+    // ones that are accepted.
+    let mut old = past.clone();
+    old["id"] = json!("0196f6a2-0000-7000-8000-0000000000ab");
+    old["outcome"] = json!("refused");
+    let refused = import(old).await.unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let why = refused.text().await.unwrap();
+    assert!(
+        why.contains("done, failed, cancelled, blocked"),
+        "the message lists the outcomes: {why}"
+    );
+
     let listed: Value = http()
         .get(format!("{addr}/v1/runs?label=story:7"))
         .bearer_auth(&key)
