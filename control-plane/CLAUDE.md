@@ -1,6 +1,6 @@
 # agentfellows-control-plane
 
-The runtime of an agent system, as a library an application builds on. Part of AgentFellows, open-source agent infrastructure. Written for strangers.
+The runtime of an agent system, as a library an application builds on. Part of AgentFellows, the open-source backend for agent apps. Written for strangers.
 
 ## Objective
 

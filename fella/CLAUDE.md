@@ -1,6 +1,6 @@
 # fella
 
-Run an agent system's parts on one machine: started in order, ready-checked, kept running, started at login, stopped cleanly. The command-line tool of AgentFellows, open-source agent infrastructure. Written for strangers.
+Run an agent system's parts on one machine: started in order, ready-checked, kept running, started at login, stopped cleanly. The command-line tool of AgentFellows, the open-source backend for agent apps. Written for strangers.
 
 ## Objective
 

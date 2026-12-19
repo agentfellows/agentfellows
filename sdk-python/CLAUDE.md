@@ -1,6 +1,6 @@
 # agentfellows (the Python SDK)
 
-The Python client of `fella-server`'s `/v1`, as `sdk/` is the TypeScript one. Part of AgentFellows, open-source agent infrastructure. Written for strangers. Its design is control-plane RFC 0063.
+The Python client of `fella-server`'s `/v1`, as `sdk/` is the TypeScript one. Part of AgentFellows, the open-source backend for agent apps. Written for strangers. Its design is control-plane RFC 0063.
 
 ## Objective
 

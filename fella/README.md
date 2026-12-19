@@ -2,7 +2,7 @@
 
 Run an agent system's parts on one machine. An agent system is rarely one program: a database, a secrets broker, a sandbox service, a model gateway, the application itself. fella starts them in the right order, waits until each one answers before starting what needs it, keeps them running, starts the whole system at login on macOS, and stops it cleanly.
 
-fella is the command-line tool of AgentFellows, open-source agent infrastructure ([agentfellows.dev](https://agentfellows.dev)).
+fella is the command-line tool of AgentFellows, the open-source backend for agent apps ([agentfellows.dev](https://agentfellows.dev)).
 
 ## What it does
 
