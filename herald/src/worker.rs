@@ -14,7 +14,7 @@ use jiff::tz::TimeZone;
 use tokio::sync::watch;
 
 use crate::channel::{Channel, FEED, Feed, Message};
-use crate::settings::{self, Mode, Recipient};
+use crate::settings::{self, DEFAULT_REPEAT_AFTER_SECONDS, Mode, Recipient};
 use crate::{Error, Severity, schema, when};
 
 /// The most rows each step takes in one pass; the rest wait for the next.
@@ -170,9 +170,10 @@ impl Worker {
             let key: Option<&str> = n.get(4);
             let acknowledged: bool = n.get(5);
 
+            // A notice no rule matches is held, with the default quiet time.
             let (mode, repeat_after) = match rules.iter().find(|r| r.matches(kind, severity)) {
                 Some(r) => (r.mode, r.repeat_after_seconds),
-                None => (Mode::Held, 3600),
+                None => (Mode::Held, DEFAULT_REPEAT_AFTER_SECONDS),
             };
             let since = now - Duration::from_secs(repeat_after.max(0) as u64);
             let said_recently = match key {
