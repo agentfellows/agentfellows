@@ -1,7 +1,7 @@
 // Files (RFC 0060, step 5): the folders people and agents share. A folder
 // says who may read, add to or change it, and a text file keeps its
-// earlier copies. The project keeps its files in one folder connection,
-// chosen here the first time.
+// earlier copies. The project keeps its files in a bucket or in one folder
+// connection, chosen here the first time (RFC 0072).
 
 import { api, fresh } from "./api.js";
 import { ago, h, icon, pageHead, panel, quiet } from "./dom.js";
@@ -87,7 +87,7 @@ export async function files(main, { signal, go }) {
   const redraw = () => go(folderPath(folder));
 
   if (!store.place) {
-    main.replaceChildren(head, h("div", { class: "detail" }, h("div", { class: "stack" }, await choosePlace(signal, redraw)), h("div")));
+    main.replaceChildren(head, h("div", { class: "detail" }, h("div", { class: "stack" }, ...(await choosePlace(signal, redraw, null))), h("div")));
     return;
   }
 
@@ -149,33 +149,150 @@ export async function files(main, { signal, go }) {
         folder ? panel("Add here", {}, addHere(folder, redraw, go)) : panel("Make a folder", {}, makeFolder("", go)),
         folder ? panel("Make a folder inside", {}, makeFolder(folder, go)) : h("div"),
         await sharing(folder, members, groups, names, signal, redraw),
+        folder ? h("div") : await keptIn(store.place, signal, redraw),
       ),
     ),
   );
 }
 
 /**
- * Choosing where the project keeps its files: one of its folder
- * connections, a program that may change exactly one folder.
+ * Where the project's files are kept, and a way to move them elsewhere.
+ * Moving starts the new place empty: nothing is copied.
+ * @param {string} place
  * @param {AbortSignal} signal
  * @param {() => void} redraw
  */
-async function choosePlace(signal, redraw) {
-  const { servers } = await api("GET", "/v1/mcp-servers", undefined, signal);
-  const folders = servers.filter((/** @type {any} */ s) => s.program && s.program.change.length === 1);
-  if (folders.length === 0) {
-    return panel(
-      "Choose where files are kept",
-      {},
-      h(
-        "p",
-        { class: "empty" },
-        "The project keeps its files in one folder on the server's machine, through a connection to a program that may change that folder. Add one on the ",
-        h("a", { href: "/tools" }, "Tools"),
-        " page, as an MCP server that is a program, with one folder it may change. Then choose it here.",
+async function keptIn(place, signal, redraw) {
+  const { connections } = await api("GET", "/v1/connections", undefined, signal);
+  const c = connections.find((/** @type {any} */ c) => c.name === place);
+  const value = (/** @type {string} */ name) => c?.settings.find((/** @type {any} */ s) => s.name === name)?.value;
+  const where =
+    c?.connector === "bucket"
+      ? h("p", {}, "In the bucket ", h("code", {}, [value("bucket"), value("prefix")].filter(Boolean).join("/")), " at ", h("code", {}, value("endpoint") ?? ""), ".")
+      : h("p", {}, "In the folder of the connection ", h("code", {}, place), ", on the server's machine.");
+  return panel(
+    "Where files are kept",
+    {},
+    where,
+    h(
+      "details",
+      { class: "edit" },
+      h("summary", {}, "Keep them elsewhere"),
+      h("p", { class: "help" }, "The new place starts as it is: nothing is copied, and the files here stay where they are."),
+      ...(await choosePlace(signal, redraw, place)),
+    ),
+  );
+}
+
+/**
+ * Choosing where the project keeps its files (RFC 0072): a bucket, which
+ * suits any machine, or one of its folder connections, a program that may
+ * change exactly one folder on the server's machine.
+ * @param {AbortSignal} signal
+ * @param {() => void} redraw
+ * @param {string | null} current the place chosen now, if any
+ * @returns {Promise<HTMLElement[]>}
+ */
+async function choosePlace(signal, redraw, current) {
+  const [{ servers }, { connections }] = await Promise.all([
+    api("GET", "/v1/mcp-servers", undefined, signal),
+    api("GET", "/v1/connections", undefined, signal),
+  ]);
+  const bucket = connections.find((/** @type {any} */ c) => c.name === "bucket");
+  const folders = servers.filter((/** @type {any} */ s) => s.program && s.program.change.length === 1 && s.name !== current);
+  const out = [];
+  if (current !== "bucket" || !bucket) out.push(bucketForm(bucket, redraw));
+  if (folders.length > 0) out.push(folderForm(folders, redraw));
+  else if (!current)
+    out.push(
+      panel(
+        "Or a folder on this machine",
+        {},
+        h(
+          "p",
+          { class: "empty" },
+          "On macOS, a project may keep its files in one folder on the server's machine, through a connection to a program that may change that folder. Add one on the ",
+          h("a", { href: "/tools" }, "Tools"),
+          " page, as an MCP server that is a program, with one folder it may change. Then choose it here.",
+        ),
       ),
     );
-  }
+  return out;
+}
+
+/**
+ * The bucket's settings and key, then the bucket chosen: tried once by
+ * the server first, so a wrong key is told here. A key left empty keeps
+ * the one already given.
+ * @param {any} bucket the connection `bucket`, as listed
+ * @param {() => void} redraw
+ */
+function bucketForm(bucket, redraw) {
+  const value = (/** @type {string} */ name) => bucket?.settings.find((/** @type {any} */ s) => s.name === name)?.value ?? "";
+  const isSet = (/** @type {string} */ name) => bucket?.secrets.some((/** @type {any} */ s) => s.name === name && s.set) ?? false;
+  /** @param {string} id @param {string} name @param {string} placeholder @param {boolean} required */
+  const input = (id, name, placeholder, required) =>
+    /** @type {HTMLInputElement} */ (h("input", { id, name, placeholder, value: value(name), ...(required ? { required: "" } : {}) }));
+  /** @param {string} id @param {string} name */
+  const key = (id, name) =>
+    /** @type {HTMLInputElement} */ (
+      h("input", { id, name, type: "password", autocomplete: "off", ...(isSet(name) ? { placeholder: "Given: leave empty to keep it" } : { required: "" }) })
+    );
+  const endpoint = input("bucket-endpoint", "endpoint", "https://<account>.r2.cloudflarestorage.com", true);
+  const name = input("bucket-name", "bucket", "desk-files", true);
+  const prefix = input("bucket-prefix", "prefix", "agentfellows/desk", false);
+  const region = input("bucket-region", "region", "auto", false);
+  const keyId = key("bucket-key-id", "access_key_id");
+  const secret = key("bucket-secret", "secret_access_key");
+  const problems = h("div");
+  const form = /** @type {HTMLFormElement} */ (
+    h(
+      "form",
+      { class: "fields" },
+      problems,
+      field("bucket-endpoint", "Address", endpoint, "The store's address alone: Cloudflare R2's account address, https://s3.<region>.amazonaws.com, or another store that speaks S3's API."),
+      field("bucket-name", "Bucket", name),
+      field("bucket-prefix", "Folder inside it", prefix, "Optional. The files are kept under it, and nothing else in the bucket is reached."),
+      field("bucket-region", "Region", region, "auto for Cloudflare R2; the bucket's region for AWS."),
+      field("bucket-key-id", "Access key id", keyId),
+      field("bucket-secret", "Secret access key", secret, "Kept by the broker alone: never shown again, and never given to an agent. Give the key read and write on this bucket only."),
+      h("div", { class: "decide" }, h("button", { type: "submit" }, "Keep files in this bucket")),
+    )
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    problems.replaceChildren();
+    /** @type {Record<string, string>} */
+    const settings = {};
+    for (const [n, box] of /** @type {[string, HTMLInputElement][]} */ ([
+      ["endpoint", endpoint],
+      ["bucket", name],
+      ["prefix", prefix],
+      ["region", region],
+    ])) {
+      const v = box.value.trim().replace(n === "prefix" ? /^\/+|\/+$/g : /\/+$/, "");
+      if (v) settings[n] = v;
+    }
+    try {
+      await fresh(() => api("PUT", "/v1/connections/bucket/settings", settings));
+      for (const box of [keyId, secret]) {
+        if (box.value.trim()) await fresh(() => api("PUT", `/v1/connections/bucket/secrets/${box.name}`, { value: box.value.trim() }));
+      }
+      await fresh(() => api("PUT", "/v1/knowledge", { place: "bucket" }));
+      redraw();
+    } catch (err) {
+      problems.replaceChildren(notDone("Not chosen", err));
+    }
+  });
+  return panel("Keep files in a bucket", { note: "Any machine" }, form);
+}
+
+/**
+ * Choosing one of the project's folder connections.
+ * @param {any[]} folders
+ * @param {() => void} redraw
+ */
+function folderForm(folders, redraw) {
   const place = /** @type {HTMLSelectElement} */ (
     h("select", { id: "files-place", name: "place" }, ...folders.map((/** @type {any} */ s) => h("option", { value: s.name }, `${s.title}: ${s.program.change[0]}`)))
   );
@@ -199,7 +316,7 @@ async function choosePlace(signal, redraw) {
       problems.replaceChildren(notDone("Not chosen", err));
     }
   });
-  return panel("Choose where files are kept", {}, form);
+  return panel("Or a folder on this machine", { note: "macOS" }, form);
 }
 
 /**
