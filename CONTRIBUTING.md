@@ -30,6 +30,10 @@ For another product, use its folder and its crate's name. The SDK is TypeScript,
 
 [Conventional Commits](https://www.conventionalcommits.org), with the product's folder as the scope: `fix(coffer): ...`. The subject is imperative and at most 72 characters, and the body says why. Keep to one topic and one product per commit: pull requests are merged by rebase, so each commit stands on its own.
 
+## Conduct
+
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
 By contributing you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
