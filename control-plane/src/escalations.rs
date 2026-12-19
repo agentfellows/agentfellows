@@ -1083,9 +1083,13 @@ pub async fn after_run_ended(
                 .query(
                     "SELECT outcome FROM agent_runtime.runs
                      WHERE member_id::text = $1 AND status = 'ended'
-                       AND outcome IS DISTINCT FROM 'blocked'
+                       AND outcome IS DISTINCT FROM $3::text
                      ORDER BY ended_at DESC, id DESC LIMIT $2",
-                    &[&run.agent_id, &i64::from(limits.errors)],
+                    &[
+                        &run.agent_id,
+                        &i64::from(limits.errors),
+                        &runs::outcome::BLOCKED,
+                    ],
                 )
                 .await?
                 .iter()

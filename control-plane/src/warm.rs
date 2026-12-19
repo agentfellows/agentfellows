@@ -542,9 +542,9 @@ pub async fn expire(pool: &Pool) -> Result<usize, Error> {
     let rows = tx
         .query(
             "SELECT w.id::text, w.project_id::text,
-                    CASE WHEN w.life_ends_at <= now() THEN 'life'
-                         WHEN w.idle_until <= now() THEN 'quiet'
-                         ELSE 'settings' END
+                    CASE WHEN w.life_ends_at <= now() THEN $1::text
+                         WHEN w.idle_until <= now() THEN $2::text
+                         ELSE $3::text END
              FROM agent_runtime.warm_sandboxes w
              JOIN agent_runtime.members m ON m.id = w.member_id
              WHERE w.ended_at IS NULL AND NOT w.busy
@@ -552,7 +552,7 @@ pub async fn expire(pool: &Pool) -> Result<usize, Error> {
                     OR w.revision <> (SELECT max(revision) FROM agent_runtime.agent_revisions a
                                       WHERE a.member_id = w.member_id))
              ORDER BY w.created_at",
-            &[],
+            &[&reason::LIFE, &reason::QUIET, &reason::SETTINGS],
         )
         .await?;
     let mut n = 0;

@@ -939,8 +939,8 @@ async fn ended_as(pool: &Pool, run: &Run, approval_id: &str, status: &str) -> Re
     conn.execute(
         "UPDATE agent_runtime.tool_calls
          SET result = jsonb_build_object('decision', 'refuse', 'approval_id', $2::text, 'status', $3::text)
-         WHERE run_id::text = $1 AND tool = 'shell' AND result->>'approval_id' = $2",
-        &[&run.id, &approval_id, &status],
+         WHERE run_id::text = $1 AND tool = $4::text AND result->>'approval_id' = $2",
+        &[&run.id, &approval_id, &status, &SHELL_TOOL],
     )
     .await?;
     Ok(())
@@ -1071,8 +1071,8 @@ pub async fn hold_command(
                 conn.execute(
                     "UPDATE agent_runtime.tool_calls
                      SET refused_by = NULL, result = jsonb_build_object('decision', 'run', 'approval_id', $2::text)
-                     WHERE run_id::text = $1 AND tool = 'shell' AND result->>'approval_id' = $2",
-                    &[&run.id, &id],
+                     WHERE run_id::text = $1 AND tool = $3::text AND result->>'approval_id' = $2",
+                    &[&run.id, &id, &SHELL_TOOL],
                 )
                 .await?;
                 return Ok(CommandAnswer {
@@ -1131,10 +1131,10 @@ pub async fn command_ran(
     conn.execute(
         "UPDATE agent_runtime.tool_calls SET result = coalesce(result, '{}'::jsonb) || $3
          WHERE id = (SELECT id FROM agent_runtime.tool_calls
-                     WHERE run_id::text = $1 AND tool = 'shell' AND refused_by IS NULL
+                     WHERE run_id::text = $1 AND tool = $4::text AND refused_by IS NULL
                        AND arguments->>'command' = $2 AND result->>'output' IS NULL
                      ORDER BY created_at DESC, id DESC LIMIT 1)",
-        &[&run.id, &command, &result],
+        &[&run.id, &command, &result, &SHELL_TOOL],
     )
     .await?;
     Ok(())

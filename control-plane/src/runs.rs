@@ -527,8 +527,12 @@ pub async fn preflight<C: GenericClient>(
     let started: i64 = c
         .query_one(
             "SELECT count(*) FROM agent_runtime.runs
-             WHERE member_id::text = $1 AND created_at >= $2 AND outcome IS DISTINCT FROM 'blocked'",
-            &[&agent.member.id, &ledger::start_of_day(now)],
+             WHERE member_id::text = $1 AND created_at >= $2 AND outcome IS DISTINCT FROM $3::text",
+            &[
+                &agent.member.id,
+                &ledger::start_of_day(now),
+                &outcome::BLOCKED,
+            ],
         )
         .await?
         .get(0);
@@ -640,8 +644,11 @@ async fn check_limits<C: GenericClient>(
     let Some(t) = limits.tier else {
         return Ok(());
     };
-    if !(0..=5).contains(&t) {
-        return Err(Error::Invalid("a tier is T0 to T5".into()));
+    if !(0..=crate::tiers::MAX_TIER).contains(&t) {
+        return Err(Error::Invalid(format!(
+            "a tier is T0 to T{}",
+            crate::tiers::MAX_TIER
+        )));
     }
     if let Some(grade) = &agent.member.place.grade_id {
         let grade = org::grade(c, project_id, grade).await?;

@@ -660,7 +660,7 @@ impl Starter {
         for id in all.iter().filter_map(|r| r.admit.as_deref()) {
             let run = self.admit(&project_id, &shift.agent, id).await?;
             let outcome = run.outcome.clone().unwrap_or_default();
-            all_done &= outcome == "done";
+            all_done &= outcome == runs::outcome::DONE;
             ran.push(json!({ "run_id": run.id, "outcome": outcome, "reason": run.reason }));
         }
         // The wakes that ask for work of their own.
@@ -749,7 +749,7 @@ impl Starter {
                 );
             }
             let outcome = run.outcome.clone().unwrap_or_default();
-            all_done &= outcome == "done";
+            all_done &= outcome == runs::outcome::DONE;
             ran.push(json!({ "run_id": run.id, "outcome": outcome, "reason": run.reason }));
         }
         let record = json!({ "runs": ran });
