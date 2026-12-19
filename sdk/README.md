@@ -17,7 +17,7 @@ const run = await orThrow(
 const { runs } = await orThrow(fella.GET("/v1/runs", { params: { query: { status: "running" } } }));
 ```
 
-Install it from the [release](https://github.com/agentfellows/agentfellows/releases/latest): `npm install ./agentfellows-sdk-0.4.1.tgz`. Not on npm yet. From a clone: `pnpm add ../sdk`. It needs Node 24 or later, or a browser, and its only dependency is [`openapi-fetch`](https://openapi-ts.dev/openapi-fetch/).
+Install it from npm: `npm install @agentfellows/sdk`. From a clone: `pnpm add ../sdk`. It needs Node 24 or later, or a browser, and its only dependency is [`openapi-fetch`](https://openapi-ts.dev/openapi-fetch/).
 
 The [guide's SDK page](../docs/guide/src/sdk.md) shows each task in both languages.
 
