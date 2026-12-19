@@ -111,12 +111,11 @@ ready = "http://127.0.0.1:7081/v1/health"
 fella up --foreground -c ~/my-desk/fella.toml
 ```
 
-**3. Ask an agent.** In a second terminal, run the [`hello`](examples/hello/) example:
+**3. Ask an agent.** In a second terminal, download the [`hello`](examples/hello/) example and run it with the Python SDK from PyPI:
 
 ```sh
-git clone https://github.com/agentfellows/agentfellows
-cd agentfellows/examples/hello
-uv run --env-file ~/my-desk/app.env --with ../../sdk-python hello.py "What is a message queue?"
+curl -fsSLO https://raw.githubusercontent.com/agentfellows/agentfellows/main/examples/hello/hello.py
+uv run --env-file ~/my-desk/app.env --with agentfellows hello.py "What is a message queue?"
 ```
 
 Its core is one run, requested and read back:
@@ -137,7 +136,7 @@ while run["status"] != "ended":
 print(run["answer"])
 ```
 
-`agent_id` is the agent the example makes the first time. `hello.ts` does the same in TypeScript.
+`agent_id` is the agent the example makes the first time. [`hello.ts`](examples/hello/hello.ts) does the same in TypeScript, and the [quickstart](https://agentfellows.dev/docs/quickstart) runs both.
 
 ## Documentation
 
@@ -152,12 +151,12 @@ The documentation is at **[agentfellows.dev/docs](https://agentfellows.dev/docs/
 
 The same pages are in [`docs/guide/`](docs/guide/src/SUMMARY.md), to read offline or change with the code.
 
-| SDK | Package |
-|---|---|
-| TypeScript | [`@agentfellows/sdk`](sdk/) |
-| Python | [`agentfellows`](sdk-python/) |
-| Rust | [`agentfellows-client`](control-plane/client/) |
-| Any HTTP client | [`openapi.json`](control-plane/server/openapi.json) |
+| SDK | Package | Install |
+|---|---|---|
+| TypeScript | [`@agentfellows/sdk`](sdk/) | `npm install @agentfellows/sdk` |
+| Python | [`agentfellows`](sdk-python/) | `pip install agentfellows` |
+| Rust | [`agentfellows-client`](control-plane/client/) | from this repository |
+| Any HTTP client | [`openapi.json`](control-plane/server/openapi.json) | |
 
 ## Components
 

@@ -30,7 +30,14 @@ Then start the system with `fella up`.
 
 ## Update
 
-Back up first. Then, in the folder that holds both repositories:
+Back up first. Then install the new release the way you installed the first one, and restart the system:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/install.sh | sh    # or: brew upgrade fella
+fella restart -c ~/my-desk/fella.toml
+```
+
+If you built it from source, in the folder that holds both repositories:
 
 ```sh
 git -C agent-workspace pull
@@ -40,6 +47,6 @@ git -C agentfellows pull
 agentfellows/target/debug/fella restart -c ~/my-desk/fella.toml
 ```
 
-The database is updated as the system starts. If you use agents in sandboxes, run `make image` in `agent-workspace` too.
+The database is updated as the system starts. Built from source, if you use agents in sandboxes, run `make image` in `agent-workspace` too.
 
 On Linux, or if you started the system with `--foreground`, stop it with Ctrl-C and start it again in place of the last command.
