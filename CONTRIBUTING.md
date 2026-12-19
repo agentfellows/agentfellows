@@ -43,10 +43,33 @@ The READMEs, the guide and the site are written for people who are new to the pr
 - **Keep every fact exact:** defaults, limits, names and code stay as they are.
 - **Use commas, colons or full stops instead of em dashes,** skip "X, not Y" contrasts, and leave out hype words such as "seamless" or "simply".
 
+## Signing the CLA
+
+Before a pull request is merged, we ask its author to accept the [Contributor License Agreement](CLA.md). In plain terms:
+
+- **You keep the copyright** in your work, and your authorship.
+- You confirm that the work is yours to contribute.
+- You give the project owner the rights needed to keep maintaining and distributing AgentFellows, including relicensing it.
+
+It is a licence grant, so ownership stays with you. [CLA.md](CLA.md) starts with a plain-language summary, with the agreement below it.
+
+**Signing takes one comment, once.** On your first pull request, a bot posts a comment. Reply on the pull request with exactly this sentence:
+
+```text
+I have read the CLA Document and I hereby sign the CLA
+```
+
+The `cla` check turns green and your GitHub username is recorded. Every later pull request from the same account passes without asking again.
+
+- Opening issues, commenting, asking questions and reporting bugs need no signature.
+- If the check doesn't update, comment `recheck`.
+- The sentence and your GitHub account are the whole record, so there's no need for your legal name, a signature or an address in the comment.
+- If your employer may own rights in what you write, please check that you have permission before signing.
+
 ## Conduct
 
 We ask everyone taking part to follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
+AgentFellows is released under the [Apache License 2.0](LICENSE). Your contributions are covered by the [CLA](CLA.md) you sign, and [GOVERNANCE.md](GOVERNANCE.md) explains who looks after the project and how decisions are made.

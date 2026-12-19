@@ -181,7 +181,7 @@ AgentFellows is one server built from components. Each is a folder in this repos
 
 ## Contributing
 
-Contributions are welcome. Each folder is a product with its own README, which is a good place to start. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and send a change, and the [code of conduct](CODE_OF_CONDUCT.md) applies to everyone taking part. If you find a security issue, please report it privately. [SECURITY.md](SECURITY.md) explains how.
+Contributions are welcome. Each folder is a product with its own README, which is a good place to start. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and send a change, and how to sign the [CLA](CLA.md) with one comment. [GOVERNANCE.md](GOVERNANCE.md) explains how the project is run, and the [code of conduct](CODE_OF_CONDUCT.md) applies to everyone taking part. If you find a security issue, please report it privately. [SECURITY.md](SECURITY.md) explains how.
 
 ## License
 

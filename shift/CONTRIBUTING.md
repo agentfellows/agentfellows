@@ -32,4 +32,4 @@ Before you send a change, please run `cargo fmt`, `cargo clippy --all-targets --
 
 ## License
 
-By contributing you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
+agent-shift is released under the [Apache License 2.0](LICENSE). Your contributions are covered by the [CLA](../CLA.md) you sign, as the repository's [CONTRIBUTING.md](../CONTRIBUTING.md#signing-the-cla) explains.
