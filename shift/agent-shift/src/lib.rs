@@ -4,8 +4,9 @@
 //! one shift, runs at most one shift per lane at a time under a cap on all
 //! shifts, and keeps everything through crashes and restarts. A lane is one
 //! piece of an agent's work, such as one conversation ([`Wake::lane`]); a
-//! wake that names none uses the agent's own lane, one shift per agent. It runs inside
-//! the application, on the application's own Postgres, with no extra server.
+//! wake that names none uses the agent's own lane, one shift per agent. It
+//! runs inside the application, on the application's own Postgres, with no
+//! extra server.
 //!
 //! **Not ready for use:** the API will change before v0.1.0.
 //!
