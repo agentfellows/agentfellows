@@ -954,7 +954,6 @@ pub(crate) struct Writer<'a> {
 /// the server's header names the agent, the run and its trust, replacing
 /// any the text has; the file is indexed at once, its maker kept when it
 /// is new, and the write recorded as `knowledge.saved`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn write_as(
     pool: &Pool,
     broker: &broker::Client,
