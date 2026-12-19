@@ -1,15 +1,28 @@
 # agent-fs
 
-Files for AI agents: one set of MCP file tools over any place files are kept. A folder on this machine is the first place; S3 and the stores that speak it are next ([RFC 0001](docs/rfcs/0001-files-for-agents.md)).
+Files for AI agents: one set of MCP file tools over any place files are kept: a folder on this machine, or a bucket of S3 or a store that speaks its API, such as Cloudflare R2, Backblaze B2, MinIO or SeaweedFS ([RFC 0001](docs/rfcs/0001-files-for-agents.md)).
 
 `fella-fs` is the program: one Rust binary, nothing to install beside it.
 
 ```sh
 fella-fs ~/Documents/Brand            # read only
 fella-fs --change ~/Documents/Drafts  # read and change
+fella-fs --change s3://desk-files/team # a bucket, under the prefix team/
 ```
 
 It speaks MCP over standard input and output, one JSON message a line.
+
+## A bucket
+
+`s3://bucket/prefix` names a bucket and the folder inside it that is the place. Its key comes from the environment:
+
+| Variable | Is |
+|---|---|
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The key |
+| `AWS_REGION` | The bucket's region, `us-east-1` when unset; `auto` for R2 |
+| `FELLA_FS_S3_ENDPOINT` | The store's address, for a store other than AWS, such as `https://<account>.r2.cloudflarestorage.com`. Plain `http` only on this machine |
+
+A bucket has no folders, only keys: a folder is every key that begins with its path and a `/`, and making an empty folder puts an empty key ending in `/`. Moving copies each key and then removes the old one, at most 1,000 files a folder. Requests go only to the store's address, never following a redirect, and the key only signs them: it is never sent or logged.
 
 ## Tools
 
@@ -37,4 +50,4 @@ Every path is inside the place, such as `drafts/post.md`: never from `/` or `~`,
 
 ## Status
 
-Step 1, the folder, is built. Not yet published as a crate.
+Both places are built: the folder (step 1) and a bucket (step 2). Not yet published as a crate.
