@@ -1,6 +1,6 @@
 # RFC 0072: A project's files in a bucket
 
-**Status:** Accepted, 2026-12-19: one bucket per project; the live run on Cloudflare R2 first. Step 1 built. Builds on [RFC 0023](0023-a-projects-files.md) (a project's files), [RFC 0020](0020-a-projects-knowledge.md) (the store and its index), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and their settings), [RFC 0066](0066-a-guarded-shell.md) (the `judge` connection, a connection with no actions) and agent-fs's RFC 0001 step 2 (a bucket as a place).
+**Status:** Accepted, 2026-12-19: one bucket per project; the live run on Cloudflare R2 first. Steps 1 and 2 built. Builds on [RFC 0023](0023-a-projects-files.md) (a project's files), [RFC 0020](0020-a-projects-knowledge.md) (the store and its index), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and their settings), [RFC 0066](0066-a-guarded-shell.md) (the `judge` connection, a connection with no actions) and agent-fs's RFC 0001 step 2 (a bucket as a place).
 
 ## In one paragraph
 
@@ -83,3 +83,8 @@ Accepted 2026-12-19.
 - **Choosing it.** `PUT /v1/knowledge` takes a bucket connection. The server asks the broker to list the bucket's top folder once (`/v1/knowledge/check`) before saving the choice, so a missing or wrong key is refused with what the store said.
 - **The broker.** `knowledge_place` gives a `Place`, a folder or a bucket, each through agent-fs's `Backend`. A bucket's key is read from the secret store for each use and dropped with the place.
 - **Tested** in `a_projects_files_are_kept_in_a_bucket`, against a stand-in S3 that answers only the right key: refused with no key and a wrong one, then saved twice with the earlier copy kept, moved with its history, an upload numbered, and every key inside the prefix.
+
+## Step 2: built
+
+- **The console.** The Files page offers *Keep files in a bucket* first, its address, bucket, folder, region and key given in one form: the settings saved, the keys given, then the bucket chosen, the server's refusal shown when it cannot reach it. A key already given is kept when its box is left empty. A folder connection is offered beside it, for macOS. At the top folder, *Where files are kept* says which bucket or folder it is, and *Keep them elsewhere* chooses another, saying nothing is copied.
+- **The guide.** The Files page describes a bucket first, then a folder, then what moving does; the Kubernetes page sends a project there.
