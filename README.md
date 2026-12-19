@@ -34,37 +34,120 @@ AgentFellows is an open-source backend for applications that run AI agents. Your
 ## Install
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/install.sh | sh
+```
+
+The script installs `fella` and the programs it runs into `~/.local/bin`, after checking the package's checksum. It works on an Apple silicon Mac and on Linux, x86-64 or arm64.
+
+Or with Homebrew:
+
+```sh
 brew install agentfellows/tap/fella
 ```
 
-Or download the package for an Apple silicon Mac, or Linux on x86-64 or arm64, from the [latest release](https://github.com/agentfellows/agentfellows/releases/latest).
+Packages for each platform are also on the [releases page](https://github.com/agentfellows/agentfellows/releases/latest).
 
-## Start
+## Example: one agent answers a question
 
-You need Docker running, and a model: [Ollama](https://ollama.com) or an API key.
+You need Docker running, and a model: a local model or an API key. The steps below use a local model, which `fella init` sets up by default. For an API key, follow the [quickstart](https://agentfellows.dev/docs/quickstart) instead.
+
+**1. Make a system.** Pull the default model, then write a system's settings and keys to a folder:
 
 ```sh
+ollama pull qwen2.5:7b
 fella init ~/my-desk
+```
+
+The folder holds:
+
+| File | What it is |
+|---|---|
+| `fella.toml` | The system: each part, the order it starts in and how `fella` knows it is ready. |
+| `app.env` | What your application needs: the server's address, `FELLA_URL`, and the file with its key, `FELLA_KEY_FILE`. |
+| `env/` | Each part's settings and passwords. |
+| `compose.yaml` | The database, run in Docker. |
+
+`fella.toml` looks like this, shortened. `fella init` writes each program's full path.
+
+```toml
+name = "my-desk"
+
+[env]
+FELLA_LISTEN = "127.0.0.1:7081"
+FELLA_ORIGIN = "http://localhost:7081"
+
+[[part]]
+name = "postgres"
+run = ["docker", "compose", "up"]
+ready = "tcp://127.0.0.1:5441"
+
+# The only program that reads keys to outside services.
+[[part]]
+name = "broker"
+run = ["fella-broker", "serve"]
+env_files = ["env/broker"]
+after = ["migrate"]
+
+# Runs the agents, on the model at the upstream address.
+[[part]]
+name = "agent-workspace"
+run = ["aw", "serve", "--addr", "127.0.0.1:7181", "--upstream", "http://127.0.0.1:11434"]
+ready = "http://127.0.0.1:7181/v1/health"
+
+[[part]]
+name = "server"
+run = ["fella-server", "serve"]
+env_files = ["env/server"]
+after = ["project", "broker", "agent-workspace"]
+ready = "http://127.0.0.1:7081/v1/health"
+```
+
+**2. Start it.** Every part starts in order, and Ctrl-C stops them all. The console is at http://127.0.0.1:7081.
+
+```sh
 fella up --foreground -c ~/my-desk/fella.toml
 ```
 
-Then ask an agent from your application:
+**3. Ask an agent.** In a second terminal, run the [`hello`](examples/hello/) example:
+
+```sh
+git clone https://github.com/agentfellows/agentfellows
+cd agentfellows/examples/hello
+uv run --env-file ~/my-desk/app.env --with ../../sdk-python hello.py "What is a message queue?"
+```
+
+Its core is one run, requested and read back:
 
 ```python
-import os
+import os, time
 from pathlib import Path
 from agentfellows import Client
 
-key = Path(os.environ["FELLA_KEY_FILE"]).read_text().strip()
-af = Client(base_url=os.environ["FELLA_URL"], key=key)
-run = af.request_run(agent_id=agent_id, task="What is a message queue?")
+fella = Client(
+    base_url=os.environ["FELLA_URL"],
+    key=Path(os.environ["FELLA_KEY_FILE"]).read_text().strip(),
+)
+run = fella.request_run(agent_id=agent_id, task="What is a message queue?")
+while run["status"] != "ended":
+    time.sleep(0.5)
+    run = fella.get_run(run["id"])
+print(run["answer"])
 ```
 
-`~/my-desk/app.env` holds `FELLA_URL` and `FELLA_KEY_FILE`. The [quickstart](https://agentfellows.dev/docs/quickstart) has every step, in TypeScript and Python.
+`agent_id` is the agent the example makes the first time. `hello.ts` does the same in TypeScript.
 
 ## Documentation
 
-Everything else is at **[agentfellows.dev/docs](https://agentfellows.dev/docs/introduction)**: concepts, the guide to each feature, running on a server, security and the API. The same pages are in [`docs/guide/`](docs/guide/src/SUMMARY.md).
+The documentation is at **[agentfellows.dev/docs](https://agentfellows.dev/docs/introduction)**:
+
+- **[Quickstart](https://agentfellows.dev/docs/quickstart):** a first agent, with a local model or an API provider.
+- **[Concepts](https://agentfellows.dev/docs/concepts):** projects, agents, runs, approvals and the rest.
+- **[Guides](https://agentfellows.dev/docs/agents):** each feature, from durable runs and budgets to memory and tools.
+- **[Running it](https://agentfellows.dev/docs/running):** on one machine, on a server or on Kubernetes.
+- **[Security](https://agentfellows.dev/docs/security):** what AgentFellows protects, and what you look after.
+- **[API reference](https://agentfellows.dev/docs/api):** every operation of `/v1`.
+
+The same pages are in [`docs/guide/`](docs/guide/src/SUMMARY.md), to read offline or change with the code.
 
 | SDK | Package |
 |---|---|
@@ -73,11 +156,9 @@ Everything else is at **[agentfellows.dev/docs](https://agentfellows.dev/docs/in
 | Rust | [`agentfellows-client`](control-plane/client/) |
 | Any HTTP client | [`openapi.json`](control-plane/server/openapi.json) |
 
-[`examples/`](examples/) holds applications built on them.
+## Components
 
-## What's inside
-
-AgentFellows is one server built from parts. Each part is a folder here with its own README, and each can be used on its own.
+AgentFellows is one server built from components. Each is a folder in this repository with its own README, and each can be used on its own.
 
 | Folder | What it does |
 |---|---|
