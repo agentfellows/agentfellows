@@ -103,7 +103,6 @@ pub struct SignInFinish {
     pub returned: std::collections::BTreeMap<String, String>,
 }
 
-/// A sign-in done: the tokens are in the store, under the connection.
 /// What to make for a connection, with its settings (RFC 0017).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Make {
@@ -223,6 +222,7 @@ pub struct ChangesSince {
     pub since: Option<String>,
 }
 
+/// A sign-in done: the tokens are in the store, under the connection.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SignedIn {
     pub project_id: String,
@@ -461,8 +461,8 @@ impl Client {
         self.call::<Result<(), String>>(req).await?
     }
 
-    /// Every Markdown and text file of a knowledge folder, with its size
-    /// and when it last changed.
+    /// Every file of a knowledge folder, of every kind, but those named
+    /// with a leading dot, with its size and when it last changed.
     pub async fn knowledge_scan(&self, k: &KnowledgePlace) -> Result<Vec<KnownFile>, String> {
         let req = self.http.post(format!("{BASE}/v1/knowledge/scan")).json(k);
         self.call::<Result<Vec<KnownFile>, String>>(req).await?

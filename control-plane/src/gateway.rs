@@ -57,9 +57,9 @@ pub const SIGNATURE_HEADER: &str = "Fella-Signature";
 /// How old a signed webhook call may be when the application checks it.
 pub const SIGNATURE_TOLERANCE_SECONDS: i64 = 300;
 
-/// How long a webhook tool has to answer.
 /// The most an application may answer.
 const MAX_ANSWER: usize = 4 << 20;
+/// How long a webhook tool has to answer.
 const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The most of a failed webhook's answer the agent is shown.
@@ -603,9 +603,11 @@ fn with_default_commands(policy: &Value) -> Result<Policy, Error> {
 /// it as a call of [`SHELL_TOOL`] in the run's history and the audit chain
 /// (RFC 0066). The call rules of the project's policy come first, such as
 /// `max_calls`; then its command rules and agent-guard's defaults. A
-/// command no rule decided, one left to a judge, and after outside content
-/// one that would run, wait for a person: a judge and a person's decision
-/// are later steps, so for now waiting is the answer.
+/// command no rule decided waits for a person; one left to a judge is put
+/// to the project's judge, which may decide it, and waits for a person
+/// when it has none or cannot decide. After outside content a command
+/// that would run waits for a person too, as a proposal that holds the
+/// run (`approval_id`) until it is decided.
 pub async fn decide_command(
     pool: &Pool,
     broker: &broker::Client,

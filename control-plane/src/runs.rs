@@ -668,9 +668,9 @@ async fn check_limits<C: GenericClient>(
 }
 
 /// Asks for a run: records it, checks every hold, and leaves it `queued`
-/// for its session, or ends it as `refused` with the reason. Recorded as
+/// for its session, or ends it as `blocked` with the reason. Recorded as
 /// `run.requested`, and `run.blocked` when held. `inputs` are uploads
-/// the run is given (RFC 0022); a refused run is given none, so they can
+/// the run is given (RFC 0022); a blocked run is given none, so they can
 /// be given to the next. A run asked for with `parent_run_id` is that
 /// run's child (RFC 0041): it carries its parent's labels before its own.
 #[allow(clippy::too_many_arguments)]
@@ -1117,8 +1117,6 @@ pub async fn stop(
     Ok(run)
 }
 
-/// Stops every run below `id` that has not ended, each recorded as
-/// `run.cancelled`; none of them wakes its parent.
 /// Locks every run below `id` not yet ended, in one order.
 async fn lock_below(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
     tx.query(
@@ -1135,6 +1133,8 @@ async fn lock_below(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// Stops every run below `id` that has not ended, each recorded as
+/// `run.cancelled`; none of them wakes its parent.
 async fn stop_below(
     tx: &Transaction<'_>,
     actor: &Actor,

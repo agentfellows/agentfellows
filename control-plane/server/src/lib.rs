@@ -1,8 +1,6 @@
 //! `fella-server`: an agent system's runtime behind one HTTP API at `/v1`
-//! (RFC 0001). This is its first step: the project, the application's API
-//! keys with their scopes, the people who sign in with passkeys, and the
-//! project's audit chain. `openapi.json` describes every route and is the
-//! source the SDKs are made from.
+//! (RFC 0001). `openapi.json` describes every route and is the source the
+//! SDKs are made from; the README says what the server does.
 //!
 //! A request presents an application's key, `Authorization: Bearer af_...`,
 //! or a person's session, `Bearer fs_...`. A key may do what its scopes
@@ -3591,8 +3589,6 @@ async fn start_decision(
     start_assertion(&api, &**conn, person, purpose).await
 }
 
-/// The person a passkey assertion is asked of: a signed-in person is asked
-/// only as themselves; a key names the person of its project.
 /// Refuses a viewer deciding a proposal: deciding is an operator's or an
 /// admin's (RFC 0061). Checked on the person who decides, who signs with
 /// their passkey when the caller is a key.
@@ -3610,6 +3606,8 @@ fn may_decide(person: &Person) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// The person a passkey assertion is asked of: a signed-in person is asked
+/// only as themselves; a key names the person of its project.
 async fn asked_person<C: tokio_postgres::GenericClient>(
     c: &C,
     caller: &Caller,

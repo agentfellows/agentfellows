@@ -1,24 +1,8 @@
-//! The runtime of an agent system, as a library an application builds on.
-//! Its parts so far: the audit log, one tamper-evident hash chain for each
-//! company the application serves (`audit`); the ledger of what agents
-//! spend (`ledger`); and each run's tool calls, the history its guardrails
-//! check (`guardrails`); and clients for the outside services agents act
-//! on: Bluesky (`bluesky`), the web (`web`) and GitHub (`github`); and where
-//! their keys are kept, read by one program only (`secrets`); the provider
-//! profiles agents run on (`profiles`) and the compute tiers that choose
-//! one per task (`tiers`); and the server's own tables (`schema`), with
-//! its projects and API keys (`keys`) and the people who sign in with
-//! passkeys (`people`); and the organisation, grades, roles, groups and
-//! members with the rules over its tree (`org`); and agents' versioned
-//! settings with the project's tool catalog (`agents`); and runs, with
-//! the holds pre-flight checks (`runs`) and the budgets among them
-//! (`budgets`), and their sessions in agent-workspace (`sessions`); and the tool gateway every call of a run
-//! goes through (`gateway`), with the calls that wait for a person
-//! (`proposals`); and the connectors whose actions are tools
-//! (`connectors`), done by the broker, the program that reads keys
-//! (`broker`); and agents' memory between runs, through agent-lore
-//! (`memory`); and the event webhook that delivers the audit chain to
-//! the application (`events`). More parts follow.
+//! The runtime of an agent system, as a library an application builds on:
+//! the audit log, runs and their holds, agents' settings, the tool
+//! gateway every call of a run goes through, connectors, memory, and the
+//! services around them. Each part is a module below; the README says
+//! what can be used today, and `CLAUDE.md` lists the parts.
 //!
 //! "Company" is the word the chain's hashes use for whoever owns a chain:
 //! a company, a team or a project. It is part of every hash, so it stays.

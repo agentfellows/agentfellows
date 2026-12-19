@@ -512,7 +512,10 @@ pub async fn receive(
         Value::String(text.to_string())
     };
     let data = json!({ "content_type": content_type, "body": parsed });
-    // Stored first and counted after: the lock is taken in `store`.
+    // The count is checked before storing. The lock `store` takes for the
+    // project orders the cursors but not this count, so two webhooks
+    // arriving together may pass the cap by a few events: it is
+    // approximate.
     let stored: i64 = tx
         .query_one(
             "SELECT count(*) FROM agent_runtime.connection_events WHERE subscription_id::text = $1",

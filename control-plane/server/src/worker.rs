@@ -1,12 +1,21 @@
 //! The worker that runs runs: it takes queued runs, starts each one's
 //! session, and follows it until it ends, every `every`. On start it picks
 //! up the runs that were running, so a restarted server carries on where it
-//! stopped; copying events is safe to repeat. It also ends proposals past
-//! their time, does approved ones a stopped server left undone, revokes
-//! the key grants of runs that have ended, however they ended, ends warm
-//! sandboxes whose time is up (RFC 0069), runs
-//! escalations' timed checks, delivers the application's events, and
-//! tidies agents' memory once a day.
+//! stopped; copying events is safe to repeat. It also runs the library's
+//! periodic jobs, each at its own pace (the constants below set it):
+//!
+//! - ends proposals past their time and does approved ones a stopped
+//!   server left undone;
+//! - revokes the key grants of runs that have ended, however they ended;
+//! - ends warm sandboxes whose time is up (RFC 0069);
+//! - runs the sandbox host pool and checks the hosts, ending the runs of
+//!   a host silent too long (RFC 0062);
+//! - runs escalations' timed checks;
+//! - delivers the application's events, polls connections' events and
+//!   deletes the old ones;
+//! - moves agents' notes into files, makes each agent's daily pass over
+//!   its memory and tidies it once a day, and summarises quiet rooms;
+//! - tells admins of keys about to expire.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};

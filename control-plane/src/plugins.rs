@@ -490,8 +490,6 @@ pub fn fingerprint_of(root: &Path, paths: &[String]) -> Result<String, Error> {
     Ok(format!("sha256:{}", hex(&all.finalize())))
 }
 
-/// Every file of a folder, by path inside it with `/`, sorted, leaving
-/// out hidden files and folders.
 /// Every file under `root` but a repository's own `.git`, each by its
 /// path from `root`, for a scan (RFC 0056): hidden files too, since what
 /// a person does not see is what a scan is for.
@@ -552,6 +550,8 @@ pub async fn scan_installed(
     Ok(scan)
 }
 
+/// Every file of a folder, by path inside it with `/`, sorted, leaving
+/// out hidden files and folders.
 fn files_of(root: &Path) -> Result<Vec<(String, Vec<u8>)>, Error> {
     let read =
         |p: &Path, e: std::io::Error| Error::Invalid(format!("reading {}: {e}", p.display()));
