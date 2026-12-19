@@ -96,7 +96,7 @@ pub(crate) async fn admit(
         let was: Option<String> = row.get(3);
         if let Some(why) = full {
             if was.as_deref() != Some(why.as_str()) {
-                mark(tx, &agent, &lane, Some(&why)).await?;
+                mark(tx, &agent, &lane, &why).await?;
             }
             continue;
         }
@@ -126,7 +126,7 @@ async fn mark(
     tx: &Transaction<'_>,
     agent: &str,
     lane: &str,
-    why: Option<&str>,
+    why: &str,
 ) -> Result<(), Error> {
     tx.execute(
         "UPDATE agent_shift.lanes SET waiting_for = $3
