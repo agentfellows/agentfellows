@@ -28,7 +28,7 @@ pub fn state_dir(name: &str) -> PathBuf {
     }
 }
 
-/// One log file a part, and `fella.log` for the supervisor itself.
+/// One log file a process, and `fella.log` for the supervisor itself.
 pub fn log_dir(name: &str) -> PathBuf {
     if let Some(root) = std::env::var_os("FELLA_HOME") {
         return PathBuf::from(root).join("logs").join(name);

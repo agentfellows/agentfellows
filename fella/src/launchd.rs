@@ -50,7 +50,7 @@ pub fn install(config: &Config, exe: &Path) -> Result<(), String> {
     let log_dir = places::log_dir(&config.name);
     std::fs::create_dir_all(&log_dir).map_err(|e| format!("{}: {e}", log_dir.display()))?;
     // launchd starts agents with a bare environment: the PATH of the
-    // shell that ran `fella up` comes along, so parts find their programs.
+    // shell that ran `fella up` comes along, so processes find their programs.
     let mut env = vec![
         (
             "PATH".to_string(),
@@ -103,7 +103,7 @@ pub fn install(config: &Config, exe: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Unloads the agent, which stops the supervisor and so every part, and
+/// Unloads the agent, which stops the supervisor and so every process, and
 /// removes its property list.
 pub fn remove(name: &str) -> Result<(), String> {
     let out = Command::new("launchctl")

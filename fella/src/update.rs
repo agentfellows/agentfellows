@@ -1,14 +1,14 @@
 //! `fella update`: moves a running system to a new version, and back again
 //! if the new one does not come up (RFC 0002).
 //!
-//! Each version is a whole folder, with its own parts file, under the
+//! Each version is a whole folder, with its own system file, under the
 //! system's `versions` folder; a link beside it, `current`, names the one
 //! that runs, and the system is started from `current/fella.toml`. An
 //! update proves the new version runs, asks the running one to drain and
 //! back up, stops the system, moves the link, and starts it again. When
 //! the new version is not up and healthy in time, the link moves back and
 //! the old version starts again. What drain, backup, check and resume
-//! mean is the application's: fella only runs the commands its parts file
+//! mean is the application's: fella only runs the commands its system file
 //! names, at the right moment.
 
 use std::path::{Path, PathBuf};
@@ -56,7 +56,7 @@ impl Layout {
         })
     }
 
-    /// The parts file as the system is started from: through the link, so
+    /// The system file as the system is started from: through the link, so
     /// the operating system's login item never needs changing.
     fn current_config(&self) -> PathBuf {
         self.current.join("fella.toml")
@@ -191,7 +191,7 @@ pub fn run(new_dir: &Path) -> Result<(), String> {
 }
 
 /// Starts the system from the `current` link and waits until it is up,
-/// then runs its check. Returns the parts file it started.
+/// then runs its check. Returns the system file it started.
 fn start_and_check(layout: &Layout, by_launchd: bool) -> Result<Config, String> {
     let config = config::load(&layout.current_config())?;
     let began = status::now();
@@ -236,7 +236,7 @@ fn start(config: &Config, by_launchd: bool) -> Result<(), String> {
         .map_err(|e| format!("starting the supervisor: {e}"))
 }
 
-/// Runs one step's command, if the parts file names one, with the parts'
+/// Runs one step's command, if the system file names one, with the processes'
 /// shared environment and what the update is.
 fn step(what: &str, config: &Config, command: &[String], cx: &Context) -> Result<(), String> {
     let Some((program, args)) = command.split_first() else {
@@ -287,7 +287,7 @@ fn record(config: &Config, cx: &Context) {
 }
 
 /// Removes old versions past the newest `keep`, never the current one.
-/// A version's age is when its parts file was written.
+/// A version's age is when its system file was written.
 fn prune(layout: &Layout, current: &Path, keep: usize) {
     let Ok(entries) = std::fs::read_dir(&layout.versions) else {
         return;

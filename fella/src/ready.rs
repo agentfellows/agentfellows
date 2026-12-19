@@ -1,4 +1,4 @@
-//! How fella tells a part is ready: something accepts a connection on a
+//! How fella tells a process is ready: something accepts a connection on a
 //! TCP port or a Unix socket, or answers an HTTP request with a 2xx. The
 //! HTTP check is written by hand over a TCP connection: one GET is all it
 //! needs, and it keeps fella free of an HTTP client.
@@ -62,7 +62,7 @@ impl Ready {
         ))
     }
 
-    /// Whether the part answers now.
+    /// Whether the process answers now.
     pub async fn check(&self) -> bool {
         match self {
             Ready::Tcp(addr) => matches!(

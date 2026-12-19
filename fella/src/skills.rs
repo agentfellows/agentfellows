@@ -247,7 +247,7 @@ fn refused_save(server: &Server, e: Error, name: &str, expect: i32) -> String {
     }
 }
 
-/// A skill's file: its path inside the skill, with `/` between parts,
+/// A skill's file: its path inside the skill, with `/` between processes,
 /// and its bytes.
 type SkillFile = (String, Vec<u8>);
 
@@ -323,9 +323,9 @@ fn problems(name: &str, files: &[SkillFile]) -> Vec<String> {
 fn name_ok(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
-        && name.split('-').all(|part| {
-            !part.is_empty()
-                && part
+        && name.split('-').all(|process| {
+            !process.is_empty()
+                && process
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         })

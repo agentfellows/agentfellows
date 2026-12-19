@@ -1,12 +1,12 @@
 //! The supervisor: `fella supervise`, what macOS starts at login (or a
-//! person runs with `fella up --foreground`). It starts each part once
-//! the parts it names in `after` are ready, keeps it running, and stops
+//! person runs with `fella up --foreground`). It starts each process once
+//! the processes it names in `after` are ready, keeps it running, and stops
 //! everything in reverse order when asked (RFC 0001).
 //!
-//! Everything that happens arrives as an `Event` on one channel: a part's
+//! Everything that happens arrives as an `Event` on one channel: a process's
 //! process ended, its readiness check answered or gave up, its pause
 //! before starting again is over. One loop handles them in turn, so the
-//! state lives in one place and needs no locks. Each start of a part has a
+//! state lives in one place and needs no locks. Each start of a process has a
 //! number, `run`; an event for an older run is stale and ignored.
 
 use std::collections::VecDeque;
@@ -21,16 +21,16 @@ use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 
-use crate::config::{Config, Part};
+use crate::config::{Config, Process};
 use crate::places;
 use crate::status::{self, PartStatus, State, Status};
 
-/// A part that fails this many times within `GIVE_UP_WINDOW` is left
-/// stopped, so a broken part does not restart forever.
+/// A process that fails this many times within `GIVE_UP_WINDOW` is left
+/// stopped, so a broken process does not restart forever.
 const GIVE_UP_AFTER: usize = 5;
 const GIVE_UP_WINDOW: Duration = Duration::from_secs(10 * 60);
 
-/// How often a readiness check is asked while a part starts.
+/// How often a readiness check is asked while a process starts.
 const READY_EVERY: Duration = Duration::from_millis(250);
 
 /// The pause before the `n`th restart in the window: 1s, 2s, 4s, … up to
@@ -47,27 +47,27 @@ fn pause(n: usize) -> Duration {
 
 enum Event {
     Exited {
-        part: usize,
+        process: usize,
         run: u64,
         how: String,
         ok: bool,
     },
     Answered {
-        part: usize,
+        process: usize,
         run: u64,
     },
     TimedOut {
-        part: usize,
+        process: usize,
         run: u64,
     },
     Again {
-        part: usize,
+        process: usize,
         run: u64,
     },
 }
 
 struct Slot {
-    part: Part,
+    process: Process,
     status: PartStatus,
     run: u64,
     /// When it failed, within the window.
@@ -89,7 +89,7 @@ struct Supervisor {
     stopping: bool,
 }
 
-/// Runs the parts of `config` until the supervisor is told to stop
+/// Runs the processes of `config` until the supervisor is told to stop
 /// (SIGTERM, or Ctrl-C), then stops them.
 pub async fn run(config: Config) -> Result<(), String> {
     let status_file = places::status_file(&config.name);
@@ -112,21 +112,21 @@ pub async fn run(config: Config) -> Result<(), String> {
         config_path: config.path.display().to_string(),
         started: status::now(),
         slots: config
-            .parts
+            .processes
             .into_iter()
-            .map(|part| Slot {
+            .map(|process| Slot {
                 status: PartStatus {
-                    name: part.name.clone(),
+                    name: process.name.clone(),
                     state: State::Waiting,
                     pid: None,
                     since: status::now(),
                     restarts: 0,
                     last_exit: None,
-                    ready: part.ready.as_ref().map(|r| r.to_string()),
-                    optional: part.optional,
+                    ready: process.ready.as_ref().map(|r| r.to_string()),
+                    optional: process.optional,
                     note: None,
                 },
-                part,
+                process,
                 run: 0,
                 failures: VecDeque::new(),
                 timed_out: false,
@@ -138,7 +138,7 @@ pub async fn run(config: Config) -> Result<(), String> {
         stopping: false,
     };
     eprintln!(
-        "fella: {}: supervisor {} starting {} part(s)",
+        "fella: {}: supervisor {} starting {} process(es)",
         sup.name,
         std::process::id(),
         sup.slots.len()
@@ -164,7 +164,7 @@ pub async fn run(config: Config) -> Result<(), String> {
 }
 
 impl Supervisor {
-    /// Starts every waiting part whose `after` parts let it.
+    /// Starts every waiting process whose `after` processes let it.
     fn start_waiting(&mut self) {
         if self.stopping {
             return;
@@ -173,11 +173,11 @@ impl Supervisor {
             if self.slots[i].status.state != State::Waiting {
                 continue;
             }
-            let clear = self.slots[i].part.after.iter().all(|name| {
+            let clear = self.slots[i].process.after.iter().all(|name| {
                 self.slots.iter().any(|s| {
-                    &s.part.name == name
+                    &s.process.name == name
                         && (s.status.state.lets_others_start()
-                            || (s.part.optional && s.status.state == State::Failed))
+                            || (s.process.optional && s.status.state == State::Failed))
                 })
             });
             if clear {
@@ -189,22 +189,26 @@ impl Supervisor {
     fn start(&mut self, i: usize) {
         let log_path = self
             .log_dir
-            .join(format!("{}.log", self.slots[i].part.name));
+            .join(format!("{}.log", self.slots[i].process.name));
         let slot = &mut self.slots[i];
         slot.run += 1;
         slot.timed_out = false;
         let run = slot.run;
-        let part = slot.part.clone();
+        let process = slot.process.clone();
         let log = OpenOptions::new().create(true).append(true).open(&log_path);
         let spawned = log
             .map_err(|e| format!("log {}: {e}", log_path.display()))
             .and_then(|mut log| {
-                let _ = writeln!(log, "--- fella: starting {} (start {run}) ---", part.name);
+                let _ = writeln!(
+                    log,
+                    "--- fella: starting {} (start {run}) ---",
+                    process.name
+                );
                 let err = log.try_clone().map_err(|e| e.to_string())?;
-                Command::new(&part.program)
-                    .args(&part.args)
-                    .current_dir(&part.dir)
-                    .envs(part.env.iter().map(|(k, v)| (k, v)))
+                Command::new(&process.program)
+                    .args(&process.args)
+                    .current_dir(&process.dir)
+                    .envs(process.env.iter().map(|(k, v)| (k, v)))
                     .stdin(Stdio::null())
                     .stdout(log)
                     .stderr(err)
@@ -212,7 +216,7 @@ impl Supervisor {
                     // programs it starts too.
                     .process_group(0)
                     .spawn()
-                    .map_err(|e| format!("could not start {}: {e}", part.program))
+                    .map_err(|e| format!("could not start {}: {e}", process.program))
             });
         let mut child = match spawned {
             Ok(child) => child,
@@ -223,7 +227,7 @@ impl Supervisor {
             }
         };
         let pid = child.id();
-        let state = if part.once || part.ready.is_some() {
+        let state = if process.once || process.ready.is_some() {
             State::Starting
         } else {
             State::Running
@@ -241,73 +245,78 @@ impl Supervisor {
                 Err(e) => (format!("lost: {e}"), false),
             };
             let _ = tx.send(Event::Exited {
-                part: i,
+                process: i,
                 run,
                 how,
                 ok,
             });
         });
-        if let Some(ready) = part.ready {
+        if let Some(ready) = process.ready {
             let tx = self.tx.clone();
-            let deadline = Instant::now() + part.ready_timeout;
+            let deadline = Instant::now() + process.ready_timeout;
             tokio::spawn(async move {
                 while Instant::now() < deadline && !tx.is_closed() {
                     if ready.check().await {
-                        let _ = tx.send(Event::Answered { part: i, run });
+                        let _ = tx.send(Event::Answered { process: i, run });
                         return;
                     }
                     tokio::time::sleep(READY_EVERY).await;
                 }
-                let _ = tx.send(Event::TimedOut { part: i, run });
+                let _ = tx.send(Event::TimedOut { process: i, run });
             });
         }
     }
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Exited { part, run, how, ok } if run == self.slots[part].run => {
-                self.slots[part].status.last_exit = Some(how.clone());
-                self.ended(part, how, ok);
+            Event::Exited {
+                process,
+                run,
+                how,
+                ok,
+            } if run == self.slots[process].run => {
+                self.slots[process].status.last_exit = Some(how.clone());
+                self.ended(process, how, ok);
             }
-            Event::Answered { part, run }
-                if run == self.slots[part].run
-                    && self.slots[part].status.state == State::Starting =>
+            Event::Answered { process, run }
+                if run == self.slots[process].run
+                    && self.slots[process].status.state == State::Starting =>
             {
-                let pid = self.slots[part].status.pid;
-                self.set(part, State::Ready, pid, None);
+                let pid = self.slots[process].status.pid;
+                self.set(process, State::Ready, pid, None);
             }
-            Event::TimedOut { part, run }
-                if run == self.slots[part].run
-                    && self.slots[part].status.state == State::Starting =>
+            Event::TimedOut { process, run }
+                if run == self.slots[process].run
+                    && self.slots[process].status.state == State::Starting =>
             {
-                let secs = self.slots[part].part.ready_timeout.as_secs();
-                self.slots[part].status.note = Some(format!("not ready after {secs}s"));
-                self.slots[part].timed_out = true;
+                let secs = self.slots[process].process.ready_timeout.as_secs();
+                self.slots[process].status.note = Some(format!("not ready after {secs}s"));
+                self.slots[process].timed_out = true;
                 // Its end arrives as an `Exited` event and counts as a failure.
-                if let Some(pid) = self.slots[part].status.pid {
+                if let Some(pid) = self.slots[process].status.pid {
                     signal_group(pid, "-TERM");
                 }
             }
-            Event::Again { part, run }
-                if run == self.slots[part].run
-                    && self.slots[part].status.state == State::Restarting =>
+            Event::Again { process, run }
+                if run == self.slots[process].run
+                    && self.slots[process].status.state == State::Restarting =>
             {
-                self.start(part);
+                self.start(process);
             }
-            // An event for an older start of the part, or one that no
+            // An event for an older start of the process, or one that no
             // longer applies.
             _ => {}
         }
     }
 
-    /// A part's process ended, well (`ok`) or not.
+    /// A process's program ended, well (`ok`) or not.
     fn ended(&mut self, i: usize, how: String, ok: bool) {
         if self.stopping {
             self.set(i, State::Stopped, None, None);
             return;
         }
         let ok = ok && !self.slots[i].timed_out;
-        match (self.slots[i].part.once, ok) {
+        match (self.slots[i].process.once, ok) {
             (true, true) => self.set(i, State::Done, None, None),
             (false, true) => self.set(i, State::Exited, None, Some("ended by itself".into())),
             (_, false) => self.failed(i, how),
@@ -353,7 +362,7 @@ impl Supervisor {
         let run = self.slots[i].run;
         tokio::spawn(async move {
             tokio::time::sleep(wait).await;
-            let _ = tx.send(Event::Again { part: i, run });
+            let _ = tx.send(Event::Again { process: i, run });
         });
     }
 
@@ -380,7 +389,7 @@ impl Supervisor {
         self.save();
     }
 
-    /// Stops every running part, the last started first: TERM to its
+    /// Stops every running process, the last started first: TERM to its
     /// process group, then KILL if it is still there after its
     /// `stop_timeout`.
     async fn stop_all(&mut self, rx: &mut mpsc::UnboundedReceiver<Event>) {
@@ -398,7 +407,7 @@ impl Supervisor {
             };
             self.set(i, State::Stopping, Some(pid), None);
             signal_group(pid, "-TERM");
-            let grace = self.slots[i].part.stop_timeout;
+            let grace = self.slots[i].process.stop_timeout;
             if !self.wait_gone(i, rx, grace).await {
                 signal_group(pid, "-KILL");
                 self.wait_gone(i, rx, Duration::from_secs(3)).await;
@@ -415,7 +424,7 @@ impl Supervisor {
         eprintln!("fella: {}: stopped", self.name);
     }
 
-    /// Handles events until part `i` has ended, or `limit` passes.
+    /// Handles events until process `i` has ended, or `limit` passes.
     async fn wait_gone(
         &mut self,
         i: usize,
@@ -439,7 +448,7 @@ impl Supervisor {
             supervisor_pid: std::process::id(),
             started: self.started,
             ended: false,
-            parts: self.slots.iter().map(|s| s.status.clone()).collect(),
+            processes: self.slots.iter().map(|s| s.status.clone()).collect(),
         }
     }
 

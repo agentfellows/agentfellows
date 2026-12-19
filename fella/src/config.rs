@@ -1,6 +1,6 @@
-//! The parts file, `fella.toml`: what to run, in which order, and how to
-//! tell each part is ready (RFC 0001). It is read once, checked whole, and
-//! turned into a `Config` whose parts are already in starting order, so the
+//! The system file, `fella.toml`: what to run, in which order, and how to
+//! tell each process is ready (RFC 0001). It is read once, checked whole, and
+//! turned into a `Config` whose processes are already in starting order, so the
 //! supervisor never meets a name it does not know or a loop of `after`s.
 
 use std::collections::{HashMap, HashSet};
@@ -16,15 +16,15 @@ use crate::ready::Ready;
 #[serde(deny_unknown_fields)]
 struct FileConfig {
     name: String,
-    /// Files of `NAME=value` lines whose variables every part gets.
+    /// Files of `NAME=value` lines whose variables every process gets.
     #[serde(default)]
     env_files: Vec<String>,
-    /// Variables every part gets, after the env files.
+    /// Variables every process gets, after the env files.
     #[serde(default)]
     env: HashMap<String, String>,
-    /// `[[part]]` in the file.
-    #[serde(default, rename = "part")]
-    parts: Vec<FilePart>,
+    /// `[[process]]` in the file.
+    #[serde(default, rename = "process")]
+    processes: Vec<FileProcess>,
     /// `[update]`: how `fella update` moves the system to a new version.
     #[serde(default)]
     update: FileUpdate,
@@ -37,14 +37,14 @@ struct FileConfig {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileStart {
-    /// A program and its arguments, run before any part starts. It may
+    /// A program and its arguments, run before any process starts. It may
     /// rewrite this file, which is read again after it.
     #[serde(default)]
     before: Vec<String>,
 }
 
 /// The `[update]` table as written. Each command is a program and its
-/// arguments, run with the parts' shared environment (RFC 0002).
+/// arguments, run with the processes' shared environment (RFC 0002).
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileUpdate {
@@ -66,13 +66,13 @@ struct FileUpdate {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FilePart {
+struct FileProcess {
     name: String,
     /// The program and its arguments, as a list: no shell reads it.
     run: Vec<String>,
     #[serde(default)]
     dir: Option<String>,
-    /// Files of `NAME=value` lines whose variables this part alone gets.
+    /// Files of `NAME=value` lines whose variables this process alone gets.
     #[serde(default)]
     env_files: Vec<String>,
     #[serde(default)]
@@ -99,17 +99,17 @@ fn default_stop_seconds() -> u64 {
     10
 }
 
-/// The parts file, checked, its parts in the order they start.
+/// The system file, checked, its processes in the order they start.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub name: String,
     /// The file itself, as an absolute path.
     pub path: PathBuf,
-    /// The variables every part gets: the env files, then `env`.
+    /// The variables every process gets: the env files, then `env`.
     pub env: Vec<(String, String)>,
-    pub parts: Vec<Part>,
+    pub processes: Vec<Process>,
     pub update: Update,
-    /// Run before any part starts, each time the supervisor starts (RFC
+    /// Run before any process starts, each time the supervisor starts (RFC
     /// 0003): a program and its arguments, or nothing.
     pub before_start: Vec<String>,
 }
@@ -135,15 +135,15 @@ pub struct Update {
     pub resume: Vec<String>,
 }
 
-/// One part, ready to run.
+/// One process, ready to run.
 #[derive(Debug, Clone)]
-pub struct Part {
+pub struct Process {
     pub name: String,
     pub program: String,
     pub args: Vec<String>,
     pub dir: PathBuf,
     /// Added to the supervisor's own environment: the file's env files,
-    /// then its `env`, then the part's own env files and `env`, later ones
+    /// then its `env`, then the process's own env files and `env`, later ones
     /// winning.
     pub env: Vec<(String, String)>,
     pub after: Vec<String>,
@@ -152,12 +152,12 @@ pub struct Part {
     /// Runs to the end once, such as a migration; its success is its
     /// readiness.
     pub once: bool,
-    /// Its failure does not hold back the parts after it.
+    /// Its failure does not hold back the processes after it.
     pub optional: bool,
     pub stop_timeout: Duration,
 }
 
-/// Reads and checks the parts file at `path`.
+/// Reads and checks the system file at `path`.
 pub fn load(path: &Path) -> Result<Config, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let path = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -168,10 +168,20 @@ pub fn load(path: &Path) -> Result<Config, String> {
 /// Turns the file's text into a `Config`. `base` is the folder relative
 /// paths are read from; `home` is what a leading `~` means.
 fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, String> {
+    // fella 0.4.0 and earlier called a process a part. Said plainly, rather
+    // than as the unknown field it now is.
+    if let Ok(table) = text.parse::<toml::Table>()
+        && table.contains_key("part")
+    {
+        return Err(format!(
+            "{}: [[part]] is now [[process]]: rename each one in the file",
+            path.display()
+        ));
+    }
     let file: FileConfig = toml::from_str(text).map_err(|e| format!("{}: {e}", path.display()))?;
     check_name("the file's name", &file.name)?;
-    if file.parts.is_empty() {
-        return Err("the file has no [[part]]".into());
+    if file.processes.is_empty() {
+        return Err("the file has no [[process]]".into());
     }
     let tilde = |s: &str| expand(s, home);
 
@@ -189,27 +199,30 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
     let mut shared = read(&file.env_files)?;
     shared.extend(sorted(&file.env, &tilde));
 
-    let names: HashSet<&str> = file.parts.iter().map(|p| p.name.as_str()).collect();
-    if names.len() != file.parts.len() {
-        return Err("two parts have the same name".into());
+    let names: HashSet<&str> = file.processes.iter().map(|p| p.name.as_str()).collect();
+    if names.len() != file.processes.len() {
+        return Err("two processes have the same name".into());
     }
-    let mut parts = Vec::new();
-    for p in &file.parts {
-        check_name("a part's name", &p.name)?;
+    let mut processes = Vec::new();
+    for p in &file.processes {
+        check_name("a process's name", &p.name)?;
         let Some((program, args)) = p.run.split_first() else {
-            return Err(format!("part {}: run is empty", p.name));
+            return Err(format!("process {}: run is empty", p.name));
         };
         for a in &p.after {
             if a == &p.name {
-                return Err(format!("part {}: it cannot start after itself", p.name));
+                return Err(format!("process {}: it cannot start after itself", p.name));
             }
             if !names.contains(a.as_str()) {
-                return Err(format!("part {}: after names no part called {a}", p.name));
+                return Err(format!(
+                    "process {}: after names no process called {a}",
+                    p.name
+                ));
             }
         }
         if p.once && p.ready.is_some() {
             return Err(format!(
-                "part {}: a part run once is ready when it ends well; leave out ready",
+                "process {}: a process run once is ready when it ends well; leave out ready",
                 p.name
             ));
         }
@@ -220,14 +233,14 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
                     Some(path) => format!("unix://{}", tilde(path)),
                     None => r.clone(),
                 };
-                Some(Ready::parse(&r).map_err(|e| format!("part {}: {e}", p.name))?)
+                Some(Ready::parse(&r).map_err(|e| format!("process {}: {e}", p.name))?)
             }
             None => None,
         };
         let mut env = shared.clone();
-        env.extend(read(&p.env_files).map_err(|e| format!("part {}: {e}", p.name))?);
+        env.extend(read(&p.env_files).map_err(|e| format!("process {}: {e}", p.name))?);
         env.extend(sorted(&p.env, &tilde));
-        parts.push(Part {
+        processes.push(Process {
             name: p.name.clone(),
             program: tilde(program),
             args: args.iter().map(|a| tilde(a)).collect(),
@@ -270,7 +283,7 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
         name: file.name,
         path: path.to_path_buf(),
         env: shared,
-        parts: in_order(parts)?,
+        processes: in_order(processes)?,
         update,
         before_start: command(&file.start.before),
     })
@@ -334,11 +347,11 @@ fn env_lines(text: &str) -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
-/// The parts in an order where each comes after the parts it names, and
-/// otherwise in the file's order. A loop is refused, naming its parts.
-fn in_order(parts: Vec<Part>) -> Result<Vec<Part>, String> {
-    let mut placed: Vec<Part> = Vec::new();
-    let mut left = parts;
+/// The processes in an order where each comes after the processes it names, and
+/// otherwise in the file's order. A loop is refused, naming its processes.
+fn in_order(processes: Vec<Process>) -> Result<Vec<Process>, String> {
+    let mut placed: Vec<Process> = Vec::new();
+    let mut left = processes;
     while !left.is_empty() {
         let done: HashSet<String> = placed.iter().map(|p| p.name.clone()).collect();
         let Some(i) = left
@@ -347,7 +360,7 @@ fn in_order(parts: Vec<Part>) -> Result<Vec<Part>, String> {
         else {
             let names: Vec<&str> = left.iter().map(|p| p.name.as_str()).collect();
             return Err(format!(
-                "these parts wait for each other: {}",
+                "these processes wait for each other: {}",
                 names.join(", ")
             ));
         };
@@ -370,23 +383,23 @@ mod tests {
     }
 
     #[test]
-    fn parts_start_after_what_they_name() {
+    fn processes_start_after_what_they_name() {
         let c = config(
             r#"
             name = "demo"
             env = { MODE = "local" }
-            [[part]]
+            [[process]]
             name = "web"
             run = ["~/bin/web", "--port", "8080"]
             after = ["db", "migrate"]
             ready = "http://127.0.0.1:8080/health"
             env = { MODE = "web" }
-            [[part]]
+            [[process]]
             name = "migrate"
             run = ["migrate"]
             after = ["db"]
             once = true
-            [[part]]
+            [[process]]
             name = "db"
             run = ["db"]
             dir = "data"
@@ -394,21 +407,21 @@ mod tests {
             "#,
         )
         .unwrap();
-        let order: Vec<&str> = c.parts.iter().map(|p| p.name.as_str()).collect();
+        let order: Vec<&str> = c.processes.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(order, ["db", "migrate", "web"]);
-        let web = &c.parts[2];
+        let web = &c.processes[2];
         assert_eq!(web.program, "/home/a/bin/web");
         assert_eq!(web.dir, PathBuf::from("/x"));
-        assert_eq!(c.parts[0].dir, PathBuf::from("/x/data"));
-        // The part's own value comes last, so it wins.
+        assert_eq!(c.processes[0].dir, PathBuf::from("/x/data"));
+        // The process's own value comes last, so it wins.
         assert_eq!(web.env.last().unwrap(), &("MODE".into(), "web".into()));
         assert_eq!(web.ready_timeout, Duration::from_secs(60));
         let socket = config(
-            "name = \"d\"\n[[part]]\nname = \"b\"\nrun = [\"b\"]\nready = \"unix://~/b.sock\"",
+            "name = \"d\"\n[[process]]\nname = \"b\"\nrun = [\"b\"]\nready = \"unix://~/b.sock\"",
         )
         .unwrap();
         assert_eq!(
-            socket.parts[0].ready,
+            socket.processes[0].ready,
             Some(Ready::Unix("/home/a/b.sock".into())),
             "~ after unix:// is the home folder"
         );
@@ -417,23 +430,30 @@ mod tests {
     #[test]
     fn mistakes_are_refused_with_what_to_fix() {
         let bad = |t: &str| config(t).unwrap_err();
-        assert!(bad("name = \"Demo\"\n[[part]]\nname=\"a\"\nrun=[\"x\"]").contains("lower case"));
-        assert!(bad("name = \"d\"").contains("no [[part]]"));
         assert!(
-            bad("name=\"d\"\n[[part]]\nname=\"a\"\nrun=[\"x\"]\nafter=[\"b\"]")
-                .contains("no part called b")
+            bad("name = \"Demo\"\n[[process]]\nname=\"a\"\nrun=[\"x\"]").contains("lower case")
+        );
+        assert!(bad("name = \"d\"").contains("no [[process]]"));
+        assert!(
+            bad("name=\"d\"\n[[process]]\nname=\"a\"\nrun=[\"x\"]\nafter=[\"b\"]")
+                .contains("no process called b")
         );
         assert!(
-            bad("name=\"d\"\n[[part]]\nname=\"a\"\nrun=[\"x\"]\nafter=[\"b\"]\n[[part]]\nname=\"b\"\nrun=[\"x\"]\nafter=[\"a\"]")
+            bad("name=\"d\"\n[[process]]\nname=\"a\"\nrun=[\"x\"]\nafter=[\"b\"]\n[[process]]\nname=\"b\"\nrun=[\"x\"]\nafter=[\"a\"]")
                 .contains("wait for each other: a, b")
         );
         assert!(
-            bad("name=\"d\"\n[[part]]\nname=\"a\"\nrun=[\"x\"]\nonce=true\nready=\"tcp://h:1\"")
+            bad("name=\"d\"\n[[process]]\nname=\"a\"\nrun=[\"x\"]\nonce=true\nready=\"tcp://h:1\"")
                 .contains("leave out ready")
         );
-        assert!(bad("name=\"d\"\n[[part]]\nname=\"a\"\nrun=[]").contains("run is empty"));
+        assert!(bad("name=\"d\"\n[[process]]\nname=\"a\"\nrun=[]").contains("run is empty"));
         assert!(
-            bad("name=\"d\"\nport=1\n[[part]]\nname=\"a\"\nrun=[\"x\"]").contains("unknown field")
+            bad("name=\"d\"\nport=1\n[[process]]\nname=\"a\"\nrun=[\"x\"]")
+                .contains("unknown field")
+        );
+        assert!(
+            bad("name=\"d\"\n[[part]]\nname=\"a\"\nrun=[\"x\"]")
+                .contains("[[part]] is now [[process]]")
         );
     }
 
@@ -447,7 +467,7 @@ mod tests {
             drain = ["~/bin/demo", "drain", "--wait", "10m"]
             backup = ["demo", "backup"]
             check = ["bin/demo", "health"]
-            [[part]]
+            [[process]]
             name = "a"
             run = ["a"]
             "#,
@@ -462,7 +482,7 @@ mod tests {
         );
         assert!(c.update.resume.is_empty(), "a step left out is skipped");
         assert_eq!(c.update.wait, Duration::from_secs(600));
-        let plain = config("name=\"d\"\n[[part]]\nname=\"a\"\nrun=[\"x\"]").unwrap();
+        let plain = config("name=\"d\"\n[[process]]\nname=\"a\"\nrun=[\"x\"]").unwrap();
         assert_eq!(plain.update.keep, 3);
     }
 

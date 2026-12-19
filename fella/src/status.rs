@@ -1,4 +1,4 @@
-//! The status file: what the supervisor last knew of each part, written
+//! The status file: what the supervisor last knew of each process, written
 //! whole after every change, so `fella status` and anything else on the
 //! machine (an app's settings page, a menu bar) can read it without asking
 //! the supervisor. JSON, because every language reads it.
@@ -8,11 +8,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-/// Where a part is in its life.
+/// Where a process is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
-    /// Not started: the parts before it are not ready yet.
+    /// Not started: the processes before it are not ready yet.
     Waiting,
     /// Started; its readiness check has not answered yet.
     Starting,
@@ -20,7 +20,7 @@ pub enum State {
     Ready,
     /// Started, and it has no readiness check.
     Running,
-    /// A part run once that ended well.
+    /// A process run once that ended well.
     Done,
     /// Ended badly; started again after a pause.
     Restarting,
@@ -35,7 +35,7 @@ pub enum State {
 }
 
 impl State {
-    /// Whether the parts after it may start.
+    /// Whether the processes after it may start.
     pub fn lets_others_start(self) -> bool {
         matches!(self, State::Ready | State::Running | State::Done)
     }
@@ -79,9 +79,9 @@ pub struct Status {
     pub config: String,
     pub supervisor_pid: u32,
     pub started: u64,
-    /// The supervisor has finished; the parts are as it left them.
+    /// The supervisor has finished; the processes are as it left them.
     pub ended: bool,
-    pub parts: Vec<PartStatus>,
+    pub processes: Vec<PartStatus>,
 }
 
 pub fn now() -> u64 {
@@ -155,17 +155,18 @@ pub fn render(status: &Status, running: bool, now: u64) -> String {
     };
     out.push_str(&head);
     let width = status
-        .parts
+        .processes
         .iter()
         .map(|p| p.name.len())
         .max()
-        .unwrap_or(4)
-        .max(4);
+        .unwrap_or(0)
+        // At least as wide as its heading, PROCESS.
+        .max(7);
     out.push_str(&format!(
         "{:<width$}  {:<10}  {:>7}  {:>8}  {:>8}  {}\n",
-        "PART", "STATE", "PID", "FOR", "RESTARTS", "NOTE"
+        "PROCESS", "STATE", "PID", "FOR", "RESTARTS", "NOTE"
     ));
-    for p in &status.parts {
+    for p in &status.processes {
         let mut note = p.note.clone().unwrap_or_default();
         if p.optional && note.is_empty() && !p.state.lets_others_start() {
             note = "optional".into();
@@ -206,8 +207,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_says_why_a_part_is_down() {
-        let part = |name: &str, state, last_exit: Option<&str>, optional| PartStatus {
+    fn the_table_says_why_a_process_is_down() {
+        let process = |name: &str, state, last_exit: Option<&str>, optional| PartStatus {
             name: name.into(),
             state,
             pid: None,
@@ -224,14 +225,14 @@ mod tests {
             supervisor_pid: 7,
             started: 40,
             ended: false,
-            parts: vec![
-                part("db", State::Ready, None, false),
-                part("models", State::Failed, Some("exit 1"), true),
+            processes: vec![
+                process("db", State::Ready, None, false),
+                process("models", State::Failed, Some("exit 1"), true),
             ],
         };
         let t = render(&s, true, 160);
         assert!(t.starts_with("demo: running for 2m (supervisor 7)"), "{t}");
-        assert!(t.contains("models  failed"), "{t}");
+        assert!(t.contains("models   failed"), "{t}");
         assert!(t.contains("exit 1; optional"), "{t}");
         assert!(render(&s, false, 160).contains("not running"));
     }

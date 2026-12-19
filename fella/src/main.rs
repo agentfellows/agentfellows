@@ -1,5 +1,5 @@
-//! fella: run an agent system's parts on one machine. The parts file,
-//! `fella.toml`, lists what to run; fella starts each part when the parts
+//! fella: run an agent system's processes on one machine. The system file,
+//! `fella.toml`, lists what to run; fella starts each process when the processes
 //! before it are ready, keeps it running, starts the whole system at login,
 //! and stops it cleanly (RFC 0001). Arguments are read by hand: there are
 //! few, and the help text below is the reference for them.
@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use crate::config::Config;
 use crate::status::State;
 
-const HELP: &str = "fella: run an agent system's parts on one machine
+const HELP: &str = "fella: run an agent system's processes on one machine
 
 usage: fella <command> [options]
 
@@ -36,9 +36,9 @@ commands:
   up         start the system now and at every login (macOS); --foreground to run here
   down       stop the system; it stays stopped until `fella up`
   restart    down, then up
-  status     each part's state; --json for the status file as it is
-  logs       follow a part's log (fella's own when no part is named); -n LINES, --no-follow
-  check      read the parts file and show the order parts start in
+  status     each process's state; --json for the status file as it is
+  logs       follow a process's log (fella's own when no process is named); -n LINES, --no-follow
+  check      read the system file and show the order processes start in
   update DIR move the running system to the version in DIR (app/versions/<version>),
              and back if it does not come up
   supervise  run the supervisor in this terminal (what `up` asks the system to run)
@@ -52,7 +52,7 @@ commands for what the system holds, through its server:
              remove; see fella plugins help
 
 options:
-  -c, --config FILE   the parts file (default: ./fella.toml, or FELLA_CONFIG)
+  -c, --config FILE   the system file (default: ./fella.toml, or FELLA_CONFIG)
 
 environment:
   FELLA_HOME   keep status and logs under this folder instead of the system's places
@@ -102,7 +102,7 @@ struct Options {
     json: bool,
     follow: bool,
     lines: usize,
-    part: Option<String>,
+    process: Option<String>,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -114,7 +114,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         json: false,
         follow: true,
         lines: 40,
-        part: None,
+        process: None,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -133,10 +133,10 @@ fn options(args: &[String]) -> Result<Options, String> {
             }
             s if s.starts_with('-') => return Err(format!("unknown option {s}; see fella help")),
             s => {
-                if o.part.is_some() {
+                if o.process.is_some() {
                     return Err(format!("unexpected {s}; see fella help"));
                 }
-                o.part = Some(s.to_string());
+                o.process = Some(s.to_string());
             }
         }
     }
@@ -182,17 +182,17 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
                 "status" => show_status(&config, o.json),
                 "logs" => {
-                    let part = o.part.unwrap_or("fella".into());
-                    if part != "fella" && !config.parts.iter().any(|p| p.name == part) {
+                    let process = o.process.unwrap_or("fella".into());
+                    if process != "fella" && !config.processes.iter().any(|p| p.name == process) {
                         let names: Vec<&str> =
-                            config.parts.iter().map(|p| p.name.as_str()).collect();
+                            config.processes.iter().map(|p| p.name.as_str()).collect();
                         return Err(format!(
-                            "no part {part}; parts: fella, {}",
+                            "no process {process}; processes: fella, {}",
                             names.join(", ")
                         ));
                     }
                     logs::tail(
-                        &places::log_dir(&config.name).join(format!("{part}.log")),
+                        &places::log_dir(&config.name).join(format!("{process}.log")),
                         o.lines,
                         o.follow,
                     )
@@ -206,11 +206,11 @@ fn run(args: &[String]) -> Result<(), String> {
                         );
                     }
                     println!(
-                        "{}: {} part(s), in starting order:",
+                        "{}: {} process(es), in starting order:",
                         config.name,
-                        config.parts.len()
+                        config.processes.len()
                     );
-                    for p in &config.parts {
+                    for p in &config.processes {
                         let after = if p.after.is_empty() {
                             String::new()
                         } else {
@@ -246,7 +246,7 @@ fn supervise_here(config: Config) -> Result<(), String> {
 /// Runs the file's `[start] before` command, if any, then reads the file
 /// again, as the command may have rewritten it (RFC 0003). A command that
 /// fails, or a file that no longer reads, is said and does not keep the
-/// parts from starting: the file as it was read first is used.
+/// processes from starting: the file as it was read first is used.
 fn before_start(config: Config) -> Config {
     let Some((program, args)) = config.before_start.split_first() else {
         return config;
@@ -304,8 +304,8 @@ fn up(config: &Config, foreground: bool) -> Result<(), String> {
     wait_until_up(config, began, Duration::from_secs(120))
 }
 
-/// Waits for every part that others need to be up, showing the status
-/// when it is, when a part fails, or after `timeout`.
+/// Waits for every process that others need to be up, showing the status
+/// when it is, when a process fails, or after `timeout`.
 fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     let file = places::status_file(&config.name);
@@ -321,11 +321,11 @@ fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(), S
             continue;
         };
         let up = s
-            .parts
+            .processes
             .iter()
             .all(|p| p.state.lets_others_start() || p.optional && p.state == State::Failed);
         let failed: Vec<&str> = s
-            .parts
+            .processes
             .iter()
             .filter(|p| p.state == State::Failed && !p.optional)
             .map(|p| p.name.as_str())
@@ -341,7 +341,7 @@ fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(), S
             }
             if !up {
                 return Err(format!(
-                    "not every part is up after {} seconds; see fella status",
+                    "not every process is up after {} seconds; see fella status",
                     timeout.as_secs()
                 ));
             }
@@ -363,7 +363,7 @@ fn down(config: &Config) -> Result<(), String> {
         return Ok(());
     }
     println!("{}: stopping", config.name);
-    // Wait for the supervisor to stop every part and finish.
+    // Wait for the supervisor to stop every process and finish.
     let deadline = Instant::now() + Duration::from_secs(120);
     while Instant::now() < deadline {
         if current(config)?.is_none() {

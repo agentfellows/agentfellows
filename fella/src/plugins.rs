@@ -589,7 +589,7 @@ fn now_seconds() -> i64 {
         .unwrap_or(0)
 }
 
-/// `+`, `~` or `-` for a part new, changed or removed.
+/// `+`, `~` or `-` for a process new, changed or removed.
 fn mark(change: &str) -> &'static str {
     match change {
         "new" => "+",
