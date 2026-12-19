@@ -86,6 +86,22 @@ export function when(iso) {
 }
 
 /**
+ * A size as people read it.
+ * @param {number} bytes
+ */
+export function size(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** The harnesses an agent may run on. */
+export const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "goose", "talk"];
+
+// The harnesses that have a subagent tool of their own.
+export const HARNESS_SUBAGENTS = ["claude-code", "opencode", "goose"];
+
+/**
  * A run's state in a word: its outcome once ended, its status before.
  * @param {{ status: string, outcome?: string | null }} run
  */

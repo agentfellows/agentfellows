@@ -5,10 +5,10 @@
 // them, an admin's, is in skill-edit.js.
 
 import { ApiError, access, api } from "./api.js";
-import { ago, h, pageHead, panel, quiet, when } from "./dom.js";
+import { ago, h, pageHead, panel, quiet, size, when } from "./dom.js";
 import { markdown } from "./markdown.js";
 import { moveToLibrary, removePanel, skillForm } from "./skill-edit.js";
-import { notDone } from "./tools.js";
+import { notDone, tag } from "./tools.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -29,16 +29,6 @@ export function skillPath(name, at = {}) {
   if (at.file) query.set("file", at.file);
   const q = query.toString();
   return `/skills/${encodeURIComponent(name)}${q ? `?${q}` : ""}`;
-}
-
-/**
- * A size as people read it.
- * @param {number} bytes
- */
-function size(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 /**
@@ -64,15 +54,6 @@ export function skillTabs(current) {
   /** @param {string} href @param {string} label @param {boolean} on */
   const tab = (href, label, on) => h("a", { href, ...(on ? { "aria-current": "page" } : {}) }, label);
   return h("nav", { class: "tabs page-tabs", "aria-label": "Skills or plugins" }, tab("/skills", "Library", current === "skills"), tab("/plugins", "Plugins", current === "plugins"));
-}
-
-/**
- * A small word beside a skill.
- * @param {string} text
- * @param {string} [kind] `warn` for one worth noticing
- */
-function tag(text, kind) {
-  return h("span", { class: kind ? `tag ${kind}` : "tag" }, text);
 }
 
 /**

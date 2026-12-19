@@ -4,7 +4,7 @@
 // connection, chosen here the first time (RFC 0072).
 
 import { api, fresh } from "./api.js";
-import { ago, h, icon, pageHead, panel, quiet } from "./dom.js";
+import { ago, h, icon, pageHead, panel, quiet, size, when } from "./dom.js";
 import { field, notDone, tag } from "./tools.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -28,13 +28,6 @@ const filePath = (path) => `/files/view?path=${encodeURIComponent(path)}`;
 
 /** @param {string} path a file's or folder's path; its folder */
 const parentOf = (path) => path.split("/").slice(0, -1).join("/");
-
-/** @param {number} n */
-function size(n) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
 
 /**
  * The way back up a folder's path, each part a link.
@@ -620,7 +613,7 @@ function versionsPanel(path, versions, redraw) {
         look.addEventListener("click", async () => {
           try {
             const old = await api("GET", `/v1/files/text?path=${encodeURIComponent(path)}&version=${encodeURIComponent(v.version)}`);
-            shown.replaceChildren(h("div", { class: "version-shown" }, h("div", { class: "help" }, `As kept ${new Date(v.kept_at).toLocaleString()}`), h("pre", { class: "post-text" }, old.text)));
+            shown.replaceChildren(h("div", { class: "version-shown" }, h("div", { class: "help" }, `As kept ${when(v.kept_at)}`), h("pre", { class: "post-text" }, old.text)));
           } catch (e) {
             shown.replaceChildren(notDone("Not shown", e));
           }
