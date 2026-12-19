@@ -366,40 +366,34 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             .await?;
         for s in &schedules {
             let (agent, key): (String, String) = (s.get(0), s.get(1));
-            let cron: Option<String> = s.get(2);
-            let interval_ms: Option<i64> = s.get(4);
-            let every = match cron {
-                Some(expr) => Every::Cron {
-                    expr,
-                    time_zone: s.get(3),
-                },
-                None => Every::Interval(Duration::from_millis(interval_ms.unwrap_or(1) as u64)),
-            };
             let backfill: String = s.get(5);
-            let stored = Stored {
-                every,
-                backfill: if backfill == "all" {
-                    Backfill::All
-                } else {
-                    Backfill::Skip
-                },
-                next_at: timestamp(s.get(6))?,
-                until: s
-                    .get::<_, Option<SystemTime>>(7)
-                    .map(timestamp)
-                    .transpose()?,
-                remaining: s.get::<_, Option<i32>>(8).map(|n| n as u32),
-            };
             let reason: Value = s.get(9);
             let owner: String = s.get(10);
             let lane: String = s.get(11);
             let source = if owner == "agent" { "self" } else { "schedule" };
-            let due = match due(&stored, now, grace, BATCH as usize) {
+            let due = match every_from_row(s.get(2), s.get(3), s.get(4)).and_then(|every| {
+                let stored = Stored {
+                    every,
+                    backfill: if backfill == "all" {
+                        Backfill::All
+                    } else {
+                        Backfill::Skip
+                    },
+                    next_at: timestamp(s.get::<_, SystemTime>(6))?,
+                    until: s
+                        .get::<_, Option<SystemTime>>(7)
+                        .map(timestamp)
+                        .transpose()?,
+                    remaining: s.get::<_, Option<i32>>(8).map(|n| n as u32),
+                };
+                due(&stored, now, grace, BATCH as usize).map_err(Error::Invalid)
+            }) {
                 Ok(due) => due,
                 Err(e) => {
                     // Checked when it was set, so only a changed time zone
-                    // database could bring this here. Drop the schedule
-                    // rather than stop every other.
+                    // database or a row the table's checks forbid could
+                    // bring this here. Drop the schedule rather than stop
+                    // every other.
                     eprintln!("agent-shift: schedule {agent}/{key}: {e}; removing it");
                     Due {
                         fire: vec![],
@@ -456,6 +450,22 @@ fn named(agent: &str, key: &str) -> Result<(), Error> {
         ));
     }
     Ok(())
+}
+
+/// Reads the way a schedule repeats from its stored columns: the table
+/// holds exactly one of `cron` and `interval_ms`, so neither is an error.
+fn every_from_row(
+    cron: Option<String>,
+    time_zone: String,
+    interval_ms: Option<i64>,
+) -> Result<Every, Error> {
+    match (cron, interval_ms) {
+        (Some(expr), _) => Ok(Every::Cron { expr, time_zone }),
+        (None, Some(ms)) => Ok(Every::Interval(Duration::from_millis(ms as u64))),
+        (None, None) => Err(Error::Schema(
+            "a schedule has neither cron nor interval_ms".into(),
+        )),
+    }
 }
 
 /// A time as a `jiff` timestamp, or an error if it is out of range.
@@ -596,6 +606,14 @@ mod tests {
             until: None,
             remaining: None,
         }
+    }
+
+    #[test]
+    fn a_stored_schedule_with_neither_cron_nor_interval_is_an_error() {
+        let every = every_from_row(None, "UTC".into(), None);
+        assert!(matches!(every, Err(Error::Schema(_))));
+        let every = every_from_row(None, "UTC".into(), Some(1500)).unwrap();
+        assert!(matches!(every, Every::Interval(d) if d == Duration::from_millis(1500)));
     }
 
     const GRACE: SignedDuration = SignedDuration::from_secs(30);
