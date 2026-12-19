@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Changed
+
+- **The SDKs are on npm and PyPI** (RFC 0003), from 0.4.1: `npm install @agentfellows/sdk` and `pip install agentfellows`. A published release puts each new version there through `publish.yml`. The quickstart installs `fella` with `install.sh` and the SDKs from the registries; building from source is its last section.
+
 ## 0.4.1
 
 Fixes, a TypeScript SDK that runs when installed, `install.sh`, and `[[process]]` in `fella.toml`.
