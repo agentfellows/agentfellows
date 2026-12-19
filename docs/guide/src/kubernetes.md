@@ -42,3 +42,7 @@ The chart makes the database's passwords and Agent Workspace's key once, in a Se
 ## One replica
 
 The Pod runs once and is replaced on an upgrade, never rolled: its volume is written by one Pod at a time.
+
+## Files
+
+A project on Kubernetes keeps its files [in a bucket](files.md#in-a-bucket), such as Cloudflare R2 or S3: a folder in the Pod would be lost when it is replaced. A person chooses the bucket once, from the console's Files page or the API.
