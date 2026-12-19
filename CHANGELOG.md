@@ -4,6 +4,16 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Fixed
+
+- **A service's sign-in tokens never print:** a connection's OAuth access and refresh tokens are left out when its record is formatted, as in a log.
+- **An MCP program that pages its tools forever is cut off** after the same number of pages as a server at an address.
+- **Drafting a connection from an OpenAPI address times out** after 60 seconds, and its size limit holds while it is read, not after.
+- **Google Secret Manager lists every key:** a page token with `+`, `/` or `=` is sent encoded, so the next page is no longer refused.
+- **A notice with a status the server does not know is refused** as a damaged record, not read as suppressed.
+- **`fella update` says when backing out fails:** a failed resume or `down` while an update is undone is printed.
+- **Messages say what is true:** an MCP server's address may be http or https; an imported run with an outcome renamed in 0.2.0 is refused with today's outcomes listed; the Bluesky limit speaks of the project; the web tool's User-Agent carries the server's version.
+
 ## 0.4.0
 
 A project's files kept in a bucket, so a server in Docker, on Kubernetes or on a cloud machine keeps them: Cloudflare R2, AWS S3, Backblaze B2, MinIO or SeaweedFS.
