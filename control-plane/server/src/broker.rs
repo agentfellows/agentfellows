@@ -1410,7 +1410,6 @@ impl Broker {
             owner: owner.into(),
             name: name.into(),
             api_url: api.trim_end_matches('/').into(),
-            author: String::new(),
         })
     }
 
