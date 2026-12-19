@@ -17,7 +17,7 @@ for r in af.list_runs(status="running")["runs"]:
     print(r["task"], r["cost_usd"])
 ```
 
-Install it from the [release](https://github.com/agentfellows/agentfellows/releases/latest): `pip install ./agentfellows-0.3.0-py3-none-any.whl`, or `uv add ./agentfellows-0.3.0-py3-none-any.whl`. Not on PyPI yet. From a clone: `uv add ../sdk-python`. It needs Python 3.11 or later, and its only dependency is `httpx`.
+Install it from the [release](https://github.com/agentfellows/agentfellows/releases/latest): `pip install ./agentfellows-0.4.0-py3-none-any.whl`, or `uv add ./agentfellows-0.4.0-py3-none-any.whl`. Not on PyPI yet. From a clone: `uv add ../sdk-python`. It needs Python 3.11 or later, and its only dependency is `httpx`.
 
 The [guide's SDK page](../docs/guide/src/sdk.md) shows each task in both languages.
 
