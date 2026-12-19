@@ -77,6 +77,15 @@ impl Backfill {
             Backfill::All => "all",
         }
     }
+
+    /// Reads the text `as_str` wrote. The column only ever holds the two.
+    pub(crate) fn from_stored(s: &str) -> Backfill {
+        if s == "all" {
+            Backfill::All
+        } else {
+            Backfill::Skip
+        }
+    }
 }
 
 /// A recurring schedule for an agent. Each tick is a wake with source
