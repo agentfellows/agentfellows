@@ -7,10 +7,14 @@ use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
 use security_framework::passwords;
 use tokio::sync::Mutex;
 
-use crate::{Error, Secret, Store, valid_name};
+use crate::{Error, Secret, Store, store::check_name, store::check_put};
 
 /// The Keychain's code for "no such item".
 const NOT_FOUND: i32 = -25300;
+
+/// The Keychain's code for "not available", which stands for a call that
+/// did not finish, such as a panic in the blocking task.
+const UNAVAILABLE: i32 = -25291;
 
 /// The account of the one item a bundled store keeps.
 const BUNDLE: &str = "agent-coffer-bundle";
@@ -82,16 +86,7 @@ impl KeychainStore {
     /// such as a settings form; agents never reach it. A value is one line,
     /// without spaces at either end.
     pub async fn put(&self, name: &str, value: &Secret) -> Result<(), Error> {
-        check(name)?;
-        let v = value.expose();
-        if v.trim().is_empty() {
-            return Err(Error::Invalid(format!("{name} has no value")));
-        }
-        if v.contains(['\n', '\r']) || v.trim() != v {
-            return Err(Error::Invalid(format!(
-                "{name}'s value is one line, without spaces at either end"
-            )));
-        }
+        check_put(name, value)?;
         match self.layout {
             Layout::ItemPerSecret => self.write_item(name, value).await,
             Layout::Bundle => {
@@ -109,7 +104,7 @@ impl KeychainStore {
 
     /// Removes a secret. Removing one that is not there is not an error.
     pub async fn remove(&self, name: &str) -> Result<(), Error> {
-        check(name)?;
+        check_name(name)?;
         match self.layout {
             Layout::ItemPerSecret => self.remove_item(name).await,
             Layout::Bundle => {
@@ -263,7 +258,7 @@ impl KeychainStore {
 
 impl Store for KeychainStore {
     async fn read(&self, name: &str) -> Result<Secret, Error> {
-        check(name)?;
+        check_name(name)?;
         match self.layout {
             Layout::ItemPerSecret => self.read_item(name).await,
             Layout::Bundle => self
@@ -274,14 +269,6 @@ impl Store for KeychainStore {
                 .map(|(_, value)| value)
                 .ok_or_else(|| Error::NotFound(name.to_string())),
         }
-    }
-}
-
-fn check(name: &str) -> Result<(), Error> {
-    if valid_name(name) {
-        Ok(())
-    } else {
-        Err(Error::Invalid(format!("{name:?} is not a secret name")))
     }
 }
 
@@ -300,5 +287,5 @@ where
 {
     tokio::task::spawn_blocking(f)
         .await
-        .unwrap_or_else(|_| Err(KeychainError::from_code(-25291)))
+        .unwrap_or_else(|_| Err(KeychainError::from_code(UNAVAILABLE)))
 }

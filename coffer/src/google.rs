@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use crate::{Error, Secret, Store, valid_name};
+use crate::{Error, Secret, Store, store::check_name};
 
 /// Who the store reads secrets as.
 ///
@@ -358,9 +358,7 @@ async fn google_error(answer: reqwest::Response) -> Error {
 impl Store for GoogleStore {
     async fn read(&self, name: &str) -> Result<Secret, Error> {
         // Checked first, so a name never changes the path it is put in.
-        if !valid_name(name) {
-            return Err(Error::Invalid(format!("{name:?} is not a secret name")));
-        }
+        check_name(name)?;
         let url = format!(
             "{}/v1/projects/{}/secrets/{name}/versions/latest:access",
             self.endpoints.secret_manager, self.project

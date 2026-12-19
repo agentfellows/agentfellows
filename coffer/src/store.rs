@@ -27,3 +27,29 @@ pub fn valid_name(name: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
+
+/// Refuses a name that is not a secret name, as every store does before it
+/// uses the name.
+pub(crate) fn check_name(name: &str) -> Result<(), Error> {
+    if valid_name(name) {
+        Ok(())
+    } else {
+        Err(Error::Invalid(format!("{name:?} is not a secret name")))
+    }
+}
+
+/// Refuses a name or a value a store cannot put: a value is one line,
+/// without spaces at either end, and not empty.
+pub(crate) fn check_put(name: &str, value: &Secret) -> Result<(), Error> {
+    check_name(name)?;
+    let v = value.expose();
+    if v.trim().is_empty() {
+        return Err(Error::Invalid(format!("{name} has no value")));
+    }
+    if v.contains(['\n', '\r']) || v.trim() != v {
+        return Err(Error::Invalid(format!(
+            "{name}'s value is one line, without spaces at either end"
+        )));
+    }
+    Ok(())
+}
