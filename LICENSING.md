@@ -44,3 +44,7 @@ See [NOTICE](NOTICE) for additional attribution information.
 ## Contributions
 
 Unless explicitly agreed otherwise, contributions to this repository are licensed under Apache-2.0.
+
+## Trademarks
+
+The Apache License covers the code. The AgentFellows name and logo are covered by the [trademark policy](TRADEMARK.md), which explains how you're welcome to use them.
