@@ -3,6 +3,12 @@
   "version": "0.4.0",
   "description": "A typed client for fella-server's /v1 API, generated from its OpenAPI description, with the helpers an application needs beside it",
   "license": "Apache-2.0",
+  "homepage": "https://agentfellows.dev/docs/sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agentfellows/agentfellows.git",
+    "directory": "sdk"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
