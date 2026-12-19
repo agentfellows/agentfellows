@@ -8,8 +8,8 @@ A system runs on your computer with `fella`, [on a server](server.md) with Docke
 
 | File | What it is |
 |---|---|
-| `fella.toml` | The parts, the order they start in, and how each shows it is ready |
-| `env` | The system's keys, a file for each part. Only you can read them |
+| `fella.toml` | The processes, the order they start in, and how each shows it is ready |
+| `env` | The system's keys, a file for each process. Only you can read them |
 | `app.env` | What an application needs: the server's address, and where its key is |
 | `key` | The application's API key, written on the first start |
 | `compose.yaml` | The database. Its data is in a Docker volume |
@@ -30,7 +30,7 @@ fella logs server -c DIR/fella.toml
 fella down -c DIR/fella.toml
 ```
 
-`fella` restarts a part that fails. `fella down` keeps all data.
+`fella` restarts a process that fails. `fella down` keeps all data.
 
 ### Another model
 

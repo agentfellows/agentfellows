@@ -8,9 +8,9 @@
 | `fella up` | Starts the system now and at every login (macOS). `--foreground` starts it in this terminal |
 | `fella down` | Stops the system until the next `fella up` |
 | `fella restart` | Stops it and starts it again (macOS) |
-| `fella status` | Shows each part's state. `--json` gives it as JSON |
-| `fella logs PART` | Follows a part's log. `-n LINES` sets how many lines to show first, and `--no-follow` stops after them |
-| `fella check` | Reads the parts file and shows the starting order |
+| `fella status` | Shows each process's state. `--json` gives it as JSON |
+| `fella logs PROCESS` | Follows a process's log. `-n LINES` sets how many lines to show first, and `--no-follow` stops after them |
+| `fella check` | Reads the system file and shows the starting order |
 | `fella update DIR` | Moves the system to the version in `DIR`, and back if it fails to start |
 | `fella skills list` | Lists the skill library: each skill's version, files, source and the agents that name it |
 | `fella skills show NAME` | Shows a skill's files and versions. `--version N` shows an earlier one |

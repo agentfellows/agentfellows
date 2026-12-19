@@ -51,14 +51,14 @@ ollama pull qwen3.5:9b
 cargo run -p fella -- up --foreground -c examples/support-desk/fella.toml
 ```
 
-[`fella`](../../fella/) starts every part in order ([`fella.toml`](fella.toml)):
+[`fella`](../../fella/) starts every process in order ([`fella.toml`](fella.toml)):
 
 1. It builds `fella-server`.
 2. It starts the control plane's Postgres in Docker and makes the database `support_desk`.
 3. It installs the schema and makes the project. The project's key is kept in `~/.config/support-desk/key`, readable by you alone.
 4. It starts the server, agent-workspace in front of Ollama (`scripts/aw-local.sh`, every local model priced at zero) and the app.
 
-Ctrl-C stops them all. A later start finds the project and its key and leaves them as they are. To run the parts yourself, run each part's command from `fella.toml` in a terminal of its own, with its `[env]` set.
+Ctrl-C stops them all. A later start finds the project and its key and leaves them as they are. To run the processes yourself, run each process's command from `fella.toml` in a terminal of its own, with its `[env]` set.
 
 Open <http://localhost:7091>. Browsers refuse passkeys on an IP address, so use `localhost`. Then:
 

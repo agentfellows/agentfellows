@@ -62,9 +62,9 @@ The folder holds:
 
 | File | What it is |
 |---|---|
-| `fella.toml` | The system: each part, the order it starts in and how `fella` knows it is ready. |
+| `fella.toml` | The system: each process, the order it starts in and how `fella` knows it is ready. |
 | `app.env` | What your application needs: the server's address, `FELLA_URL`, and the file with its key, `FELLA_KEY_FILE`. |
-| `env/` | Each part's settings and passwords. |
+| `env/` | Each process's settings and passwords. |
 | `compose.yaml` | The database, run in Docker. |
 
 `fella.toml` looks like this, shortened. `fella init` writes each program's full path.
@@ -76,25 +76,25 @@ name = "my-desk"
 FELLA_LISTEN = "127.0.0.1:7081"
 FELLA_ORIGIN = "http://localhost:7081"
 
-[[part]]
+[[process]]
 name = "postgres"
 run = ["docker", "compose", "up"]
 ready = "tcp://127.0.0.1:5441"
 
 # The only program that reads keys to outside services.
-[[part]]
+[[process]]
 name = "broker"
 run = ["fella-broker", "serve"]
 env_files = ["env/broker"]
 after = ["migrate"]
 
 # Runs the agents, on the model at the upstream address.
-[[part]]
+[[process]]
 name = "agent-workspace"
 run = ["aw", "serve", "--addr", "127.0.0.1:7181", "--upstream", "http://127.0.0.1:11434"]
 ready = "http://127.0.0.1:7181/v1/health"
 
-[[part]]
+[[process]]
 name = "server"
 run = ["fella-server", "serve"]
 env_files = ["env/server"]
@@ -102,7 +102,7 @@ after = ["project", "broker", "agent-workspace"]
 ready = "http://127.0.0.1:7081/v1/health"
 ```
 
-**2. Start it.** Every part starts in order, and Ctrl-C stops them all. The console is at http://127.0.0.1:7081.
+**2. Start it.** Every process starts in order, and Ctrl-C stops them all. The console is at http://127.0.0.1:7081.
 
 ```sh
 fella up --foreground -c ~/my-desk/fella.toml
@@ -163,7 +163,7 @@ AgentFellows is one server built from components. Each is a folder in this repos
 | Folder | What it does |
 |---|---|
 | [`control-plane/`](control-plane/) | **The server and its API,** `/v1`, with the console built in. Runs agents and keeps approvals, budgets and the audit log. |
-| [`fella/`](fella/) | **The command line.** Starts every part on your machine, keeps it running and updates it. |
+| [`fella/`](fella/) | **The command line.** Starts every process on your machine, keeps it running and updates it. |
 | [`coffer/`](coffer/) | **Credential broker.** Keys stay in your key store. An agent gets a one-use grant for one tool, redeemed outside the sandbox. |
 | [`guard/`](guard/) | **Guardrails.** Controls what agents can execute: each tool call is checked against your rules before it runs. |
 | [`shift/`](shift/) | **Durable runs.** Webhooks, schedules and timers start runs that survive restarts. |
@@ -179,7 +179,7 @@ Sandboxes are run by [Agent Workspace](https://github.com/agentfellows/agent-wor
 
 ## Contributing
 
-Each folder is a product with its own README. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to everyone taking part. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
+Each folder is a product with its own README. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to everyone taking process. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
 
 ## License
 
