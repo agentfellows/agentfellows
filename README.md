@@ -29,9 +29,9 @@ AgentFellows is an open-source backend for applications that run AI agents. Your
 
 - **Harness-native.** Agents run in Claude Code, OpenCode, Kodelet or pi, with the harness's own tools and skills.
 - **Any model.** Anthropic's models, any compatible API, open models through Ollama, and Apple's on-device models on a Mac.
-- **Keyless sandboxes.** No real key enters a sandbox. The gateway adds keys to calls on the way out.
-- **Passkey approvals.** A call that needs approval waits for a person to sign it with a passkey.
-- **Verifiable audit log.** Every change is kept in a hash chain anyone can verify.
+- **Keyless sandboxes.** No real key ever enters a sandbox. The gateway adds keys to calls on the way out.
+- **Passkey approvals.** A call that needs approval waits until a person signs it with a passkey.
+- **Verifiable audit log.** Every change is recorded in a hash chain that anyone can verify.
 - **Run it anywhere.** Your laptop, your servers or Kubernetes, or a server in your own cloud account.
 
 ## Install
@@ -40,7 +40,7 @@ AgentFellows is an open-source backend for applications that run AI agents. Your
 curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/install.sh | sh
 ```
 
-The script installs `fella` and the programs it runs into `~/.local/bin`, after checking the package's checksum. It works on an Apple silicon Mac and on Linux, x86-64 or arm64.
+The script checks the package's checksum, then installs `fella` and the programs it runs into `~/.local/bin`. It works on an Apple silicon Mac and on Linux, x86-64 or arm64.
 
 Or with Homebrew:
 
@@ -48,29 +48,29 @@ Or with Homebrew:
 brew install agentfellows/tap/fella
 ```
 
-Packages for each platform are also on the [releases page](https://github.com/agentfellows/agentfellows/releases/latest).
+You can also find packages for each platform on the [releases page](https://github.com/agentfellows/agentfellows/releases/latest).
 
-## Example: one agent answers a question
+## Try it: ask your first agent a question
 
-You need Docker running, and a model: a local model or an API key. The steps below use a local model, which `fella init` sets up by default. For an API key, follow the [quickstart](https://agentfellows.dev/docs/quickstart) instead.
+You'll need Docker running and a model, either a local model or an API key. The steps below use a local model, which `fella init` sets up by default. If you'd rather use an API key, the [quickstart](https://agentfellows.dev/docs/quickstart) walks you through it.
 
-**1. Make a system.** Pull the default model, then write a system's settings and keys to a folder:
+**1. Make a system.** Pull the default model, then have `fella init` write a system's settings and keys to a folder:
 
 ```sh
 ollama pull qwen2.5:7b
 fella init ~/my-desk
 ```
 
-The folder holds:
+The folder contains:
 
 | File | What it is |
 |---|---|
-| `fella.toml` | The system: each process, the order it starts in and how `fella` knows it is ready. |
+| `fella.toml` | The system: each process, the order it starts in and how `fella` knows it's ready. |
 | `app.env` | What your application needs: the server's address, `FELLA_URL`, and the file with its key, `FELLA_KEY_FILE`. |
 | `env/` | Each process's settings and passwords. |
 | `compose.yaml` | The database, run in Docker. |
 
-`fella.toml` looks like this, shortened. `fella init` writes each program's full path.
+Here is `fella.toml`, shortened. `fella init` writes each program's full path.
 
 ```toml
 name = "my-desk"
@@ -105,7 +105,7 @@ after = ["project", "broker", "agent-workspace"]
 ready = "http://127.0.0.1:7081/v1/health"
 ```
 
-**2. Start it.** Every process starts in order, and Ctrl-C stops them all. The console is at http://127.0.0.1:7081.
+**2. Start it.** Every process starts in order, and Ctrl-C stops them all. Once it's up, the console is at http://127.0.0.1:7081.
 
 ```sh
 fella up --foreground -c ~/my-desk/fella.toml
@@ -118,7 +118,7 @@ curl -fsSLO https://raw.githubusercontent.com/agentfellows/agentfellows/main/exa
 uv run --env-file ~/my-desk/app.env --with agentfellows hello.py "What is a message queue?"
 ```
 
-Its core is one run, requested and read back:
+At its core the example requests one run and reads the answer back:
 
 ```python
 import os, time
@@ -136,20 +136,20 @@ while run["status"] != "ended":
 print(run["answer"])
 ```
 
-`agent_id` is the agent the example makes the first time. [`hello.ts`](examples/hello/hello.ts) does the same in TypeScript, and the [quickstart](https://agentfellows.dev/docs/quickstart) runs both.
+`agent_id` is the agent the example creates the first time it runs. [`hello.ts`](examples/hello/hello.ts) does the same in TypeScript, and the [quickstart](https://agentfellows.dev/docs/quickstart) covers both.
 
 ## Documentation
 
-The documentation is at **[agentfellows.dev/docs](https://agentfellows.dev/docs/introduction)**:
+You'll find the documentation at **[agentfellows.dev/docs](https://agentfellows.dev/docs/introduction)**:
 
 - **[Quickstart](https://agentfellows.dev/docs/quickstart):** a first agent, with a local model or an API provider.
 - **[Concepts](https://agentfellows.dev/docs/concepts):** projects, agents, runs, approvals and the rest.
 - **[Guides](https://agentfellows.dev/docs/agents):** each feature, from durable runs and budgets to memory and tools.
 - **[Running it](https://agentfellows.dev/docs/running):** on one machine, on a server or on Kubernetes.
-- **[Security](https://agentfellows.dev/docs/security):** what AgentFellows protects, and what you look after.
+- **[Security](https://agentfellows.dev/docs/security):** what AgentFellows protects, and what is left for you to look after.
 - **[API reference](https://agentfellows.dev/docs/api):** every operation of `/v1`.
 
-The same pages are in [`docs/guide/`](docs/guide/src/SUMMARY.md), to read offline or change with the code.
+The same pages live in [`docs/guide/`](docs/guide/src/SUMMARY.md), so you can read them offline or change them along with the code.
 
 | SDK | Package | Install |
 |---|---|---|
@@ -160,14 +160,14 @@ The same pages are in [`docs/guide/`](docs/guide/src/SUMMARY.md), to read offlin
 
 ## Components
 
-AgentFellows is one server built from components. Each is a folder in this repository with its own README, and each can be used on its own.
+AgentFellows is one server built from components. Each is a folder in this repository with its own README, and each works on its own.
 
 | Folder | What it does |
 |---|---|
 | [`control-plane/`](control-plane/) | **The server and its API,** `/v1`, with the console built in. Runs agents and keeps approvals, budgets and the audit log. |
 | [`fella/`](fella/) | **The command line.** Starts every process on your machine, keeps it running and updates it. |
-| [`coffer/`](coffer/) | **Credential broker.** Keys stay in your key store. An agent gets a one-use grant for one tool, redeemed outside the sandbox. |
-| [`guard/`](guard/) | **Guardrails.** Controls what agents can execute: each tool call is checked against your rules before it runs. |
+| [`coffer/`](coffer/) | **Credential broker.** Keys stay in your key store. An agent receives a one-use grant for one tool, which is redeemed outside the sandbox. |
+| [`guard/`](guard/) | **Guardrails.** Control what agents can execute: each tool call is checked against your rules before it runs. |
 | [`shift/`](shift/) | **Durable runs.** Webhooks, schedules and timers start runs that survive restarts. |
 | [`lore/`](lore/) | **Memory.** What an agent remembers between runs, with how far to trust it. |
 | [`armory/`](armory/) | **Connections.** Services such as GitHub, Slack and Linear, each described as data. |
@@ -177,11 +177,11 @@ AgentFellows is one server built from components. Each is a folder in this repos
 | [`sdk/`](sdk/), [`sdk-python/`](sdk-python/) | **The SDKs** for TypeScript and Python. |
 | [`examples/`](examples/) | Applications built on the SDKs. |
 
-Sandboxes are run by [Agent Workspace](https://github.com/agentfellows/agent-workspace), a repository of its own.
+[Agent Workspace](https://github.com/agentfellows/agent-workspace) runs the sandboxes, and lives in a repository of its own.
 
 ## Contributing
 
-Each folder is a product with its own README. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to everyone taking process. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
+Contributions are welcome. Each folder is a product with its own README, which is a good place to start. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and send a change, and the [code of conduct](CODE_OF_CONDUCT.md) applies to everyone taking part. If you find a security issue, please report it privately. [SECURITY.md](SECURITY.md) explains how.
 
 ## License
 

@@ -31,7 +31,7 @@ Each independently distributed component includes a copy of the Apache License 2
 
 AgentFellows may offer additional enterprise capabilities under a separate commercial license.
 
-Any such components will be explicitly identified and distributed under their respective license terms.
+Any such components will be clearly identified and distributed under their respective license terms.
 
 Enterprise licensing does not alter the rights granted under Apache-2.0 for open-source components.
 

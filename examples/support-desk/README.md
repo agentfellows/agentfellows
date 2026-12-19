@@ -28,7 +28,7 @@ sequenceDiagram
   - `tickets.read` answers a ticket and its order;
   - `replies.draft` keeps the reply, for a person to send;
   - `refunds.issue` refunds an order, and needs a person's approval.
-- **A person** who joins with a passkey and keeps their recovery codes. Only they can decide a refund; the app's own API key cannot.
+- **A person** who joins with a passkey and keeps their recovery codes. Only they can decide a refund, so the app's own API key can't.
 - **Labels:** each run carries `ticket:<number>`, which is how the page finds a ticket's run.
 - **The audit log,** where every step is recorded as who did it: the app's key, the agent, the person or the server.
 
@@ -40,11 +40,11 @@ sequenceDiagram
 | `tickets.json` | Three tickets to try |
 | `public/` | The page, in plain JavaScript: `app.js`, and `passkeys.js` for the browser's half of a passkey |
 
-The app uses `AsyncClient` throughout. It sets up its project on its first start, and does nothing again that is already there.
+The app uses `AsyncClient` throughout. On its first start it sets up its project, and later starts leave whatever is already there as it is.
 
 ## Running it
 
-You need Docker, Rust, [uv](https://docs.astral.sh/uv/), [Ollama](https://ollama.com) running, and [agent-workspace](https://github.com/agentfellows/agent-workspace) checked out beside this repository and built (`make build` there). From the repository's root:
+You'll need Docker, Rust, [uv](https://docs.astral.sh/uv/), [Ollama](https://ollama.com) running, and [agent-workspace](https://github.com/agentfellows/agent-workspace) checked out beside this repository and built (`make build` there). From the repository's root:
 
 ```sh
 ollama pull qwen3.5:9b
@@ -60,15 +60,15 @@ cargo run -p fella -- up --foreground -c examples/support-desk/fella.toml
 
 Ctrl-C stops them all. A later start finds the project and its key and leaves them as they are. To run the processes yourself, run each process's command from `fella.toml` in a terminal of its own, with its `[env]` set.
 
-Open <http://localhost:7091>. Browsers refuse passkeys on an IP address, so use `localhost`. Then:
+Open <http://localhost:7091>. Browsers don't accept passkeys on an IP address, so use `localhost`. Then:
 
 1. Make a passkey, and keep the recovery codes.
-2. Give a ticket to the agent. In about half a minute its reply appears, with a refund to decide where one is due: the ticket charged twice and the cracked kettle ask for one, the late parcel does not.
+2. Give a ticket to the agent. In about half a minute its reply appears, with a refund to decide where one is due: the ticket charged twice and the cracked kettle ask for one, the late parcel doesn't.
 3. Approve or decline the refund with your passkey. An approved one is paid once, with who approved it.
 
 Every step is in the audit log at the foot of the page.
 
-A small local model does not always use its tools well. It may ask for the same refund twice: the page shows one, and `refunds.issue` pays once. Give the agent a larger model through another provider profile, and the app is the same.
+A small local model doesn't always use its tools well. It may ask for the same refund twice: the page shows one, and `refunds.issue` pays once. You can give the agent a larger model through another provider profile, and the app works the same.
 
 ## Settings
 
@@ -76,7 +76,7 @@ A small local model does not always use its tools well. It may ask for the same 
 |---|---|---|
 | `FELLA_KEY`, or `FELLA_KEY_FILE` | The project's API key from `fella-server init`, or a file holding it. `fella.toml` sets the file | None |
 | `FELLA_URL` | Where fella-server answers | `http://127.0.0.1:7080` |
-| `SUPPORT_DESK_PORT` | The app's port. The server's `FELLA_ORIGIN` must be `http://localhost:<port>` | `7091` |
+| `SUPPORT_DESK_PORT` | The app's port. The server's `FELLA_ORIGIN` needs to be `http://localhost:<port>` | `7091` |
 | `SUPPORT_DESK_AW_URL` | The agent-workspace service | `http://127.0.0.1:7181` |
 | `SUPPORT_DESK_AW_KEY_ENV` | The variable fella-server reads that service's key from | `AW_SUPPORT_DESK_KEY` |
 | `SUPPORT_DESK_MODEL` | The model the agent runs on | `qwen3.5:9b` |

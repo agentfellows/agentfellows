@@ -1,14 +1,14 @@
 # Code of conduct
 
-This applies in every place the project meets: issues, pull requests, discussions and reviews.
+This code applies in every place the project meets: issues, pull requests, discussions and reviews.
 
-## Expected
+## What we hope for
 
-- Be kind and patient, with newcomers above all.
-- Discuss the work: the code, the design, the words.
-- Accept a decision you disagree with once it is made, or open an issue to change it.
+- Kindness and patience, with newcomers above all.
+- Conversation about the work: the code, the design, the words.
+- Accepting a decision you disagree with once it is made, or opening an issue to change it.
 
-## Not accepted
+## What we can't accept
 
 - Insults, harassment and personal attacks.
 - Unwelcome sexual attention or content.
@@ -17,10 +17,10 @@ This applies in every place the project meets: issues, pull requests, discussion
 
 ## Reporting
 
-Write to **human@agentfellows.dev**. Reports are read only by the maintainers, and kept private.
+If something goes wrong, please write to **human@agentfellows.dev**. Only the maintainers read reports, and they keep them private.
 
 ## What happens
 
-The maintainers decide, and may edit or remove a comment, warn a person, or block them from the project. A person blocked may write to the same address to ask for the decision to be looked at again.
+The maintainers decide what to do. They may edit or remove a comment, warn a person, or block them from the project. A person who is blocked can write to the same address to ask for the decision to be looked at again.
 
 This code is adapted from the [Contributor Covenant](https://www.contributor-covenant.org), version 2.1.

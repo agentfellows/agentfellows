@@ -2,7 +2,7 @@
 
 Thank you for wanting to help. Each folder is a product with its own README, documents and tests, so start with the README of the one you want to change. [agent-shift](shift/CONTRIBUTING.md) has a guide of its own.
 
-**For anything larger than a fix, open an issue first,** so we can agree on the design before you write it. Designs are RFCs in the product's `docs/rfcs/`, and decisions are ADRs in its `docs/decisions/`. Report a vulnerability privately: see [SECURITY.md](SECURITY.md).
+**For anything larger than a fix, please open an issue first,** so we can agree on the design before you write it. Designs are RFCs in the product's `docs/rfcs/`, and decisions are ADRs in its `docs/decisions/`. If you find a vulnerability, please report it privately; [SECURITY.md](SECURITY.md) explains how.
 
 ## Building and testing
 
@@ -16,24 +16,37 @@ cargo clippy -p agentfellows-control-plane --all-targets -- -D warnings
 cargo test -p agentfellows-control-plane
 ```
 
-For another product, use its folder and its crate's name. The SDK is TypeScript, and [its README](sdk/README.md) has its commands. When `openapi.json` changes, run `pnpm generate` in `sdk/`.
+For another product, use its folder and its crate's name in the same commands. The SDK is TypeScript, and [its README](sdk/README.md) has its commands. When `openapi.json` changes, run `pnpm generate` in `sdk/`.
 
 ## The code
 
-- **Plain, idiomatic Rust,** written to be read. No generic abstractions, trait hierarchies or macros until a second real use needs them. No `unsafe`.
-- **Few dependencies,** with minimal features. A new one needs a reason in the pull request.
-- **Products stay separate.** One uses another only through its public API.
-- **Comments say why,** not what.
-- **A fix comes with a test** that fails without it.
+- **Plain, idiomatic Rust,** written to be read. Generic abstractions, trait hierarchies and macros wait until a second real use needs them, and the code has no `unsafe`.
+- **Few dependencies,** with minimal features. A new one comes with its reason in the pull request.
+- **Products stay separate.** A product uses another only through its public API.
+- **Comments say why** the code does what it does.
+- **A fix comes with a test** that fails without the fix.
 
 ## Commits
 
-[Conventional Commits](https://www.conventionalcommits.org), with the product's folder as the scope: `fix(coffer): ...`. The subject is imperative and at most 72 characters, and the body says why. Keep to one topic and one product per commit: pull requests are merged by rebase, so each commit stands on its own.
+[Conventional Commits](https://www.conventionalcommits.org), with the product's folder as the scope: `fix(coffer): ...`. The subject is imperative and at most 72 characters, and the body says why. Please keep each commit to one topic and one product: pull requests are merged by rebase, so each commit stands on its own.
+
+## Writing docs
+
+The READMEs, the guide and the site are written for people who are new to the project, so clarity matters more than brevity:
+
+- **Write full, natural sentences,** as one engineer explaining something to another. A few extra words are fine when they make a sentence easier to follow.
+- **Talk to the reader as "you",** and start with what they can do and why it helps them, then the details.
+- **Frame things positively.** Say what is possible and how to do it. When a limit matters, state it calmly, with the reason and what to do instead.
+- **Invite rather than instruct.** "You can set a budget" reads better than "Set a budget"; save firm wording for real safety rules, and give the reason.
+- **Use headings that say what the reader gets,** such as "Try it: ask your first agent a question".
+- **Explain a term the first time a page uses it.**
+- **Keep every fact exact:** defaults, limits, names and code stay as they are.
+- **Use commas, colons or full stops instead of em dashes,** skip "X, not Y" contrasts, and leave out hype words such as "seamless" or "simply".
 
 ## Conduct
 
-Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+We ask everyone taking part to follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-By contributing you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
+By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
