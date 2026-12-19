@@ -199,8 +199,8 @@ struct GoogleErrorDetail {
     message: String,
 }
 
-/// How many secret names to ask for in one page, the most Secret Manager
-/// gives.
+/// How many secret names to ask for in one page: a page of a few hundred
+/// keeps each answer small, and the store is paged through to the end.
 const PAGE_SIZE: &str = "250";
 
 impl GoogleStore {
