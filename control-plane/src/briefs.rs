@@ -571,8 +571,7 @@ async fn set_state(tx: &Transaction<'_>, id: &str, state: &str, reason: &str) ->
     Ok(())
 }
 
-fn record(project_id: &str, actor: &Actor, action: &str, id: &str, data: Value) -> AuditEntry {
-    let _ = project_id;
+fn record(actor: &Actor, action: &str, id: &str, data: Value) -> AuditEntry {
     AuditEntry {
         actor: actor.clone(),
         action: action.into(),
@@ -659,13 +658,7 @@ async fn stop_in(
     audit::append(
         tx,
         project_id,
-        record(
-            project_id,
-            actor,
-            "brief.stopped",
-            id,
-            json!({ "reason": why }),
-        ),
+        record(actor, "brief.stopped", id, json!({ "reason": why })),
     )
     .await?;
     Ok(())
@@ -739,7 +732,6 @@ pub async fn say(
         &tx,
         project_id,
         record(
-            project_id,
             actor,
             "brief.posted",
             id,
@@ -812,7 +804,6 @@ pub async fn decide(
         &tx,
         project_id,
         record(
-            project_id,
             actor,
             "brief.decided",
             id,
@@ -1134,7 +1125,6 @@ async fn reach(
                 tx,
                 project_id,
                 record(
-                    project_id,
                     actor,
                     "brief.joined",
                     id,
@@ -1174,7 +1164,7 @@ async fn heads<C: GenericClient>(
         .collect())
 }
 
-async fn lead_only(run: &Run, h: &Head, name: &str) -> Result<(), Error> {
+fn lead_only(run: &Run, h: &Head, name: &str) -> Result<(), Error> {
     if run.agent_id != h.lead_id {
         return Err(Error::Forbidden(format!(
             "only the brief's lead may call {name}"
@@ -1202,7 +1192,7 @@ async fn plan(pool: &Pool, run: &Run, id: &str, a: PlanArgs) -> Result<Value, Er
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
     let mut h = locked(&tx, project_id, id).await?;
-    lead_only(run, &h, "brief_plan").await?;
+    lead_only(run, &h, "brief_plan")?;
     if a.pieces.is_empty() || a.pieces.len() > 10 {
         return Err(Error::Invalid(
             "a plan hands out 1 to 10 pieces at a time".into(),
@@ -1254,7 +1244,6 @@ async fn plan(pool: &Pool, run: &Run, id: &str, a: PlanArgs) -> Result<Value, Er
         &tx,
         project_id,
         record(
-            project_id,
             &actor,
             "brief.planned",
             id,
@@ -1300,7 +1289,7 @@ async fn assign(pool: &Pool, run: &Run, id: &str, a: AssignArgs) -> Result<Value
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
     let mut h = locked(&tx, project_id, id).await?;
-    lead_only(run, &h, "brief_assign").await?;
+    lead_only(run, &h, "brief_assign")?;
     let row = tx
         .query_opt(
             "SELECT title, assignee_id::text FROM agent_runtime.brief_pieces
@@ -1326,7 +1315,6 @@ async fn assign(pool: &Pool, run: &Run, id: &str, a: AssignArgs) -> Result<Value
         &tx,
         project_id,
         record(
-            project_id,
             &actor,
             "brief.assigned",
             id,
@@ -1441,7 +1429,6 @@ async fn hand_in(
         tx,
         project_id,
         record(
-            project_id,
             actor,
             "brief.result",
             id,
@@ -1479,7 +1466,7 @@ async fn propose(pool: &Pool, run: &Run, id: &str, a: ProposeArgs) -> Result<Val
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
     let h = locked(&tx, project_id, id).await?;
-    lead_only(run, &h, "brief_propose").await?;
+    lead_only(run, &h, "brief_propose")?;
     let working: Vec<i32> = tx
         .query(
             "SELECT number FROM agent_runtime.brief_pieces
@@ -1517,7 +1504,6 @@ async fn propose(pool: &Pool, run: &Run, id: &str, a: ProposeArgs) -> Result<Val
         &tx,
         project_id,
         record(
-            project_id,
             &actor,
             "brief.proposed",
             id,
@@ -1541,7 +1527,7 @@ async fn ask(pool: &Pool, run: &Run, id: &str, a: AskArgs) -> Result<Value, Erro
     let mut conn = pool.get().await?;
     let tx = conn.transaction().await?;
     let h = locked(&tx, project_id, id).await?;
-    lead_only(run, &h, "brief_ask").await?;
+    lead_only(run, &h, "brief_ask")?;
     tx.execute(
         "UPDATE agent_runtime.briefs SET state = 'waiting', waiting_for = $2, idle_turns = 0,
                 updated_at = now()
@@ -1565,7 +1551,6 @@ async fn ask(pool: &Pool, run: &Run, id: &str, a: AskArgs) -> Result<Value, Erro
         &tx,
         project_id,
         record(
-            project_id,
             &actor,
             "brief.asked",
             id,
@@ -1639,13 +1624,7 @@ async fn lead_ended(tx: &Transaction<'_>, run: &Run, id: &str, h: &Head) -> Resu
         audit::append(
             tx,
             project_id,
-            record(
-                project_id,
-                &server(),
-                "brief.stuck",
-                id,
-                json!({ "lead": h.lead_id }),
-            ),
+            record(&server(), "brief.stuck", id, json!({ "lead": h.lead_id })),
         )
         .await?;
         return Ok(());
