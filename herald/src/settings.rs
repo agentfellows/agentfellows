@@ -109,6 +109,10 @@ pub struct Rule {
     pub repeat_after_seconds: i32,
 }
 
+/// How long a key stays quiet by default: a new rule's, and the fallback's
+/// when no rule matches a notice.
+pub(crate) const DEFAULT_REPEAT_AFTER_SECONDS: i32 = 3600;
+
 impl Rule {
     /// A rule matching any notice, sent with `mode`, a key quiet for an hour.
     pub fn new(mode: Mode) -> Rule {
@@ -116,7 +120,7 @@ impl Rule {
             kind: None,
             severity: None,
             mode,
-            repeat_after_seconds: 3600,
+            repeat_after_seconds: DEFAULT_REPEAT_AFTER_SECONDS,
         }
     }
 
