@@ -210,7 +210,14 @@ impl S3 {
             url.push('?');
             url.push_str(&sign::query_string(query));
         }
+        // A PUT states its length even when it is empty, a folder's marker
+        // or a copy: reqwest leaves Content-Length out of an empty body, and
+        // Cloudflare R2 refuses a PUT without it (MissingContentLength).
+        let length = (method == Method::PUT).then(|| body.len().to_string());
         let mut request = self.http.request(method, url).body(body);
+        if let Some(length) = length {
+            request = request.header(reqwest::header::CONTENT_LENGTH, length);
+        }
         for (n, v) in &headers {
             // reqwest writes Host from the address, the same value.
             if n != "host" {

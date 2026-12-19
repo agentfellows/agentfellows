@@ -190,6 +190,11 @@ fn answer(store: &Shared, method: Method, uri: Uri, headers: HeaderMap, body: By
             let part = v[..v.len().min(end.saturating_add(1))].to_vec();
             (StatusCode::PARTIAL_CONTENT, part).into_response()
         }
+        // As Cloudflare R2 does: every PUT states its length, an empty
+        // one included.
+        Method::PUT if header("content-length").is_empty() => {
+            error(StatusCode::LENGTH_REQUIRED, "MissingContentLength")
+        }
         Method::PUT => {
             let source = header("x-amz-copy-source");
             if !source.is_empty() {
