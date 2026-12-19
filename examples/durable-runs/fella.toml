@@ -4,7 +4,7 @@
 #   cargo run -p fella -- up --foreground -c examples/durable-runs/fella.toml
 #
 # Then, in another terminal, `pnpm start` in examples/durable-runs. Ctrl-C
-# stops every part, in reverse order. Ollama must be running, with the
+# stops every process, in reverse order. Ollama must be running, with the
 # model pulled (ollama pull qwen3.5:9b). The first start makes the project
 # and keeps its key in ~/.config/durable-runs/key, readable by you alone.
 
@@ -23,14 +23,14 @@ FELLA_SECRETS_FILE = "~/.config/durable-runs/secrets"
 FELLA_KEY_FILE = "~/.config/durable-runs/key"
 
 # The server and the broker, built from this repository.
-[[part]]
+[[process]]
 name = "build"
 run = ["cargo", "build", "-p", "agentfellows-server"]
 dir = "../.."
 once = true
 
 # The control plane's Postgres, in Docker.
-[[part]]
+[[process]]
 name = "postgres"
 run = ["docker", "compose", "-f", "../../control-plane/compose.yaml", "up"]
 ready = "tcp://127.0.0.1:5439"
@@ -38,41 +38,41 @@ ready_timeout = 120
 
 # The app's database, made the first time. Docker opens the port before
 # Postgres takes connections, so this waits for Postgres itself.
-[[part]]
+[[process]]
 name = "database"
 run = ["docker", "compose", "-f", "../../control-plane/compose.yaml", "exec", "-T", "postgres",
        "sh", "-c", "until pg_isready -qU postgres; do sleep 1; done; psql -U postgres -tAc \"SELECT 1 FROM pg_database WHERE datname = 'durable_runs'\" | grep -q 1 || createdb -U postgres durable_runs"]
 after = ["postgres"]
 once = true
 
-[[part]]
+[[process]]
 name = "migrate"
 run = ["../../target/debug/fella-server", "migrate"]
 after = ["build", "database"]
 once = true
 
 # The project and its first key, the first time only.
-[[part]]
+[[process]]
 name = "init"
 run = ["../../target/debug/fella-server", "init", "Durable runs", "--key-file", "~/.config/durable-runs/key"]
 after = ["migrate"]
 once = true
 
 # The key broker: the only program that reads a key.
-[[part]]
+[[process]]
 name = "broker"
 run = ["../../target/debug/fella-broker", "serve"]
 after = ["migrate"]
 ready = "unix://~/.fella/durable-runs/broker.sock"
 
-[[part]]
+[[process]]
 name = "server"
 run = ["../../target/debug/fella-server", "serve"]
 after = ["migrate", "broker"]
 ready = "http://127.0.0.1:7080/v1/health"
 
 # agent-workspace in front of Ollama, which must be running already.
-[[part]]
+[[process]]
 name = "agent-workspace"
 run = ["../news-desk/scripts/aw-local.sh"]
 ready = "http://127.0.0.1:7181/v1/health"

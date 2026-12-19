@@ -8,11 +8,11 @@ A system made by `fella init` keeps its settings in three places in its folder:
 
 | File | What it holds | Read by |
 |---|---|---|
-| `fella.toml`, under `[env]` | Settings for every part | Every part `fella up` starts |
-| `env/<part>`, such as `env/server` | Keys and passwords for that part alone, as `NAME=value` lines. Never commit these files | The part whose `env_files` names it |
+| `fella.toml`, under `[env]` | Settings for every process | Every process `fella up` starts |
+| `env/<process>`, such as `env/server` | Keys and passwords for that process alone, as `NAME=value` lines. Never commit these files | The process whose `env_files` names it |
 | `app.env` | What an application needs to reach the system | Your application |
 
-Each part gets, in this order, the environment of the shell that ran `fella up`, the `env_files` and `[env]` at the top of `fella.toml`, then its own `env_files` and `env`. A later value replaces an earlier one. After a change, run `fella restart`.
+Each process gets, in this order, the environment of the shell that ran `fella up`, the `env_files` and `[env]` at the top of `fella.toml`, then its own `env_files` and `env`. A later value replaces an earlier one. After a change, run `fella restart`.
 
 Without fella, set the variables in the environment of each program, as the Compose and Kubernetes files of [Self-hosting](running.md) do.
 
@@ -38,7 +38,7 @@ The examples also accept `FELLA_KEY`, the key itself, in place of `FELLA_KEY_FIL
 
 ### Told to update steps
 
-`fella update` runs the steps a version's `fella.toml` names under `[update]`, and gives each these, beside the parts' shared variables and `FELLA_CONFIG`:
+`fella update` runs the steps a version's `fella.toml` names under `[update]`, and gives each these, beside the processes' shared variables and `FELLA_CONFIG`:
 
 | Variable | What it is |
 |---|---|
@@ -125,7 +125,7 @@ Set these only in tests and trials.
 |---|---|---|
 | `FELLA_BRAVE_URL`, `FELLA_DEEPSEEK_URL` | fella-broker | Send the `web` connector's searches to a stand-in for Brave or DeepSeek |
 | `FELLA_HETZNER_API` | fella-server | Send the pool's calls to a stand-in for Hetzner Cloud's API |
-| `FELLA_TEST_FAST` | fella | Makes the pauses between a part's restarts a hundredth as long |
+| `FELLA_TEST_FAST` | fella | Makes the pauses between a process's restarts a hundredth as long |
 
 ## Project settings
 

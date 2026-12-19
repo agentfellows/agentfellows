@@ -70,7 +70,7 @@ target/debug/fella up --foreground -c ~/my-desk/fella.toml
 
 The first start downloads Postgres. Leave it running, and use a second terminal in the same folder for the next step. Ctrl-C stops everything.
 
-To see whether every part is up:
+To see whether every process is up:
 
 ```sh
 target/debug/fella status -c ~/my-desk/fella.toml
@@ -95,7 +95,7 @@ The agent answers in a few sentences. [`hello.ts`](https://github.com/agentfello
 
 ## If something goes wrong
 
-- **A part is not `ready`:** `target/debug/fella logs PART -c ~/my-desk/fella.toml` shows why.
+- **A process is not `ready`:** `target/debug/fella logs PROCESS -c ~/my-desk/fella.toml` shows why.
 - **The answer is empty:** some local models spend their whole reply thinking. Use the default model, `qwen2.5:7b`.
 - **The run ends with an error:** with Ollama, check that it is running and has the model (`ollama list`). With an API provider, check the address, the key and the model's name.
 

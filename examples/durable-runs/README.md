@@ -41,7 +41,7 @@ ollama pull qwen3.5:9b
 cargo run -p fella -- up --foreground -c examples/durable-runs/fella.toml
 ```
 
-[`fella`](../../fella/) starts every part in order ([`fella.toml`](fella.toml)): it builds the server and the key broker, starts Postgres in Docker and makes the database `durable_runs`, makes the project with its key in `~/.config/durable-runs/key`, readable by you alone, and starts the key broker, the server on `127.0.0.1:7080`, and agent-workspace in front of Ollama. Ctrl-C stops them all.
+[`fella`](../../fella/) starts every process in order ([`fella.toml`](fella.toml)): it builds the server and the key broker, starts Postgres in Docker and makes the database `durable_runs`, makes the project with its key in `~/.config/durable-runs/key`, readable by you alone, and starts the key broker, the server on `127.0.0.1:7080`, and agent-workspace in front of Ollama. Ctrl-C stops them all.
 
 Then, in another terminal:
 
