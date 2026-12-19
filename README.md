@@ -5,8 +5,9 @@
 <h1 align="center">AgentFellows</h1>
 
 <p align="center">
-  <b>Let agents do real work in your app, safely.</b><br>
-  Agents run in a sandbox with no keys inside. A person approves what matters, and every step is on record. Open source, on your machines.
+  <b>The open-source backend for agent apps.</b><br>
+  Run your choice of agent harness with isolated execution, durable state, memory and governance through a single API. On your own infrastructure.<br>
+  Open source · Apache 2.0 · Self-hosted
 </p>
 
 <p align="center">
@@ -19,15 +20,16 @@
 
 ---
 
-AgentFellows runs AI agents for your application. Your app sends a task through the API. The server runs the agent in a sandbox, with the harness and model you choose, and handles the keys, approvals, budgets, memory, files and audit log around it.
+AgentFellows is an open-source backend for applications that run AI agents. Your application starts agent runs through one API, and AgentFellows runs each agent in its harness inside a sandbox, keeps its state and memory, and enforces approvals, budgets and an audit log.
 
 ![How an agent runs: your app calls the SDK, the server runs the agent's harness in a sandbox with no keys inside, and the broker adds the model's key on the way out](docs/assets/how-it-runs.png)
 
-- **Keys never enter a sandbox.** The broker adds them to each call on the way out.
-- **A person approves what matters,** with a passkey.
-- **Every step is on record,** in an audit log anyone can verify.
-- **Your harness and model:** Claude Code, OpenCode or pi; Anthropic, DeepSeek, Ollama or any API compatible with Anthropic's Messages API.
-- **Runs on your machines:** a laptop, Docker Compose or Kubernetes.
+- **Harness-native.** Agents run in Claude Code, OpenCode, Kodelet or pi, with the harness's own tools and skills.
+- **Any model.** Anthropic's models, any compatible API, open models through Ollama, and Apple's on-device models on a Mac.
+- **Keyless sandboxes.** No real key enters a sandbox. The gateway adds keys to calls on the way out.
+- **Passkey approvals.** A call that needs approval waits for a person to sign it with a passkey.
+- **Verifiable audit log.** Every change is kept in a hash chain anyone can verify.
+- **Run it anywhere.** Your laptop, your servers or Kubernetes, or a server in your own cloud account.
 
 ## Install
 
@@ -68,6 +70,8 @@ Everything else is at **[agentfellows.dev/docs](https://agentfellows.dev/docs/in
 |---|---|
 | TypeScript | [`@agentfellows/sdk`](sdk/) |
 | Python | [`agentfellows`](sdk-python/) |
+| Rust | [`agentfellows-client`](control-plane/client/) |
+| Any HTTP client | [`openapi.json`](control-plane/server/openapi.json) |
 
 [`examples/`](examples/) holds applications built on them.
 
@@ -77,20 +81,20 @@ AgentFellows is one server built from parts. Each part is a folder here with its
 
 | Folder | What it does |
 |---|---|
-| [`control-plane/`](control-plane/) | The server and the API, `/v1`. Runs agents, holds the approvals, budgets and audit log, and serves the console. |
-| [`fella/`](fella/) | The command line. Starts a whole system on one machine and updates it. |
-| [`coffer/`](coffer/) | Keys. Keeps them away from agents and gives an agent a short, one-use grant instead. |
-| [`guard/`](guard/) | Guardrails. Checks each tool call against rules before it runs. |
-| [`armory/`](armory/) | Connections to services such as GitHub, Slack and Linear, described as data. |
-| [`shift/`](shift/) | Durable runs. Turns webhooks, schedules and timers into agent runs that survive restarts. |
-| [`lore/`](lore/) | Memory. Short notes agents keep between runs, which a person can read and correct. |
-| [`fs/`](fs/) | Files. File tools for agents over a folder or a bucket. |
-| [`herald/`](herald/) | Notifications to the people agents work for. |
-| [`post/`](post/) | Messages. Mailboxes that never lose a message, and rooms where people and agents talk. |
-| [`sdk/`](sdk/), [`sdk-python/`](sdk-python/) | The TypeScript and Python clients of the API. |
+| [`control-plane/`](control-plane/) | **The server and its API,** `/v1`, with the console built in. Runs agents and keeps approvals, budgets and the audit log. |
+| [`fella/`](fella/) | **The command line.** Starts every part on your machine, keeps it running and updates it. |
+| [`coffer/`](coffer/) | **Credential broker.** Keys stay in your key store. An agent gets a one-use grant for one tool, redeemed outside the sandbox. |
+| [`guard/`](guard/) | **Guardrails.** Controls what agents can execute: each tool call is checked against your rules before it runs. |
+| [`shift/`](shift/) | **Durable runs.** Webhooks, schedules and timers start runs that survive restarts. |
+| [`lore/`](lore/) | **Memory.** What an agent remembers between runs, with how far to trust it. |
+| [`armory/`](armory/) | **Connections.** Services such as GitHub, Slack and Linear, each described as data. |
+| [`fs/`](fs/) | **Files.** File tools for agents over a folder or a bucket. |
+| [`herald/`](herald/) | **Notifications** to the people agents work for. |
+| [`post/`](post/) | **Rooms and briefs.** People and agents talk in rooms, and a lead agent and its team work one request together. |
+| [`sdk/`](sdk/), [`sdk-python/`](sdk-python/) | **The SDKs** for TypeScript and Python. |
 | [`examples/`](examples/) | Applications built on the SDKs. |
 
-Sandboxes are run by [agent-workspace](https://github.com/agentfellows/agent-workspace), a repository of its own.
+Sandboxes are run by [Agent Workspace](https://github.com/agentfellows/agent-workspace), a repository of its own.
 
 ## Contributing
 
