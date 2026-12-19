@@ -93,6 +93,9 @@ pnpm generate      # src/schema.ts from ../control-plane/server/openapi.json
 pnpm check:schema  # fails when src/schema.ts differs from it
 pnpm lint && pnpm typecheck
 pnpm test          # builds fella-server and tests against it, on Postgres at :5439
+pnpm check:package # packs it as published, then installs and runs it in an empty project
 ```
+
+The repository's examples and tests use the TypeScript source in `src/`. The published package holds JavaScript and declarations, built to `dist/` by `pnpm build`, which `pnpm pack` runs first.
 
 The tests need the control plane's Postgres (`docker compose up -d --wait` in `control-plane/`), or `AGENTFELLOWS_CONTROL_PLANE_TEST_DATABASE_URL`. Regenerate the types whenever `openapi.json` changes.

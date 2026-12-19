@@ -1,7 +1,6 @@
 {
   "name": "@agentfellows/sdk",
   "version": "0.4.0",
-  "private": true,
   "description": "A typed client for fella-server's /v1 API, generated from its OpenAPI description, with the helpers an application needs beside it",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,9 +8,28 @@
     ".": "./src/index.ts",
     "./passkeys": "./src/passkeys.ts"
   },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./passkeys": {
+        "types": "./dist/passkeys.d.ts",
+        "default": "./dist/passkeys.js"
+      }
+    }
+  },
   "scripts": {
     "generate": "openapi-typescript ../control-plane/server/openapi.json -o src/schema.ts && biome format --write src/schema.ts",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "pnpm build",
     "check:schema": "node scripts/check-schema.ts",
+    "check:package": "sh scripts/check-package.sh",
     "typecheck": "tsc -p .",
     "lint": "biome check .",
     "format": "biome check --write .",

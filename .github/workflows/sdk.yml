@@ -54,5 +54,8 @@ jobs:
         run: pnpm check:schema
       - run: pnpm lint
       - run: pnpm typecheck
+      # Built, packed and installed in an empty project, as it is published.
+      - name: The packed package installs and runs
+        run: pnpm check:package
       # Builds fella-server and tests against it.
       - run: pnpm test
