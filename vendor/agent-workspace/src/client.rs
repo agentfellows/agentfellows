@@ -30,8 +30,14 @@ impl Client {
     /// A client for the service at `base_url`, such as
     /// `http://127.0.0.1:7171`, using its API key.
     pub fn new(base_url: &str, api_key: &str) -> Client {
+        Client::with_http(reqwest::Client::new(), base_url, api_key)
+    }
+
+    /// The one place a client is put together: the base URL loses its
+    /// trailing slashes here.
+    fn with_http(http: reqwest::Client, base_url: &str, api_key: &str) -> Client {
         Client {
-            http: reqwest::Client::new(),
+            http,
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key: api_key.to_string(),
         }
@@ -62,11 +68,7 @@ impl Client {
             .add_root_certificate(root)
             .build()
             .map_err(Error::Http)?;
-        Ok(Client {
-            http,
-            base_url: base_url.trim_end_matches('/').to_string(),
-            api_key: api_key.to_string(),
-        })
+        Ok(Client::with_http(http, base_url, api_key))
     }
 
     /// Checks a manifest, listing every problem at once.
@@ -82,23 +84,8 @@ impl Client {
     /// same request returns the session the first one created, with
     /// `replayed` set, instead of starting another.
     pub async fn create_session(&self, req: &CreateSessionRequest) -> Result<Session, Error> {
-        let mut builder = self.request(Method::POST, "/v1/sessions").json(req);
-        if let Some(key) = &req.idempotency_key {
-            if !valid_idempotency_key(key) {
-                return Err(Error::Invalid(
-                    "an idempotency key must be 1 to 255 printable ASCII characters".into(),
-                ));
-            }
-            builder = builder.header(IDEMPOTENCY_KEY, key);
-        }
-        let resp = send(builder).await?;
-        let replayed = resp
-            .headers()
-            .get(IDEMPOTENT_REPLAYED)
-            .is_some_and(|v| v == "true");
-        let mut session: Session = json(resp).await?;
-        session.replayed = replayed;
-        Ok(session)
+        let builder = self.request(Method::POST, "/v1/sessions").json(req);
+        send_for_session(builder, req.idempotency_key.as_deref()).await
     }
 
     /// A session's current state.
@@ -175,13 +162,7 @@ impl Client {
     /// ```
     pub async fn follow(&self, id: &str, after: i64) -> Result<EventStream, Error> {
         let path = format!("/v1/sessions/{}/events?follow=1&after={after}", escape(id));
-        let req = self
-            .request(Method::GET, &path)
-            .header("Accept", "text/event-stream");
-        Ok(EventStream {
-            resp: send(req).await?,
-            pending: Vec::new(),
-        })
+        self.open_event_stream(&path).await
     }
 
     /// Gives an idle warm session its next turn (RFC 0032) and returns the
@@ -190,23 +171,8 @@ impl Client {
     /// set. [`Client::wait_turn`] to see the turn through.
     pub async fn create_turn(&self, id: &str, req: &CreateTurnRequest) -> Result<Session, Error> {
         let path = format!("/v1/sessions/{}/turns", escape(id));
-        let mut builder = self.request(Method::POST, &path).json(req);
-        if let Some(key) = &req.idempotency_key {
-            if !valid_idempotency_key(key) {
-                return Err(Error::Invalid(
-                    "an idempotency key must be 1 to 255 printable ASCII characters".into(),
-                ));
-            }
-            builder = builder.header(IDEMPOTENCY_KEY, key);
-        }
-        let resp = send(builder).await?;
-        let replayed = resp
-            .headers()
-            .get(IDEMPOTENT_REPLAYED)
-            .is_some_and(|v| v == "true");
-        let mut session: Session = json(resp).await?;
-        session.replayed = replayed;
-        Ok(session)
+        let builder = self.request(Method::POST, &path).json(req);
+        send_for_session(builder, req.idempotency_key.as_deref()).await
     }
 
     /// Ends an idle warm session (RFC 0032). It ends with outcome
@@ -234,13 +200,7 @@ impl Client {
             "/v1/sessions/{}/events?follow=1&turn={turn}&after={after}",
             escape(id)
         );
-        let req = self
-            .request(Method::GET, &path)
-            .header("Accept", "text/event-stream");
-        Ok(EventStream {
-            resp: send(req).await?,
-            pending: Vec::new(),
-        })
+        self.open_event_stream(&path).await
     }
 
     /// Follows one turn until it has ended, and returns the session then:
@@ -276,11 +236,47 @@ impl Client {
         }
     }
 
+    /// Opens the server-sent event stream at `path`.
+    async fn open_event_stream(&self, path: &str) -> Result<EventStream, Error> {
+        let req = self
+            .request(Method::GET, path)
+            .header("Accept", "text/event-stream");
+        Ok(EventStream {
+            resp: send(req).await?,
+            pending: Vec::new(),
+        })
+    }
+
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
         self.http
             .request(method, format!("{}{path}", self.base_url))
             .bearer_auth(&self.api_key)
     }
+}
+
+/// Sends a request that starts a session or a turn, with its idempotency
+/// key if it has one, and reads the session it answers with, `replayed`
+/// set from the response header.
+async fn send_for_session(
+    mut builder: RequestBuilder,
+    key: Option<&str>,
+) -> Result<Session, Error> {
+    if let Some(key) = key {
+        if !valid_idempotency_key(key) {
+            return Err(Error::Invalid(
+                "an idempotency key must be 1 to 255 printable ASCII characters".into(),
+            ));
+        }
+        builder = builder.header(IDEMPOTENCY_KEY, key);
+    }
+    let resp = send(builder).await?;
+    let replayed = resp
+        .headers()
+        .get(IDEMPOTENT_REPLAYED)
+        .is_some_and(|v| v == "true");
+    let mut session: Session = json(resp).await?;
+    session.replayed = replayed;
+    Ok(session)
 }
 
 /// Sends a request, turning any answer that is not 2xx into [`Error::Api`].
