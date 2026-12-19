@@ -86,7 +86,10 @@ impl Fake {
             .route("/v1/sessions/{id}/end", post(end_session))
             .route("/v1/health", get(|| async { Json(json!({ "ok": true })) }))
             .with_state(fake.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // A live run sets the address, so a server started apart from the
+        // test can be told it; otherwise any free port.
+        let at = std::env::var("FELLA_LIVE_FAKE_ADDR").unwrap_or_else(|_| "127.0.0.1:0".into());
+        let listener = tokio::net::TcpListener::bind(at).await.unwrap();
         fake.url = format!("http://{}", listener.local_addr().unwrap());
         let serving = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         *fake.serving.lock().unwrap() = Some(serving.abort_handle());
