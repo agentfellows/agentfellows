@@ -91,6 +91,17 @@ impl Config {
     }
 }
 
+/// Takes the claim lock until the transaction ends. A claim and the clock's
+/// promotion both hold it, so they never run at once.
+pub(crate) async fn lock_claim(tx: &tokio_postgres::Transaction<'_>) -> Result<(), Error> {
+    tx.execute(
+        "SELECT pg_advisory_xact_lock(hashtext('agent-shift claim'))",
+        &[],
+    )
+    .await?;
+    Ok(())
+}
+
 /// The channel a cancel is announced on, with the shift's key.
 pub(crate) const CANCEL_CHANNEL: &str = "agent_shift_cancel";
 
@@ -285,11 +296,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let lease = millis(config.lease);
         let mut conn = self.inner.pool.get().await?;
         let tx = conn.transaction().await?;
-        tx.execute(
-            "SELECT pg_advisory_xact_lock(hashtext('agent-shift claim'))",
-            &[],
-        )
-        .await?;
+        lock_claim(&tx).await?;
 
         // T5: a running shift whose worker stopped renewing its lease is
         // taken over, on the next attempt. Not one this worker is running.

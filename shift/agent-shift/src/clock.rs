@@ -16,6 +16,7 @@ use tokio_postgres::Transaction;
 
 use crate::cron::Cron;
 use crate::hooks::kill_point;
+use crate::runtime::lock_claim;
 use crate::schedule::{Backfill, Every, Limit, Planned, Schedule, Timer};
 use crate::wake::{Wake, notify, wake};
 use crate::{Error, Executor, Gate, Runtime};
@@ -310,11 +311,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let grace = signed(self.inner.config.schedule_grace)?;
         let mut conn = self.inner.pool.get().await?;
         let tx = conn.transaction().await?;
-        tx.execute(
-            "SELECT pg_advisory_xact_lock(hashtext('agent-shift claim'))",
-            &[],
-        )
-        .await?;
+        lock_claim(&tx).await?;
         let now_at: SystemTime = tx.query_one("SELECT clock_timestamp()", &[]).await?.get(0);
         let now = timestamp(now_at)?;
 
