@@ -5,7 +5,8 @@
 
 use std::path::PathBuf;
 
-fn home() -> PathBuf {
+/// The home folder, or an empty path when `HOME` is not set.
+pub fn home() -> PathBuf {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default()

@@ -16,10 +16,8 @@ pub fn label(name: &str) -> String {
 }
 
 pub fn plist_path(name: &str) -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join("Library/LaunchAgents")
+    crate::places::home()
+        .join("Library/LaunchAgents")
         .join(format!("{}.plist", label(name)))
 }
 

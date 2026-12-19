@@ -161,11 +161,11 @@ impl Welcome<'_> {
 /// The folder as a person would type it: the home folder as `~`.
 fn shorter(dir: &Path) -> String {
     let shown = dir.display().to_string();
-    match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && shown.starts_with(&format!("{home}/")) => {
-            format!("~{}", &shown[home.len()..])
-        }
-        _ => shown,
+    let home = crate::places::home().display().to_string();
+    if !home.is_empty() && shown.starts_with(&format!("{home}/")) {
+        format!("~{}", &shown[home.len()..])
+    } else {
+        shown
     }
 }
 
