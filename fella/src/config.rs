@@ -162,13 +162,7 @@ pub fn load(path: &Path) -> Result<Config, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let path = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
-    parse(&text, &path, &base, &home())
-}
-
-fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
+    parse(&text, &path, &base, &crate::places::home())
 }
 
 /// Turns the file's text into a `Config`. `base` is the folder relative
