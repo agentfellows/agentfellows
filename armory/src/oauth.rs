@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::manifest::OAuth2;
 
 /// A connection's tokens, kept as one secret.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Tokens {
     pub access_token: String,
     #[serde(default)]
@@ -34,6 +34,17 @@ pub struct Tokens {
     /// refresh them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
+}
+
+// Written by hand so a token never prints when the struct is formatted.
+impl std::fmt::Debug for Tokens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Tokens")
+            .field("expires_at", &self.expires_at)
+            .field("scope", &self.scope)
+            .field("client_id", &self.client_id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Tokens {
@@ -252,6 +263,20 @@ async fn tokens(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formatting_tokens_never_shows_a_token() {
+        let t = Tokens {
+            access_token: "access-secret".into(),
+            refresh_token: Some("refresh-secret".into()),
+            expires_at: Some(1),
+            scope: Some("files".into()),
+            client_id: Some("app-1".into()),
+        };
+        let shown = format!("{t:?} {t:#?}");
+        assert!(!shown.contains("access-secret") && !shown.contains("refresh-secret"));
+        assert!(shown.contains("app-1"));
+    }
 
     #[test]
     fn the_address_carries_a_challenge_never_the_verifier() {
