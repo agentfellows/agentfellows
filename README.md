@@ -105,6 +105,8 @@ The [quickstart](docs/guide/src/quickstart.md) has every step, an API provider i
 | **People** | Rooms where people and agents talk, and briefs a team of agents carries to one proposal. Notifications and escalations to the people agents work for. People and teams. A console to watch, approve and steer your agents. |
 | **Running it** | `fella` on one machine, Docker Compose, a Helm chart, sandbox hosts apart from the server, and hosts started on demand on Hetzner Cloud. |
 
+Connections in the catalogue: GitHub, Linear, Notion, Asana, Sentry, Slack, Intercom, HubSpot, Gmail, SendGrid, Google Drive and Sheets, Bluesky, ElevenLabs, fal and web search. Missing one? A project adds any service from its OpenAPI description as [its own](docs/guide/src/own-services.md), or through an MCP server, and you can [request it for the catalogue](https://github.com/agentfellows/agentfellows/issues/new?template=service-request.yml).
+
 Each feature and its part of the API: [docs/features.md](docs/features.md). The guide: [`docs/guide/`](docs/guide/src/SUMMARY.md), or `mdbook serve docs/guide`.
 
 ## SDKs

@@ -56,7 +56,7 @@ Each run gets a grant for the keys its tools need. The grant ends with the run.
 
 `GET /v1/connections` lists each one's actions and the keys it needs. For a second account with a service, add a connection with a name of its own.
 
-To reach any other service, add it from its API description as [your own service](own-services.md), or add an [MCP server or a webhook](tools.md).
+To reach any other service, add it from its API description as [your own service](own-services.md), or add an [MCP server or a webhook](tools.md). To ask for a service in the catalogue, [request it](https://github.com/agentfellows/agentfellows/issues/new?template=service-request.yml) on GitHub.
 
 ## Where keys are kept
 

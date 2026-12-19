@@ -1,0 +1,53 @@
+name: Request a service
+description: Ask for a service to be added to the catalogue of connections.
+title: "Service: "
+labels: ["service request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The catalogue holds the services every project can connect to, such as GitHub, Slack and Gmail.
+        You need not wait for one: a project can add any service from its OpenAPI description
+        (`fella connectors draft`, see "Your own services" in the guide), or reach it through an MCP server.
+        A request helps us choose which services to add for everyone.
+  - type: input
+    id: service
+    attributes:
+      label: Service
+      description: Its name and website.
+      placeholder: Zendesk, https://www.zendesk.com
+    validations:
+      required: true
+  - type: textarea
+    id: actions
+    attributes:
+      label: What agents should do with it
+      description: The actions you need, such as reading tickets or posting a reply. Say which only read and which change something.
+    validations:
+      required: true
+  - type: input
+    id: api
+    attributes:
+      label: Its API description
+      description: A link to its OpenAPI description or API reference, if you know one.
+  - type: dropdown
+    id: sign_in
+    attributes:
+      label: How it signs in
+      options:
+        - With a key or token
+        - On its own sign-in page (OAuth)
+        - I don't know
+    validations:
+      required: true
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: Tried already
+      options:
+        - label: I tried `fella connectors draft` with its description, and say below what was missing.
+        - label: It has an MCP server.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
