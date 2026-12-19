@@ -19,7 +19,7 @@ use crate::limits::{Admitted, admit};
 use crate::schedule::SelfLimits;
 use crate::shift::{Decision, Executor, Gate, Outcome, ReceivedWake, Shift};
 use crate::wait::{self, Delivery};
-use crate::wake::{Merge, Wake, millis, wake};
+use crate::wake::{Merge, Wake, millis, notify, wake};
 use crate::{Error, schema};
 
 /// Settings for a [`Runtime`]. [`Config::new`] gives the defaults; change
@@ -93,6 +93,10 @@ impl Config {
 
 /// The channel a cancel is announced on, with the shift's key.
 pub(crate) const CANCEL_CHANNEL: &str = "agent_shift_cancel";
+
+/// The channel workers listen on for anything that may make a shift due: the
+/// payload names an agent, or a limit key.
+pub(crate) const WAKE_CHANNEL: &str = "agent_shift";
 
 /// The key of the timer a shift's [`Outcome::WaitUntil`] sets. One per
 /// lane, so a later `WaitUntil` on the lane moves it; the agent's own lane
@@ -528,7 +532,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             }
         });
         client
-            .batch_execute(&format!("LISTEN agent_shift; LISTEN {CANCEL_CHANNEL}"))
+            .batch_execute(&format!("LISTEN {WAKE_CHANNEL}; LISTEN {CANCEL_CHANNEL}"))
             .await?;
         let ended = driver.await;
         drop(client);
@@ -719,8 +723,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                         &[&claimed.agent, &wait_until_key(&claimed.lane), at, reason, &claimed.lane],
                     )
                     .await?;
-                    tx.execute("SELECT pg_notify('agent_shift', $1)", &[&claimed.agent])
-                        .await?;
+                    notify(&*tx, &claimed.agent).await?;
                 }
                 n
             }
