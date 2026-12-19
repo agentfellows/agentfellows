@@ -168,7 +168,7 @@ pub(crate) async fn notify<C: GenericClient>(client: &C, what: &str) -> Result<(
 
 /// Makes a lane due after a wake: `merge.window` after this wake, and no
 /// later than `merge.limit` after the lane's first unanswered one.
-pub(crate) async fn due_lane<C: GenericClient>(
+async fn due_lane<C: GenericClient>(
     client: &C,
     agent: &str,
     lane: &str,
