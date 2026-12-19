@@ -26,6 +26,13 @@ GitHub's own runners are past the organization's usage limit, so nothing runs on
 
    It builds the Mac package with the agent-workspace commit `release.yml` names, adds it to the draft, and writes the formula again with every package's checksum.
 4. Read the draft, then publish it.
+5. Put the release's formula in the tap, [agentfellows/homebrew-tap](https://github.com/agentfellows/homebrew-tap), so `brew install agentfellows/tap/fella` installs it:
+
+   ```sh
+   gh release download v0.1.0 -p fella.rb -O ../homebrew-tap/Formula/fella.rb
+   ```
+
+   Commit and push it there with the message `fella 0.1.0`.
 
 ## Images without a release
 
