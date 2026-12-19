@@ -71,6 +71,27 @@ Everything else is at **[agentfellows.dev/docs](https://agentfellows.dev/docs/in
 
 [`examples/`](examples/) holds applications built on them.
 
+## What's inside
+
+AgentFellows is one server built from parts. Each part is a folder here with its own README, and each can be used on its own.
+
+| Folder | What it does |
+|---|---|
+| [`control-plane/`](control-plane/) | The server and the API, `/v1`. Runs agents, holds the approvals, budgets and audit log, and serves the console. |
+| [`fella/`](fella/) | The command line. Starts a whole system on one machine and updates it. |
+| [`coffer/`](coffer/) | Keys. Keeps them away from agents and gives an agent a short, one-use grant instead. |
+| [`guard/`](guard/) | Guardrails. Checks each tool call against rules before it runs. |
+| [`armory/`](armory/) | Connections to services such as GitHub, Slack and Linear, described as data. |
+| [`shift/`](shift/) | Durable runs. Turns webhooks, schedules and timers into agent runs that survive restarts. |
+| [`lore/`](lore/) | Memory. Short notes agents keep between runs, which a person can read and correct. |
+| [`fs/`](fs/) | Files. File tools for agents over a folder or a bucket. |
+| [`herald/`](herald/) | Notifications to the people agents work for. |
+| [`post/`](post/) | Messages. Mailboxes that never lose a message, and rooms where people and agents talk. |
+| [`sdk/`](sdk/), [`sdk-python/`](sdk-python/) | The TypeScript and Python clients of the API. |
+| [`examples/`](examples/) | Applications built on the SDKs. |
+
+Sandboxes are run by [agent-workspace](https://github.com/agentfellows/agent-workspace), a repository of its own.
+
 ## Contributing
 
 Each folder is a product with its own README. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to everyone taking part. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
