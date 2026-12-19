@@ -138,7 +138,9 @@ pub fn run(new_dir: &Path) -> Result<(), String> {
             if let Err(e) = step(what, old, command, &cx) {
                 cx.outcome = Some("abandoned");
                 cx.error = e.clone();
-                let _ = step("resume", old, &old.update.resume, &cx);
+                if let Err(e) = step("resume", old, &old.update.resume, &cx) {
+                    eprintln!("fella: {e}");
+                }
                 record(old, &cx);
                 return Err(format!(
                     "{e}; the update was abandoned, nothing was changed"
@@ -165,8 +167,10 @@ pub fn run(new_dir: &Path) -> Result<(), String> {
                 return Err(format!("{e}; the first version did not come up"));
             };
             eprintln!("fella: {e}; going back to {}", cx.from);
-            if let Ok(c) = config::load(&layout.current_config()) {
-                let _ = crate::down(&c);
+            if let Ok(c) = config::load(&layout.current_config())
+                && let Err(e) = crate::down(&c)
+            {
+                eprintln!("fella: {e}");
             }
             layout.switch(&old_dir)?;
             cx.outcome = Some("rolled_back");
@@ -177,7 +181,9 @@ pub fn run(new_dir: &Path) -> Result<(), String> {
                     cx.from
                 )
             })?;
-            let _ = step("resume", &back, &back.update.resume, &cx);
+            if let Err(e) = step("resume", &back, &back.update.resume, &cx) {
+                eprintln!("fella: {e}");
+            }
             record(&back, &cx);
             Err(format!("{e}; went back to {}, which runs again", cx.from))
         }
