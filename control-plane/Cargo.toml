@@ -1,6 +1,6 @@
 [package]
 name = "agentfellows-control-plane"
-version = "0.4.0"
+version = "0.4.1"
 description = "The runtime of an agent system: an audit log, a ledger, tool call history, outside services' clients, secret stores, provider profiles, compute tiers, projects and API keys so far, the rest to follow"
 edition.workspace = true
 license.workspace = true

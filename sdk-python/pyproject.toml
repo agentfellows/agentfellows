@@ -1,6 +1,6 @@
 [project]
 name = "agentfellows"
-version = "0.4.0"
+version = "0.4.1"
 description = "A typed client for fella-server's /v1 API, generated from its OpenAPI description"
 readme = "README.md"
 license = "Apache-2.0"

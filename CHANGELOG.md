@@ -4,8 +4,13 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+## 0.4.1
+
+Fixes, and a TypeScript SDK that runs when installed.
+
 ### Fixed
 
+- **The TypeScript SDK runs when installed** (RFC 0003): its package holds JavaScript and declarations built from the source. The 0.4.0 file held TypeScript, which Node does not run from `node_modules`.
 - **A service's sign-in tokens never print:** a connection's OAuth access and refresh tokens are left out when its record is formatted, as in a log.
 - **An MCP program that pages its tools forever is cut off** after the same number of pages as a server at an address.
 - **Drafting a connection from an OpenAPI address times out** after 60 seconds, and its size limit holds while it is read, not after.
