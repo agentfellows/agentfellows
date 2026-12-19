@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Added
+
+- **`install.sh`** installs `fella` and the programs it runs from a release, after checking the package's checksum: `curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/install.sh | sh`. `FELLA_BIN_DIR` says where (`~/.local/bin` by default) and `FELLA_VERSION` which release (the latest by default).
+
 ## 0.4.1
 
 Fixes, and a TypeScript SDK that runs when installed.
