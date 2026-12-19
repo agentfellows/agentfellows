@@ -6,6 +6,11 @@ Every change worth knowing about, newest first. The format follows [Keep a Chang
 
 Nothing is released yet. What exists, by milestone:
 
+### Fixed
+
+- A stored schedule with neither a cron expression nor an interval is refused as damaged, not run every millisecond.
+- A shift that waits until a time out of range fails, where it recorded an empty time.
+
 ### Reading schedules
 
 - `Runtime::next_tick`: when a schedule next wakes its agent, whoever set it, for an application's pages.
