@@ -98,4 +98,4 @@ Each folder is a product with its own README. [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE) and [LICENSING.md](LICENSING.md).
+Apache 2.0. See [LICENSING.md](LICENSING.md).
