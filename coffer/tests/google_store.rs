@@ -102,10 +102,13 @@ async fn list(
         .find(|(k, _)| k == "pageToken")
         .map(|(_, v)| v.as_str())
         .unwrap_or("");
+    // The token holds `+`, `/` and `=`, which a query must encode.
     let body = if page.is_empty() {
-        json!({ "secrets": [{ "name": "projects/123/secrets/support_mailbox" }], "nextPageToken": "two" })
-    } else {
+        json!({ "secrets": [{ "name": "projects/123/secrets/support_mailbox" }], "nextPageToken": "t+w/o=" })
+    } else if page == "t+w/o=" {
         json!({ "secrets": [{ "name": "projects/123/secrets/search-api-key" }] })
+    } else {
+        return refusal(StatusCode::BAD_REQUEST, "bad page token");
     };
     (StatusCode::OK, Json(body))
 }

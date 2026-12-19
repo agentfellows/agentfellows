@@ -199,6 +199,10 @@ struct GoogleErrorDetail {
     message: String,
 }
 
+/// How many secret names to ask for in one page, the most Secret Manager
+/// gives.
+const PAGE_SIZE: &str = "250";
+
 impl GoogleStore {
     pub fn new(project: impl Into<String>, credentials: Credentials) -> GoogleStore {
         GoogleStore {
@@ -229,11 +233,16 @@ impl GoogleStore {
         let mut names = Vec::new();
         let mut page = String::new();
         loop {
-            let url = format!(
-                "{}/v1/projects/{}/secrets?pageSize=250&pageToken={page}",
-                self.endpoints.secret_manager, self.project
-            );
-            let answer = self.get(&url).await?;
+            // The page token is Google's and opaque; the query encodes it.
+            let url = reqwest::Url::parse_with_params(
+                &format!(
+                    "{}/v1/projects/{}/secrets",
+                    self.endpoints.secret_manager, self.project
+                ),
+                [("pageSize", PAGE_SIZE), ("pageToken", page.as_str())],
+            )
+            .map_err(|e| Error::Store(format!("Secret Manager: {e}")))?;
+            let answer = self.get(url.as_str()).await?;
             if !answer.status().is_success() {
                 return Err(google_error(answer).await);
             }
