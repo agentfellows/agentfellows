@@ -68,7 +68,9 @@ impl Directory {
             return Err(format!("{domain} is not a domain, such as stripe.com"));
         }
         let url = format!("{}/{domain}.json", self.base);
-        let reply = reqwest::get(&url)
+        let reply = crate::draft::client(crate::draft::FETCH_TIMEOUT)?
+            .get(&url)
+            .send()
             .await
             .map_err(|e| format!("{url}: {e}"))?;
         if reply.status() == reqwest::StatusCode::NOT_FOUND {

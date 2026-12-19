@@ -74,10 +74,31 @@ pub async fn read_description(source: &str) -> Result<Value, String> {
     parse_json(source, &text)
 }
 
+/// How long an address may take to answer, body included.
+pub(crate) const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The client that reads descriptions and directory listings: it gives
+/// up after `timeout`, which covers the whole body, so a server that
+/// stalls cannot hold the caller.
+pub(crate) fn client(timeout: std::time::Duration) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(timeout)
+        .build()
+        .map_err(|e| format!("the description client: {e}"))
+}
+
 /// Fetches `url` and parses its answer as JSON, at most
 /// `MAX_DESCRIPTION_BYTES`. Any scheme: the caller chooses the address.
 pub(crate) async fn fetch_json(url: &str) -> Result<Value, String> {
-    let reply = reqwest::get(url).await.map_err(|e| format!("{url}: {e}"))?;
+    fetch_json_with(&client(FETCH_TIMEOUT)?, url).await
+}
+
+async fn fetch_json_with(client: &reqwest::Client, url: &str) -> Result<Value, String> {
+    let reply = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("{url}: {e}"))?;
     if !reply.status().is_success() {
         return Err(format!("{url}: {}", reply.status()));
     }
@@ -85,18 +106,24 @@ pub(crate) async fn fetch_json(url: &str) -> Result<Value, String> {
 }
 
 /// A successful answer's body, as JSON, at most `MAX_DESCRIPTION_BYTES`.
-pub(crate) async fn json_of(url: &str, reply: reqwest::Response) -> Result<Value, String> {
+/// It is read chunk by chunk and refused as soon as it passes the limit,
+/// so an answer without a length cannot fill memory.
+pub(crate) async fn json_of(url: &str, mut reply: reqwest::Response) -> Result<Value, String> {
+    let too_big = || format!("{url}: more than {MAX_DESCRIPTION_BYTES} bytes");
     if reply
         .content_length()
         .is_some_and(|n| n > MAX_DESCRIPTION_BYTES as u64)
     {
-        return Err(format!("{url}: more than {MAX_DESCRIPTION_BYTES} bytes"));
+        return Err(too_big());
     }
-    let bytes = reply.bytes().await.map_err(|e| format!("{url}: {e}"))?;
-    if bytes.len() > MAX_DESCRIPTION_BYTES {
-        return Err(format!("{url}: more than {MAX_DESCRIPTION_BYTES} bytes"));
+    let mut bytes = Vec::new();
+    while let Some(chunk) = reply.chunk().await.map_err(|e| format!("{url}: {e}"))? {
+        if bytes.len() + chunk.len() > MAX_DESCRIPTION_BYTES {
+            return Err(too_big());
+        }
+        bytes.extend_from_slice(&chunk);
     }
-    let text = String::from_utf8(bytes.to_vec()).map_err(|_| format!("{url}: not text"))?;
+    let text = String::from_utf8(bytes).map_err(|_| format!("{url}: not text"))?;
     parse_json(url, &text)
 }
 
@@ -1655,6 +1682,47 @@ fn pointer_word(field: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that answers every request with a chunked body (no
+    /// length), sending it forever when `endless`, else stalling.
+    async fn slow_server(endless: bool) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/d.json", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut request = [0u8; 1024];
+                    let _ = socket.read(&mut request).await;
+                    let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+                    if socket.write_all(head.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    let chunk = format!("100000\r\n{}\r\n", " ".repeat(0x100000));
+                    while endless && socket.write_all(chunk.as_bytes()).await.is_ok() {}
+                    // Otherwise hold the connection open and say nothing.
+                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                });
+            }
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn an_answer_without_a_length_is_cut_at_the_limit() {
+        let url = slow_server(true).await;
+        let client = client(std::time::Duration::from_secs(30)).unwrap();
+        let e = fetch_json_with(&client, &url).await.unwrap_err();
+        assert!(e.contains("more than"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_stalls_is_given_up_on() {
+        let url = slow_server(false).await;
+        let client = client(std::time::Duration::from_millis(300)).unwrap();
+        let e = fetch_json_with(&client, &url).await.unwrap_err();
+        assert!(e.contains(&url), "{e}");
+    }
 
     #[test]
     fn names_are_snake_case() {
