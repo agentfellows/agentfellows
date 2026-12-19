@@ -531,7 +531,6 @@ async fn put_lead<C: GenericClient>(
 
 /// Chooses the room's lead, one of its agents, or none so that every
 /// agent answers. Recorded as `room.lead_set`.
-#[allow(clippy::too_many_arguments)]
 pub async fn set_lead(
     store: &Store,
     pool: &Pool,
