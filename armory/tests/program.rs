@@ -151,6 +151,29 @@ async fn with_the_network_on_this_machine_stays_out_of_reach() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_pages_forever_is_cut_off() {
+    let mut env = std::collections::BTreeMap::new();
+    env.insert("ENDLESS_PAGES".to_string(), "1".to_string());
+    let program = Program {
+        command: vec!["python3".into(), script()],
+        env,
+        ..Default::default()
+    };
+    let confine = Confine {
+        user_home: folder("endless-user"),
+        home: folder("endless-home"),
+        never: vec![],
+    };
+    let mut p = Running::start(&program, &confine, "/usr/bin")
+        .await
+        .unwrap();
+    let listed = tokio::time::timeout(std::time::Duration::from_secs(20), p.tools())
+        .await
+        .expect("the listing never ended");
+    assert_eq!(listed.map(|t| t.len()), Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_program_that_is_not_there_or_not_pinned_is_refused() {
     let confine = Confine {
         user_home: folder("none-user"),

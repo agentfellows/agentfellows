@@ -33,7 +33,7 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 pub const MAX_BYTES: usize = 1_048_576;
 
 /// The most pages of a server's tools read.
-const MAX_PAGES: usize = 20;
+pub(crate) const MAX_PAGES: usize = 20;
 
 /// The most tools kept from one server.
 pub const MAX_TOOLS: usize = 200;

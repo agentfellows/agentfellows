@@ -56,6 +56,9 @@ for line in sys.stdin:
                           "params": {"level": "info", "data": "hello"}}), flush=True)
     elif method == "tools/list":
         result = {"tools": TOOLS}
+        if os.environ.get("ENDLESS_PAGES"):
+            # Only a screen's tool on every page, and always one more page.
+            result = {"tools": TOOLS[-1:], "nextCursor": "again"}
     elif method == "tools/call":
         try:
             text = run(m["params"]["name"], m["params"].get("arguments") or {})
