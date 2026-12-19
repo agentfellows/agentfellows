@@ -15,10 +15,19 @@ path = "src/main.rs"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The MCP server reads and writes lines, and a backend may wait on the
-# network (S3, next): one current-thread runtime.
+# network: one current-thread runtime.
 tokio = { version = "1", features = ["rt", "io-std", "io-util", "fs", "macros"] }
+# A bucket (RFC 0001 step 2): its requests, signed with HMAC-SHA256 as
+# S3 asks, with the time the signature needs. Cryptography is never
+# written by hand.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+hmac = "0.12"
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [dev-dependencies]
 # Runs fella-fs as a program under the sandbox, on macOS.
 agent-armory = { path = "../armory" }
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "io-util"] }
+# A stand-in S3 for the bucket's tests.
+axum = "0.8"
