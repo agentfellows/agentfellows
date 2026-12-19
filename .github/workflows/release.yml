@@ -46,8 +46,6 @@ jobs:
           repository: agentfellows/agent-workspace
           ref: ${{ env.AGENT_WORKSPACE }}
           path: agent-workspace
-          # While that repository is private: a token that may read it.
-          token: ${{ secrets.AGENT_WORKSPACE_TOKEN || github.token }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
