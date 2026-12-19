@@ -1,6 +1,6 @@
 # RFC 0003: Publishing the SDKs
 
-- **Status:** Proposed
+- **Status:** Accepted, 2026-12-19: each open question as recommended
 - **Date:** 2026-12-19
 
 ## Summary
