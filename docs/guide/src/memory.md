@@ -1,6 +1,6 @@
 # Memory
 
-Agents remember between runs. Each run starts with the few records that best fit its task, and each run's result is remembered when it ends.
+Agents remember things between runs. Each run starts with the few records that best fit its task, and when a run ends, its result is remembered too.
 
 The examples use two clients of the [SDK](sdk.md): `fella`, with your application's key, and `person`, with a signed-in person's session.
 
@@ -35,7 +35,7 @@ record = fella.write_agent_memory(
 
 To let an agent keep and search its own notes, give it the tools `memory_remember`, `memory_recall` and `memory_forget`.
 
-## Read and correct it
+## Reading and correcting memory
 
 ```ts
 const memory = await orThrow(
@@ -49,9 +49,7 @@ const memory = await orThrow(
 memory = fella.list_agent_memory(agent_id, q="digest")
 ```
 
-A person can forget a record, mark it trusted or untrusted, and share it with the agent's group or the whole project. `GET /v1/agents/{id}/memory/export` takes an agent's notes out.
-
-`GET /v1/runs/{id}/memory` shows what a run was given.
+A person can forget a record, mark it trusted or untrusted, and share it with the agent's group or with the whole project. `GET /v1/agents/{id}/memory/export` exports an agent's notes, and `GET /v1/runs/{id}/memory` shows what a run was given.
 
 ## Notes every run gets
 
@@ -72,14 +70,14 @@ person.set_project_notes(text="We make a search engine for recipes.")
 person.set_agent_core_notes(agent_id, text="This agent writes for the release team.")
 ```
 
-The project's notes go to every agent. Core notes go to one.
+The project's notes go to every agent, while core notes go to one agent.
 
 ## Conversations
 
-Give the runs of one conversation the same `thread:` label, such as `thread:42`. Each run then receives what was said before.
+To keep a conversation going across runs, give its runs the same `thread:` label, such as `thread:42`. Each run then receives what was said before.
 
 ## How much a run is given
 
-A run gets at most 600 tokens of memory. Change it with `PUT /v1/memory/settings`. 0 gives none.
+A run gets at most 600 tokens of memory. You can change that with `PUT /v1/memory/settings`, and 0 gives runs no memory.
 
 Reference: [Memory API](api/memory.md).

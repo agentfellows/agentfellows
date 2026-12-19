@@ -1,33 +1,33 @@
 # Configuration
 
-Every AgentFellows program reads its configuration from environment variables. This page lists each one, by the program that reads it.
+Every AgentFellows program reads its configuration from environment variables. Below you'll find each variable, grouped by the program that reads it.
 
-## Where settings go
+## Where settings live
 
-A system made by `fella init` keeps its settings in three places in its folder:
+A system created by `fella init` keeps its settings in three places in its folder:
 
 | File | What it holds | Read by |
 |---|---|---|
 | `fella.toml`, under `[env]` | Settings for every process | Every process `fella up` starts |
-| `env/<process>`, such as `env/server` | Keys and passwords for that process alone, as `NAME=value` lines. Never commit these files | The process whose `env_files` names it |
+| `env/<process>`, such as `env/server` | Keys and passwords for that process alone, as `NAME=value` lines. These files hold secrets, so keep them out of version control | The process whose `env_files` names it |
 | `app.env` | What an application needs to reach the system | Your application |
 
-Each process gets, in this order, the environment of the shell that ran `fella up`, the `env_files` and `[env]` at the top of `fella.toml`, then its own `env_files` and `env`. A later value replaces an earlier one. After a change, run `fella restart`.
+Each process gets, in this order, the environment of the shell that ran `fella up`, the `env_files` and `[env]` at the top of `fella.toml`, then its own `env_files` and `env`. A later value replaces an earlier one. After a change, run `fella restart` to apply it.
 
-Without fella, set the variables in the environment of each program, as the Compose and Kubernetes files of [Self-hosting](running.md) do.
+If you run the programs without fella, set the variables in the environment of each program, as the Compose and Kubernetes files of [Self-hosting](running.md) do.
 
 ## Your application
 
-`fella init` writes these to `app.env`. The programs do not read them: they tell your application where the system is.
+`fella init` writes these to `app.env`. The programs don't read them; they tell your application where the system is.
 
 | Variable | What it is |
 |---|---|
 | `FELLA_URL` | The server's address, for `/v1` |
-| `FELLA_KEY_FILE` | A file holding the project's API key, made by `fella-server init`. Read the key from it, as the [SDK](sdk.md#make-a-client) samples do |
+| `FELLA_KEY_FILE` | A file holding the project's API key, created by `fella-server init`. Your application can read the key from it, as the [SDK](sdk.md#make-a-client) samples do |
 | `FELLA_AW_URL` | agent-workspace's address |
 | `FELLA_MODEL` | The model the system was made with, such as `qwen2.5:7b` |
 
-The examples also accept `FELLA_KEY`, the key itself, in place of `FELLA_KEY_FILE`.
+The examples also accept `FELLA_KEY`, which holds the key itself, in place of `FELLA_KEY_FILE`.
 
 ## fella
 
@@ -36,9 +36,9 @@ The examples also accept `FELLA_KEY`, the key itself, in place of `FELLA_KEY_FIL
 | `FELLA_CONFIG` | The system's `fella.toml`, when a command has no `-c FILE` | `fella.toml` in the current folder |
 | `FELLA_HOME` | One folder for every system's status and logs, in `state/<name>` and `logs/<name>` | `~/Library/Application Support/fella` and `~/Library/Logs/fella` on macOS; `$XDG_STATE_HOME/fella`, or `~/.local/state/fella`, elsewhere |
 
-### Told to update steps
+### Variables for update steps
 
-`fella update` runs the steps a version's `fella.toml` names under `[update]`, and gives each these, beside the processes' shared variables and `FELLA_CONFIG`:
+`fella update` runs the steps a version's `fella.toml` names under `[update]`. It gives each step these variables, along with the processes' shared variables and `FELLA_CONFIG`:
 
 | Variable | What it is |
 |---|---|
@@ -65,15 +65,15 @@ The examples also accept `FELLA_KEY`, the key itself, in place of `FELLA_KEY_FIL
 | `FELLA_TOOLS_URL` | Where a run's session calls the server back, for its tools, inputs and skills. On [sandbox hosts](sandbox-hosts.md) apart from the server, an `https://` address they reach | `http://` and `FELLA_LISTEN`, then `/v1/tools` |
 | `FELLA_MAX_RUNS` | Concurrent runs on the server | 16 |
 | `FELLA_AGENT_MAX_RUNS` | Concurrent runs for one agent | No limit |
-| `FELLA_AGENT_PLACES` | Its name before 0.2.0. The server refuses to start while it is set, and names `FELLA_AGENT_MAX_RUNS` | None |
-| `FELLA_MIN_FREE_MEMORY` | The percentage of memory that must be free to start a run. 0 turns this off | 10 |
+| `FELLA_AGENT_PLACES` | The name `FELLA_AGENT_MAX_RUNS` had before 0.2.0. While it is set, the server doesn't start, and the error names `FELLA_AGENT_MAX_RUNS` | None |
+| `FELLA_MIN_FREE_MEMORY` | The percentage of memory that needs to be free to start a run. 0 turns this off | 10 |
 | `FELLA_PLUGINS_DIR` | Where plugins are kept | `~/.fella/plugins` |
 | `FELLA_OSV_URL` | The [OSV](https://osv.dev) server a plugin's scan looks its libraries up at. `off` looks nothing up | OSV's own server |
-| `FELLA_APIS_GURU_URL` | The directory a service's API description is found in by its domain, for [your own services](own-services.md). `off` looks nothing up | APIs.guru's, `https://api.apis.guru/v2` |
+| `FELLA_APIS_GURU_URL` | The directory where a service's API description is found by its domain, for [your own services](own-services.md). `off` looks nothing up | APIs.guru's, `https://api.apis.guru/v2` |
 
 ### Sandbox hosts on demand
 
-Set `FELLA_HETZNER_TOKEN` and the server starts [sandbox hosts on Hetzner Cloud](sandbox-hosts.md#hosts-on-demand-on-hetzner-cloud) when runs wait for room. The rest apply only then.
+When you set `FELLA_HETZNER_TOKEN`, the server starts [sandbox hosts on Hetzner Cloud](sandbox-hosts.md#hosts-on-demand-on-hetzner-cloud) when runs are waiting for room. The rest of these variables apply only then.
 
 | Variable | What it sets | Default |
 |---|---|---|
@@ -87,7 +87,7 @@ Set `FELLA_HETZNER_TOKEN` and the server starts [sandbox hosts on Hetzner Cloud]
 | `FELLA_HETZNER_SSH_KEYS` | Names of SSH keys in the Hetzner project, separated by commas, put on each host | None |
 | `FELLA_HOSTS_MIN`, `FELLA_HOSTS_MAX` | The hosts kept warm, and the most at once | 0, 3 |
 | `FELLA_HOST_RUNS` | The runs one host takes at once | 4 |
-| `FELLA_POOL_NAME` | The start of each host's name, and the label the server finds its hosts by. Give each server sharing a Hetzner project its own | `agentfellows` |
+| `FELLA_POOL_NAME` | The start of each host's name, and the label the server finds its hosts by. Give each server that shares a Hetzner project its own | `agentfellows` |
 | `FELLA_POOL_DIR` | Where the server keeps its authority for the hosts' certificates | `~/.fella/pool` |
 
 ## fella-broker
@@ -101,15 +101,15 @@ Set `FELLA_HETZNER_TOKEN` and the server starts [sandbox hosts on Hetzner Cloud]
 | `FELLA_KEYCHAIN_SERVICE` | The Keychain item's name, for `keychain` | `fella` |
 | `FELLA_GOOGLE_PROJECT` | The Google Cloud project, for `google` | None |
 | `FELLA_PROGRAMS_DIR` | Where MCP programs are installed | `~/.local/share/fella/programs` |
-| `FELLA_PROGRAMS_NEVER` | Paths that MCP programs may never read, separated by colons | None |
+| `FELLA_PROGRAMS_NEVER` | Paths that MCP programs are never allowed to read, separated by colons | None |
 | `FELLA_RELAY_MODEL_KEY` | The model provider's key, for [sandbox hosts'](sandbox-hosts.md) model calls through the server | None: hosts' model calls are refused |
 | `FELLA_RELAY_MODEL_URL` | The model provider, with Anthropic's Messages API | `https://api.anthropic.com` |
 
-The broker keeps these to itself: a program it starts with `fella-broker run` never sees them.
+The broker keeps these to itself, so a program it starts with `fella-broker run` doesn't see them.
 
 ## fella-fs
 
-For a bucket, `fella-fs s3://bucket/prefix`. A folder needs none of these.
+To use a bucket, run `fella-fs s3://bucket/prefix`. A folder needs none of these.
 
 | Variable | What it sets | Default |
 |---|---|---|
@@ -119,7 +119,7 @@ For a bucket, `fella-fs s3://bucket/prefix`. A folder needs none of these.
 
 ## For tests
 
-Set these only in tests and trials.
+These are meant for tests and trials.
 
 | Variable | Read by | What it does |
 |---|---|---|
@@ -129,4 +129,4 @@ Set these only in tests and trials.
 
 ## Project settings
 
-`GET /v1/settings` answers a project's settings as one document: woken work, rules, memory, models and connections. It holds no keys.
+`GET /v1/settings` answers with a project's settings as one document: woken work, rules, memory, models and connections. The document holds no keys.

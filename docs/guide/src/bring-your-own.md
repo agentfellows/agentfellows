@@ -1,20 +1,20 @@
 # Bring your own layer (BYOL)
 
-AgentFellows works with the models, tools and pages you have.
+AgentFellows works with the models, tools and pages you already have. Here is where each one plugs in.
 
 | Part | How to bring it |
 |---|---|
-| Model | A local model through Ollama, or any provider with an API compatible with Anthropic's. See the [quickstart](quickstart.md#2-make-a-system) |
-| Harness | Set `harness` in the [agent's settings](agents.md#choose-a-harness) |
-| Tools | A [webhook](tools.md#add-a-tool) in your application, or an MCP server |
+| Model | A local model through Ollama, or any provider with an API compatible with Anthropic's. The [quickstart](quickstart.md#2-make-a-system) shows how |
+| Harness | Set `harness` in the [agent's settings](agents.md#choosing-a-harness) |
+| Tools | A [webhook](tools.md#adding-a-tool) in your application, or an MCP server |
 | Skills | Folders with a `SKILL.md`, in the project's [skill library](agents.md#skills) |
 | Pages | Your own, with the [SDK](sdk.md) and [AG-UI events](show-runs.md) |
-| Key store | A file, the macOS Keychain or Google Cloud. See [the credential broker](credentials.md#where-keys-are-kept) |
-| Database | Any Postgres. Set `FELLA_DATABASE_URL` |
+| Key store | A file, the macOS Keychain or Google Cloud. [The credential broker](credentials.md#where-keys-are-kept) explains each |
+| Database | Any Postgres, through `FELLA_DATABASE_URL` |
 
-## Use several models
+## Using several models
 
-A provider profile names the service that runs an agent. Each agent chooses a profile and a model, so one project can use several providers:
+A provider profile names the service that runs an agent. Each agent chooses a profile and a model, so one project can use several providers. Here is how to add a second one:
 
 ```ts
 const profile = await orThrow(
@@ -49,4 +49,4 @@ base_url = "https://api.deepseek.com/anthropic"
 key_env = "DEEPSEEK_API_KEY"
 ```
 
-Put the key in `env/agent-workspace` and restart the system.
+Put the key in `env/agent-workspace`, then restart the system so it picks the key up.

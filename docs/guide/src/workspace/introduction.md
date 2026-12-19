@@ -4,7 +4,7 @@
 <div class="cta"><a class="btn hot" href="quickstart.html">Quickstart</a><a class="btn" href="architecture.html">Architecture</a></div>
 </div></div>
 
-Agent Workspace runs an AI coding agent, such as Claude Code, OpenCode, pi or Kodelet, in a sandbox of its own. You set how long the agent may run, what it may spend, which hosts it may reach and which model it may use. Your model key never enters the sandbox: a gateway outside it adds the key to each call and stops the session when the budget or the time runs out. Every step is recorded, so you can read back what the agent did and what it cost.
+Agent Workspace runs an AI coding agent, such as Claude Code, OpenCode, pi or Kodelet, in a sandbox of its own. You set how long the agent may run, what it may spend, which hosts it may reach and which model it may use. Your model key never enters the sandbox. A gateway outside it adds the key to each call and stops the session when the budget or the time runs out. Every step is recorded, so you can read back what the agent did and what it cost.
 
 Run a session from the terminal with `aw`, or from an application through `aw serve`, an HTTP API with Go and Rust SDKs.
 
@@ -15,11 +15,11 @@ Run a session from the terminal with `aw`, or from an application through `aw se
 <a href="../agents.html"><b>With AgentFellows</b><span>Combine isolated execution with durable runs, governance and collaboration.</span><em>Platform integration →</em></a>
 </div>
 
-## The problem
+## The problem it solves
 
-An application that gives work to a coding agent needs the same things every time: somewhere isolated to run it, a limit on what it spends and how long it runs, control of what it can reach, and a key it cannot steal. Agents do not provide these. Each harness has its own settings, and any limit set inside the agent is one the agent, or a prompt that misleads it, can switch off.
+An application that gives work to a coding agent needs the same things every time: somewhere isolated to run it, a limit on what it spends and how long it runs, control over what it can reach, and a key that can't be stolen. Agents don't provide these. Each harness has its own settings, and any limit set inside the agent is one that the agent, or a prompt that misleads it, can switch off.
 
-Agent Workspace provides them once, outside the agent, for every harness it runs. It does not replace the agent: the harness keeps its own reasoning, tools and prompts.
+Agent Workspace provides these things once, outside the agent, for every harness it runs. It doesn't replace the agent, and the harness keeps its own reasoning, tools and prompts.
 
 ## How it works
 
@@ -40,9 +40,9 @@ Agent Workspace provides them once, outside the agent, for every harness it runs
 1. **You or your application** describe the session: the workspace, the agent, the time, the budget and the network.
 2. **`aw`** makes a fresh sandbox and edge for it, and runs the gateway, which holds your key.
 3. **The agent** works in the sandbox, on its workspace. It has a session token, which works only through the gateway.
-4. **The edge** passes model calls to the gateway and other traffic to the hosts you allowed, and refuses the rest.
+4. **The edge** passes model calls to the gateway and other traffic to the hosts you allowed, and turns the rest away.
 
-When the session ends you have the agent's output, an outcome, what it cost and a record of every step.
+When the session ends, you have the agent's output, an outcome, what it cost and a record of every step.
 
 ## What you can do
 
@@ -55,4 +55,4 @@ When the session ends you have the agent's output, an outcome, what it cost and 
 
 ## Status
 
-Agent Workspace is built from source until its first release, and the API and the session file may change before 1.0. It runs on macOS and Linux and has been tested there with real agents. Sessions run on one machine. Its code is at [github.com/agentfellows/agent-workspace](https://github.com/agentfellows/agent-workspace), under the Apache License 2.0. [AgentFellows](../introduction.md) runs its agents on it.
+Agent Workspace is built from source until its first release, and the API and the session file may change before 1.0. It runs on macOS and Linux, and it has been tested there with real agents. Sessions run on one machine. Its code is at [github.com/agentfellows/agent-workspace](https://github.com/agentfellows/agent-workspace), under the Apache License 2.0. [AgentFellows](../introduction.md) runs its agents on it.

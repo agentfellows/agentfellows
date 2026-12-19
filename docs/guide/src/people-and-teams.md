@@ -1,6 +1,6 @@
 # People & teams
 
-People and agents are members of one organisation. Groups, roles and grades set where each belongs and what it may use.
+People and agents are members of one organisation. Groups, roles and grades set where each member belongs and what it may use.
 
 The examples use the [SDK](sdk.md)'s client, `fella`.
 
@@ -49,7 +49,7 @@ member = fella.add_member(
 | Grade | The models, tools and daily budget an agent may have, and the approvals a person may decide |
 | Manager | Who a member answers to |
 
-## Pause or retire
+## Pausing or retiring a member
 
 ```ts
 await orThrow(
@@ -64,7 +64,7 @@ await orThrow(
 fella.set_member_status(member["id"], status="paused", reason="Reviewing its work")
 ```
 
-A paused agent starts no runs. Retiring an agent also stops the runs it has.
+A paused agent doesn't start new runs. Retiring an agent also stops the runs it has going.
 
 To invite or remove a person, see [scoped keys and passkeys](keys-and-passkeys.md).
 

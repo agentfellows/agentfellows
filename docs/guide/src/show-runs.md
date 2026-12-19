@@ -1,6 +1,6 @@
 # Run events
 
-The server gives each run as [AG-UI](https://docs.ag-ui.com) events: the agent's text, its tool calls, its approvals and its cost. Your page can show them as they arrive.
+The server describes each run as a stream of [AG-UI](https://docs.ag-ui.com) events: the agent's text, its tool calls, its approvals and its cost. Your page can show them as they arrive.
 
 The example uses the [SDK](sdk.md)'s client, `fella`, and a run's id, `runId`.
 
@@ -29,7 +29,7 @@ while not ended:
     ended = run["ended"]
 ```
 
-`known` is how many events you have. With `wait`, the server holds the request until there are more, for up to that many seconds.
+`known` is how many events you already have. With `wait`, the server holds the request open for up to that many seconds until there are more.
 
 | Event | What it shows |
 |---|---|
@@ -42,6 +42,6 @@ while not ended:
 
 ## When a person must decide
 
-A run that ends with an approval waiting has `RUN_FINISHED` with the outcome `interrupt`. Each interrupt's `id` is the approval's. Show it on your page and [let the person decide](approvals.md#decide-an-approval).
+A run that ends with an approval waiting has `RUN_FINISHED` with the outcome `interrupt`, and each interrupt's `id` is the approval's. Show it on your page and [let the person decide](approvals.md#approving-or-declining-a-request).
 
-Call the server from your application's backend, so the API key stays there.
+Call the server from your application's backend, which keeps the API key out of the browser.

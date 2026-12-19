@@ -1,45 +1,45 @@
 # Your own services
 
-A service the built-in connections lack becomes a connection of your project from its OpenAPI description. Agents use it as any service: the broker keeps its key and sends it only to the hosts the connector lists.
+When a service isn't among the built-in connections, you can add it to your project as a connection from its OpenAPI description. Agents use it like any other service: the broker keeps its key and sends it only to the hosts the connector lists.
 
-The service is kept as two files, a connector and its provider:
+The service is stored as two files, a connector and its provider:
 
 - **The connector** lists the service's hosts and its actions. Each action has a request, a level (read, write or destructive) and recordings that replay its answers.
-- **The provider** says how the key is sent: a bearer token, or a key in a header or in the query.
+- **The provider** says how the key is sent: as a bearer token, or as a key in a header or in the query.
 
-Each save is a new version. No agent uses a version until an admin approves it.
+Each save is a new version, and agents start using a version once an admin approves it.
 
-## Draft it
+## Drafting a connector
 
-`fella connectors draft` writes both files from an OpenAPI 3 description: a JSON file, an `https://` address, or the service's domain. It needs no server:
+`fella connectors draft` writes both files from an OpenAPI 3 description. The description can be a JSON file, an `https://` address, or the service's domain, and the command works without a server:
 
 ```sh
 fella connectors draft ./desk.json --name support_desk --only listTickets,sendReply
 fella connectors draft stripe.com --only GetCustomers,GetCustomersCustomer
 ```
 
-A domain is looked up in the [APIs.guru](https://apis.guru) directory of API descriptions. A domain with several APIs lists them, and `--api` names one, such as `googleapis.com --api tasks`. The connector file's header names where the description came from, and its licence when it gives one. `FELLA_APIS_GURU_URL` names another directory.
+A domain is looked up in the [APIs.guru](https://apis.guru) directory of API descriptions. When a domain has several APIs, the command lists them and `--api` picks one, such as `googleapis.com --api tasks`. The connector file's header says where the description came from, and gives its licence when it has one. `FELLA_APIS_GURU_URL` points to another directory.
 
-It writes `providers/support_desk.toml` and `connectors/support_desk.toml`, and lists what to check:
+It writes `providers/support_desk.toml` and `connectors/support_desk.toml`, and lists what is worth a look before you save:
 
-- **Levels** come from each operation's method: `GET` reads, `POST`, `PUT` and `PATCH` write, and `DELETE` is destructive.
-- **Asks first** (`public`) is set on an action that is not a read when its words name sending, publishing, posting, email or a charge. Such an action waits for a person's approval each time.
+- **Levels** come from each operation's method: `GET` is a read, `POST`, `PUT` and `PATCH` are writes, and `DELETE` is destructive.
+- **Asks first** (`public`) is set on an action that isn't a read when its words mention sending, publishing, posting, email or a charge. Such an action waits for a person's approval each time.
 - **Outside text** (`outside`) marks an action whose answers carry text written by others, such as a customer's message. The draft asks you to check each read.
-- **Operations left out,** such as uploads, and why.
+- **Operations left out,** such as uploads, with the reason for each.
 
-`--only` takes operation ids or tags. `--base` gives the service's address when the description has none, or not one at `https://`.
+`--only` takes operation ids or tags. `--base` gives the service's address when the description has none, or has one that isn't at `https://`.
 
-## Try it with no account
+## Trying it without an account
 
-`fella connectors stand-in` answers like the service from the same description, on this machine:
+`fella connectors stand-in` answers like the service, using the same description, on your own machine:
 
 ```sh
 fella connectors stand-in ./desk.json --port 8790
 ```
 
-It accepts any key and checks each request's shape. Set the connection's `api` setting to `http://127.0.0.1:8790` to call it.
+It accepts any key and checks the shape of each request. To call it, set the connection's `api` setting to `http://127.0.0.1:8790`.
 
-## Add it
+## Adding it
 
 From the command line:
 
@@ -48,45 +48,45 @@ fella connectors add ./desk.json --name support_desk
 fella connectors add --connector connectors/support_desk.toml --provider providers/support_desk.toml
 ```
 
-The first drafts and saves in one step. The second saves files you edited.
+The first command drafts and saves in one step. The second saves files you have edited.
 
-In the console, **Connections**, **Add a service**: type the service's domain, or choose its description as a JSON file. The server drafts it and shows the actions, the hosts and what to check, and **Save it** saves it. For a domain, the server fetches the description from the directory only.
+In the console, open **Connections** and choose **Add a service**. Type the service's domain, or pick its description as a JSON file. The server drafts the connector and shows the actions, the hosts and what to check, and **Save it** saves it. For a domain, the server fetches the description from the directory only.
 
-Every save is checked:
+Every save is checked, so you know a saved version is sound:
 
 - both files parse, and the connector names its provider;
 - each action describes its request;
 - the connector's rules hold, such as `https://` hosts and a key sent only where the provider says;
 - the recordings pass.
 
-The name is lower case, such as `support_desk`, and cannot be a built-in connection's, an MCP server's or another connection's. Each file is at most 512 KB.
+The name is lower case, such as `support_desk`, and it needs to differ from every built-in connection, MCP server and other connection. Each file can be up to 512 KB.
 
-## Approve it
+## Approving it
 
-An admin approves a version in the console, on the service's page: **Approve version N**. Approving names the version's digest, the SHA-256 of its two files, so the version approved is the one read. It asks for your passkey when you signed in more than 10 minutes ago. An API key never approves.
+An admin approves a version in the console, on the service's page, with **Approve version N**. Approving names the version's digest, the SHA-256 of its two files, so the version that gets approved is the one the admin read. If you signed in more than 10 minutes ago, the console asks for your passkey. Approvals are decided by people, so an API key can't approve a version.
 
-Once approved, the project has a connection named as the service. Give its key, add its actions to the tool catalog and name them in an agent's `tools`, as for any [connection](credentials.md).
+Once a version is approved, the project has a connection named after the service. Give it a key, add its actions to the tool catalog and name them in an agent's `tools`, as for any [connection](credentials.md).
 
-A service whose provider signs in on the service's own page, with OAuth 2, is refused at approval. It needs a key.
+Approval needs a service that works with a key. A service whose provider signs in on the service's own page, with OAuth 2, is turned away at approval.
 
-## Change it
+## Changing it
 
-Saving changed files makes the next version, which waits for an admin while the approved version stays in use:
+Saving changed files makes the next version. It waits for an admin, and the approved version stays in use meanwhile:
 
 ```sh
 fella connectors update support_desk --connector connectors/support_desk.toml --provider providers/support_desk.toml
 fella connectors show support_desk
 ```
 
-In the console, the service's page has **Change its files**. `show`, and the service's page, list what an admin reads before approving: the hosts, each action's level and marks, and what the draft said to check.
+In the console, the service's page has **Change its files**. Both `show` and the service's page list what an admin reads before approving: the hosts, each action's level and marks, and what the draft said to check.
 
-## Remove it
+## Removing it
 
-An admin removes a service from its page in the console. Every version goes, with the key of its connection, its settings and its tools. Removing is refused while other connections of the service remain.
+An admin removes a service from its page in the console. Every version goes, together with the key of its connection, its settings and its tools. To remove a service, first remove any other connections that use it; removal isn't accepted while they remain.
 
 ## From the API
 
-The examples use the [SDK](sdk.md)'s client, `fella`. Draft from a description and save the draft:
+The examples use the [SDK](sdk.md)'s client, `fella`. They draft a connector from a description and then save the draft:
 
 ```ts
 const draft = await orThrow(
@@ -108,8 +108,8 @@ fella.add_project_connector(
 )
 ```
 
-`description` in place of `domain` sends a description you hold.
+If you already hold a description, send it as `description` in place of `domain`.
 
-A key needs `connectors:write` to draft and save, and `connectors:read` to list and read. Approving and removing take an admin's session.
+A key needs `connectors:write` to draft and save, and `connectors:read` to list and read. Approving and removing are done with an admin's session.
 
 Reference: [Tools & MCP API](api/tools.md).

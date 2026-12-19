@@ -2,13 +2,13 @@
 
 An agent's action can wait until a person approves it.
 
-When an agent calls a tool marked `needs_approval`, the server holds the call as an approval and tells the agent that it is waiting. A person approves or declines it, by default with a passkey. API keys cannot decide approvals.
+When an agent calls a tool marked `needs_approval`, the server holds the call as an approval and tells the agent that it is waiting. A person then approves or declines it, by default with a passkey (a sign-in that uses the device's fingerprint, face or PIN). Approvals are decided by people, so an API key can't approve one. Your application starts the passkey step and the person finishes it.
 
-The run may end before the person decides. If it belongs to a conversation (a `thread:` label), the agent is woken there with the decision.
+The run may end before the person decides. If it belongs to a conversation (a `thread:` label), the agent is woken in that conversation with the decision.
 
-## Decide an approval
+## Approving or declining a request
 
-The example uses the [SDK](sdk.md)'s client, `fella`. List what is waiting:
+The examples use the [SDK](sdk.md)'s client, `fella`. To see what is waiting, list the pending approvals:
 
 ```ts
 const { approvals } = await orThrow(
@@ -20,10 +20,10 @@ const { approvals } = await orThrow(
 approvals = fella.list_approvals(status="pending")["approvals"]
 ```
 
-The person decides on your page, with their passkey:
+The person decides on your page, with their passkey. The steps are:
 
-1. Your backend sends the person's `decision`, `approve` or `decline`, to `POST /v1/approvals/{id}/decide/start`, and gives the answer's `options` to the page.
-2. The page asks for the passkey:
+1. Your backend sends the person's `decision`, either `approve` or `decline`, to `POST /v1/approvals/{id}/decide/start`, and passes the `options` from the answer to the page.
+2. The page asks the person for the passkey:
 
    ```ts
    import { usePasskey } from "@agentfellows/sdk/passkeys";
@@ -33,11 +33,11 @@ The person decides on your page, with their passkey:
 
 3. Your backend sends the `credential`, `ceremony` and `decision` to `POST /v1/approvals/{id}/decide/finish`.
 
-An approval expires after 48 hours, unless the tool sets `approval_hours`.
+An approval expires after 48 hours, unless the tool sets `approval_hours` to another length.
 
 ## Rules
 
-Rules check every tool call against what the run did before. Set them with `PUT /v1/policy`:
+Rules check every tool call against what the run has already done. You set them with `PUT /v1/policy`:
 
 ```json
 {
@@ -48,7 +48,7 @@ Rules check every tool call against what the run did before. Set them with `PUT 
 }
 ```
 
-| Rule | Refuses |
+| Rule | Turns away |
 |---|---|
 | `deny_pattern` | An argument that matches a pattern |
 | `max_length` | An argument that is too long |
@@ -57,13 +57,13 @@ Rules check every tool call against what the run did before. Set them with `PUT 
 | `require_source` | A value that no earlier tool returned, such as an invented link |
 | `numbers_from_source` | A number that its source does not state |
 
-With `stop_after`, a rule ends the run after that many refusals.
+A rule with `stop_after` ends the run after that many turned-away calls.
 
 ## Outside content
 
-Web pages and emails can contain instructions written by strangers. After a run reads outside content:
+Web pages and emails can contain instructions written by strangers. To keep those from steering an agent, the following applies once a run has read outside content:
 
-- A tool that sends something out is refused, unless it needs approval. Its approval is marked untrusted.
-- The run can open web addresses from its task, from search results, and ones a person approved before. Any other address waits for a person.
+- A tool that sends something out is turned away, unless it needs approval. In that case it waits for a person, and its approval is marked untrusted.
+- The run can open web addresses that come from its task, from search results, and ones a person approved before. Any other address waits for a person.
 
 Reference: [Approvals API](api/approvals.md).

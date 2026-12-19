@@ -3,15 +3,15 @@
 | Command | What it does |
 |---|---|
 | `aw run -f FILE` | Start a session and open the agent in your terminal |
-| `aw run -f FILE --prompt "..."` | Run a session headless: the prompt in, the output out. Also `--prompt-file`, or stdin |
-| `aw watch ID` | A session's time, spend and events as they happen |
-| `aw sessions` | Every session, with its outcome and cost |
-| `aw events ID` | A session's record, as JSON lines |
-| `aw workspaces` | Workspaces kept between sessions |
+| `aw run -f FILE --prompt "..."` | Run a session headless: the prompt goes in and the output comes out. You can also use `--prompt-file`, or stdin |
+| `aw watch ID` | Show a session's time, spend and events as they happen |
+| `aw sessions` | List every session, with its outcome and cost |
+| `aw events ID` | Print a session's record, as JSON lines |
+| `aw workspaces` | List the workspaces kept between sessions |
 | `aw manifest validate FILE` | Check a session file |
-| `aw prices [MODEL]` | The price table in effect, or one model's price |
-| `aw serve` | The HTTP API, for applications |
-| `aw version` | The version |
+| `aw prices [MODEL]` | Show the price table in effect, or one model's price |
+| `aw serve` | Start the HTTP API, for applications |
+| `aw version` | Show the version |
 
 ## Options of `aw run`
 
@@ -19,15 +19,15 @@
 |---|---|
 | `--sandbox` | `docker` (the default), `apple` or `none` |
 | `--harness` | One of the session's harnesses, instead of the first |
-| `--upstream` | The model service's address. Default `https://api.anthropic.com` |
-| `--output-format` | `text`, `json` or `stream-json`, headless |
-| `--keep` | Keep the sandbox after the session |
+| `--upstream` | The model service's address. The default is `https://api.anthropic.com` |
+| `--output-format` | `text`, `json` or `stream-json`, for headless sessions |
+| `--keep` | Keeps the sandbox after the session |
 
 ## Environment
 
 | Variable | What it sets |
 |---|---|
-| `AW_HOME` | Where `aw` keeps its files. Default `~/.agent-workspace` |
-| `AW_UPSTREAM_API_KEY` | Your model key. Falls back to `ANTHROPIC_API_KEY` |
-| `AW_PRICES` | Your price file. Default `$AW_HOME/prices.toml` |
-| `AW_API_KEY` | The key `aw serve` requires |
+| `AW_HOME` | Where `aw` keeps its files. The default is `~/.agent-workspace` |
+| `AW_UPSTREAM_API_KEY` | Your model key. When it isn't set, `aw` uses `ANTHROPIC_API_KEY` |
+| `AW_PRICES` | Your price file. The default is `$AW_HOME/prices.toml` |
+| `AW_API_KEY` | The key that `aw serve` asks callers for |

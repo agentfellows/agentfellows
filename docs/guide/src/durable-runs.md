@@ -4,7 +4,7 @@ An agent can start work because something happened: an event in your application
 
 The examples use the [SDK](sdk.md)'s client, `fella`, and an agent's id, `agentId`.
 
-## Wake an agent
+## Waking an agent
 
 ```ts
 await orThrow(
@@ -26,11 +26,11 @@ fella.wake_agent(
 )
 ```
 
-`key` names the event. A second wake with the same key does nothing, so you can send an event again safely.
+`key` names the event. A second wake with the same key does nothing, so it is safe to send an event again.
 
-Wakes that arrive within five seconds of each other become one run with every task.
+Wakes that arrive within five seconds of each other merge into one run that carries every task.
 
-## Run on a schedule
+## Running on a schedule
 
 ```ts
 await orThrow(
@@ -56,9 +56,9 @@ fella.put_schedule(
 )
 ```
 
-A time missed while the server was down is run when it returns.
+If the server was down at a scheduled time, the run happens when it comes back.
 
-## Run once, at a set time
+## Running once, at a set time
 
 ```ts
 await orThrow(
@@ -84,9 +84,9 @@ fella.put_timer(
 )
 ```
 
-Setting the same key again moves the timer.
+Setting the same key again moves the timer to the new time.
 
-## Wait for a signal
+## Waiting for a signal
 
 An agent can wait for something outside, such as a deploy:
 
@@ -112,7 +112,7 @@ fella.put_wait(
 )
 ```
 
-The deploy sends the signal when it ends:
+When the deploy ends, it sends the signal:
 
 ```ts
 await orThrow(
@@ -127,13 +127,13 @@ await orThrow(
 fella.send_signal("deploy:2.4", data={"version": "2.4", "environment": "production"})
 ```
 
-The agent runs with the task and the signal's data. A signal sent before the wait is kept for it. Give the outside system a key with only the scope `signals:send`.
+The agent then runs with the task and the signal's data. A signal sent before the wait is kept for it. For the outside system, a key with only the scope `signals:send` is all it needs.
 
 ## Events from services
 
-A connection can report new emails, issues, spreadsheet rows and webhooks. Subscribe with `POST /v1/connections/{name}/event-subscriptions`, read the events, and wake an agent for the ones that matter.
+A connection can report new emails, issues, spreadsheet rows and webhooks. You subscribe with `POST /v1/connections/{name}/event-subscriptions`, read the events, and wake an agent for the ones that matter.
 
-## Limit woken work
+## Limiting woken work
 
 ```ts
 await orThrow(
@@ -149,7 +149,7 @@ fella.set_wake_settings(
 )
 ```
 
-Outside these hours, or past the cap, the work waits for the next opening.
+Outside these hours, or once the cap is reached, the work waits for the next opening.
 
 ## Example
 

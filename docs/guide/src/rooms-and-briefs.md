@@ -27,11 +27,11 @@ person.say_in_room(room["id"], text="What is left to write?")
 posts = person.room_posts(room["id"])["posts"]
 ```
 
-Each message wakes the room's agents, and each answers once. A room has up to 8 agents. If you choose a lead, it answers first.
+Each message wakes the room's agents, and each one answers once. A room can have up to 8 agents, and if you choose a lead, it answers first.
 
 ## Briefs
 
-A brief has a lead, who plans the work, and up to 8 members, who do it.
+A brief has a lead, who plans the work, and up to 8 members, who carry it out.
 
 ```ts
 const brief = await orThrow(
@@ -61,7 +61,7 @@ brief = fella.open_brief(
 entries = fella.brief_entries(brief["id"])["entries"]
 ```
 
-The team's result is one proposal. A person approves it, or returns it with a comment:
+The team's result is one proposal. A person can approve it, or return it with a comment:
 
 ```ts
 await orThrow(
@@ -78,6 +78,6 @@ person.decide_brief(
 )
 ```
 
-A brief stops when it reaches its budget or its number of runs: $2 and 12 runs, unless you set them.
+A brief stops when it reaches its budget or its number of runs. Unless you set them, those are $2 and 12 runs.
 
 Reference: [Rooms & briefs API](api/rooms-and-briefs.md).

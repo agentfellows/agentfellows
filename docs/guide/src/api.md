@@ -1,12 +1,12 @@
 # The API
 
-The server answers at `/v1`. The pages under this one list every operation, in the order of this menu. [`openapi.json`](https://github.com/agentfellows/agentfellows/blob/main/control-plane/server/openapi.json) describes them for other tools, and the server also answers it at `/v1/openapi.json`.
+The server answers at `/v1`. The pages under this one list every operation, in the order of the menu. For other tools, [`openapi.json`](https://github.com/agentfellows/agentfellows/blob/main/control-plane/server/openapi.json) describes all of them, and the server also serves it at `/v1/openapi.json`.
 
-- **Authentication:** `Authorization: Bearer KEY`, with your application's key (`af_...`) or a person's session (`fs_...`). A key does only what its scopes allow.
-- **Errors:** `{"error": {"code": "...", "message": "..."}}`. Use `code` in programs and show `message` to people.
-- **Retries:** send the same `Idempotency-Key` with a repeated create, and the server does the work once.
+- **Authentication:** `Authorization: Bearer KEY`, using your application's key (`af_...`) or a person's session (`fs_...`). A key can do whatever its scopes allow.
+- **Errors:** `{"error": {"code": "...", "message": "..."}}`. Your programs can branch on `code`, and `message` is written for people.
+- **Retries:** when you repeat a create, send the same `Idempotency-Key` and the server does the work once.
 
-From TypeScript or Python, use the [SDKs](sdk.md):
+From TypeScript or Python, the [SDKs](sdk.md) make this shorter:
 
 ```ts
 import { createClient, orThrow } from "@agentfellows/sdk";

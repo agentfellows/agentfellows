@@ -1,5 +1,5 @@
 # Files API
 
-Folders agents and people share, with versions, moves and who may see what.
+Folders that agents and people share, with versions, moves and control over who may see what.
 
 {{#api files}}

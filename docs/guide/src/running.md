@@ -1,26 +1,26 @@
 # Self-hosting
 
-A system runs on your computer with `fella`, [on a server](server.md) with Docker Compose, or [on Kubernetes](kubernetes.md) with Helm.
+You can run a system on your own computer with `fella`, [on a server](server.md) with Docker Compose, or [on Kubernetes](kubernetes.md) with Helm.
 
 ## On your computer
 
-`fella init DIR` makes a system in one folder:
+`fella init DIR` creates a system in one folder:
 
 | File | What it is |
 |---|---|
 | `fella.toml` | The processes, the order they start in, and how each shows it is ready |
-| `env` | The system's keys, a file for each process. Only you can read them |
+| `env` | The system's keys, with a file for each process. Only you can read them |
 | `app.env` | What an application needs: the server's address, and where its key is |
 | `key` | The application's API key, written on the first start |
 | `compose.yaml` | The database. Its data is in a Docker volume |
 | `aw/` | What agent-workspace keeps, and the models' prices |
 | `broker/` | The keys to outside services |
 
-The folder holds keys. Keep it out of version control.
+The folder holds keys, so please keep it out of version control.
 
-`fella init` chooses ports that are free, so several systems can run on one machine. To change a port, change it in every file in the folder that names it.
+`fella init` picks free ports, so several systems can run on one machine. If you want to change a port, change it in every file in the folder that names it.
 
-### Commands
+### Everyday commands
 
 ```sh
 fella up -c DIR/fella.toml                # start now and at every login (macOS)
@@ -30,15 +30,15 @@ fella logs server -c DIR/fella.toml
 fella down -c DIR/fella.toml
 ```
 
-`fella` restarts a process that fails. `fella down` keeps all data.
+`fella` restarts a process that fails, and `fella down` keeps all of your data.
 
 ### Another model
 
-`fella init DIR --model NAME` chooses the model that `app.env` names. For one you add later, add its price to `aw/prices.toml` (0 for a local model) and restart.
+`fella init DIR --model NAME` chooses the model that `app.env` names. If you add a model later, put its price in `aw/prices.toml` (0 for a local model) and restart.
 
 ### Removing a system
 
-These commands delete the system and its data:
+When you no longer need a system, these commands delete it together with its data:
 
 ```sh
 fella down -c DIR/fella.toml

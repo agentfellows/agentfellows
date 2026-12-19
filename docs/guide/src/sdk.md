@@ -1,6 +1,6 @@
 # The SDK
 
-The SDK is a client for the API, in TypeScript and in Python. Paths, bodies and answers are typed in both, so an editor completes them and a type checker refuses a field that does not exist.
+The SDK is a client for the API, available in TypeScript and in Python. Paths, bodies and answers are typed in both, so your editor completes them and a type checker catches a field that doesn't exist.
 
 | | TypeScript | Python |
 |---|---|---|
@@ -9,9 +9,9 @@ The SDK is a client for the API, in TypeScript and in Python. Paths, bodies and 
 | A call | `fella.POST("/v1/runs", { body })`, by path | `fella.request_run(...)`, a method for each operation |
 | Async | Every call is a promise | `AsyncClient` has the same methods as `Client`, each awaited |
 
-The examples on this page are in both languages. Choose one above any example, and every page shows it.
+The examples on this page come in both languages. Choose one above any example, and every page of the guide shows that language.
 
-Install it from npm or PyPI:
+You can install the SDK from npm or PyPI:
 
 ```sh,ts
 npm install @agentfellows/sdk
@@ -21,18 +21,20 @@ npm install @agentfellows/sdk
 pip install agentfellows    # or: uv add agentfellows
 ```
 
-From a clone of the repository, `pnpm add ../agentfellows/sdk` or `uv add ../agentfellows/sdk-python`.
+If you work from a clone of the repository, use `pnpm add ../agentfellows/sdk` or `uv add ../agentfellows/sdk-python`.
 
 ## Common tasks
 
+This table points to the page for each thing you are likely to want to do.
+
 | Task | Where |
 |---|---|
-| Create an agent and give it settings | [Make an agent](agents.md#make-an-agent) |
-| Start a run | [Ask for a run](agents.md#ask-for-a-run) |
-| Wait for a run to end and read its answer | [Wait for it to end](agents.md#wait-for-it-to-end) |
+| Create an agent and give it settings | [Creating an agent](agents.md#creating-an-agent) |
+| Start a run | [Asking for a run](agents.md#asking-for-a-run) |
+| Wait for a run to end and read its answer | [Waiting for a run to end](agents.md#waiting-for-a-run-to-end) |
 | Show a run's progress on a page | [Run events](show-runs.md) |
-| Stop a run | [Follow it](agents.md#follow-it) |
-| Let a person approve or decline a tool call | [Decide an approval](approvals.md#decide-an-approval) |
+| Stop a run | [Following a run](agents.md#following-a-run) |
+| Let a person approve or decline a tool call | [Approving or declining a request](approvals.md#approving-or-declining-a-request) |
 | Start an agent from an event or on a schedule | [Durable runs](durable-runs.md) |
 | Give an agent a tool of your application | [Tools & MCP](tools.md) |
 | Keep spend within a limit | [Budgets](budgets.md) |
@@ -63,7 +65,7 @@ fella = Client(
 project = fella.get_project()
 ```
 
-`fella init` writes both settings to `app.env`. Run your application with it:
+`fella init` writes both settings to `app.env`. You can run your application with that file:
 
 ```sh,ts
 node --env-file=PATH/app.env app.ts
@@ -73,11 +75,11 @@ node --env-file=PATH/app.env app.ts
 uv run --env-file PATH/app.env app.py
 ```
 
-For requests a person makes, use their session as the `key`. The other pages call that client `person`.
+For requests made on a person's behalf, use their session as the `key`. The other pages call that client `person`.
 
 ## Call an operation
 
-In TypeScript a call names its path. In Python it is the method named after the operation in the [API reference](api.md), such as `request_run` for `requestRun`:
+In TypeScript a call names its path. In Python a call is the method named after the operation in the [API reference](api.md), such as `request_run` for `requestRun`:
 
 ```ts
 const run = await orThrow(
@@ -97,14 +99,14 @@ runs = fella.list_runs(status="running", limit=50)["runs"]
 
 In Python:
 
-- A path parameter is positional. Query parameters and the body's fields are keyword arguments.
-- An argument you leave out is not sent. `None` is JSON's `null`.
-- A field named by a reserved word gains an underscore: `fella.move_file(from_="a.md", to="b.md")`.
-- A body that is not a record is one argument: `fella.set_tier(0, body=None)`.
+- A path parameter is positional, and query parameters and the body's fields are keyword arguments.
+- An argument you leave out isn't sent, and `None` is JSON's `null`.
+- A field whose name is a reserved word gains an underscore: `fella.move_file(from_="a.md", to="b.md")`.
+- A body that isn't a record is passed as one argument: `fella.set_tier(0, body=None)`.
 
-## List in pages
+## Listing in pages
 
-Lists of runs, approvals, notifications and audit events answer the newest first, 50 at a time unless `limit` says otherwise, up to 200. Two answer where their next page starts: the audit trail going back, a run's events going forward, oldest first:
+Lists of runs, approvals, notifications and audit events answer newest first, 50 at a time unless `limit` says otherwise, up to 200. Two of them also tell you where the next page starts: the audit trail, which goes back in time, and a run's events, which go forward, oldest first:
 
 | Operation | Pass for the next page | The answer gives it as | On the last page |
 |---|---|---|---|
@@ -134,11 +136,11 @@ while True:
     before = page["before"]
 ```
 
-An argument given as `OMIT` is not sent. Other lists, such as `GET /v1/runs`, answer only their first page: narrow them with their filters, such as `agent_id`, `label` or `status`.
+An argument given as `OMIT` isn't sent. Other lists, such as `GET /v1/runs`, answer only their first page, and you can narrow them with their filters, such as `agent_id`, `label` or `status`.
 
-## Handle errors
+## Handling errors
 
-A refusal is an `ApiError`, with the server's status, code and message. In TypeScript `orThrow` gives the answer's data or throws it; in Python every method raises it:
+When the server turns a request away, the SDK gives you an `ApiError` with the server's status, code and message. In TypeScript, `orThrow` returns the answer's data or throws the error; in Python, every method raises it:
 
 ```ts
 import { ApiError } from "@agentfellows/sdk";
@@ -161,25 +163,25 @@ except ApiError as error:
     print(error.status, error.code, error.message)
 ```
 
-Both carry the request's id too, `requestId` and `request_id`, to find it in the server's log.
+The error also carries the request's id, as `requestId` in TypeScript and `request_id` in Python, so you can find the request in the server's log.
 
 | Code | Status | What happened | Retry? |
 |---|---|---|---|
-| `invalid` | 400 | The request is wrong: a field, a value, or an idempotency key sent before with another request | No: change the request |
-| `unauthenticated` | 401 | No key, or one that is wrong, revoked or expired | No |
-| `forbidden` | 403 | The key or the person may not do this | No |
+| `invalid` | 400 | The request has a problem: a field, a value, or an idempotency key that was sent before with another request | No: change the request |
+| `unauthenticated` | 401 | No key, or a key that is wrong, revoked or expired | No |
+| `forbidden` | 403 | The key or the person isn't allowed to do this | No |
 | `not_found` | 404 | No such record in this project | No |
 | `conflict` | 409 | It already exists, or changed since you read it | After reading it again |
 | `limit` | 429 | A connection's limit on calls is reached | Later |
 | `too_many_requests` | 429 | The key sent too many requests | After a few seconds |
-| `broker` | 502 | The credential broker could not make an outside call | Yes |
+| `broker` | 502 | The credential broker couldn't make an outside call | Yes |
 | `internal` | 500, 503 | The server failed, or a part of it is not running | Yes |
 
-A connection that fails throws the platform's own error: `TypeError` from `fetch`, or `httpx`'s.
+When the connection itself fails, you get the platform's own error: `TypeError` from `fetch`, or `httpx`'s.
 
 ## Retry safely
 
-Retry a request that failed with a 429, 500, 502 or 503, or whose connection failed, after a pause that grows each time. A request that creates something may have done its work before the failure: send it with an idempotency key, the same one each time, and the server does the work once and answers each retry with the first answer.
+A request that failed with a 429, 500, 502 or 503, or whose connection failed, is worth retrying after a pause that grows each time. A request that creates something may have done its work before the failure. To make a retry safe, send the request with an idempotency key, the same one each time. The server then does the work once and answers each retry with the first answer.
 
 ```ts
 import { idempotencyKey, idempotent } from "@agentfellows/sdk";
@@ -198,11 +200,11 @@ fella.request_run(agent_id=agent_id, task="Write the notes.", idempotency_key=ke
 fella.request_run(agent_id=agent_id, task="Write the notes.", idempotency_key=key)
 ```
 
-A key is 1 to 255 characters and belongs to the project. The same key with a different request is refused with `invalid`. Neither SDK retries on its own; in Python, an `httpx.Client` of your own, handed in as `http_client=`, can.
+A key is 1 to 255 characters and belongs to the project. Using the same key with a different request is turned away with `invalid`. Neither SDK retries on its own; in Python, you can hand in an `httpx.Client` of your own as `http_client=` to add retries.
 
 ## Check a webhook
 
-The server signs what it sends to your application. Make the secret once, with `POST /v1/webhook-secret`, and check each request before you act on it:
+The server signs what it sends to your application. Create the secret once with `POST /v1/webhook-secret`, then check each request's signature before you act on it:
 
 ```ts
 import { SIGNATURE_HEADER, verifyWebhook } from "@agentfellows/sdk";
@@ -233,7 +235,7 @@ async def receive(request: Request) -> Response:
     return JSONResponse({"published": call["arguments"]["text"]})
 ```
 
-The Python example is a [Starlette](https://www.starlette.io) handler. `verify_webhook` takes the header and the body from any framework.
+The Python example is a [Starlette](https://www.starlette.io) handler, and `verify_webhook` accepts the header and the body from any framework.
 
 ## Async in Python
 
@@ -254,4 +256,4 @@ asyncio.run(main())
 
 Any language can call the [API](api.md) over HTTP. [`examples/durable-runs`](https://github.com/agentfellows/agentfellows/tree/main/examples/durable-runs) has samples in Rust and curl.
 
-The other pages of this guide show their examples in both languages too. Each Python call is the method named after its operation.
+The other pages of this guide show their examples in both languages too, and each Python call is the method named after its operation.
