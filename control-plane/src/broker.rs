@@ -454,6 +454,13 @@ impl Client {
         self.call::<Result<KnownFile, String>>(req).await?
     }
 
+    /// Whether a files place can be reached: its top folder listed once,
+    /// so a bucket's wrong key or name is told when it is chosen.
+    pub async fn knowledge_check(&self, k: &KnowledgePlace) -> Result<(), String> {
+        let req = self.http.post(format!("{BASE}/v1/knowledge/check")).json(k);
+        self.call::<Result<(), String>>(req).await?
+    }
+
     /// Every Markdown and text file of a knowledge folder, with its size
     /// and when it last changed.
     pub async fn knowledge_scan(&self, k: &KnowledgePlace) -> Result<Vec<KnownFile>, String> {

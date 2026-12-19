@@ -47,6 +47,7 @@ pub mod broker;
 mod console;
 mod mcp;
 pub mod passkeys;
+mod place;
 mod rate;
 pub mod relay;
 pub use passkeys::{Passkeys, Purpose, Registering};
@@ -4358,6 +4359,17 @@ async fn set_knowledge_place(
         "choose where the knowledge store is kept",
     )?;
     let mut conn = api.pool.get().await.map_err(Error::from)?;
+    // A bucket is reached once before it is chosen, so a wrong key, name
+    // or prefix is told now, not at the first upload (RFC 0072).
+    if runtime::knowledge::is_bucket(&**conn, &person.project_id, &req.place).await? {
+        api.broker
+            .knowledge_check(&runtime::broker::KnowledgePlace {
+                project_id: person.project_id.clone(),
+                place: req.place.clone(),
+            })
+            .await
+            .map_err(|why| Error::Invalid(format!("the bucket could not be reached: {why}")))?;
+    }
     let tx = conn.transaction().await.map_err(Error::from)?;
     let store =
         runtime::knowledge::set_place(&tx, &person.actor(), &person.project_id, &req.place).await?;

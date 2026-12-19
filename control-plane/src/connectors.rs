@@ -133,6 +133,7 @@ pub fn all() -> Vec<Connector> {
         .collect();
     all.push(models());
     all.push(judge());
+    all.push(bucket());
     all
 }
 
@@ -302,6 +303,61 @@ fn judge() -> Connector {
                 "provider_key",
                 "A model provider's key of the project to use in place of a key of its own: anthropic_api_key, openai_api_key or deepseek_api_key.",
                 false,
+            ),
+        ],
+        hosts: Vec::new(),
+        actions: Vec::new(),
+        limits: Limits {
+            per_minute: 0,
+            per_day: 0,
+        },
+    }
+}
+
+/// The name of the connector of a bucket a project keeps its files in
+/// (RFC 0072).
+pub const BUCKET: &str = "bucket";
+
+/// A bucket of S3 or a store that speaks its API, such as Cloudflare R2
+/// (RFC 0072): where a project's files are kept when it is chosen as their
+/// place. It has no actions, so no agent is ever given it; the broker
+/// reads and writes it with agent-fs. Every setting is a person's, since
+/// each says where the key is sent or what it reaches. A project may add
+/// several, each a connection of its own.
+fn bucket() -> Connector {
+    let setting = |name: &str, description: &str, required, default: Option<&str>| Setting {
+        name: name.into(),
+        description: description.into(),
+        required,
+        default: default.map(String::from),
+        sends_key: true,
+        guards: false,
+    };
+    Connector {
+        name: BUCKET.into(),
+        title: "Bucket".into(),
+        category: "storage".into(),
+        secrets: vec!["access_key_id".into(), "secret_access_key".into()],
+        one_key: false,
+        settings: vec![
+            setting(
+                "endpoint",
+                "The store's address, such as https://<account>.r2.cloudflarestorage.com or https://s3.eu-central-1.amazonaws.com.",
+                true,
+                None,
+            ),
+            setting("bucket", "The bucket's name.", true, None),
+            setting(
+                "prefix",
+                "The folder inside the bucket the files are kept in, such as agentfellows/desk; none for the whole bucket.",
+                false,
+                None,
+            ),
+            setting(
+                "region",
+                "The bucket's region, such as eu-central-1; auto for Cloudflare R2.",
+                false,
+                Some("auto"),
             ),
         ],
         hosts: Vec::new(),
@@ -826,6 +882,9 @@ pub async fn set_settings(
     {
         problems.push("repo is owner/name, such as agentfellows/desk".to_string());
     }
+    if connector.name == BUCKET {
+        problems.extend(bucket_problems(settings));
+    }
     // A judge's settings left empty are no judge: what a rule leaves to
     // one goes to a person (RFC 0066).
     let no_judge = connector.name == JUDGE && settings.is_empty();
@@ -870,6 +929,47 @@ pub async fn set_settings(
     )
     .await?;
     settings_of(tx, project_id, connection, connector).await
+}
+
+/// What is wrong with a bucket's settings: an address that is not https,
+/// but for this machine, or that has a path, and a name that is not a
+/// bucket's. agent-fs checks them again before any request.
+fn bucket_problems(settings: &Map<String, Value>) -> Vec<String> {
+    let text = |name: &str| settings.get(name).and_then(Value::as_str).unwrap_or("");
+    let mut problems = Vec::new();
+    let endpoint = text("endpoint");
+    let local = ["http://127.0.0.1", "http://localhost", "http://[::1]"]
+        .iter()
+        .any(|l| endpoint.starts_with(l));
+    if !endpoint.is_empty() {
+        let rest = endpoint
+            .strip_prefix("https://")
+            .or_else(|| local.then(|| endpoint.split_once("://").map_or("", |(_, r)| r)));
+        match rest {
+            None => problems.push("endpoint is an address starting with https://".to_string()),
+            Some(r) if r.trim_end_matches('/').contains('/') || r.contains('?') => problems.push(
+                "endpoint is the store's address alone, such as https://<account>.r2.cloudflarestorage.com: the bucket is its own setting".to_string(),
+            ),
+            Some(_) => {}
+        }
+    }
+    let bucket = text("bucket");
+    let named = (3..=63).contains(&bucket.len())
+        && bucket
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'.');
+    if !bucket.is_empty() && !named {
+        problems.push(
+            "bucket is a bucket's name: 3 to 63 lower-case letters, digits, dots and hyphens"
+                .to_string(),
+        );
+    }
+    let prefix = text("prefix");
+    if prefix.starts_with('/') || prefix.split('/').any(|p| p == ".." || p == ".") {
+        problems
+            .push("prefix is a folder inside the bucket, such as agentfellows/desk".to_string());
+    }
+    problems
 }
 
 /// What is wrong with a judge's settings: its way, its address, a model
@@ -1629,7 +1729,11 @@ mod tests {
                 ("judge", "way"),
                 ("judge", "url"),
                 ("judge", "model"),
-                ("judge", "provider_key")
+                ("judge", "provider_key"),
+                ("bucket", "endpoint"),
+                ("bucket", "bucket"),
+                ("bucket", "prefix"),
+                ("bucket", "region")
             ]
         );
     }

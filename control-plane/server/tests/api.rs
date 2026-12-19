@@ -7713,7 +7713,8 @@ async fn two_bluesky_accounts_live_side_by_side() {
             "sentry",
             "sendgrid",
             "models",
-            "judge"
+            "judge",
+            "bucket"
         ],
         "{listed}"
     );
@@ -21818,4 +21819,157 @@ async fn a_connector_is_drafted_from_a_services_domain() {
     assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     let said: Value = refused.json().await.unwrap();
     assert!(said.to_string().contains("looks no domain up"), "{said}");
+}
+
+/// A project's files kept in a bucket (RFC 0072): a person gives its
+/// settings and key, the bucket is reached once when it is chosen, and
+/// the files pages work over it as over a folder, every key inside its
+/// prefix.
+#[tokio::test]
+async fn a_projects_files_are_kept_in_a_bucket() {
+    let (endpoint, objects) = common::s3::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: reqwest::Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    use reqwest::Method;
+
+    // Where the key is sent is a person's to set, never a key's; an
+    // address with the bucket in it is refused.
+    let settings = json!({ "endpoint": endpoint, "bucket": "desk-files",
+                           "prefix": "team/files", "region": "test-region" });
+    let path = "/v1/connectors/bucket/settings";
+    let (status, _) = send(Method::PUT, path, key, Some(settings.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let wrong = json!({ "endpoint": format!("{endpoint}/desk-files"), "bucket": "desk-files" });
+    let (status, why) = send(Method::PUT, path, &session, Some(wrong)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    let (status, set) = send(Method::PUT, path, &session, Some(settings)).await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+
+    // Chosen with no key, or a wrong one: refused at once, nothing kept.
+    let choose = || {
+        send(
+            Method::PUT,
+            "/v1/knowledge",
+            &session,
+            Some(json!({ "place": "bucket" })),
+        )
+    };
+    let (status, why) = choose().await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    assert!(why.to_string().contains("access_key_id"), "{why}");
+    let give = |secret: &'static str, value: &'static str| {
+        http()
+            .put(format!("{addr}/v1/connectors/bucket/secrets/{secret}"))
+            .bearer_auth(session.clone())
+            .json(&json!({ "value": value }))
+            .send()
+    };
+    for (secret, value) in [
+        ("access_key_id", "wrong-id"),
+        ("secret_access_key", "s3cret"),
+    ] {
+        assert_eq!(
+            give(secret, value).await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+    }
+    let (status, why) = choose().await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    assert!(why.to_string().contains("could not be reached"), "{why}");
+    let (_, store) = send(Method::GET, "/v1/knowledge", key, None).await;
+    assert_ne!(store["place"], "bucket", "{store}");
+    assert_eq!(
+        give("access_key_id", "test-id").await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    let (status, store) = choose().await;
+    assert_eq!(status, StatusCode::OK, "{store}");
+
+    // Saved twice, an earlier copy kept; read back, listed, moved with
+    // its history; an upload under a taken name numbered.
+    for text in ["# Plan\nOne.\n", "# Plan\nTwo.\n"] {
+        let (status, saved) = send(
+            Method::PUT,
+            "/v1/files/text",
+            key,
+            Some(json!({ "path": "Notes/plan.md", "text": text })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+    }
+    let (_, now) = send(Method::GET, "/v1/files/text?path=Notes/plan.md", key, None).await;
+    assert_eq!(now["text"], "# Plan\nTwo.\n", "{now}");
+    let (_, listed) = send(
+        Method::GET,
+        "/v1/files/versions?path=Notes/plan.md",
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(listed["versions"].as_array().unwrap().len(), 1, "{listed}");
+    let (status, moved) = send(
+        Method::POST,
+        "/v1/files/move",
+        key,
+        Some(json!({ "from": "Notes/plan.md", "to": "Notes/Put aside/plan.md" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let (_, listed) = send(
+        Method::GET,
+        "/v1/files/versions?path=Notes/Put%20aside/plan.md",
+        key,
+        None,
+    )
+    .await;
+    assert_eq!(listed["versions"].as_array().unwrap().len(), 1, "{listed}");
+    for expected in ["brief.pdf", "brief (2).pdf"] {
+        let r = http()
+            .post(format!("{addr}/v1/files/upload"))
+            .query(&[("folder", "Notes"), ("name", "brief.pdf")])
+            .bearer_auth(key)
+            .body("%PDF-1.7")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::CREATED);
+        assert_eq!(
+            r.json::<Value>().await.unwrap()["path"],
+            format!("Notes/{expected}")
+        );
+    }
+    let (_, notes) = send(Method::GET, "/v1/files?folder=Notes", key, None).await;
+    let names: Vec<&str> = notes["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["name"].as_str())
+        .collect();
+    assert_eq!(names, ["brief (2).pdf", "brief.pdf"], "{notes}");
+    assert_eq!(notes["folders"][0]["name"], "Put aside", "{notes}");
+
+    // Every key the project reached is inside its prefix.
+    let keys: Vec<String> = objects.lock().unwrap().keys().cloned().collect();
+    assert!(
+        keys.iter().all(|k| k.starts_with("team/files/")),
+        "{keys:?}"
+    );
+    assert!(
+        keys.contains(&"team/files/Notes/Put aside/plan.md".to_string()),
+        "{keys:?}"
+    );
 }

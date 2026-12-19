@@ -10,6 +10,8 @@
 //! asked. Its sandbox's files last between turns: "write-file NAME" makes
 //! one, and "read-file NAME" answers "found NAME" or "missing NAME".
 
+pub mod s3;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
