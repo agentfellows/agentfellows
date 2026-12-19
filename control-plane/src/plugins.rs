@@ -35,7 +35,7 @@ use tuff_packs::install::{
 use tuff_packs::workspace::{Baselines, Workspace};
 
 use crate::Error;
-use crate::audit::{self, Actor, Entry};
+use crate::audit::{self, Actor, Entry, hex};
 use crate::download;
 use crate::outbound::Outbound;
 use crate::skill_library::{self, NewFile, Save};
@@ -448,10 +448,6 @@ fn semver(v: &str) -> bool {
         && parts
             .iter()
             .all(|p| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The fingerprint of what a plan reads from an unpacked archive at
