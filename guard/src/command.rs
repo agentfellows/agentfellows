@@ -170,8 +170,7 @@ pub fn split(line: &str) -> Result<Vec<Simple>, String> {
                 if (c == '&' || c == '|') && chars.peek().is_some_and(|n| *n == c || *n == '&') {
                     chars.next();
                 }
-                // A redirection such as `2>&1` reaches here as `&` after `>`:
-                // handled with `>` below, so this is a separator.
+                // A `&` that is not part of a redirection ends the command.
                 end_command(&mut commands, &mut words)?;
             }
             '<' | '>' => {
