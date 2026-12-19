@@ -122,12 +122,7 @@ pub(crate) async fn admit(
 
 /// Records why a due lane waits, unless a wake holds its row: the next claim
 /// writes it then.
-async fn mark(
-    tx: &Transaction<'_>,
-    agent: &str,
-    lane: &str,
-    why: &str,
-) -> Result<(), Error> {
+async fn mark(tx: &Transaction<'_>, agent: &str, lane: &str, why: &str) -> Result<(), Error> {
     tx.execute(
         "UPDATE agent_shift.lanes SET waiting_for = $3
          WHERE (agent, lane) IN (SELECT agent, lane FROM agent_shift.lanes
