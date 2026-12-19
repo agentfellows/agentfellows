@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 
-use crate::{Error, Secret, Store, valid_name};
+use crate::{Error, Secret, Store, store::check_put, valid_name};
 
 /// Secrets in a plain text file, one per line:
 ///
@@ -57,18 +57,8 @@ impl FileStore {
     /// at the end. A file that does not exist is made, readable by its
     /// owner only.
     pub async fn put(&self, name: &str, value: &Secret) -> Result<(), Error> {
-        if !valid_name(name) {
-            return Err(Error::Invalid(format!("{name:?} is not a secret name")));
-        }
+        check_put(name, value)?;
         let v = value.expose();
-        if v.trim().is_empty() {
-            return Err(Error::Invalid(format!("{name} has no value")));
-        }
-        if v.contains(['\n', '\r']) || v.trim() != v {
-            return Err(Error::Invalid(format!(
-                "{name}'s value is one line, without spaces at either end"
-            )));
-        }
         let _guard = self.writing.lock().await;
         let text = self.text_if_any().await?;
         let mut out = String::new();
