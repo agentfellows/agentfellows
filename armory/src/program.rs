@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-use crate::mcp::{self, MAX_BYTES, MAX_TOOLS, Tool};
+use crate::mcp::{self, MAX_BYTES, MAX_PAGES, MAX_TOOLS, Tool};
 
 /// Where macOS keeps its sandbox's command.
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -451,11 +451,13 @@ impl Running {
         Ok(running)
     }
 
-    /// The program's tools, every page of them, at most [`MAX_TOOLS`].
+    /// The program's tools, every page of them, at most [`MAX_TOOLS`] and
+    /// [`MAX_PAGES`] pages: a program's words are a stranger's, and it
+    /// may send a cursor forever.
     pub async fn tools(&mut self) -> Result<Vec<Tool>, String> {
         let mut out = Vec::new();
         let mut cursor: Option<String> = None;
-        loop {
+        for _ in 0..MAX_PAGES {
             let params = match &cursor {
                 Some(c) => json!({ "cursor": c }),
                 None => json!({}),
@@ -473,9 +475,10 @@ impl Running {
             }
             cursor = page["nextCursor"].as_str().map(String::from);
             if cursor.is_none() {
-                return Ok(out);
+                break;
             }
         }
+        Ok(out)
     }
 
     /// Calls the program's tool `name` with `arguments`: its structured
