@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, oneshot};
 use tokio_postgres::{AsyncMessage, NoTls};
 
+use crate::clock::timestamp;
 use crate::hooks::{kill_point, no_heartbeat};
 use crate::limits::{Admitted, admit};
 use crate::schedule::SelfLimits;
@@ -115,13 +116,6 @@ enum Ending {
     },
     /// Waiting until a time.
     Until { at: SystemTime, reason: Value },
-}
-
-/// A time as RFC 3339 text, for the record.
-fn jiff_time(t: SystemTime) -> String {
-    jiff::Timestamp::try_from(t)
-        .map(|t| t.to_string())
-        .unwrap_or_default()
 }
 
 /// A shift this worker has claimed.
@@ -480,7 +474,13 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 key,
                 timeout_ms: timeout.map(millis),
             },
-            Ok(Outcome::WaitUntil { at, reason }) => Ending::Until { at, reason },
+            // A time the record cannot hold ends the shift failed: if
+            // `finish` returned the error, `until_recorded` would retry it
+            // for ever.
+            Ok(Outcome::WaitUntil { at, reason }) => match timestamp(at) {
+                Ok(_) => Ending::Until { at, reason },
+                Err(e) => Ending::Ended("failed", json!({ "error": e.to_string() })),
+            },
             Err(e) => Ending::Ended("failed", json!({ "error": e })),
         };
         kill_point("after-run");
@@ -705,7 +705,12 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
                 n
             }
             Ending::Until { at, reason } => {
-                let n = end("waiting", json!({ "wait_until": jiff_time(*at) }), None).await?;
+                let n = end(
+                    "waiting",
+                    json!({ "wait_until": timestamp(*at)?.to_string() }),
+                    None,
+                )
+                .await?;
                 if n == 1 {
                     tx.execute(
                         "INSERT INTO agent_shift.timers (agent, key, fire_at, source, reason, owner, lane)
