@@ -34,8 +34,8 @@ pub struct PastRun {
     #[serde(default)]
     pub revision: Option<i32>,
     pub task: String,
-    /// How it ended: `done`, `error`, `stopped`, `refused`, `breaker`,
-    /// `budget` or `lost`.
+    /// How it ended: one of [`runs::outcome::ALL`], such as `done`,
+    /// `failed`, `cancelled` or `blocked`.
     pub outcome: String,
     #[serde(default)]
     pub reason: String,
@@ -108,8 +108,6 @@ pub struct Imported {
     pub run: Run,
     pub new: bool,
 }
-
-const OUTCOMES: &[&str] = crate::runs::outcome::ALL;
 
 /// Imports one past run with its ledger entries and tool calls, or
 /// answers the one kept already under its id.
@@ -238,8 +236,11 @@ fn check(past: &PastRun) -> Result<(), Error> {
     if past.task.trim().is_empty() || past.task.chars().count() > 20_000 {
         return invalid("a task is 1 to 20,000 characters");
     }
-    if !OUTCOMES.contains(&past.outcome.as_str()) {
-        return invalid("an outcome is done, error, stopped, refused, breaker, budget or lost");
+    if !runs::outcome::ALL.contains(&past.outcome.as_str()) {
+        return invalid(&format!(
+            "an outcome is one of {}",
+            runs::outcome::ALL.join(", ")
+        ));
     }
     if past.labels.len() > 10 || !past.labels.iter().all(|l| budgets::label_ok(l)) {
         return invalid(
