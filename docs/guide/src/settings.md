@@ -107,6 +107,16 @@ Set `FELLA_HETZNER_TOKEN` and the server starts [sandbox hosts on Hetzner Cloud]
 
 The broker keeps these to itself: a program it starts with `fella-broker run` never sees them.
 
+## fella-fs
+
+For a bucket, `fella-fs s3://bucket/prefix`. A folder needs none of these.
+
+| Variable | What it sets | Default |
+|---|---|---|
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The bucket's key | Required |
+| `AWS_REGION` | The bucket's region; `auto` for R2 | `us-east-1` |
+| `FELLA_FS_S3_ENDPOINT` | The store's address, for a store other than AWS, such as R2 or MinIO | `https://s3.<region>.amazonaws.com` |
+
 ## For tests
 
 Set these only in tests and trials.
