@@ -17,26 +17,26 @@ for r in af.list_runs(status="running")["runs"]:
     print(r["task"], r["cost_usd"])
 ```
 
-Install it from PyPI: `pip install agentfellows`, or `uv add agentfellows`. From a clone: `uv add ../sdk-python`. It needs Python 3.11 or later, and its only dependency is `httpx`.
+Install it from PyPI with `pip install agentfellows` or `uv add agentfellows`, or from a clone with `uv add ../sdk-python`. It runs on Python 3.11 or later, and its only dependency is `httpx`.
 
 The [guide's SDK page](../docs/guide/src/sdk.md) shows each task in both languages.
 
 ## The client
 
-- **A method for each operation an application calls,** 228 of them, named after the operation in the [API reference](../docs/guide/src/api.md): `requestRun` is `request_run`.
-- **`Client` and `AsyncClient`** have the same methods. `AsyncClient`'s are awaited:
+- **A method for each operation an application calls,** 228 of them, named after the operation in the [API reference](../docs/guide/src/api.md): `requestRun` becomes `request_run`.
+- **`Client` and `AsyncClient`** have the same methods, and `AsyncClient`'s are awaited:
 
   ```python
   async with AsyncClient(base_url, key) as af:
       project, members = await asyncio.gather(af.get_project(), af.list_members())
   ```
 
-- **The key** is an application's API key (`af_...`) or a person's session (`fs_...`). A few operations take none, such as `health` and a person's sign-in steps: `Client(base_url)` calls those.
-- **An `httpx.Client` of your own** can be handed in as `http_client=`, for a proxy, retries or tests. The default timeout is 30 seconds, set with `timeout=`.
+- **The key** is an application's API key (`af_...`) or a person's session (`fs_...`). A few operations, such as `health` and a person's sign-in steps, take no key, and `Client(base_url)` calls those.
+- **An `httpx.Client` of your own** can be passed in as `http_client=`, for a proxy, retries or tests. The default timeout is 30 seconds, and `timeout=` changes it.
 
 ## Calls
 
-| What | How it is passed | Example |
+| What | How it's passed | Example |
 |---|---|---|
 | A path parameter | Positional | `af.get_run(run_id)` |
 | A query parameter | Keyword | `af.list_runs(status="running", limit=50)` |
@@ -44,13 +44,13 @@ The [guide's SDK page](../docs/guide/src/sdk.md) shows each task in both languag
 | A body that is not a record, or has a field named like a path parameter | `body=` | `af.set_tier(0, body=None)` |
 | A file | `content=`, bytes or a binary file, and its media type as `content_type=` when you know it | `af.upload_file(folder="in", name="a.pdf", content=data, content_type="application/pdf")` |
 
-- **An argument you leave out is not sent.** `None` is JSON's `null`: `af.add_member(kind="agent", name="Ben", group_id=None)` sends `"group_id": null`.
-- **A field named by a Python reserved word gains an underscore:** `af.move_file(from_="a.md", to="b.md")` sends `from`.
+- **An argument you leave out isn't sent.** `None` is JSON's `null`: `af.add_member(kind="agent", name="Ben", group_id=None)` sends `"group_id": null`.
+- **A field named like a Python reserved word gets an underscore:** `af.move_file(from_="a.md", to="b.md")` sends `from`.
 
 ## Answers and errors
 
-- **An answer** is the server's JSON as a `dict`, typed as a `TypedDict` from `agentfellows.types`, so an editor completes its fields and a type checker refuses one that does not exist. Nothing is checked at run time. An answer with no body is `None`; `get_run_output` and `metrics` answer text.
-- **A refusal raises `ApiError`:**
+- **An answer** is the server's JSON as a `dict`, typed as a `TypedDict` from `agentfellows.types`, so your editor can complete its fields and a type checker flags one that doesn't exist. Nothing is checked at run time. An answer with no body is `None`, and `get_run_output` and `metrics` answer with text.
+- **A refused request raises `ApiError`:**
 
   ```python
   from agentfellows import ApiError
@@ -65,7 +65,7 @@ The [guide's SDK page](../docs/guide/src/sdk.md) shows each task in both languag
 
 ## Retries
 
-**`idempotency_key=`** is taken by the operations that create something, such as `request_run`. Send the same key with each retry, and the server does the work once, answering each retry with the first answer:
+Operations that create something, such as `request_run`, accept **`idempotency_key=`**. Send the same key with each retry, and the server does the work once, answering each retry with the first answer:
 
 ```python
 from agentfellows import idempotency_key
@@ -74,11 +74,11 @@ key = idempotency_key()
 af.request_run(agent_id=writer["id"], task="Announce release v2.4", idempotency_key=key)
 ```
 
-The client does not retry on its own; an `httpx.Client` of your own, handed in as `http_client=`, can.
+The client doesn't retry on its own; an `httpx.Client` of your own, passed in as `http_client=`, can.
 
 ## Webhook calls
 
-The server signs each call it makes to one of your webhook tools, and each batch of events it delivers, with the project's webhook secret, in the `Fella-Signature` header. Check it before acting on the call, with the body exactly as it arrived:
+The server signs each call it makes to one of your webhook tools, and each batch of events it delivers, with the project's webhook secret, in the `Fella-Signature` header. Please check it before acting on the call, using the body exactly as it arrived:
 
 ```python
 from agentfellows import SIGNATURE_HEADER, verify_webhook
@@ -91,7 +91,7 @@ async def publish(request):  # a Starlette handler
     return publish_post(json.loads(body))
 ```
 
-A signature older than five minutes is refused. `sign_webhook(secret, body)` signs a body as the server does, for your own tests.
+A signature older than five minutes isn't accepted. `sign_webhook(secret, body)` signs a body as the server does, for your own tests.
 
 ## Working on it
 
@@ -104,7 +104,7 @@ uv run pyright
 uv run pytest                        # builds fella-server and tests against it
 ```
 
-The tests need Postgres, at `AGENTFELLOWS_CONTROL_PLANE_TEST_DATABASE_URL` or `postgres://postgres:postgres@127.0.0.1:5439/postgres`. Each run makes a database of its own.
+The tests use Postgres, at `AGENTFELLOWS_CONTROL_PLANE_TEST_DATABASE_URL` or `postgres://postgres:postgres@127.0.0.1:5439/postgres`. Each run creates a database of its own.
 
 | File | What it is |
 |---|---|
@@ -113,4 +113,4 @@ The tests need Postgres, at `AGENTFELLOWS_CONTROL_PLANE_TEST_DATABASE_URL` or `p
 | `src/agentfellows/types.py` | Generated: a `TypedDict` for each record |
 | `src/agentfellows/_base.py` | By hand: how a request is built and an answer read, `ApiError`, `OMIT` |
 | `src/agentfellows/webhook.py` | By hand: `verify_webhook` and `sign_webhook` |
-| `wrong/` | A file `pyright` must refuse, checked by a test |
+| `wrong/` | A file `pyright` is expected to reject, checked by a test |
