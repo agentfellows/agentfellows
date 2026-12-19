@@ -1,21 +1,21 @@
 # fella
 
-Run an agent system's processes on one machine. An agent system is rarely one program: a database, a secrets broker, a sandbox service, a model gateway, the application itself. fella starts them in the right order, waits until each one answers before starting what needs it, keeps them running, starts the whole system at login on macOS, and stops it cleanly.
+Run an agent system's processes on one machine. An agent system is rarely one program: it's a database, a secrets broker, a sandbox service, a model gateway and the application itself. fella starts them in the right order, waits until each one answers before starting what needs it, keeps them running, starts the whole system at login on macOS, and stops it cleanly.
 
 fella is the command-line tool of AgentFellows, the open-source backend for agent apps ([agentfellows.dev](https://agentfellows.dev)).
 
 ## What it does
 
 - **A new system,** `fella init DIR`: an AgentFellows server and everything it needs, in a folder of its own ([RFC 0004](docs/rfcs/0004-a-new-system.md)).
-- **A system file,** `fella.toml`: each process's program, its folder and environment, the processes it starts after, and how to tell it is ready (a TCP port, a Unix socket, or an HTTP check answering 2xx). A process can run once, such as a migration, and a process can be optional.
-- **A supervisor** that starts each process when the processes before it are ready, restarts a process that fails with pauses that double up to a minute, gives up on a process after 5 failures in 10 minutes, and stops everything in reverse order: TERM to each process's process group, then KILL after its stop timeout.
-- **Logs and status:** one log file a process, and a status file (JSON) any other program can read.
-- **Updates,** `fella update app/versions/<version>`: whole versions side by side with a link to the one that runs; the application's own drain, backup, check and resume commands run at the right moments; and the version before starts again if the new one does not come up healthy (RFC 0002).
-- **Drafting and trying a connector,** `fella connectors draft` and `fella connectors stand-in`: a connector file from a service's API description, and a local server answering like the service, with armory's library ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
-- **Skills and plugins,** `fella skills` and `fella plugins`: the system's skill library and its plugins from Tuff packs, through the server's API, as an application would use them ([ADR 0005](docs/decisions/0005-fella-is-the-command-line.md)).
-- **Starting at login on macOS,** as a launchd agent in your own session, carrying the `PATH` and language settings of the shell that ran `fella up` (launchd starts agents with almost none). `fella down` removes it, so a stopped system stays stopped.
+- **A system file,** `fella.toml`: each process's program, its folder and environment, the processes it starts after, and how to tell it's ready (a TCP port, a Unix socket, or an HTTP check answering 2xx). A process can run once, such as a migration, and a process can be optional.
+- **A supervisor** that starts each process when the processes before it are ready, restarts a process that fails (with pauses that double up to a minute), gives up on a process after 5 failures in 10 minutes, and stops everything in reverse order: TERM to each process's process group, then KILL after its stop timeout.
+- **Logs and status:** one log file for each process, and a status file (JSON) that any other program can read.
+- **Updates,** `fella update app/versions/<version>`: whole versions side by side with a link to the one that runs; the application's own drain, backup, check and resume commands run at the right moments; and the version before starts again if the new one doesn't come up healthy (RFC 0002).
+- **Drafting and trying a connector,** `fella connectors draft` and `fella connectors stand-in`: a connector file drafted from a service's API description, and a local server that answers like the service, using armory's library ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
+- **Skills and plugins,** `fella skills` and `fella plugins`: manage the system's skill library and its plugins from Tuff packs, through the server's API, the same way an application would ([ADR 0005](docs/decisions/0005-fella-is-the-command-line.md)).
+- **Starting at login on macOS,** as a launchd agent in your own session, which carries the `PATH` and language settings of the shell that ran `fella up` (launchd starts agents with almost none). `fella down` removes it, so a stopped system stays stopped.
 
-Linux runs the supervisor (`fella up --foreground`) under your own service manager; a systemd unit written by fella is not there yet.
+On Linux, you can run the supervisor (`fella up --foreground`) under your own service manager. A systemd unit written by fella isn't available yet.
 
 ## A system file
 
@@ -52,9 +52,9 @@ run = ["ollama", "serve"]
 optional = true
 ```
 
-`run` is a list, never read by a shell. A leading `~` means your home folder. Relative paths are read from the file's own folder, which is also each process's working folder unless `dir` says otherwise. Each process gets fella's environment, then the `env_files` (`NAME=value` lines), then the file's `env`, then its own `env_files` and `env`. Put a key in the `env_files` of the processes that need it, so the others never hold it.
+`run` is a list, and no shell reads it. A leading `~` means your home folder. Relative paths are read from the file's own folder, which is also each process's working folder unless `dir` says otherwise. Each process gets fella's environment, then the `env_files` (`NAME=value` lines), then the file's `env`, then its own `env_files` and `env`. Putting a key in the `env_files` of just the processes that need it keeps it away from the others.
 
-Per process: `ready_timeout` (seconds, default 60: a process not ready by then is stopped and counts as a failure) and `stop_timeout` (seconds, default 10, before KILL).
+Per process: `ready_timeout` (seconds, default 60: a process that isn't ready by then is stopped and counts as a failure) and `stop_timeout` (seconds, default 10, before KILL).
 
 ## Commands
 
@@ -90,23 +90,23 @@ fella plugins trust NAME
 fella plugins remove NAME
 ```
 
-These talk to the system's server, found in the `app.env` that `fella init` wrote beside `fella.toml`. `FELLA_URL` and `FELLA_KEY` in the environment take its place, for a server on another machine. Every command takes `--json` and prints the server's answer.
+These commands talk to the system's server, which they find in the `app.env` that `fella init` wrote beside `fella.toml`. For a server on another machine, set `FELLA_URL` and `FELLA_KEY` in the environment instead. Every command takes `--json` and prints the server's answer.
 
-- **A skill** is a folder holding a `SKILL.md`. `fella skills add` saves it as a new version of the skill with the folder's name, leaving out hidden files. A save over a version someone else made since is refused.
-- **A plugin's source** is `github.com/OWNER/REPO@TAG`, or any Git URL with `@TAG` or `@BRANCH`. `--path` names the pack's folder when it is not at the top of the repository.
-- **A change is shown first.** `add`, `update`, `trust` and `remove` print the plan: each skill new, changed or removed, each MCP server that will wait for a person, what a scan of the files found, whether the plugin will be trusted, and when the plan expires. Then they ask `Apply? [y/N]`.
-- **A script applies only a plan someone read.** `--yes` works only with `--fingerprint`, the fingerprint printed with the plan. With `--json` and no `--yes`, a command prints the plan and applies nothing:
+- **A skill** is a folder holding a `SKILL.md`. `fella skills add` saves it as a new version of the skill with the folder's name, leaving out hidden files. A save over a version that someone else has made in the meantime is turned away.
+- **A plugin's source** is `github.com/OWNER/REPO@TAG`, or any Git URL with `@TAG` or `@BRANCH`. `--path` names the pack's folder when it isn't at the top of the repository.
+- **A change is shown first.** `add`, `update`, `trust` and `remove` print the plan before doing anything: each skill new, changed or removed, each MCP server that will wait for a person, what a scan of the files found, whether the plugin will be trusted, and when the plan expires. Then they ask `Apply? [y/N]`.
+- **A script applies only a plan someone has read.** `--yes` works together with `--fingerprint`, the fingerprint printed with the plan. With `--json` and no `--yes`, a command prints the plan and applies nothing:
 
 ```sh
 fp=$(fella plugins add github.com/acme/review-kit@v1.0.0 --json | jq -r .fingerprint)
 fella plugins add github.com/acme/review-kit@v1.0.0 --yes --fingerprint "$fp"
 ```
 
-A plugin's MCP servers wait for a person to add them on the console's Tools page, with their secrets and sign-in.
+A plugin's MCP servers wait for a person to add them on the console's Tools page, along with their secrets and sign-in.
 
 ## Drafting a connector
 
-`fella connectors draft` writes a connector and its provider from a service's OpenAPI 3 description, a JSON file, an https address or the service's domain looked up in the APIs.guru directory, for a person to finish ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)). It reads and writes files only, with armory's drafting code, and needs no server.
+`fella connectors draft` writes a connector and its provider from a service's OpenAPI 3 description, a JSON file, an https address or the service's domain looked up in the APIs.guru directory, for a person to finish ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)). It reads and writes files only, using armory's drafting code, so it needs no server.
 
 ```
 fella connectors draft DESCRIPTION [--api NAME] [--name NAME] [--category CATEGORY]
@@ -115,13 +115,13 @@ fella connectors draft DESCRIPTION [--api NAME] [--name NAME] [--category CATEGO
 
 A domain, such as `stripe.com`, is looked up in the APIs.guru directory, or the one `FELLA_APIS_GURU_URL` names ([control-plane RFC 0070](../control-plane/docs/rfcs/0070-bring-any-connector.md)); a domain with several APIs lists them, and `--api` names one, such as `googleapis.com --api tasks`. `stand-in` and `add` take a domain too.
 
-It writes `DIR/providers/NAME.toml` and `DIR/connectors/NAME.toml`, never over a file that exists, and lists what to check before the connector is used. What it fills in and guesses is in [armory's README](../armory/README.md#drafting-a-connector).
+It writes `DIR/providers/NAME.toml` and `DIR/connectors/NAME.toml`, leaving any file that already exists untouched, and lists what to check before the connector is used. What it fills in and what it guesses is described in [armory's README](../armory/README.md#drafting-a-connector).
 
 ```
 fella connectors stand-in DESCRIPTION [--port N]
 ```
 
-A local server on 127.0.0.1 (port 8790 unless given) that answers like the service from the same description, accepts any key and checks the request's shape, until Ctrl-C. A connection reaches it when its base setting, `api` in a drafted connector, is `http://127.0.0.1:PORT` ([armory's README](../armory/README.md#trying-a-connector-with-no-account)).
+This starts a local server on 127.0.0.1 (port 8790 unless you give another) that answers like the service from the same description, accepts any key and checks the request's shape, until you press Ctrl-C. A connection reaches it when its base setting, `api` in a drafted connector, is `http://127.0.0.1:PORT` ([armory's README](../armory/README.md#trying-a-connector-with-no-account)).
 
 ## A project's own connectors
 
@@ -135,11 +135,11 @@ fella connectors list
 fella connectors show NAME [--version N]
 ```
 
-`add DESCRIPTION` drafts here and saves the draft as version 1; `add` and `update` with files save files a person edited, such as a draft with its levels changed. Each save is a version the server checks as any connector. `show` prints what an admin reads before approving: the hosts, each action's level, whether it asks first or reads outside text, and what the draft said to check. No agent uses a version until an admin approves it with a passkey, never with a key.
+`add DESCRIPTION` drafts here and saves the draft as version 1; `add` and `update` with files save files a person edited, such as a draft with its levels changed. Each save is a version the server checks as any connector. `show` prints what an admin reads before approving: the hosts, each action's level, whether it asks first or reads outside text, and what the draft said to check. No agent uses a version until an admin approves it with a passkey; a key can't approve one.
 
 ## Updates
 
-Keep each version in its own folder, `app/versions/<version>/`, with its own `fella.toml`, and start the system from `app/current/fella.toml`, where `current` is a link to the version that runs. Then name your application's steps:
+To update, keep each version in its own folder, `app/versions/<version>/`, with its own `fella.toml`, and start the system from `app/current/fella.toml`, where `current` is a link to the version that runs. Then name your application's steps:
 
 ```toml
 [update]
@@ -150,7 +150,7 @@ check = ["bin/research-desk", "health"]
 resume = ["bin/research-desk", "drain", "--end"]
 ```
 
-`fella update app/versions/1.5.0` asks the running version to drain and back up, switches the link, starts the new version and runs its check. If the new version is not up in time or its check fails, the link goes back and the old version starts again. Each step is told `FELLA_UPDATE_FROM`, `FELLA_UPDATE_TO` and, when resuming, `FELLA_UPDATE_OUTCOME`. fella never touches your data: a new version's migrations should only add, so the version before still runs on them. See [RFC 0002](docs/rfcs/0002-updates.md).
+`fella update app/versions/1.5.0` asks the running version to drain and back up, switches the link, starts the new version and runs its check. If the new version isn't up in time or its check fails, the link goes back and the old version starts again. Each step is told `FELLA_UPDATE_FROM`, `FELLA_UPDATE_TO` and, when resuming, `FELLA_UPDATE_OUTCOME`. fella leaves your data alone. A new version's migrations should only add, so that the version before still runs on them. See [RFC 0002](docs/rfcs/0002-updates.md).
 
 ## Before start
 
@@ -161,7 +161,7 @@ A command can run each time the supervisor starts, before any process, to settle
 before = ["bin/research-desk", "settle-ports"]
 ```
 
-It gets the processes' shared variables and `FELLA_CONFIG`, and may rewrite the system file, which fella reads again before starting the processes. If it fails, fella says so in its log and starts the processes all the same. See [RFC 0003](docs/rfcs/0003-a-command-before-start.md).
+It receives the processes' shared variables and `FELLA_CONFIG`, and may rewrite the system file, which fella reads again before starting the processes. If it fails, fella says so in its log and starts the processes anyway. See [RFC 0003](docs/rfcs/0003-a-command-before-start.md).
 
 ## Build and test
 
