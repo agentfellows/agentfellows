@@ -4,13 +4,13 @@ People and agents can share folders. Each folder says who can read, add to or ch
 
 The examples use two clients of the [SDK](sdk.md): `fella`, with your application's key, and `person`, with a signed-in person's session.
 
-## Choose where files are kept
+## Choosing where files are kept
 
-A project keeps its files in a bucket, or in one folder on the server's machine. A bucket suits any machine, and is the one to use in Docker or on [Kubernetes](kubernetes.md): it outlives the server's containers, and every server reaches the same files. A folder suits one Mac.
+A project keeps its files in a bucket, or in one folder on the server's machine. A bucket suits any machine, and it is the right choice in Docker or on [Kubernetes](kubernetes.md), because it outlives the server's containers and every server reaches the same files. A folder suits a single Mac.
 
 ### In a bucket
 
-Any store that speaks S3's API will do: Cloudflare R2, AWS S3, Backblaze B2, MinIO or SeaweedFS. A person sets the connection `bucket`, gives its key, then chooses it:
+Any store that speaks S3's API will do, such as Cloudflare R2, AWS S3, Backblaze B2, MinIO or SeaweedFS. A person sets up the connection `bucket`, gives its key, and then chooses it:
 
 ```ts
 await orThrow(
@@ -55,18 +55,18 @@ person.set_knowledge_place(place="bucket")
 
 | Setting | What it is |
 |---|---|
-| `endpoint` | The store's address alone: `https://<account-id>.r2.cloudflarestorage.com` for R2, `https://s3.<region>.amazonaws.com` for AWS |
+| `endpoint` | The store's address alone, such as `https://<account-id>.r2.cloudflarestorage.com` for R2 or `https://s3.<region>.amazonaws.com` for AWS |
 | `bucket` | The bucket's name |
-| `prefix` | Optional: the folder inside the bucket the files are kept under. Nothing else in the bucket is reached |
-| `region` | `auto` for R2, the default; the bucket's region for AWS |
+| `prefix` | Optional. The folder inside the bucket that the files are kept under. Nothing else in the bucket is reached |
+| `region` | `auto` for R2, which is the default, or the bucket's region for AWS |
 
-The server tries the bucket once before choosing it, so a wrong key, name or prefix is refused at once. The key stays with the [credential broker](credentials.md): no agent and no page is ever given it. Give it read and write on this bucket alone; R2 calls that an API token with Object Read & Write.
+The server tries the bucket once before choosing it, so a wrong key, name or prefix is turned away at once with an error. The key stays with the [credential broker](credentials.md), so no agent and no page is ever given it. It works best with read and write access to this bucket alone, which R2 calls an API token with Object Read & Write.
 
-The console's Files page has the same form, under *Keep files in a bucket*.
+The console's Files page offers the same form, under *Keep files in a bucket*.
 
 ### In a folder
 
-On macOS, a person adds the folder as a connection, then chooses it:
+On macOS, a person adds the folder as a connection and then chooses it:
 
 ```ts
 await orThrow(
@@ -96,11 +96,11 @@ person.set_knowledge_place(place="project_files")
 
 `network` lets `npx` download the package.
 
-### Moving them
+### Moving files to another place
 
-Choosing another place starts it as it is: nothing is copied, and the files in the old place stay there. The index is built again from the new place.
+Choosing another place starts it as it is. Nothing is copied, and the files in the old place stay where they are. The index is built again from the new place.
 
-## Save and read
+## Saving and reading
 
 ```ts
 await orThrow(
@@ -126,7 +126,7 @@ versions = fella.list_file_versions(path="Shared/plan.md")["versions"]
 
 `POST /v1/files/restore` puts an earlier version back. `POST /v1/files/upload` adds a file of any type, up to 20 MB.
 
-## Share a folder
+## Sharing a folder
 
 ```ts
 await orThrow(
@@ -149,10 +149,10 @@ person.share_files(
 | `change` | Read, add and change files |
 | `manage` | Everything, including sharing |
 
-A share covers the folders inside. A restricted folder takes only its own shares.
+A share covers the folders inside it. A restricted folder follows only its own shares.
 
-## Give a run a file
+## Giving a run a file
 
-Upload it with `POST /v1/agents/{id}/uploads`, then name the answer's `id` in the run's `inputs`.
+Upload the file with `POST /v1/agents/{id}/uploads`, then name the answer's `id` in the run's `inputs`.
 
 Reference: [Files API](api/files.md).

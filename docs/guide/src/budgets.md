@@ -1,6 +1,6 @@
 # Budgets
 
-A budget limits what agents spend in a day, a week or a month. The server checks every budget before a run starts.
+A budget limits what agents can spend in a day, a week or a month. The server checks every budget before a run starts, so spending stops at the limit you set.
 
 The examples use the [SDK](sdk.md)'s client, `fella`.
 
@@ -29,20 +29,20 @@ budgets = fella.list_budgets()["budgets"]
 | `member` | One agent |
 | `label` | Runs with a label |
 
-Days, weeks and months are in UTC. A week starts on Monday.
+Days, weeks and months follow UTC, and a week starts on Monday.
 
-## What a run may spend
+## What a run can spend
 
-A run may spend the least of:
+A run can spend up to the smallest of these:
 
 - its own `budget_usd`
 - what is left of its agent's daily budget
 - what is left of each budget it counts against
 
-A run that reaches its limit ends with the outcome `budget_exceeded`. When a budget is spent, new runs end as `blocked`, with the reason.
+A run that reaches its limit ends with the outcome `budget_exceeded`. Once a budget is used up, new runs end as `blocked`, together with the reason.
 
 ## Prices
 
-Costs come from a price table. `aw prices` shows it. To add or change a price, edit `aw/prices.toml` in your system's folder. A model with no price is charged the highest price in the table.
+Costs come from a price table, which `aw prices` shows. To add or change a price, edit `aw/prices.toml` in your system's folder. A model that has no price is charged the highest price in the table.
 
 Reference: [Budgets API](api/budgets.md).

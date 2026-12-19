@@ -4,12 +4,12 @@ The edge is a small container that sits between the sandbox and everything else.
 
 It has two doors:
 
-- **The model door, `:8080`**, forwards model and tool calls to the gateway, adding the edge secret.
-- **The proxy door, `:3128`**, connects to the hosts the session allows, and refuses the rest.
+- **The model door, `:8080`,** forwards model and tool calls to the gateway, adding the edge secret.
+- **The proxy door, `:3128`,** connects to the hosts the session allows and turns the rest away.
 
-The edge is `aw` itself, built for Linux, with no shell and no other program in its image.
+The edge is `aw` itself, built for Linux, and its image holds no shell and no other program.
 
-## What you write
+## What you set in the session file
 
 ```yaml
 network:
@@ -23,24 +23,24 @@ network:
 | `allow: [...]` | Those hosts too |
 | `egress: allow` | Any public host |
 
-## What is always refused
+## What is always blocked
 
-Whatever the session file says:
+These attempts fail whatever the session file says:
 
 | Attempt | Why it fails |
 |---|---|
 | A connection that ignores the proxy | The sandbox has no route out, and resolves no outside names |
-| An IP address instead of a name | Rules name hosts |
+| An IP address instead of a name | Rules are written with host names |
 | An allowed name that points at a private address | The address is checked when connecting |
 | The machine running `aw`, or a cloud metadata address | Both are private or link-local |
-| The gateway, directly | It is not on the sandbox's network, and demands the edge secret |
+| The gateway, directly | It isn't on the sandbox's network, and it requires the edge secret |
 
 ## What it records
 
-`network.allowed` and `network.blocked`, with the host, the port and the bytes each way. Refused attempts are visible, so a session that tried to reach somewhere it should not have shows it.
+The edge records `network.allowed` and `network.blocked`, with the host, the port and the bytes each way. Blocked attempts are visible, so a session that tried to reach somewhere it shouldn't have will show it.
 
-## What it does not do
+## What it can't see
 
-The edge sees which host a connection goes to, not what is sent: HTTPS stays encrypted. Allowing `github.com` allows the agent to push to any repository its credentials reach. Allow only the hosts a task needs.
+The edge sees which host a connection goes to, but not what is sent, because HTTPS stays encrypted. Allowing `github.com` lets the agent push to any repository its credentials reach, so it helps to allow only the hosts a task needs.
 
-The edge is chosen by the person running `aw`, never by a session.
+The person running `aw` chooses the edge, and a session can't change it.

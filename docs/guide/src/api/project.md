@@ -1,5 +1,5 @@
 # Your project API
 
-Settings as one document, health and metrics.
+Your project's settings as one document, plus health and metrics.
 
 {{#api project}}

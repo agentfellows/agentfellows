@@ -1,12 +1,12 @@
 # Credential broker
 
-Agents use outside services without seeing their keys. A person gives each key once. A separate program, the broker, keeps the keys and makes the calls.
+Agents can use outside services without ever seeing their keys. A person gives each key once, and a separate program, the broker, keeps the keys and makes the calls.
 
 The examples use two clients of the [SDK](sdk.md): `fella`, with your application's key, and `person`, with a signed-in person's session.
 
-## Give a key
+## Giving a key
 
-Only a signed-in person can give a key:
+A signed-in person gives a key, so these calls use the `person` client:
 
 ```ts
 await orThrow(
@@ -21,11 +21,11 @@ await orThrow(
 person.put_connection_secret("web", "brave_search_api_key", value=brave_key)
 ```
 
-`POST /v1/connections/{name}/secrets/{secret}/check` tries the key against its service.
+`POST /v1/connections/{name}/secrets/{secret}/check` tries the key against its service, so you can confirm it works.
 
-For Google's services, a person signs in with their Google account. `POST /v1/connections/{name}/sign-in` answers the page to open.
+For Google's services, a person signs in with their Google account instead. `POST /v1/connections/{name}/sign-in` answers with the page to open.
 
-## Let agents use it
+## Letting agents use it
 
 Add the service's action to the tool catalog, then name it in an agent's `tools`:
 
@@ -37,7 +37,7 @@ await orThrow(fella.POST("/v1/tools", { body: { name: "web.search", kind: "conne
 fella.add_tool(name="web.search", kind="connector")
 ```
 
-Each run gets a grant for the keys its tools need. The grant ends with the run.
+Each run gets a grant for the keys its tools need, and the grant ends when the run does.
 
 ## Services
 
@@ -54,17 +54,17 @@ Each run gets a grant for the keys its tools need. The grant ends with the run.
 | `bluesky` | Search and post |
 | `elevenlabs`, `fal` | Make speech and images |
 
-`GET /v1/connections` lists each one's actions and the keys it needs. For a second account with a service, add a connection with a name of its own.
+`GET /v1/connections` lists each one's actions and the keys it needs. If you want a second account with a service, add a connection with a name of its own.
 
-To reach any other service, add it from its API description as [your own service](own-services.md), or add an [MCP server or a webhook](tools.md). To ask for a service in the catalogue, [request it](https://github.com/agentfellows/agentfellows/issues/new?template=service-request.yml) on GitHub.
+To reach any other service, add it from its API description as [your own service](own-services.md), or add an [MCP server or a webhook](tools.md). If you would like a service added to the catalogue, you can [request it](https://github.com/agentfellows/agentfellows/issues/new?template=service-request.yml) on GitHub.
 
 ## Where keys are kept
 
-`FELLA_SECRETS_STORE` sets the store:
+`FELLA_SECRETS_STORE` chooses where keys are stored:
 
 | Value | Store |
 |---|---|
-| `file` | A file only you can read. The default |
+| `file` | A file that only you can read. This is the default |
 | `keychain` | The macOS Keychain |
 | `google` | Google Cloud Secret Manager |
 

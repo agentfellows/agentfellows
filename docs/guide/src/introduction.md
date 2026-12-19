@@ -29,7 +29,7 @@ AgentFellows is an open-source backend for applications that run AI agents. Your
 
 The server records the run, and your application can [show it as it happens](show-runs.md).
 
-Agent workspace is a project of its own, which runs without AgentFellows too: see [Agent Workspace](workspace/introduction.md).
+Agent workspace is a project of its own, and it also runs without AgentFellows. You can read more in [Agent Workspace](workspace/introduction.md).
 
 ## What you can do
 
@@ -43,4 +43,4 @@ Agent workspace is a project of its own, which runs without AgentFellows too: se
 
 ## Status
 
-AgentFellows is built from source until the first release, and the API may change. `fella up` runs on macOS and Linux. Starting at login works on macOS.
+AgentFellows is built from source until the first release, and the API may change in the meantime. `fella up` runs on macOS and Linux, and starting at login works on macOS.

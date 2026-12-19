@@ -1,6 +1,6 @@
 # Architecture
 
-`aw` is one program on your machine. For each session it starts two containers, a sandbox and an edge, on a network of their own. The gateway, the part that holds your key, runs inside `aw`, outside both.
+`aw` is one program on your machine. For each session it starts two containers, a sandbox and an edge, on a network of their own. The gateway, the part that holds your key, runs inside `aw`, outside both containers.
 
 ```text
  you or your application
@@ -27,13 +27,13 @@
 
 | Part | Where it runs | What it does |
 |---|---|---|
-| **Session manager** | In `aw` | Reads the session file, prepares the workspace, starts the containers and the harness, ends the session and decides its outcome. |
-| **Gateway** | In `aw` | Checks each call's session token and edge secret, adds your key, prices each reply, and refuses calls over the budget or after the clock. |
-| **Sandbox** | A container | The agent and its workspace, mounted at `/workspace`. Its network reaches the edge and nothing else. |
+| **Session manager** | In `aw` | Reads the session file, prepares the workspace, starts the containers and the harness, ends the session, and decides its outcome. |
+| **Gateway** | In `aw` | Checks each call's session token and edge secret, adds your key, prices each reply, and turns away calls that are over the budget or past the clock. |
+| **Sandbox** | A container | The agent and its workspace, mounted at `/workspace`. Its network reaches the edge only. |
 | **Edge** | A container | The sandbox's only way out. It forwards model and tool calls to the gateway, and other connections to allowed hosts. |
-| **Ledger** | In `aw` | Records every event, written only by `aw`, the gateway and the edge, never by the agent. |
-| **Workspace store** | Your disk | Workspaces with a name, kept between sessions, one session at a time. |
-| **Service API** | In `aw` | `aw serve`: the same sessions over HTTP, for applications. |
+| **Ledger** | In `aw` | Records every event. Only `aw`, the gateway and the edge write to it, and the agent can't. |
+| **Workspace store** | Your disk | Named workspaces, kept between sessions and used by one session at a time. |
+| **Service API** | In `aw` | `aw serve` offers the same sessions over HTTP, for applications. |
 
 ## Who holds what
 
@@ -43,7 +43,7 @@
 | Edge | Passes it on | Yes | No |
 | Gateway | Checks it | Checks it | Yes |
 
-The gateway needs both the token and the secret. A token copied out of the sandbox is useless without this session's edge, and both end with the session.
+The gateway needs both the token and the secret. A token copied out of the sandbox is of no use without this session's edge, and both end with the session.
 
 ## Where things are kept
 
@@ -59,4 +59,4 @@ The gateway needs both the token and the secret. A token copied out of the sandb
 
 ## Built in Go
 
-`aw` is written in Go, one package per part, and each part knows only what it must: the gateway knows nothing of sandboxes, and the sandbox nothing of models.
+`aw` is written in Go, with one package per part. Each part knows only what it needs to: the gateway knows nothing of sandboxes, and the sandbox knows nothing of models.

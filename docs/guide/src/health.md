@@ -1,10 +1,10 @@
 # Health and metrics
 
-The server answers three ways for how it stands. The console's Health page shows the last two.
+The server reports how it is doing in three ways, and the console's Health page shows the last two.
 
 | Route | Who may ask | What it answers |
 |---|---|---|
-| `GET /v1/health` | Anyone | `{"ok": true}` while the server answers: the address for a load balancer's or Kubernetes' probe |
+| `GET /v1/health` | Anyone | `{"ok": true}` while the server answers, which makes it the address for a load balancer's or Kubernetes' probe |
 | `GET /v1/health/parts` | Any key, or a person's session | Each part and whether it is `ok`, `down` or `not set up`, with a detail |
 | `GET /v1/metrics` | Anyone | Counters since the server started, in Prometheus' text format |
 
@@ -13,14 +13,14 @@ The server answers three ways for how it stands. The console's Health page shows
 | Part | Its name in the answer | What it is |
 |---|---|---|
 | Database | `database` | Postgres, which holds the project |
-| Key broker | `broker` | `fella-broker`, which holds the keys to outside services. It is asked whether it answers, never for a key |
+| Key broker | `broker` | `fella-broker`, which holds the keys to outside services. The server only asks whether it answers, and never asks it for a key |
 | Scheduler | `agent-shift` | What wakes agents: runs asked for, schedules, timers and signals |
 | Notifications | `agent-herald` | What tells people |
 | Runs | `run-worker` | What starts and follows runs |
 | Events out | `event-webhook` | What delivers the audit events to your application's address |
 | Escalation check | `escalation-check` | What steps stuck work through its policy |
 
-`not set up` is a part the server was started without, or a worker that has not run yet; the detail says which.
+`not set up` means the server was started without that part, or that a worker has not run yet. The detail says which.
 
 ## The counters
 
@@ -31,9 +31,9 @@ The server answers three ways for how it stands. The console's Health page shows
 | `fella_failed_total` | Requests answered with a 5xx status |
 | `fella_replayed_total` | Requests answered again from an idempotency key |
 | `fella_runs_requested_total` | Runs asked for |
-| `fella_runs_blocked_total` | Runs pre-flight kept from starting |
+| `fella_runs_blocked_total` | Runs that pre-flight kept from starting |
 
-They start from 0 when the server starts. Their history is kept by whatever scrapes them, such as Prometheus, and drawn by a tool such as Grafana.
+The counters start from 0 when the server starts. A scraper such as Prometheus keeps their history, and a tool such as Grafana can draw it.
 
 ## Scraping with Prometheus
 
@@ -45,4 +45,4 @@ scrape_configs:
       - targets: ["fella-server:7080"]
 ```
 
-When `fella_failed_total` rises, the server's log says what failed. Each counter restarts from 0 with the server, which Prometheus' `rate()` allows for.
+When `fella_failed_total` rises, the server's log says what failed. Each counter restarts from 0 with the server, and Prometheus' `rate()` allows for that.

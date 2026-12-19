@@ -1,6 +1,6 @@
 # How it compares
 
-Agent Workspace sits between the agent and the machine. It is not an agent, and it is not a container runtime: it uses Docker or Apple's containers to give an existing agent the limits an application needs.
+Agent Workspace sits between the agent and the machine. It isn't an agent, and it isn't a container runtime. It uses Docker or Apple's containers to give an existing agent the limits an application needs.
 
 | | Your key | Budget and time | Network | Record |
 |---|---|---|---|---|
@@ -12,13 +12,13 @@ Agent Workspace sits between the agent and the machine. It is not an agent, and 
 
 ## What sets it apart
 
-- **Every limit is outside the agent.** The key, the budget, the clock and the network are held by `aw`, the gateway and the edge. The agent runs with full permissions inside its sandbox, and still cannot exceed them.
+- **Every limit is outside the agent.** The key, the budget, the clock and the network are held by `aw`, the gateway and the edge. The agent runs with full permissions inside its sandbox, and it still can't exceed them.
 - **It runs the agents people already use.** Claude Code, OpenCode, pi and Kodelet each keep their own loop and tools. A session file names the harness, and `aw` sets it up.
 - **One record for every agent.** Model calls, cost, tool calls, network attempts and the outcome are written the same way whatever the harness.
-- **It runs on your machine.** Nothing is sent anywhere but the model and the hosts you allow. Ollama and other local models work.
+- **It runs on your machine.** Nothing is sent anywhere except to the model and the hosts you allow. Ollama and other local models work too.
 - **A person or an application, the same session.** `aw run` opens the agent in your terminal or runs it from a prompt. `aw serve` does the same over HTTP for an application.
 
 ## When something else fits better
 
-- To build an agent's behaviour, its prompts and its tools, use an agent SDK. Agent Workspace runs agents; it does not write them.
-- To run many sessions across machines today, use a hosted service. Agent Workspace runs sessions on one machine.
+- To build an agent's behaviour, its prompts and its tools, an agent SDK is the right fit. Agent Workspace runs agents, and it leaves writing them to you.
+- To run many sessions across machines today, a hosted service is the better choice. Agent Workspace runs sessions on one machine.
