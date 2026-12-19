@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Added
+
+- **`fella-fs` serves a bucket** (agent-fs RFC 0001 step 2): `fella-fs [--change] s3://bucket/prefix` gives the same file tools over a bucket of S3 or a store that speaks its API, such as R2, B2, MinIO or SeaweedFS, its key from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with `AWS_REGION` and `FELLA_FS_S3_ENDPOINT`. A folder is a prefix; moving copies and then removes, at most 1,000 files a folder.
+
 ### Changed
 
 - **An MCP server's tools kept for its screens are left out** (RFC 0051): a tool whose MCP Apps `visibility` lacks `model` is not listed, for a server at an address or a program, so no agent can be given it. A tool already listed drops out when its server's tools are listed again.
