@@ -204,7 +204,7 @@ pub async fn add(
         && s.url != program_url(&s.name)
     {
         return Err(Error::Invalid(
-            "an MCP server's url is an https address".into(),
+            "an MCP server's url is an http or https address".into(),
         ));
     }
     if s.title.trim().is_empty() || s.client_name.trim().is_empty() {
