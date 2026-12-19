@@ -63,7 +63,7 @@ fella init ~/my-desk
 
 The folder contains:
 
-| File | What it is |
+| File&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | What it is |
 |---|---|
 | `fella.toml` | The system: each process, the order it starts in and how `fella` knows it's ready. |
 | `app.env` | What your application needs: the server's address, `FELLA_URL`, and the file with its key, `FELLA_KEY_FILE`. |
@@ -162,7 +162,7 @@ The same pages live in [`docs/guide/`](docs/guide/src/SUMMARY.md), so you can re
 
 AgentFellows is one server built from components. Each is a folder in this repository with its own README, and each works on its own.
 
-| Folder | What it does |
+| Folder&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | What it does |
 |---|---|
 | [`control-plane/`](control-plane/) | **The server and its API,** `/v1`, with the console built in. Runs agents and keeps approvals, budgets and the audit log. |
 | [`fella/`](fella/) | **The command line.** Starts every process on your machine, keeps it running and updates it. |
@@ -174,7 +174,8 @@ AgentFellows is one server built from components. Each is a folder in this repos
 | [`fs/`](fs/) | **Files.** File tools for agents over a folder or a bucket. |
 | [`herald/`](herald/) | **Notifications** to the people agents work for. |
 | [`post/`](post/) | **Rooms and briefs.** People and agents talk in rooms, and a lead agent and its team work one request together. |
-| [`sdk/`](sdk/), [`sdk-python/`](sdk-python/) | **The SDKs** for TypeScript and Python. |
+| [`sdk/`](sdk/) | **The TypeScript SDK,** `@agentfellows/sdk` on npm. |
+| [`sdk-python/`](sdk-python/) | **The Python SDK,** `agentfellows` on PyPI. |
 | [`examples/`](examples/) | Applications built on the SDKs. |
 
 [Agent Workspace](https://github.com/agentfellows/agent-workspace) runs the sandboxes, and lives in a repository of its own.
@@ -185,4 +186,4 @@ Contributions are welcome. Each folder is a product with its own README, which i
 
 ## License
 
-Apache 2.0. See [LICENSING.md](LICENSING.md).
+Apache 2.0. See [LICENSING.md](LICENSING.md) for the details, and [TRADEMARK.md](TRADEMARK.md) for how to use the AgentFellows name and logo.
