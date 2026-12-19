@@ -1,0 +1,70 @@
+# RFC 0072: A project's files in a bucket
+
+**Status:** Proposed, 2026-12-19. Builds on [RFC 0023](0023-a-projects-files.md) (a project's files), [RFC 0020](0020-a-projects-knowledge.md) (the store and its index), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and their settings), [RFC 0066](0066-a-guarded-shell.md) (the `judge` connection, a connection with no actions) and agent-fs's RFC 0001 step 2 (a bucket as a place).
+
+## In one paragraph
+
+A project's files, the folders people and agents share, are kept today in one folder of a program connection, on the server's own disk. That suits one Mac. A server in Docker, on Kubernetes or on a cloud machine loses that disk when its container is replaced, and two servers would each see their own. This RFC lets the place be a bucket: a connection `bucket` with an endpoint, a bucket, a prefix and a key the broker keeps. The broker reads and writes it with agent-fs's `S3`, exactly as it does a folder with `Local`, so shares, versions, uploads, the index and the agents' file tools work unchanged.
+
+## Words used here
+
+- **Place:** where a project's files are kept, named by `PUT /v1/knowledge`'s `place`.
+- **Bucket:** a bucket of S3, or of a store that speaks its API: R2, B2, MinIO, SeaweedFS and others.
+- **Prefix:** the folder inside the bucket that is the place, such as `agentfellows/desk`.
+
+## Why
+
+- **A folder place is awkward off a Mac.** The broker reads the folder itself through agent-fs, so a folder connection can be named on Linux, but its program never starts there (programs need macOS's sandbox, RFC 0018), so adding it reports that its tools could not be listed, and the operator must know to mount a volume at that path.
+- **A server's disk is the wrong home in the cloud.** Containers and pods are replaced, and a second server replica would see other files. A bucket outlives all of them and is reached the same way from each.
+- **The work is mostly done.** The broker already reaches a project's files only through agent-fs's `Backend`, and agent-fs now has `S3`.
+
+## How others do it
+
+- **Object storage behind a file API** is how hosted agent platforms keep a workspace's files: the agent sees paths; the platform holds the bucket's key.
+- **Applications on Kubernetes** keep uploads in S3-compatible storage, with the key in a secret, never in the pod running user code. Here that is the broker.
+
+## The design
+
+1. **A connection `bucket`.** A built-in connector with no actions, as `judge` has none, so no agent is ever given it. Its settings, each a person's (they say where a key is sent, RFC 0009):
+   - `endpoint`, such as `https://s3.eu-central-1.amazonaws.com` or `https://<account>.r2.cloudflarestorage.com`; `https` only, as agent-fs refuses plain `http` but for this machine;
+   - `bucket`;
+   - `prefix`, empty for the whole bucket;
+   - `region`, `auto` for R2.
+
+   Its secrets are `access_key_id` and `secret_access_key`, kept by the broker like every key and never in an answer, an event or the audit log. A project may have several, each named, as any connection.
+2. **Choosing it.** `PUT /v1/knowledge` takes a bucket connection's name as `place`, as it takes a folder program's today. It is checked when chosen: the broker lists the prefix once with the key, and a refusal, a wrong region or an unknown bucket is answered then, not at the first upload. Changing the place forgets the index, as today.
+3. **The broker.** `knowledge_folder` becomes `knowledge_place`, which answers one of two places:
+
+   ```rust
+   enum Place {
+       Folder(agent_fs::Local),
+       Bucket(agent_fs::S3),
+   }
+   ```
+
+   `Place` implements `Backend` by matching on the two. Every caller (the scan, reading, writing, versions, moves, uploads) is unchanged. For a bucket, the broker reads the two secrets as it reads any key, builds `S3` for the call and drops it after.
+4. **What does not move.** Versions stay in `.versions/` inside the place, shares and roles in the server's tables, the index in Postgres. The agents' four file tools go through the server and the broker as before; no agent and no sandbox ever holds the bucket's key.
+5. **Limits of a bucket.** agent-fs's: a folder moved at most 1,000 files at a time, and moving is a copy then a removal, so a move that fails half way leaves both halves, said in the error. The console says so beside Move.
+6. **The console.** Connections gains Add a bucket: the four settings, the two secrets, and a check that lists the prefix. The Files settings list bucket connections beside folder connections as places.
+7. **Running it.** The guide's Files page leads with a bucket for a server on Linux, Docker or Kubernetes, and keeps the folder for one Mac. The Helm chart's values gain nothing: the bucket is a project's connection, set by a person, not the operator's.
+
+## What does not change
+
+- Folder places on macOS, their programs and their checks.
+- The file API, its scopes, shares, roles and versions.
+- agent-fs's tools and rules.
+
+## Steps
+
+1. **The server and the broker:** the `bucket` connector, the place check, `Place`, every file path through it. Exit: the server's file tests, run against a stand-in S3 as well as a folder, pass unchanged; choosing a bucket with a wrong key is refused with the reason; no answer or audit entry holds a secret.
+2. **The console and the guide.** Exit: a person adds a bucket and makes it the place from the console, and the guide's Files page shows it for Linux and Kubernetes.
+3. **A live run.** A server in Docker on Linux, its files in a SeaweedFS or MinIO bucket: upload, share, an agent's read and write, a version restored. Recorded here.
+
+## Exit criteria
+
+A server with no macOS anywhere keeps a project's files in a bucket, with every file feature working as on a folder, and the bucket's key only ever in the broker.
+
+## Open questions
+
+1. **One bucket per project, or one for the server?** Recommended: per project, as a connection, so each project brings its own and a person decides. An operator-wide bucket with a prefix per project could come later, as a server setting.
+2. **Move folder places into a bucket?** Recommended: no tool for it now. A project changing place starts with an empty index, as today; copying files across is the person's.
