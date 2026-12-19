@@ -1498,7 +1498,7 @@ impl Broker {
     /// chain: the program's name and the key's, never the value (RFC
     /// 0009). A key wanted only if set is left out when the project has
     /// none, and recorded only when handed. Refuses any key that is not the `models` connector's, so a
-    /// parts file cannot hand out a Bluesky password this way. Nothing is
+    /// `fella.toml` cannot hand out a Bluesky password this way. Nothing is
     /// read until every name is checked, and nothing is returned unless
     /// every record was made.
     pub async fn hand_over(

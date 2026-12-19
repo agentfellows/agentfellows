@@ -8,7 +8,7 @@
 //! (RFC 0009): it reads each key from the same store, records
 //! `secret.handed` in the project's chain, and replaces itself with the
 //! program, the key only in that program's environment. It refuses a key
-//! that is not a `models` connection's, so a parts file cannot hand out
+//! that is not a `models` connection's, so a `fella.toml` cannot hand out
 //! any other. It reads the same variables as `serve` and takes them out
 //! of the program's environment.
 //!
