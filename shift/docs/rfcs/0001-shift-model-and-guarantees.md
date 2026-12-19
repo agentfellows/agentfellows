@@ -134,7 +134,7 @@ agent-shift does not guarantee the order of shifts between different agents, or 
 ### The Go API, first sketch
 
 ```go
-import shift "github.com/kannandreams/agent-shift"
+import shift "github.com/agentfellows/agent-shift"
 
 rt, err := shift.New(ctx, shift.Config{
     Pool:        pool,          // the application's *pgxpool.Pool; its settings are copied
