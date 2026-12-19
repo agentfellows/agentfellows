@@ -17,7 +17,7 @@ This applies in every place the project meets: issues, pull requests, discussion
 
 ## Reporting
 
-Write to **conduct@agentfellows.dev**. Reports are read only by the maintainers, and kept private.
+Write to **human@agentfellows.dev**. Reports are read only by the maintainers, and kept private.
 
 ## What happens
 
