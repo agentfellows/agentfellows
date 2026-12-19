@@ -197,8 +197,8 @@ fn decode<T: DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {
     serde_json::from_slice(body).map_err(|e| ApiError(Error::Invalid(format!("request body: {e}"))))
 }
 
-fn created(created: bool) -> StatusCode {
-    if created {
+fn created(is_new: bool) -> StatusCode {
+    if is_new {
         StatusCode::CREATED
     } else {
         StatusCode::OK
@@ -373,11 +373,7 @@ async fn post_to_room(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let p: NewPost = decode(&body)?;
     let (post, duplicate) = post_as(&app, &caller, &name, p).await?;
-    let status = if duplicate {
-        StatusCode::OK
-    } else {
-        StatusCode::CREATED
-    };
+    let status = created(!duplicate);
     Ok((
         status,
         Json(json!({ "post": post, "duplicate": duplicate })),
@@ -469,11 +465,7 @@ async fn send(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let m: NewMessage = decode(&body)?;
     let (message, duplicate) = send_as(&app, &caller, m).await?;
-    let status = if duplicate {
-        StatusCode::OK
-    } else {
-        StatusCode::CREATED
-    };
+    let status = created(!duplicate);
     Ok((
         status,
         Json(json!({ "message": message, "duplicate": duplicate })),
@@ -644,18 +636,16 @@ async fn get_usage(
 ) -> Result<Json<Value>, ApiError> {
     namespace_key(&caller)?;
     let Query(q) = query.map_err(|e| Error::Invalid(e.body_text()))?;
-    if let Some(since) = &q.since
-        && since.parse::<jiff::Timestamp>().is_err()
-    {
-        return Err(Error::Invalid(format!("since {since:?}: use an RFC 3339 time")).into());
-    }
     // Times are compared as the API writes them, so a given time is
     // rewritten that way first.
-    let since = q.since.map(|s| {
-        s.parse::<jiff::Timestamp>()
-            .map(|t| t.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
-            .unwrap_or(s)
-    });
+    let since = q
+        .since
+        .map(|s| {
+            s.parse::<jiff::Timestamp>()
+                .map(crate::model::format_time)
+                .map_err(|_| Error::Invalid(format!("since {s:?}: use an RFC 3339 time")))
+        })
+        .transpose()?;
     let usage = app.store.usage(&caller.namespace, since.as_deref()).await?;
     Ok(Json(json!({ "usage": usage, "since": since })))
 }

@@ -8,8 +8,7 @@
 //!
 //! The store is split by topic: `schema` (the tables and migrating them),
 //! `addresses`, `channels`, `messages` (send, read, acknowledge), `limits`
-//! (RFC 0003) and `wakes`. Each adds methods
-//! to the one `Store` type.
+//! (RFC 0003), `wakes`, `rooms` (RFC 0008) and `hooks` (RFC 0004). Each adds methods to the one `Store` type.
 
 mod addresses;
 mod channels;
