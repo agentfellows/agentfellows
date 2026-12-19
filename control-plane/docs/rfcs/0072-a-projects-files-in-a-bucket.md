@@ -1,6 +1,6 @@
 # RFC 0072: A project's files in a bucket
 
-**Status:** Accepted, 2026-12-19: one bucket per project; the live run on Cloudflare R2 first. Builds on [RFC 0023](0023-a-projects-files.md) (a project's files), [RFC 0020](0020-a-projects-knowledge.md) (the store and its index), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and their settings), [RFC 0066](0066-a-guarded-shell.md) (the `judge` connection, a connection with no actions) and agent-fs's RFC 0001 step 2 (a bucket as a place).
+**Status:** Accepted, 2026-12-19: one bucket per project; the live run on Cloudflare R2 first. Step 1 built. Builds on [RFC 0023](0023-a-projects-files.md) (a project's files), [RFC 0020](0020-a-projects-knowledge.md) (the store and its index), [RFC 0009](0009-connections-application-calls-and-provider-keys.md) (connections and their settings), [RFC 0066](0066-a-guarded-shell.md) (the `judge` connection, a connection with no actions) and agent-fs's RFC 0001 step 2 (a bucket as a place).
 
 ## In one paragraph
 
@@ -76,3 +76,10 @@ Accepted 2026-12-19.
 1. **One bucket per project,** as a connection its admin adds. A bucket for the whole server, set by the operator, is left for later.
 2. **No tool moves a folder place's files into a bucket** for now, as recommended.
 3. **The live run is on Cloudflare R2 first,** the store the first projects will use.
+
+## Step 1: built
+
+- **The connection.** `bucket` is a built-in connector in `connectors`, with no actions, its four settings each a person's (`sends_key`), and its keys `access_key_id` and `secret_access_key`. Its settings are checked when set: an address starting `https://` (or `http://` on this machine) with no path, a bucket's name, a prefix inside the bucket.
+- **Choosing it.** `PUT /v1/knowledge` takes a bucket connection. The server asks the broker to list the bucket's top folder once (`/v1/knowledge/check`) before saving the choice, so a missing or wrong key is refused with what the store said.
+- **The broker.** `knowledge_place` gives a `Place`, a folder or a bucket, each through agent-fs's `Backend`. A bucket's key is read from the secret store for each use and dropped with the place.
+- **Tested** in `a_projects_files_are_kept_in_a_bucket`, against a stand-in S3 that answers only the right key: refused with no key and a wrong one, then saved twice with the earlier copy kept, moved with its history, an upload numbered, and every key inside the prefix.
