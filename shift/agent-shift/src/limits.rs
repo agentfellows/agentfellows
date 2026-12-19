@@ -14,6 +14,7 @@ use tokio_postgres::Transaction;
 use crate::Error;
 use crate::runtime::{Config, Runtime};
 use crate::shift::{Executor, Gate};
+use crate::wake::notify;
 
 /// The key every shift of an agent falls under.
 pub fn agent_key(agent: &str) -> String {
@@ -158,8 +159,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         )
         .await?;
         // A limit raised may let a waiting lane start now.
-        tx.execute("SELECT pg_notify('agent_shift', $1)", &[&key])
-            .await?;
+        notify(&*tx, key).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -172,8 +172,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         let n = tx
             .execute("DELETE FROM agent_shift.limits WHERE key = $1", &[&key])
             .await?;
-        tx.execute("SELECT pg_notify('agent_shift', $1)", &[&key])
-            .await?;
+        notify(&*tx, key).await?;
         tx.commit().await?;
         Ok(n == 1)
     }

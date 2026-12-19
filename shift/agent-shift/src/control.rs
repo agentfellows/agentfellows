@@ -10,6 +10,7 @@ use serde_json::Value;
 use tokio_postgres::Row;
 
 use crate::runtime::CANCEL_CHANNEL;
+use crate::wake::notify;
 use crate::{Error, Executor, Gate, Runtime};
 
 /// Where a shift is in its life (RFC 0002's states).
@@ -150,8 +151,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             )
             .await?;
         }
-        tx.execute("SELECT pg_notify('agent_shift', $1)", &[&agent])
-            .await?;
+        notify(&*tx, agent).await?;
         tx.commit().await?;
         Ok(n == 1)
     }
@@ -178,8 +178,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             .await?;
         for row in &due {
             let id: String = row.get(0);
-            tx.execute("SELECT pg_notify('agent_shift', $1)", &[&id])
-                .await?;
+            notify(&*tx, &id).await?;
         }
         tx.commit().await?;
         Ok(due.len() as u64)
@@ -211,8 +210,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         // worker that a slot is free and the agent may have more wakes.
         tx.execute("SELECT pg_notify($1, $2)", &[&CANCEL_CHANNEL, &key])
             .await?;
-        tx.execute("SELECT pg_notify('agent_shift', $1)", &[&agent])
-            .await?;
+        notify(&*tx, &agent).await?;
         tx.commit().await?;
         Ok(true)
     }

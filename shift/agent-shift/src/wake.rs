@@ -7,6 +7,7 @@ use tokio_postgres::GenericClient;
 
 use crate::Error;
 use crate::hooks::kill_point;
+use crate::runtime::WAKE_CHANNEL;
 
 /// A request for a shift for an agent.
 ///
@@ -151,10 +152,18 @@ pub async fn wake<C: GenericClient>(client: &C, merge: &Merge, wake: &Wake) -> R
     // Tells waiting workers when this transaction commits; nothing if it
     // rolls back. Only the agent's name is sent: any role that can connect
     // may listen.
-    client
-        .execute("SELECT pg_notify('agent_shift', $1)", &[&wake.agent])
-        .await?;
+    notify(client, &wake.agent).await?;
     Ok(true)
+}
+
+/// Tells waiting workers, when the transaction commits, that something
+/// changed for `what` (an agent, or a limit key), so they look again at when
+/// to wake. Only that name is sent: any role that can connect may listen.
+pub(crate) async fn notify<C: GenericClient>(client: &C, what: &str) -> Result<(), Error> {
+    client
+        .execute("SELECT pg_notify($1, $2)", &[&WAKE_CHANNEL, &what])
+        .await?;
+    Ok(())
 }
 
 /// Makes a lane due after a wake: `merge.window` after this wake, and no

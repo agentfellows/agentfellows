@@ -17,7 +17,7 @@ use tokio_postgres::Transaction;
 use crate::cron::Cron;
 use crate::hooks::kill_point;
 use crate::schedule::{Backfill, Every, Limit, Planned, Schedule, Timer};
-use crate::wake::{Wake, wake};
+use crate::wake::{Wake, notify, wake};
 use crate::{Error, Executor, Gate, Runtime};
 
 /// The most rows of each kind promoted in one pass. A schedule with more
@@ -185,7 +185,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             &[&timer.agent, &timer.key, &timer.at, &source, &timer.reason, &owner.as_str(), &timer.lane],
         )
         .await?;
-        notify(&tx, &timer.agent).await?;
+        notify(&*tx, &timer.agent).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -254,7 +254,7 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
             ],
         )
         .await?;
-        notify(&tx, &schedule.agent).await?;
+        notify(&*tx, &schedule.agent).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -434,14 +434,6 @@ impl<G: Gate, E: Executor> Runtime<G, E> {
         }
         Ok(())
     }
-}
-
-/// Tells waiting workers that something changed for the agent, when the
-/// transaction commits, so they look again at when to wake.
-async fn notify(tx: &Transaction<'_>, agent: &str) -> Result<(), Error> {
-    tx.execute("SELECT pg_notify('agent_shift', $1)", &[&agent])
-        .await?;
-    Ok(())
 }
 
 fn named(agent: &str, key: &str) -> Result<(), Error> {
