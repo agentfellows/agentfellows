@@ -1,17 +1,17 @@
 # agent-herald
 
-Notices from agent systems to the people they work for: told once, at the right time, through the right channel, and never lost.
+Notices from agent systems to the people they work for: each one told once, at the right time, through the right channel, and kept safe until it is delivered. If your agents run in the background and a person needs to hear when something needs them, agent-herald is the part that tells them.
 
-**Status:** the first version ([RFC 0001](docs/rfcs/0001-first-version.md)) is built and tested; the API will change before v0.1.0, and it is not published.
+**Status:** the first version ([RFC 0001](docs/rfcs/0001-first-version.md)) is built and tested. The API will change before v0.1.0, and agent-herald isn't published yet.
 
 ## Why
 
-Agents now run on schedules and in the background, without anyone watching. A person still has to hear when something needs them: an approval is waiting, work is stuck, a budget is nearly spent, a job failed. Applications usually send these alerts from wherever the event happens, and the same faults follow:
+Agents now run on schedules and in the background, without anyone watching. A person still has to hear when something needs them: an approval is waiting, work is stuck, a budget is nearly spent, a job failed. Applications usually send these alerts from wherever the event happens, and the same faults tend to follow:
 
-- **Lost:** the alert was to be sent after the change, and the process stopped first.
+- **Lost:** the alert was to be sent after the change, and the process stopped before it could.
 - **False:** the alert went out, and the change it announced was rolled back.
 - **Noisy:** a loop sends the same alert a hundred times.
-- **Badly timed:** a push at 3 a.m. for something that could wait, while the urgent one is buried.
+- **Badly timed:** a push at 3 a.m. for something that could wait, while the urgent one gets buried.
 - **Stuck to one channel:** moving from push to email means rewriting code.
 
 ## What it does
@@ -25,15 +25,15 @@ Agents now run on schedules and in the background, without anyone watching. A pe
 
 ## What it is not
 
-- Not a push service: it uses ntfy, a mail server or a platform's push to deliver.
-- Not a way to wake agents: an agent that must act is started by the application's scheduler.
-- Not messaging between agents: it is for an agent system telling people.
+- It isn't a push service. It delivers through ntfy, a mail server or a platform's push.
+- It doesn't wake agents. An agent that has to act is started by the application's scheduler.
+- It doesn't carry messages between agents. It is for an agent system telling people.
 
 ## Examples
 
-- A support desk's agents escalate a ticket they cannot close: the on-call person gets a push now, even at night.
+- A support desk's agents escalate a ticket they cannot close: the on-call person gets a push right away, even at night.
 - A research agent's weekly run finishes: its summary goes into the morning digest.
-- A spending limit is at 80%: one notice, not one per run.
+- A spending limit is at 80%: one notice goes out, instead of one per run.
 
 ## Using it
 
@@ -69,7 +69,7 @@ let messages = agent_herald::feed(&client, "on-call", after, 50).await?;
 
 ## Testing
 
-`docker compose up -d --wait` starts Postgres on 127.0.0.1:5437; `cargo test` makes a database of its own for each test.
+`docker compose up -d --wait` starts Postgres on 127.0.0.1:5437; `cargo test` creates a database of its own for each test.
 
 ## License
 
