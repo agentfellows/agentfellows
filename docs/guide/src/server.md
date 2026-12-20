@@ -1,8 +1,8 @@
-# On a server
+# Run it on a server
 
 A whole system can run on one Linux server with Docker Compose: Postgres, the server, the credential broker and Agent Workspace, which runs each coding agent in a sandbox through the server's Docker. A virtual machine from any provider works, and so does a machine of your own.
 
-## Choosing a size
+## Choose a size
 
 | Agents | CPU | Memory | Disk |
 |---|---|---|---|
@@ -20,7 +20,7 @@ Add about 1 GB of memory for each coding run that goes on at the same time. A lo
 
 Ubuntu 24.04 or later, or Debian 12 or later, will do.
 
-## Creating the server
+## Create the server
 
 1. At your provider, create a firewall that allows TCP 22 in and nothing else. Hetzner calls it a Cloud Firewall, AWS a security group, DigitalOcean a Cloud Firewall and Google Cloud a VPC firewall rule.
 2. Create the server with your SSH key and that firewall.
@@ -41,9 +41,9 @@ curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/depl
 | `FELLA_VERSION` | The release to install. The latest, when not set |
 | `FELLA_INSTALL_DIR` | Where the files go, `/opt/agentfellows` by default |
 | `FELLA_DATA` | Where Agent Workspace keeps sessions, `/var/lib/agentfellows` by default |
-| `FELLA_ORIGIN` | The address people use, `http://localhost:7080` by default. See [choosing the console's address](console.md#choosing-the-consoles-address) |
+| `FELLA_ORIGIN` | The address people use, `http://localhost:7080` by default. See [Choose the console's address](console-access.md#choose-the-consoles-address) |
 
-## Choosing the model
+## Choose the model
 
 Set the model provider in `/opt/agentfellows/deploy/.env`:
 
@@ -65,7 +65,7 @@ cache_write_5m = 0
 cache_write_1h = 0
 ```
 
-## Starting it
+## Start it
 
 ```sh
 cd /opt/agentfellows/deploy
@@ -84,7 +84,7 @@ docker compose exec server fella-server invite "Your name"
 
 It prints a link that you can open once, within 24 hours, to create your passkey.
 
-## Reaching it
+## Reach it
 
 The server listens on `127.0.0.1:7080`, on the server itself. From your computer you can reach it through SSH:
 
@@ -127,3 +127,9 @@ When you want to remove the system, these commands delete it together with its d
 docker compose down --volumes
 rm -r /opt/agentfellows /var/lib/agentfellows
 ```
+
+## Next steps
+
+- Invite your team in [Give people access](console-access.md).
+- Run sandboxes on more machines with [sandbox hosts](sandbox-hosts.md).
+- Keep a copy of your data with [Back up and update](updating.md).

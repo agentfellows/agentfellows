@@ -46,15 +46,16 @@
 
 # Deploy and operate
 
-- [Self-hosting](running.md)
-  - [On a server](server.md)
-  - [On Kubernetes](kubernetes.md)
-  - [Sandbox hosts](sandbox-hosts.md)
+- [Choose where to run it](running.md)
+  - [Run it on a server](server.md)
+  - [Run it on Kubernetes](kubernetes.md)
+  - [Add sandbox hosts](sandbox-hosts.md)
 - [Bring your own layer](bring-your-own.md)
-- [Console](console.md)
-- [Updating and backups](updating.md)
-- [Health and metrics](health.md)
-- [Security](security.md)
+- [Tour the console](console.md)
+- [Give people access](console-access.md)
+- [Back up and update](updating.md)
+- [Watch health and metrics](health.md)
+- [Keep it secure](security.md)
 
 # Reference
 

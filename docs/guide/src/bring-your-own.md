@@ -1,6 +1,6 @@
-# Bring your own layer (BYOL)
+# Bring your own layer
 
-AgentFellows works with the models, tools and pages you already have. Here is where each one plugs in.
+AgentFellows works with the models, tools and pages you already have, so you can swap any one part without changing the rest. We call this bring your own layer, or BYOL. Here is where each part plugs in.
 
 | Part | How to bring it |
 |---|---|
@@ -12,9 +12,20 @@ AgentFellows works with the models, tools and pages you already have. Here is wh
 | Key store | A file, the macOS Keychain or Google Cloud. [The credential broker](credentials.md#choose-where-keys-are-kept) explains each |
 | Database | Any Postgres, through `FELLA_DATABASE_URL` |
 
-## Using several models
+## Use several model providers
 
-A provider profile names the service that runs an agent. Each agent chooses a profile and a model, so one project can use several providers. Here is how to add a second one:
+A provider profile names the service that runs an agent's model calls. Each agent chooses a profile and a model, so one project can use several providers, for example a local model for drafts and a hosted one for reviews.
+
+A profile's fields:
+
+| Field | What it is |
+|---|---|
+| `kind` | `anthropic`, or `compatible` for a provider with an API compatible with Anthropic's |
+| `service_url` | The Agent Workspace service that runs the agents, such as the one in `FELLA_AW_URL` |
+| `key_env` | The environment variable that holds the service's key. The key itself is never stored |
+| `upstream` | Which provider that service sends the model calls to, from its `aw/upstreams.toml`. Empty uses the service's default |
+
+Here is how to add a second one:
 
 ```ts
 const profile = await orThrow(
@@ -50,3 +61,10 @@ key_env = "DEEPSEEK_API_KEY"
 ```
 
 Put the key in `env/agent-workspace`, then restart the system so it picks the key up.
+
+The console's Models page shows every profile, and an admin can add or change one there.
+
+## Next steps
+
+- Choose each agent's harness and model in [Create and run agents](agents.md#choose-a-harness).
+- Keep model keys in the store you prefer with [Connect outside services](credentials.md#choose-where-keys-are-kept).

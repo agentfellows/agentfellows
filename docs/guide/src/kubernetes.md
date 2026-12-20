@@ -1,4 +1,4 @@
-# On Kubernetes
+# Run it on Kubernetes
 
 The Helm chart in `deploy/helm/agentfellows` runs a whole system on Kubernetes 1.29 or later. The server, the credential broker and Agent Workspace share one Pod, next to a Docker of the Pod's own that runs the sandboxes. If you set `sandbox.apart`, Agent Workspace and its Docker run in a separate Deployment that the server reaches over HTTPS. [Sandbox hosts](sandbox-hosts.md#on-kubernetes) describes that setup.
 
@@ -24,11 +24,11 @@ The first start pulls the agents' images, about 4 GB, so it takes a few minutes.
 
 The server answers on the Service `af`, port 7080. Please serve it at `origin`, with TLS, through your Ingress or proxy. People's passkeys belong to that address, so it needs to be the one they use.
 
-## Values
+## Set the chart's values
 
 | Value | What it is |
 |---|---|
-| `origin` | The address people use. See [choosing the console's address](console.md#choosing-the-consoles-address) |
+| `origin` | The address people use. See [Choose the console's address](console-access.md#choose-the-consoles-address) |
 | `model.url`, `model.key` | The model provider Agent Workspace calls, and its key. You can use `model.existingSecret` instead, a Secret that holds the key under `model-key` |
 | `model.prices` | Prices for models Agent Workspace doesn't know, such as 0 for a local model |
 | `postgres.bundled` | A Postgres inside the release, handy for a trial. For data you want to keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |
@@ -39,10 +39,16 @@ The server answers on the Service `af`, port 7080. Please serve it at `origin`, 
 
 The chart creates the database's passwords and Agent Workspace's key once, in a Secret. `helm uninstall` keeps that Secret and the data's volume, so a reinstall finds your data where you left it.
 
-## One replica
+## How it runs: one replica
 
 The Pod runs as a single replica. An upgrade replaces it rather than rolling it, because the volume is written by one Pod at a time.
 
-## Files
+## Keep files in a bucket
 
 A project on Kubernetes keeps its files [in a bucket](files.md#keep-files-in-a-bucket), such as Cloudflare R2 or S3, since a folder in the Pod would be lost when the Pod is replaced. A person chooses the bucket once, from the console's Files page or through the API.
+
+## Next steps
+
+- Run sandboxes apart from the server with [sandbox hosts](sandbox-hosts.md#on-kubernetes).
+- Probe and scrape the server with [health and metrics](health.md).
+- Invite your team in [Give people access](console-access.md).
