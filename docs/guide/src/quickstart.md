@@ -118,6 +118,8 @@ cargo build -p fella -p agentfellows-server
 
 From then on, use `target/debug/fella` in place of `fella`, and give `fella init` the sandbox program with `--aw ../agent-workspace/bin/aw`.
 
-## Next
+## Next steps
 
-A good next step is the [main ideas](concepts.md). After that, you can give an agent [tools](tools.md), with a person's [approval](approvals.md) for the sensitive ones.
+- Build a small app around your agent in the [tutorial](tutorial.md): follow a run as it works, keep a conversation going and see what each answer cost.
+- Read the [core concepts](concepts.md) for the ideas the guide uses.
+- Give an agent [tools](tools.md), with a person's [approval](approvals.md) for the sensitive ones.
