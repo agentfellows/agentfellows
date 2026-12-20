@@ -34,7 +34,7 @@ The server answers on the Service `af`, port 7080. Please serve it at `origin`, 
 | `postgres.bundled` | A Postgres inside the release, handy for a trial. For data you want to keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |
 | `sandbox.pullImages` | Pull the agents' images at start. Without the images, only talk agents run |
 | `sandbox.apart` | Run Agent Workspace and its Docker in a Deployment of their own, a [sandbox host](sandbox-hosts.md#on-kubernetes), reached over HTTPS with a certificate the chart makes. `sandbox.resources` sets its processors and memory |
-| `judge.enabled` | Run the [bundled command judge](command-rules.md#the-bundled-judge) in the cluster, at the Service `af-judge`, port 8080. Its first start fetches the model, 5.7 GB, into a volume of its own, which `helm uninstall` keeps. It asks for 2 processors and 7 GB of memory, and `judge.resources` changes that |
+| `judge.enabled` | Run the [bundled command judge](command-rules.md#run-the-bundled-judge) in the cluster, at the Service `af-judge`, port 8080. Its first start fetches the model, 5.7 GB, into a volume of its own, which `helm uninstall` keeps. It asks for 2 processors and 7 GB of memory, and `judge.resources` changes that |
 | `storage.size`, `storage.storageClass` | The volume for the system's data |
 
 The chart creates the database's passwords and Agent Workspace's key once, in a Secret. `helm uninstall` keeps that Secret and the data's volume, so a reinstall finds your data where you left it.
