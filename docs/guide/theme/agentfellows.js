@@ -12,7 +12,10 @@
     `<path d="${figure}" fill="#8B5CF6" stroke="#8B5CF6" stroke-width="3" stroke-linejoin="round" transform="translate(4 3)"/>` +
     `<path d="${figure}" fill="#C6F432" stroke="#C6F432" stroke-width="3" stroke-linejoin="round"/>` +
     '<rect x="31" y="14" width="5" height="10" rx="1" fill="#1A0F4A"/><rect x="39" y="14" width="5" height="10" rx="1" fill="#1A0F4A"/></g></svg>';
-  $(".menu-title").innerHTML = `<a href="${path_to_root}index.html">${logo}AgentFellows<small>docs</small></a>`;
+  // The mark and the name go to the site's home; the word "docs" beside them
+  // goes to the guide's first page.
+  $(".menu-title").innerHTML =
+    `<a href="/">${logo}AgentFellows</a><a class="docs-home" href="${path_to_root}index.html"><small>docs</small></a>`;
 
   // mdBook's own menu of themes stays hidden: its buttons do the work.
   const mode = $("#mdbook-theme-toggle");
