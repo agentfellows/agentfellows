@@ -1,4 +1,4 @@
-# Command rules
+# Guard shell commands
 
 Guarded commands let an agent use a shell in its sandbox while you stay in control of what it runs. Before each command runs, it is checked: your project's command rules decide most commands at once, a judge (an LLM or a service of your own) can read the ones that need a closer look, and a person decides the rest with a passkey.
 

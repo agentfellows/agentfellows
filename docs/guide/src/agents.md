@@ -146,7 +146,7 @@ When a run ends, its outcome says how:
 | `blocked` | Pre-flight kept it from starting, because of a hold, a budget or a limit |
 | `cancelled` | Someone stopped it |
 | `budget_exceeded`, `timed_out` | The run reached its budget or time limit |
-| `guardrail` | A [rule](approvals.md#rules) stopped it |
+| `guardrail` | A [rule](approvals.md#check-tool-calls-with-rules) stopped it |
 | `interrupted` | The run's session was lost |
 
 ## Wait for a run to end

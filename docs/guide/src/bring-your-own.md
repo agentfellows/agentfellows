@@ -9,7 +9,7 @@ AgentFellows works with the models, tools and pages you already have. Here is wh
 | Tools | A [webhook](tools.md#adding-a-tool) in your application, or an MCP server |
 | Skills | Folders with a `SKILL.md`, in the project's [skill library](skills.md#the-library) |
 | Pages | Your own, with the [SDK](sdk.md) and [AG-UI events](show-runs.md) |
-| Key store | A file, the macOS Keychain or Google Cloud. [The credential broker](credentials.md#where-keys-are-kept) explains each |
+| Key store | A file, the macOS Keychain or Google Cloud. [The credential broker](credentials.md#choose-where-keys-are-kept) explains each |
 | Database | Any Postgres, through `FELLA_DATABASE_URL` |
 
 ## Using several models
