@@ -40,9 +40,9 @@
 
 # Your app
 
-- [Your application](your-application.md)
+- [How your application fits](your-application.md)
 - [The SDK](sdk.md)
-- [Run events](show-runs.md)
+- [Show a run's progress](show-runs.md)
 
 # Deploy and operate
 

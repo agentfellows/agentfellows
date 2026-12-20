@@ -11,6 +11,8 @@ The SDK is a client for the API, available in TypeScript and in Python. Paths, b
 
 The examples on this page come in both languages. Choose one above any example, and every page of the guide shows that language.
 
+## Install the SDK
+
 You can install the SDK from npm or PyPI:
 
 ```sh,ts
@@ -23,7 +25,7 @@ pip install agentfellows    # or: uv add agentfellows
 
 If you work from a clone of the repository, use `pnpm add ../agentfellows/sdk` or `uv add ../agentfellows/sdk-python`.
 
-## Common tasks
+## Find the page for a task
 
 This table points to the page for each thing you are likely to want to do.
 
@@ -32,13 +34,13 @@ This table points to the page for each thing you are likely to want to do.
 | Create an agent and give it settings | [Create an agent](agents.md#create-an-agent) |
 | Start a run | [Start a run](agents.md#start-a-run) |
 | Wait for a run to end and read its answer | [Wait for a run to end](agents.md#wait-for-a-run-to-end) |
-| Show a run's progress on a page | [Run events](show-runs.md) |
+| Show a run's progress on a page | [Show a run's progress](show-runs.md) |
 | Stop a run | [Stop a run](agents.md#stop-a-run) |
-| Let a person approve or decline a tool call | [Approving or declining a request](approvals.md#approve-or-decline-with-a-passkey) |
-| Start an agent from an event or on a schedule | [Durable runs](durable-runs.md) |
-| Give an agent a tool of your application | [Tools & MCP](tools.md) |
-| Keep spend within a limit | [Budgets](budgets.md) |
-| Read the audit trail | [Audit trail](audit-log.md) |
+| Let a person approve or decline a tool call | [Approve or decline with a passkey](approvals.md#approve-or-decline-with-a-passkey) |
+| Start an agent from an event or on a schedule | [Schedule and trigger runs](durable-runs.md) |
+| Give an agent a tool of your application | [Give agents tools](tools.md) |
+| Keep spend within a limit | [Set spending limits](budgets.md) |
+| Read the audit trail | [Keep an audit trail](audit-log.md) |
 
 ## Make a client
 
@@ -85,7 +87,9 @@ In TypeScript a call names its path. In Python a call is the method named after 
 const run = await orThrow(
   fella.POST("/v1/runs", { body: { agent_id: agentId, task: "Write the notes." } }),
 );
-const again = await orThrow(fella.GET("/v1/runs/{id}", { params: { path: { id: run.id } } }));
+const again = await orThrow(
+  fella.GET("/v1/runs/{id}", { params: { path: { id: run.id } } }),
+);
 const { runs } = await orThrow(
   fella.GET("/v1/runs", { params: { query: { status: "running", limit: 50 } } }),
 );
@@ -104,7 +108,7 @@ In Python:
 - A field whose name is a reserved word gains an underscore: `fella.move_file(from_="a.md", to="b.md")`.
 - A body that isn't a record is passed as one argument: `fella.set_tier(0, body=None)`.
 
-## Listing in pages
+## List in pages
 
 Lists of runs, approvals, notifications and audit events answer newest first, 50 at a time unless `limit` says otherwise, up to 200. Two of them also tell you where the next page starts: the audit trail, which goes back in time, and a run's events, which go forward, oldest first:
 
@@ -117,7 +121,9 @@ Lists of runs, approvals, notifications and audit events answer newest first, 50
 const events = [];
 let before: number | undefined;
 do {
-  const page = await orThrow(fella.GET("/v1/audit", { params: { query: { before, limit: 200 } } }));
+  const page = await orThrow(
+    fella.GET("/v1/audit", { params: { query: { before, limit: 200 } } }),
+  );
   events.push(...page.events);
   before = page.before ?? undefined;
 } while (before !== undefined);
@@ -138,15 +144,16 @@ while True:
 
 An argument given as `OMIT` isn't sent. Other lists, such as `GET /v1/runs`, answer only their first page, and you can narrow them with their filters, such as `agent_id`, `label` or `status`.
 
-## Handling errors
+## Handle errors
 
-When the server turns a request away, the SDK gives you an `ApiError` with the server's status, code and message. In TypeScript, `orThrow` returns the answer's data or throws the error; in Python, every method raises it:
+When the server turns a request away, the SDK gives you an `ApiError` with the server's status, code and message. In TypeScript, `orThrow` returns the answer's data or throws the error. In Python, every method raises it:
 
 ```ts
 import { ApiError } from "@agentfellows/sdk";
 
 try {
-  await orThrow(fella.GET("/v1/runs/{id}", { params: { path: { id: crypto.randomUUID() } } }));
+  const id = crypto.randomUUID();
+  await orThrow(fella.GET("/v1/runs/{id}", { params: { path: { id } } }));
 } catch (error) {
   if (!(error instanceof ApiError)) throw error;
   console.log(error.status, error.code, error.message);
@@ -200,7 +207,7 @@ fella.request_run(agent_id=agent_id, task="Write the notes.", idempotency_key=ke
 fella.request_run(agent_id=agent_id, task="Write the notes.", idempotency_key=key)
 ```
 
-A key is 1 to 255 characters and belongs to the project. Using the same key with a different request is turned away with `invalid`. Neither SDK retries on its own; in Python, you can hand in an `httpx.Client` of your own as `http_client=` to add retries.
+A key is 1 to 255 characters and belongs to the project. Using the same key with a different request is turned away with `invalid`. Neither SDK retries on its own. In Python, you can hand in an `httpx.Client` of your own as `http_client=` to add retries.
 
 ## Check a webhook
 
@@ -237,7 +244,7 @@ async def receive(request: Request) -> Response:
 
 The Python example is a [Starlette](https://www.starlette.io) handler, and `verify_webhook` accepts the header and the body from any framework.
 
-## Async in Python
+## Use async in Python
 
 `AsyncClient` has every method of `Client`:
 
@@ -247,13 +254,21 @@ from agentfellows import AsyncClient
 
 async def main() -> None:
     async with AsyncClient(base_url, key) as fella:
-        project, members = await asyncio.gather(fella.get_project(), fella.list_members())
+        project, members = await asyncio.gather(
+            fella.get_project(), fella.list_members()
+        )
 
 asyncio.run(main())
 ```
 
-## Other languages
+## Call from other languages
 
 Any language can call the [API](api.md) over HTTP. [`examples/durable-runs`](https://github.com/agentfellows/agentfellows/tree/main/examples/durable-runs) has samples in Rust and curl.
 
 The other pages of this guide show their examples in both languages too, and each Python call is the method named after its operation.
+
+## Next steps
+
+- Build a first application step by step with the [tutorial](tutorial.md).
+- See how your application and the server share the work in [Your application](your-application.md).
+- Look up every operation in the [API reference](api.md).
