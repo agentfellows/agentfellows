@@ -1,14 +1,14 @@
 /* The landing page's look. mdBook's `coal` theme is warm charcoal, and it is
    the default; `light` is warm paper. One dull violet for links and the main
    buttons, and lime only for what is found or live. Figtree for words,
-   Open Sans for page titles and section headings, as on the landing page
+   Outfit for page titles and section headings, as on the landing page
    and the blog, JetBrains Mono for labels and code. Rounded frames, thin lines, and code on
    dark screens in both. */
 :root {
   --head: 56px;
   --sans: "Figtree", system-ui, sans-serif;
   --mono-font: "JetBrains Mono", ui-monospace, Menlo, monospace;
-  --head-font: "Open Sans", system-ui, sans-serif;
+  --head-font: "Outfit", system-ui, sans-serif;
   --content-max-width: 760px;
   --sidebar-target-width: 272px;
   --sidebar-resize-indicator-width: 0px;
@@ -107,7 +107,7 @@ html.coal #mdbook-theme-toggle .sun, html.light #mdbook-theme-toggle .moon { dis
 .content main { padding-top: 48px; }
 .content :is(p, ul, ol) { line-height: 1.6; margin-block: 10px; }
 .content :is(h1, h2, h3, h4) { font-weight: 500; letter-spacing: -0.03em; line-height: 1.15; text-wrap: balance; }
-.content :is(h1, h2) { font-family: var(--head-font); font-weight: 600; letter-spacing: -0.025em; }
+.content :is(h1, h2) { font-family: var(--head-font); font-weight: 600; letter-spacing: -0.02em; }
 .content h1 { font-size: 4.4rem; line-height: 1.04; margin: 0 0 14px; }
 /* A section starts at a line. */
 .content h2 { position: relative; font-size: 2.6rem; margin: 48px 0 8px; padding-top: 22px; border-top: 1px solid var(--line); }
