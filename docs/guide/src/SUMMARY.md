@@ -34,9 +34,9 @@
 
 # People
 
-- [Rooms & briefs](rooms-and-briefs.md)
-- [Notifications](notifications.md)
-- [People & teams](people-and-teams.md)
+- [Work in rooms and briefs](rooms-and-briefs.md)
+- [Notify and escalate](notifications.md)
+- [Organise people and agents](people-and-teams.md)
 
 # Your app
 

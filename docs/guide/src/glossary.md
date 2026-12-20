@@ -8,13 +8,13 @@ These are the words the guide and the API use, with a short meaning for each. [C
 | **API key** | What your application sends as `Authorization: Bearer af_...`. It belongs to one project and carries scopes. See [Access control](keys-and-passkeys.md#make-an-api-key) |
 | **Approval** | A tool call that waits for a person's decision. The server makes the call once they approve. See [Approvals](approvals.md) |
 | **Audit chain** | Every change in the project, recorded as events that each hold the hash of the one before, so any changed event can be found. See [Audit trail](audit-log.md) |
-| **Brief** | A request that a lead agent plans and up to 8 member agents carry out, ending in a proposal for a person. See [Rooms & briefs](rooms-and-briefs.md#briefs) |
+| **Brief** | A request that a lead agent plans and up to 8 member agents carry out, ending in a proposal for a person. See [Rooms & briefs](rooms-and-briefs.md#hand-a-piece-of-work-to-a-team) |
 | **Budget** | The most a project, a group, a member or a label can spend in a day, week or month. See [Budgets](budgets.md) |
 | **Concurrency limit** | The most runs that can go at once under a key, such as one agent, one profile or the whole server. See [Concurrent runs](runs-at-once.md#limit-how-many-run-at-once) |
 | **Connection** | A connector set up under a name, with its keys and settings, such as `github` or `support-mail`. Its actions are tools named `<connection>.<action>`. See [Credential broker](credentials.md) |
 | **Connector** | A built-in kind of outside service the server can call, such as `web`, `github` or `bluesky` |
 | **Credential broker** | `fella-broker`, the only program that reads keys to outside services, so agents never see them. See [Credential broker](credentials.md) |
-| **Escalation** | Stuck work that is stepped through the project's policy, by waking an agent or telling a person. See [Notifications](notifications.md#escalations) |
+| **Escalation** | Stuck work that is stepped through the project's policy, by waking an agent or telling a person. See [Notifications](notifications.md#escalate-stuck-work) |
 | **Grade** | What an agent's settings can use: its level, the most it can spend a day, and which models |
 | **Group** | A team in the organisation. Groups decide who an agent reports to, and budgets and holds can apply to one |
 | **Guardrail policy** | The project's rules for tool calls: which calls need a person's approval, and which are stopped. See [Approvals](approvals.md#check-tool-calls-with-rules) |
@@ -35,7 +35,7 @@ These are the words the guide and the API use, with a short meaning for each. [C
 | **Provider profile** | Where a model is served, and the variable that holds its key |
 | **Revision** | One saved version of an agent's settings. Each change makes the next one, and an earlier one can be restored |
 | **Role** | A job in the organisation, such as `writer`, with the tools an agent in it starts with |
-| **Room** | A conversation between a person and agents. See [Rooms](rooms-and-briefs.md#rooms) |
+| **Room** | A conversation between a person and agents. See [Rooms](rooms-and-briefs.md#talk-with-agents-in-a-room) |
 | **Run** | One task by one agent: `queued`, `running`, then `ended` with an outcome and the agent's answer |
 | **Sandbox** | The isolated container a run's harness works in, from [Agent Workspace](workspace/introduction.md) |
 | **Sandbox host** | A machine that runs sandboxes for the server. See [Sandbox hosts](sandbox-hosts.md) |
