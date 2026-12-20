@@ -1,4 +1,4 @@
-# Security
+# Keep it secure
 
 AgentFellows is built for one organisation that runs its own server. The people in a project trust each other with its content. Agents, and anything they read, are treated as untrusted, so the protections below are built around that.
 
@@ -29,6 +29,11 @@ AgentFellows is built for one organisation that runs its own server. The people 
 
 The [threat model](https://github.com/agentfellows/agentfellows/blob/main/docs/threat-model.md) has the full list.
 
-## Reporting a security issue
+## Report a security issue
 
 If you find a vulnerability, please report it privately. [SECURITY.md](https://github.com/agentfellows/agentfellows/blob/main/SECURITY.md) explains how.
+
+## Next steps
+
+- Put the console behind HTTPS at a lasting address, as [Choose the console's address](console-access.md#choose-the-consoles-address) explains.
+- Require a person for risky actions with [approvals](approvals.md) and [guarded commands](command-rules.md).

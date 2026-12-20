@@ -1,6 +1,6 @@
-# Health and metrics
+# Watch health and metrics
 
-The server reports how it is doing in three ways, and the console's Health page shows the last two.
+The server reports how it is doing in three ways, so you can check it from a load balancer, the console or a monitoring system. The console's Health page shows the last two.
 
 | Route | Who may ask | What it answers |
 |---|---|---|
@@ -8,7 +8,7 @@ The server reports how it is doing in three ways, and the console's Health page 
 | `GET /v1/health/parts` | Any key, or a person's session | Each part and whether it is `ok`, `down` or `not set up`, with a detail |
 | `GET /v1/metrics` | Anyone | Counters since the server started, in Prometheus' text format |
 
-## The parts
+## Check each part
 
 | Part | Its name in the answer | What it is |
 |---|---|---|
@@ -22,7 +22,7 @@ The server reports how it is doing in three ways, and the console's Health page 
 
 `not set up` means the server was started without that part, or that a worker has not run yet. The detail says which.
 
-## The counters
+## Read the counters
 
 | Counter | What it counts |
 |---|---|
@@ -35,7 +35,7 @@ The server reports how it is doing in three ways, and the console's Health page 
 
 The counters start from 0 when the server starts. A scraper such as Prometheus keeps their history, and a tool such as Grafana can draw it.
 
-## Scraping with Prometheus
+## Scrape the counters with Prometheus
 
 ```yaml
 scrape_configs:
@@ -46,3 +46,8 @@ scrape_configs:
 ```
 
 When `fella_failed_total` rises, the server's log says what failed. Each counter restarts from 0 with the server, and Prometheus' `rate()` allows for that.
+
+## Next steps
+
+- See runs, costs and decisions over time on the console's [Overview](console.md#what-each-page-shows).
+- Keep a copy of your data with [Back up and update](updating.md).

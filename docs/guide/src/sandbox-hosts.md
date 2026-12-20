@@ -1,4 +1,4 @@
-# Sandbox hosts
+# Add sandbox hosts
 
 A system has two halves. The control plane is the server, the credential broker and Postgres. It holds the API, the console, the keys and the records, and it is always on. The sandboxes are where agents' runs happen, and Agent Workspace starts one for each run. By default both halves run on one machine, but they can also run apart, with the sandboxes on machines of their own. Those machines are called sandbox hosts.
 
@@ -137,7 +137,7 @@ fella.change_profile(
 
 A change that leaves `hosts` out keeps the hosts after the first one.
 
-## The firewall
+## Set the firewall
 
 | Machine | Takes requests from | Reaches |
 |---|---|---|
@@ -222,9 +222,14 @@ Here is how the pool behaves:
 - **After a restart,** the server finds its hosts by their label, `agentfellows-pool`, and takes them back.
 - **The Health page** shows the pool's hosts, ready and starting, and what they have cost.
 
-## When a host stops answering
+## What happens when a host stops answering
 
 The server checks on each host about every 15 seconds. The console's Health page lists every host, with the runs going on it.
 
 - A host that doesn't answer gets no new runs while another host of its profile does answer.
 - A run stays on the host it started on. When that host hasn't answered for about five minutes, the run ends as `interrupted`, with the host's address in its reason. A host's Pod that restarts loses its runs too.
+
+## Next steps
+
+- Watch each host on the console's Health page, as [health and metrics](health.md) explains.
+- Keep sandboxes ready for quick starts with [warm sandboxes](warm-sandboxes.md).
