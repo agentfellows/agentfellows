@@ -5,7 +5,7 @@ These are the words the guide and the API use, with a short meaning for each. [C
 | Term | Meaning |
 |---|---|
 | **Agent** | A [member](people-and-teams.md) with settings: instructions, a model, tools, skills, a daily budget and a harness. See [Sandboxed agents](agents.md) |
-| **API key** | What your application sends as `Authorization: Bearer af_...`. It belongs to one project and carries scopes. See [Access control](keys-and-passkeys.md#api-keys) |
+| **API key** | What your application sends as `Authorization: Bearer af_...`. It belongs to one project and carries scopes. See [Access control](keys-and-passkeys.md#make-an-api-key) |
 | **Approval** | A tool call that waits for a person's decision. The server makes the call once they approve. See [Approvals](approvals.md) |
 | **Audit chain** | Every change in the project, recorded as events that each hold the hash of the one before, so any changed event can be found. See [Audit trail](audit-log.md) |
 | **Brief** | A request that a lead agent plans and up to 8 member agents carry out, ending in a proposal for a person. See [Rooms & briefs](rooms-and-briefs.md#briefs) |
@@ -17,7 +17,7 @@ These are the words the guide and the API use, with a short meaning for each. [C
 | **Escalation** | Stuck work that is stepped through the project's policy, by waking an agent or telling a person. See [Notifications](notifications.md#escalations) |
 | **Grade** | What an agent's settings can use: its level, the most it can spend a day, and which models |
 | **Group** | A team in the organisation. Groups decide who an agent reports to, and budgets and holds can apply to one |
-| **Guardrail policy** | The project's rules for tool calls: which calls need a person's approval, and which are stopped. See [Approvals](approvals.md#rules) |
+| **Guardrail policy** | The project's rules for tool calls: which calls need a person's approval, and which are stopped. See [Approvals](approvals.md#check-tool-calls-with-rules) |
 | **Harness** | The program that drives the model in a run, such as `pi`, `claude-code` or `talk`. See [Choose a harness](agents.md#choose-a-harness) |
 | **Hold** | A stop on new work: `stop_all` (the kill switch, which also stops every run going), `draining` (the project, while an update drains it) or `paused` (one group and its subgroups). See [Stop everything](runs-at-once.md#stop-everything-at-once) |
 | **Idempotency key** | A value sent with a request that creates something, so that a retry does the work only once. See [Retry safely](sdk.md#retry-safely) |

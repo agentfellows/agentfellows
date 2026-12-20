@@ -42,6 +42,6 @@ while not ended:
 
 ## When a person must decide
 
-A run that ends with an approval waiting has `RUN_FINISHED` with the outcome `interrupt`, and each interrupt's `id` is the approval's. Show it on your page and [let the person decide](approvals.md#approving-or-declining-a-request).
+A run that ends with an approval waiting has `RUN_FINISHED` with the outcome `interrupt`, and each interrupt's `id` is the approval's. Show it on your page and [let the person decide](approvals.md#approve-or-decline-with-a-passkey).
 
 Call the server from your application's backend, which keeps the API key out of the browser.

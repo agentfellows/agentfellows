@@ -1,14 +1,20 @@
-# Approvals
+# Require approval
 
-An agent's action can wait until a person approves it.
+An agent's action can wait until a person approves it. You mark a tool as needing approval, and each call to it waits as an approval request. A person then approves or declines it, by default with a passkey (a sign-in that uses the device's fingerprint, face or PIN).
 
-When an agent calls a tool marked `needs_approval`, the server holds the call as an approval and tells the agent that it is waiting. A person then approves or declines it, by default with a passkey (a sign-in that uses the device's fingerprint, face or PIN). Approvals are decided by people, so an API key can't approve one. Your application starts the passkey step and the person finishes it.
+## Before you start
 
-The run may end before the person decides. If it belongs to a conversation (a `thread:` label), the agent is woken in that conversation with the decision.
+You'll need the [SDK](sdk.md)'s client, `fella`, and a person who can sign in with a passkey, as [Manage keys and sign-ins](keys-and-passkeys.md) shows. Approvals are decided by people, so an API key can't approve one. Your application starts the passkey step, and the person finishes it on your page.
 
-## Approving or declining a request
+## Mark a tool as needing approval
 
-The examples use the [SDK](sdk.md)'s client, `fella`. To see what is waiting, list the pending approvals:
+A tool with `needs_approval` set holds every call as an approval request. [Tools & MCP](tools.md) shows how to add a tool with it.
+
+When an agent calls such a tool, the server holds the call and tells the agent that it is waiting. The run may end before the person decides. If it belongs to a conversation (a `thread:` label), the agent is woken in that conversation with the decision.
+
+An approval expires after 48 hours, unless the tool sets `approval_hours` to another length.
+
+## See what is waiting
 
 ```ts
 const { approvals } = await orThrow(
@@ -20,9 +26,26 @@ const { approvals } = await orThrow(
 approvals = fella.list_approvals(status="pending")["approvals"]
 ```
 
-The person decides on your page, with their passkey. The steps are:
+## Approve or decline with a passkey
 
-1. Your backend sends the person's `decision`, either `approve` or `decline`, to `POST /v1/approvals/{id}/decide/start`, and passes the `options` from the answer to the page.
+The person decides on your page, with their passkey, in three steps.
+
+1. Your backend starts the decision, with the person's `decision`, either `approve` or `decline`, and passes the `options` from the answer to the page:
+
+   ```ts
+   const { ceremony, options } = await orThrow(
+     fella.POST("/v1/approvals/{id}/decide/start", {
+       params: { path: { id: approvalId } },
+       body: { decision: "approve" },
+     }),
+   );
+   ```
+
+   ```python
+   started = fella.start_decision(approval_id, decision="approve")
+   ceremony, options = started["ceremony"], started["options"]
+   ```
+
 2. The page asks the person for the passkey:
 
    ```ts
@@ -31,13 +54,28 @@ The person decides on your page, with their passkey. The steps are:
    const credential = await usePasskey(options);
    ```
 
-3. Your backend sends the `credential`, `ceremony` and `decision` to `POST /v1/approvals/{id}/decide/finish`.
+3. Your backend finishes the decision with the `credential`, the `ceremony` and the same `decision`:
 
-An approval expires after 48 hours, unless the tool sets `approval_hours` to another length.
+   ```ts
+   await orThrow(
+     fella.POST("/v1/approvals/{id}/decide/finish", {
+       params: { path: { id: approvalId } },
+       body: { ceremony, credential, decision: "approve" },
+     }),
+   );
+   ```
 
-## Rules
+   ```python
+   fella.finish_decision(
+       approval_id, ceremony=ceremony, credential=credential, decision="approve"
+   )
+   ```
 
-Rules check every tool call against what the run has already done. You set them with `PUT /v1/policy`:
+The console's Approvals page does the same for the people in your project, so they can also decide there.
+
+## Check tool calls with rules
+
+Rules check every tool call against what the run has already done, and turn away the calls that break them. You set them with `PUT /v1/policy`:
 
 ```json
 {
@@ -59,11 +97,16 @@ Rules check every tool call against what the run has already done. You set them 
 
 A rule with `stop_after` ends the run after that many turned-away calls.
 
-## Outside content
+## How outside content is handled
 
 Web pages and emails can contain instructions written by strangers. To keep those from steering an agent, the following applies once a run has read outside content:
 
 - A tool that sends something out is turned away, unless it needs approval. In that case it waits for a person, and its approval is marked untrusted.
 - The run can open web addresses that come from its task, from search results, and ones a person approved before. Any other address waits for a person.
+
+## Next steps
+
+- Let agents run shell commands under your rules with [guarded commands](command-rules.md).
+- See every decision afterwards in the [audit trail](audit-log.md).
 
 Reference: [Approvals API](api/approvals.md).

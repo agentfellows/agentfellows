@@ -17,12 +17,12 @@
 
 # Control and safety
 
-- [Credential broker](credentials.md)
-- [Approvals](approvals.md)
-- [Command rules](command-rules.md)
-- [Budgets](budgets.md)
-- [Audit trail](audit-log.md)
-- [Access control](keys-and-passkeys.md)
+- [Connect outside services](credentials.md)
+- [Require approval](approvals.md)
+- [Guard shell commands](command-rules.md)
+- [Set spending limits](budgets.md)
+- [Keep an audit trail](audit-log.md)
+- [Manage keys and sign-ins](keys-and-passkeys.md)
 
 # Tools and data
 
