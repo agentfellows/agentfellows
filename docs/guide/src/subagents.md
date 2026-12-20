@@ -1,8 +1,10 @@
-# Subagents
+# Split work across subagents
 
-An agent can hand a piece of its task to a subagent: another run of the same agent, in a sandbox of its own, that does the piece and returns its answer. A task that splits, such as reading three pages and writing one summary, can be done in parallel. Each piece is a run that you can follow, limit and pay for on its own.
+An agent can hand a piece of its task to a subagent: another run of the same agent, in a sandbox of its own, that does the piece and returns its answer. A task that splits, such as reading three pages and writing one summary, can then be done in parallel. Each piece is a run that you can follow, limit and pay for on its own.
 
-The examples use the [SDK](sdk.md)'s client, `fella`, and an agent's id, `agentId`.
+## Before you start
+
+You'll need an agent, as [Create and run agents](agents.md) shows, and the [SDK](sdk.md)'s client, `fella`. The examples use the agent's id, `agentId`.
 
 ## Choose who runs them
 
@@ -16,7 +18,7 @@ The setting `subagents` decides who runs an agent's subagents:
 
 Choose `server` when you want to spread an agent's work over several sandboxes. A harness's own subagents share the run's sandbox, its tools and its budget, and they have no page of their own. The server's subagents each run in a sandbox of their own, on any of the profile's [sandbox hosts](sandbox-hosts.md), with their own tool calls, cost and page, and they fall under every limit their agent falls under. On a hosted model, each one takes a few seconds longer to start than the harness's own, and it may cost more, because each begins with the agent's instructions and tools.
 
-With `server` and `off`, the harness's own subagent tool is turned off at every level. `harness` is available only on `claude-code`, `opencode` and `goose`, and it gives the harness's subagent the tools the run's [`builtins`](agents.md#choosing-what-the-harness-can-do) allow, and no more.
+With `server` and `off`, the harness's own subagent tool is turned off at every level. `harness` is available only on `claude-code`, `opencode` and `goose`, and it gives the harness's subagent the tools the run's [`builtins`](agents.md#choose-what-the-harness-can-do) allow, and no more.
 
 `max_subagents` sets how many of one run's subagents can be going at once. It takes a value from 1 to 10 and defaults to 3.
 
@@ -55,7 +57,7 @@ In the console, you can set both under **Subagents** on an agent's settings page
 | Limits and budgets | each one it falls under, as for any run | the run's |
 | Harnesses | all | `claude-code`, `opencode`, `goose` |
 
-## The tool
+## Let the agent start subagents
 
 A run of an agent with `subagents: server` is given the tool `subagent_run`:
 
@@ -75,7 +77,7 @@ The call waits for the subagent's answer, for up to 4½ minutes or the time the 
 | It waits for a place, because a limit it falls under is full | right away, with its `run_id` and `waiting_for` |
 | The wait ends while it is still going | its `run_id` and `status` |
 
-In the last two cases the answer arrives later. When the subagent ends, its agent is [woken](durable-runs.md#waking-an-agent) on the run's lane with the subagent's outcome and answer. That is a new run with the run's labels, and it starts once the run has ended, since a lane runs one run at a time. A harness may call the tool several times at once, and the subagents then run side by side.
+In the last two cases the answer arrives later. When the subagent ends, its agent is [woken](durable-runs.md#wake-an-agent-when-something-happens) on the run's lane with the subagent's outcome and answer. That is a new run with the run's labels, and it starts once the run has ended, since a lane runs one run at a time. A harness may call the tool several times at once, and the subagents then run side by side.
 
 The call is turned away, with a reason the agent can read, when the run is itself a subagent, when `max_subagents` subagents are already going, when it names a tool or skill the run doesn't have, or when a new run wouldn't be accepted: a budget is spent, `runs_per_day` is reached, or a hold is in place.
 
@@ -135,11 +137,11 @@ A helper may be able to do things the agent itself can't, so saving `helpers` ne
 
 In the console, an agent's settings hold its line and its helpers under Subagents. Its page lists its helpers and the agents it helps, and a run's page names the agent of each subagent that isn't the run's own agent.
 
-## Limits
+## How limits apply
 
 A subagent is a run, so every limit applies to it:
 
-- **At once.** A subagent takes a place under each [limit](runs-at-once.md#limits) its agent falls under: the agent, its profile and the server. The run waiting for it keeps its own place, so with an agent limited to one run at once, a subagent waits until the run ends, and its answer then wakes the agent.
+- **At once.** A subagent takes a place under each [limit](runs-at-once.md#limit-how-many-run-at-once) its agent falls under: the agent, its profile and the server. The run waiting for it keeps its own place, so with an agent limited to one run at once, a subagent waits until the run ends, and its answer then wakes the agent.
 - **Budget.** A subagent has its own run budget, and it counts toward the agent's `daily_budget_usd` and `runs_per_day` and the project's [budgets](budgets.md). Its cost is added to the run's `tree_cost_usd`.
 - **Depth.** Subagents go one level deep: a subagent isn't given `subagent_run`.
 - **Trust.** When a subagent has read outside content, the run is marked untrusted as soon as the answer is given, just as if the run had read the content itself.
@@ -162,3 +164,9 @@ subagents = [r for r in runs if r["subagent"]]
 ```
 
 In the console, a run's page lists its subagents with their state and cost, and each one links to its own page. A subagent's page links back to the run that started it.
+
+## Next steps
+
+- Let a conversation's next run start in the same sandbox with [warm sandboxes](warm-sandboxes.md), which can also carry a lead agent's work on after its subagents answer.
+- Cap how many runs go at once with [limits](runs-at-once.md#limit-how-many-run-at-once).
+- Spread sandboxes over several machines with [sandbox hosts](sandbox-hosts.md).

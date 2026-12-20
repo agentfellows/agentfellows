@@ -29,11 +29,11 @@ This table points to the page for each thing you are likely to want to do.
 
 | Task | Where |
 |---|---|
-| Create an agent and give it settings | [Creating an agent](agents.md#creating-an-agent) |
-| Start a run | [Asking for a run](agents.md#asking-for-a-run) |
-| Wait for a run to end and read its answer | [Waiting for a run to end](agents.md#waiting-for-a-run-to-end) |
+| Create an agent and give it settings | [Create an agent](agents.md#create-an-agent) |
+| Start a run | [Start a run](agents.md#start-a-run) |
+| Wait for a run to end and read its answer | [Wait for a run to end](agents.md#wait-for-a-run-to-end) |
 | Show a run's progress on a page | [Run events](show-runs.md) |
-| Stop a run | [Following a run](agents.md#following-a-run) |
+| Stop a run | [Stop a run](agents.md#stop-a-run) |
 | Let a person approve or decline a tool call | [Approving or declining a request](approvals.md#approving-or-declining-a-request) |
 | Start an agent from an event or on a schedule | [Durable runs](durable-runs.md) |
 | Give an agent a tool of your application | [Tools & MCP](tools.md) |

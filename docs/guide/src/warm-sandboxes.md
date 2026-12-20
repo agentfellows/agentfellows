@@ -1,12 +1,14 @@
-# Warm sandboxes
+# Keep sandboxes warm
 
 Each run starts in a sandbox. With a warm sandbox, the sandbox a run used is kept for a few minutes after the run ends, and the next run of the same conversation starts there. That run skips the sandbox's start-up, and it finds the files the previous run left behind: a file that was written, a repository that was cloned, a package that was installed.
 
 The harness starts again for each run, with the prompt the server builds for that run, including the conversation. Each run keeps its own tokens, tools, budget, time limit, page and audit trail.
 
-The examples use the [SDK](sdk.md)'s client, `fella`, and an agent's id, `agentId`.
+## Before you start
 
-## Turning it on
+You'll need an agent with a sandboxed harness, as [Create and run agents](agents.md#choose-a-harness) shows, and the [SDK](sdk.md)'s client, `fella`. The examples use the agent's id, `agentId`.
+
+## Turn on warm sandboxes
 
 The setting `warm` is the number of quiet minutes a sandbox is kept after a run. It takes a value from 0 to 30, and it is 5 when you leave it out. A value of 0 keeps no sandboxes.
 
@@ -58,7 +60,7 @@ Otherwise the run starts in a fresh sandbox. A message that arrives while the co
 
 A run that took a warm sandbox says so in `warm_from`, which holds the id of the run before it. Its events, output and cost are its own.
 
-## Outside content
+## How outside content carries over
 
 A file in the sandbox may hold something an earlier run read from outside. When any earlier run in a sandbox read outside content, the next run there is treated as having read some from its start. It sends nothing without a person's [approval](approvals.md), and what it writes to memory is marked untrusted.
 
@@ -78,7 +80,7 @@ A file in the sandbox may hold something an earlier run read from outside. When 
 
 Each of these appears in the [audit trail](audit-log.md) as `sandbox.kept`, `sandbox.reused` or `sandbox.ended`, the last with its reason.
 
-## The project's limit
+## Set the project's limit
 
 A project holds at most 4 warm sandboxes at once. You can set another limit with `max_warm`, where 0 means none, and a lower limit ends the oldest sandboxes over it. Changing it needs the scope `runs:stop`. It is also the section `warm` of the project's [settings document](settings.md).
 
@@ -90,7 +92,7 @@ await orThrow(fella.PUT("/v1/warm-sandboxes/settings", { body: { max_warm: 10 } 
 fella.set_warm_settings(max_warm=10)
 ```
 
-## Seeing and ending them
+## See and end warm sandboxes
 
 ```ts
 const { warm_sandboxes } = await orThrow(fella.GET("/v1/warm-sandboxes"));
@@ -115,3 +117,8 @@ In the console, the Runs page lists the warm sandboxes with the time each one en
 ## What it needs
 
 Warm sandboxes need agent-workspace with warm sessions (its RFC 0032) on each sandbox host. Talk sessions have no sandbox, so they keep none.
+
+## Next steps
+
+- Keep a conversation going with a `thread:` [label](memory.md#conversations), which is how runs find their warm sandbox.
+- Hand pieces of a task to [subagents](subagents.md), and let the lead agent carry on in its warm sandbox with `warm_for: ["trees"]`.

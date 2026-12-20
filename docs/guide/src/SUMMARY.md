@@ -9,11 +9,11 @@
 
 # Agents and runs
 
-- [Sandboxed agents](agents.md)
-- [Durable runs](durable-runs.md)
-- [Concurrent runs](runs-at-once.md)
-- [Subagents](subagents.md)
-- [Warm sandboxes](warm-sandboxes.md)
+- [Create and run agents](agents.md)
+- [Schedule and trigger runs](durable-runs.md)
+- [Run work side by side](runs-at-once.md)
+- [Split work across subagents](subagents.md)
+- [Keep sandboxes warm](warm-sandboxes.md)
 
 # Control and safety
 
