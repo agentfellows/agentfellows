@@ -1,6 +1,8 @@
-# Your own services
+# Add your own services
 
 When a service isn't among the built-in connections, you can add it to your project as a connection from its OpenAPI description. Agents use it like any other service: the broker keeps its key and sends it only to the hosts the connector lists.
+
+The steps are: draft the connector, try it, save it, and have an admin approve it.
 
 The service is stored as two files, a connector and its provider:
 
@@ -9,13 +11,19 @@ The service is stored as two files, a connector and its provider:
 
 Each save is a new version, and agents start using a version once an admin approves it.
 
-## Drafting a connector
+## Before you start
+
+You'll need the `fella` command line, installed as the [Quickstart](quickstart.md#1-install-it) shows, and the service's OpenAPI 3 description, or its domain. Saving needs a key with the scope `connectors:write`, and approving needs an admin.
+
+## Draft a connector
 
 `fella connectors draft` writes both files from an OpenAPI 3 description. The description can be a JSON file, an `https://` address, or the service's domain, and the command works without a server:
 
 ```sh
-fella connectors draft ./desk.json --name support_desk --only listTickets,sendReply
-fella connectors draft stripe.com --only GetCustomers,GetCustomersCustomer
+fella connectors draft ./desk.json --name support_desk \
+  --only listTickets,sendReply
+fella connectors draft stripe.com \
+  --only GetCustomers,GetCustomersCustomer
 ```
 
 A domain is looked up in the [APIs.guru](https://apis.guru) directory of API descriptions. When a domain has several APIs, the command lists them and `--api` picks one, such as `googleapis.com --api tasks`. The connector file's header says where the description came from, and gives its licence when it has one. `FELLA_APIS_GURU_URL` points to another directory.
@@ -29,7 +37,7 @@ It writes `providers/support_desk.toml` and `connectors/support_desk.toml`, and 
 
 `--only` takes operation ids or tags. `--base` gives the service's address when the description has none, or has one that isn't at `https://`.
 
-## Trying it without an account
+## Try it without an account
 
 `fella connectors stand-in` answers like the service, using the same description, on your own machine:
 
@@ -39,13 +47,15 @@ fella connectors stand-in ./desk.json --port 8790
 
 It accepts any key and checks the shape of each request. To call it, set the connection's `api` setting to `http://127.0.0.1:8790`.
 
-## Adding it
+## Save it
 
 From the command line:
 
 ```sh
 fella connectors add ./desk.json --name support_desk
-fella connectors add --connector connectors/support_desk.toml --provider providers/support_desk.toml
+fella connectors add \
+  --connector connectors/support_desk.toml \
+  --provider providers/support_desk.toml
 ```
 
 The first command drafts and saves in one step. The second saves files you have edited.
@@ -61,7 +71,7 @@ Every save is checked, so you know a saved version is sound:
 
 The name is lower case, such as `support_desk`, and it needs to differ from every built-in connection, MCP server and other connection. Each file can be up to 512 KB.
 
-## Approving it
+## Approve it
 
 An admin approves a version in the console, on the service's page, with **Approve version N**. Approving names the version's digest, the SHA-256 of its two files, so the version that gets approved is the one the admin read. If you signed in more than 10 minutes ago, the console asks for your passkey. Approvals are decided by people, so an API key can't approve a version.
 
@@ -69,28 +79,32 @@ Once a version is approved, the project has a connection named after the service
 
 Approval needs a service that works with a key. A service whose provider signs in on the service's own page, with OAuth 2, is turned away at approval.
 
-## Changing it
+## Change it
 
 Saving changed files makes the next version. It waits for an admin, and the approved version stays in use meanwhile:
 
 ```sh
-fella connectors update support_desk --connector connectors/support_desk.toml --provider providers/support_desk.toml
+fella connectors update support_desk \
+  --connector connectors/support_desk.toml \
+  --provider providers/support_desk.toml
 fella connectors show support_desk
 ```
 
 In the console, the service's page has **Change its files**. Both `show` and the service's page list what an admin reads before approving: the hosts, each action's level and marks, and what the draft said to check.
 
-## Removing it
+## Remove it
 
-An admin removes a service from its page in the console. Every version goes, together with the key of its connection, its settings and its tools. To remove a service, first remove any other connections that use it; removal isn't accepted while they remain.
+An admin removes a service from its page in the console. Every version goes, together with the key of its connection, its settings and its tools. To remove a service, first remove any other connections that use it. Removal isn't accepted while they remain.
 
-## From the API
+## Do it from the API
 
 The examples use the [SDK](sdk.md)'s client, `fella`. They draft a connector from a description and then save the draft:
 
 ```ts
 const draft = await orThrow(
-  fella.POST("/v1/project-connectors/draft", { body: { domain: "desk.example", name: "support_desk" } }),
+  fella.POST("/v1/project-connectors/draft", {
+    body: { domain: "desk.example", name: "support_desk" },
+  }),
 );
 // Show draft.actions, draft.hosts and draft.notes to the person deciding.
 await orThrow(
@@ -111,5 +125,10 @@ fella.add_project_connector(
 If you already hold a description, send it as `description` in place of `domain`.
 
 A key needs `connectors:write` to draft and save, and `connectors:read` to list and read. Approving and removing are done with an admin's session.
+
+## Next steps
+
+- Give the new connection a key and let agents use it, as [Connect outside services](credentials.md) shows.
+- Make its writing actions wait for a person with [Require approval](approvals.md).
 
 Reference: [Tools & MCP API](api/tools.md).

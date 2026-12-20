@@ -16,7 +16,7 @@ The setting `warm` is the number of quiet minutes a sandbox is kept after a run.
 
 | `warm_for` | The next run that takes the sandbox |
 |---|---|
-| `conversations` | the next run of the same [conversation](memory.md#conversations): the same agent and the same `thread:` label. This is the default |
+| `conversations` | the next run of the same [conversation](memory.md#keep-a-conversation-going): the same agent and the same `thread:` label. This is the default |
 | `trees` | the agent's next run on the same lane, woken with a [subagent](subagents.md)'s answer, so a lead agent carries on where its last run left off |
 
 You can give both to keep sandboxes for both. Any other run starts in a sandbox of its own and leaves none behind, so unrelated tasks never share files.
@@ -120,5 +120,5 @@ Warm sandboxes need agent-workspace with warm sessions (its RFC 0032) on each sa
 
 ## Next steps
 
-- Keep a conversation going with a `thread:` [label](memory.md#conversations), which is how runs find their warm sandbox.
+- Keep a conversation going with a `thread:` [label](memory.md#keep-a-conversation-going), which is how runs find their warm sandbox.
 - Hand pieces of a task to [subagents](subagents.md), and let the lead agent carry on in its warm sandbox with `warm_for: ["trees"]`.

@@ -45,4 +45,4 @@ The Pod runs as a single replica. An upgrade replaces it rather than rolling it,
 
 ## Files
 
-A project on Kubernetes keeps its files [in a bucket](files.md#in-a-bucket), such as Cloudflare R2 or S3, since a folder in the Pod would be lost when the Pod is replaced. A person chooses the bucket once, from the console's Files page or through the API.
+A project on Kubernetes keeps its files [in a bucket](files.md#keep-files-in-a-bucket), such as Cloudflare R2 or S3, since a folder in the Pod would be lost when the Pod is replaced. A person chooses the bucket once, from the console's Files page or through the API.
