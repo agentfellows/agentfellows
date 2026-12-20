@@ -14,9 +14,9 @@ edit-url-template = "https://github.com/agentfellows/agentfellows/edit/main/docs
 # own pages, so a new mdBook needs no new template.
 additional-css = ["theme/agentfellows.css"]
 additional-js = ["theme/agentfellows.js"]
-# The paper look, until the reader chooses the dark one.
-default-theme = "light"
-preferred-dark-theme = "light"
+# The dark look, until the reader chooses the paper one.
+default-theme = "coal"
+preferred-dark-theme = "coal"
 no-section-label = true
 
 # Pages that moved, so old links still land.
