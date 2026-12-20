@@ -26,11 +26,11 @@
 
 # Tools and data
 
-- [Tools & MCP](tools.md)
-- [Your own services](own-services.md)
-- [Skills & plugins](skills.md)
-- [Memory](memory.md)
-- [Files](files.md)
+- [Give agents tools](tools.md)
+- [Add your own services](own-services.md)
+- [Give agents skills](skills.md)
+- [Give agents memory](memory.md)
+- [Share files](files.md)
 
 # People
 

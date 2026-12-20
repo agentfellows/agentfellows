@@ -162,7 +162,7 @@ Outside these hours, or once the cap is reached, the work waits for the next ope
 ## Next steps
 
 - Keep related runs in order, and limit how many run at once, with [run work side by side](runs-at-once.md).
-- Keep a conversation going across runs with a `thread:` [label](memory.md#conversations).
+- Keep a conversation going across runs with a `thread:` [label](memory.md#keep-a-conversation-going).
 - Set spending limits with [budgets](budgets.md).
 
 Reference: [Durable runs API](api/durable-runs.md).
