@@ -107,7 +107,7 @@ html.coal #mdbook-theme-toggle .sun, html.light #mdbook-theme-toggle .moon { dis
 .content main { padding-top: 48px; }
 .content :is(p, ul, ol) { line-height: 1.6; margin-block: 10px; }
 .content :is(h1, h2, h3, h4) { font-weight: 500; letter-spacing: -0.03em; line-height: 1.15; text-wrap: balance; }
-.content :is(h1, h2) { font-family: var(--head-font); font-weight: 600; letter-spacing: -0.02em; }
+.content :is(h1, h2) { font-family: var(--head-font); font-weight: 500; letter-spacing: -0.02em; }
 .content h1 { font-size: 4.4rem; line-height: 1.04; margin: 0 0 14px; }
 /* A section starts at a line. */
 .content h2 { position: relative; font-size: 2.6rem; margin: 48px 0 8px; padding-top: 22px; border-top: 1px solid var(--line); }
