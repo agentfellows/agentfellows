@@ -1,6 +1,6 @@
 # Glossary
 
-These are the words the guide and the API use, with a short meaning for each. [Main ideas](concepts.md) shows how the main ones fit together.
+These are the words the guide and the API use, with a short meaning for each. [Core concepts](concepts.md) shows how the main ones fit together.
 
 | Term | Meaning |
 |---|---|
