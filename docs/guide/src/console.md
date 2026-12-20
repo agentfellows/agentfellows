@@ -76,7 +76,7 @@ The link works once, within 24 hours, and opens at `FELLA_ORIGIN` whatever addre
 fella-server sign-in-link "Your name" --remove
 ```
 
-Every admin is told at once, on the Notifications page, about a sign-in link, a change of access, a removed person and a key that can change who can act. [Changes to access](notifications.md#changes-to-access) has the details.
+Every admin is told at once, on the Notifications page, about a sign-in link, a change of access, a removed person and a key that can change who can act. [Changes to access](notifications.md#how-admins-hear-about-changes-to-access) has the details.
 
 ## Choosing the console's address
 
