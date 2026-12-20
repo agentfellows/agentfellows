@@ -14,11 +14,11 @@ A system created by `fella init` keeps its settings in three places in its folde
 
 Each process gets, in this order, the environment of the shell that ran `fella up`, the `env_files` and `[env]` at the top of `fella.toml`, then its own `env_files` and `env`. A later value replaces an earlier one. After a change, run `fella restart` to apply it.
 
-If you run the programs without fella, set the variables in the environment of each program, as the Compose and Kubernetes files of [Self-hosting](running.md) do.
+If you run the programs without fella, set the variables in the environment of each program, as the files in [Run it on a server](server.md) and [Run it on Kubernetes](kubernetes.md) do.
 
 ## Your application
 
-`fella init` writes these to `app.env`. The programs don't read them; they tell your application where the system is.
+`fella init` writes these to `app.env`. The programs don't read them. They tell your application where the system is.
 
 | Variable | What it is |
 |---|---|
@@ -130,3 +130,8 @@ These are meant for tests and trials.
 ## Project settings
 
 `GET /v1/settings` answers with a project's settings as one document: woken work, rules, memory, models and connections. The document holds no keys.
+
+## Next steps
+
+- See every command each program takes in [Commands](commands.md).
+- Keep the settings' secrets in the right store with [Connect outside services](credentials.md#choose-where-keys-are-kept).
