@@ -1,12 +1,14 @@
-# Concurrent runs
+# Run work side by side
 
-An agent can work on several things side by side. Lanes keep related runs in order, and limits hold back the rest.
+An agent can work on several things at once. Lanes keep related runs in order, limits cap how many run together, and a hold stops everything when you need it to.
 
-The examples use the [SDK](sdk.md)'s client, `fella`, and an agent's id, `agentId`.
+## Before you start
 
-## Lanes
+You'll need an agent, as [Create and run agents](agents.md) shows, and the [SDK](sdk.md)'s client, `fella`. The examples use the agent's id, `agentId`.
 
-Runs on the same lane run one at a time, and runs on different lanes run side by side.
+## Keep related runs in order with lanes
+
+Runs on the same lane run one at a time, and runs on different lanes run side by side. A chat with one customer, for example, can use one lane, so its answers come in order.
 
 ```ts
 await orThrow(
@@ -24,7 +26,7 @@ fella.request_run(
 
 A run without a lane gets a lane of its own. When the limits are full, the run with the highest `priority` starts first.
 
-## Limits
+## Limit how many run at once
 
 A limit caps the runs under one key at `max_concurrent` at once.
 
@@ -52,7 +54,7 @@ limits = fella.list_limits()["limits"]
 
 A queued run says why it is waiting in `waiting_for`, such as `agent:ID 3 of 3`.
 
-## Stop everything
+## Stop everything at once
 
 A hold of the kind `stop_all` stops every run and turns away new ones until you clear it. Everyone in the project gets an urgent notification when the hold is set and when it is cleared. To clear it with a person's session, the person signs in again if their last sign-in was more than 10 minutes ago; a key clears it as before. The console sets it with **Stop every agent** ([Console](console.md)).
 
@@ -69,5 +71,10 @@ fella.clear_hold(hold["id"])
 ```
 
 A hold of the kind `paused` pauses one group's agents.
+
+## Next steps
+
+- Hand pieces of a task to [subagents](subagents.md), which run side by side.
+- Start runs from events and schedules with [durable runs](durable-runs.md).
 
 Reference: [Concurrent runs API](api/concurrent-runs.md).

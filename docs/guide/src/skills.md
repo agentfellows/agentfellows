@@ -23,11 +23,41 @@ The project keeps its skills in a library. Each save is a new version that stays
 - **Removing a skill** isn't accepted while an agent's settings name it, so remove it from those agents first. Its versions are kept.
 - **A plugin's skill** changes only with its plugin. A save over it is turned away with `plugin_owned`.
 
+You can save a skill to the library like this:
+
+```ts
+await orThrow(
+  fella.PUT("/v1/skills/{name}", {
+    params: { path: { name: "release-notes" } },
+    body: {
+      files: [
+        {
+          path: "SKILL.md",
+          text: "---\nname: release-notes\ndescription: How we write release notes\n---\n\nOne line for each change.",
+        },
+      ],
+    },
+  }),
+);
+```
+
+```python
+fella.save_skill(
+    "release-notes",
+    files=[
+        {
+            "path": "SKILL.md",
+            "text": "---\nname: release-notes\ndescription: How we write release notes\n---\n\nOne line for each change.",
+        }
+    ],
+)
+```
+
 A skill in the project's [files](files.md) under `Skills/<name>/` is given to a run as long as the library holds no skill of that name. **Move to the library** saves it as a library skill, with the source `files:Skills/<name>`, and leaves the files where they are.
 
 ## Giving an agent skills
 
-Name the skills in the agent's settings, under `skills`. A run can be given fewer with its own `skills`; see [Sandboxed agents](agents.md#asking-for-a-run). Each run records the skills it was given, with their versions and files, in the [audit trail](audit-log.md) as `run.skills_given`.
+Name the skills in the agent's settings, under `skills`. A run can be given fewer with its own `skills`; see [Create and run agents](agents.md#start-a-run). Each run records the skills it was given, with their versions and files, in the [audit trail](audit-log.md) as `run.skills_given`.
 
 ## Installing a plugin
 

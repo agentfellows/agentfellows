@@ -1,10 +1,12 @@
-# Durable runs
+# Schedule and trigger runs
 
-An agent can start work because something happened: an event in your application, a set time, a schedule or a signal. The server keeps each of these in its database, so they survive restarts.
+With durable runs, an agent can start work because something happened: an event in your application, a set time, a schedule or a signal from another system. The server keeps each of these in its database, so they survive restarts, and nothing is lost if the server stops for a while.
 
-The examples use the [SDK](sdk.md)'s client, `fella`, and an agent's id, `agentId`.
+## Before you start
 
-## Waking an agent
+You'll need an agent, as [Create and run agents](agents.md) shows, and the [SDK](sdk.md)'s client, `fella`. The examples use the agent's id, `agentId`.
+
+## Wake an agent when something happens
 
 ```ts
 await orThrow(
@@ -26,11 +28,11 @@ fella.wake_agent(
 )
 ```
 
-`key` names the event. A second wake with the same key does nothing, so it is safe to send an event again.
+`key` names the event. A second wake with the same key does nothing, so you can safely send an event again.
 
 Wakes that arrive within five seconds of each other merge into one run that carries every task.
 
-## Running on a schedule
+## Run on a schedule
 
 ```ts
 await orThrow(
@@ -58,7 +60,7 @@ fella.put_schedule(
 
 If the server was down at a scheduled time, the run happens when it comes back.
 
-## Running once, at a set time
+## Run once, at a set time
 
 ```ts
 await orThrow(
@@ -86,7 +88,7 @@ fella.put_timer(
 
 Setting the same key again moves the timer to the new time.
 
-## Waiting for a signal
+## Wait for a signal
 
 An agent can wait for something outside, such as a deploy:
 
@@ -129,11 +131,13 @@ fella.send_signal("deploy:2.4", data={"version": "2.4", "environment": "producti
 
 The agent then runs with the task and the signal's data. A signal sent before the wait is kept for it. For the outside system, a key with only the scope `signals:send` is all it needs.
 
-## Events from services
+## React to events from services
 
 A connection can report new emails, issues, spreadsheet rows and webhooks. You subscribe with `POST /v1/connections/{name}/event-subscriptions`, read the events, and wake an agent for the ones that matter.
 
-## Limiting woken work
+## Limit woken work
+
+You can keep woken work to working hours, and cap what it spends in a day:
 
 ```ts
 await orThrow(
@@ -151,8 +155,14 @@ fella.set_wake_settings(
 
 Outside these hours, or once the cap is reached, the work waits for the next opening.
 
-## Example
+## Try the example
 
 [`examples/durable-runs`](https://github.com/agentfellows/agentfellows/tree/main/examples/durable-runs) uses all of these, in TypeScript, Rust and curl.
+
+## Next steps
+
+- Keep related runs in order, and limit how many run at once, with [run work side by side](runs-at-once.md).
+- Keep a conversation going across runs with a `thread:` [label](memory.md#conversations).
+- Set spending limits with [budgets](budgets.md).
 
 Reference: [Durable runs API](api/durable-runs.md).
