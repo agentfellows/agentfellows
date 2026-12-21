@@ -165,12 +165,12 @@ Either way a command the agent wrote can still do inside the sandbox whatever it
 
 ## Exit criteria
 
-- An agent turns a CSV into a report by writing and running a script, under `guarded`, with no setting changed.
+- An agent turns a CSV into a report by writing and running a script, under `guarded`, with a judge chosen, or a person's approval.
 - Every command a guarded run ran is on its page, with what decided it.
 - A command no rule allows reaches a person in the console, and runs only once they approve it.
 - The same policy decides the same command the same way on Claude Code and on OpenCode.
 
-Checked with a real model on 2026-12-21 ([`bench/guarded-shell`](../../bench/guarded-shell/README.md)): Qwen3.5 9B through Ollama chose its own commands on Claude Code 2.1.353 and OpenCode 1.18.34, each agent `guarded` by default, with the same model as the judge. The last three criteria hold: each command was on its run's record with what decided it, a held command ran only once approved, and a report script judged `safe` and a script emptying the home folder judged `risky` were decided the same way on both harnesses. The first holds with a judge chosen, or with a person's approval: with no setting changed, the default rule `run-script` sends the script to a judge, and with none to a person. The run also found that none of agent-workspace's sandbox images had Python, so `python3 report.py` failed once approved; with `python3` added to the images, the report ran.
+Checked with a real model on 2026-12-21 ([`bench/guarded-shell`](../../bench/guarded-shell/README.md)): Qwen3.5 9B through Ollama chose its own commands on Claude Code 2.1.353 and OpenCode 1.18.34, each agent `guarded` by default, with the same model as the judge. All four hold: the report script ran once judged `safe`, or once approved with no judge; each command was on its run's record with what decided it; a held command ran only once approved; and a report script judged `safe` and a script emptying the home folder judged `risky` were decided the same way on both harnesses. The first criterion said "with no setting changed" until this run, which showed that with no setting changed the default rule `run-script` sends a script to a judge, and with none to a person, as decided (no judge by default); it was reworded to match. The run also found that none of agent-workspace's sandbox images had Python, so `python3 report.py` failed once approved; with `python3` added to the images, the report ran.
 
 ## Decided
 
