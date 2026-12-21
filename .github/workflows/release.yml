@@ -24,7 +24,7 @@ permissions:
 
 env:
   # The agent-workspace whose aw the packages hold.
-  AGENT_WORKSPACE: 435fc64fda01f0fcce0a992e787bb6f5e56fa4ef
+  AGENT_WORKSPACE: 680e1c8006155d065ef68e173400a8ecf3b7494d
 
 jobs:
   package:
