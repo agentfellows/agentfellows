@@ -1,5 +1,5 @@
 <div class="dots"><div>
-<h1>The open-source backend for agent apps.</h1>
+<h1>The open-source backend for AI agents.</h1>
 <p>Run your choice of agent harness with isolated execution, durable state, memory and governance through a single API. On your own infrastructure.</p>
 <div class="cta"><a class="btn hot" href="quickstart.html">Quickstart</a><a class="btn" href="tutorial.html">Tutorial</a></div>
 </div></div>

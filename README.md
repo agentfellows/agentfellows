@@ -8,7 +8,7 @@
 <h1 align="center">AgentFellows</h1>
 
 <p align="center">
-  <b>The open-source backend for agent apps.</b><br>
+  <b>The open-source backend for AI agents.</b><br>
   Run your choice of agent harness with isolated execution, durable state, memory and governance through a single API. On your own infrastructure.<br>
   Open source · Apache 2.0 · Self-hosted
 </p>

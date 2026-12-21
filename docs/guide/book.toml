@@ -1,6 +1,6 @@
 [book]
 title = "AgentFellows"
-description = "Open-source infrastructure for applications that run AI agents"
+description = "The open-source backend for AI agents"
 language = "en"
 src = "src"
 
