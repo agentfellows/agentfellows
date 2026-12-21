@@ -30,3 +30,8 @@ Each agent needs code in `aw` to start it, and it must speak Anthropic's Message
 Each harness has a default image, built by `make image`. It is Debian with Node, git and ripgrep, one agent, and `aw-tool`. The agent runs as an ordinary user. On Linux that is your own user, so the files it writes belong to you.
 
 If a project needs more, such as Python, Go or a database client, you can build [your own image](own-image.md).
+
+## Next steps
+
+- Add what your project needs with [your own image](own-image.md).
+- Run sessions from your application with [aw serve](serve.md).

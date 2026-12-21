@@ -26,6 +26,11 @@ It helps to know where the protection ends:
 
 When a sandbox can't enforce a limit, that is recorded as `policy.unenforced`.
 
-## Reporting a vulnerability
+## Report a vulnerability
 
 If you find a security issue, please report it privately. The repository's [SECURITY.md](https://github.com/agentfellows/agent-workspace/blob/main/SECURITY.md) explains how.
+
+## Next steps
+
+- See every command and setting in [aw commands](commands.md).
+- Read the design behind each part in [Design records](records.md).

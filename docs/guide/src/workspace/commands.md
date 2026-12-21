@@ -1,4 +1,4 @@
-# Commands
+# aw commands
 
 | Command | What it does |
 |---|---|
@@ -31,3 +31,8 @@
 | `AW_UPSTREAM_API_KEY` | Your model key. When it isn't set, `aw` uses `ANTHROPIC_API_KEY` |
 | `AW_PRICES` | Your price file. The default is `$AW_HOME/prices.toml` |
 | `AW_API_KEY` | The key that `aw serve` asks callers for |
+
+## Next steps
+
+- Write a session in [the session file](session-file.md).
+- Run sessions over HTTP with [aw serve](serve.md).

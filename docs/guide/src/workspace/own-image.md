@@ -9,7 +9,7 @@ agent:
   harnesses: [claude-code]
 ```
 
-## Starting from a default image
+## Start from a default image
 
 The simplest way is to add to a default image:
 
@@ -39,3 +39,8 @@ An image needs the following:
 | A user who can write `/workspace` | On macOS. On Linux, `aw` runs the sandbox as your user |
 
 The image doesn't need to be trusted. The key, the budget, the clock and the network are held outside it, so a hostile image can do no more than the agent in it.
+
+## Next steps
+
+- Name your image in [the session file](session-file.md).
+- Read what the image can't reach in [Security](security.md).

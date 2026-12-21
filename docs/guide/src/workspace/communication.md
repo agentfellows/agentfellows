@@ -60,3 +60,8 @@ The agent doesn't talk to your application directly. Your application talks to `
 ## Talk sessions
 
 The `talk` harness has no agent program and no sandbox. `aw` holds the conversation itself, sends it to the model through the gateway, and calls the session's tools. It suits an agent that only talks and uses tools, and it is available through `aw serve`.
+
+## Next steps
+
+- Follow one session from start to end in [A session, start to end](sessions.md).
+- Set what the agent may reach on the network with [the edge](edge.md).

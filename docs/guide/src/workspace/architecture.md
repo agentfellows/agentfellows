@@ -60,3 +60,8 @@ The gateway needs both the token and the secret. A token copied out of the sandb
 ## Built in Go
 
 `aw` is written in Go, with one package per part. Each part knows only what it needs to: the gateway knows nothing of sandboxes, and the sandbox knows nothing of models.
+
+## Next steps
+
+- Follow what an agent can reach in [How the agent communicates](communication.md).
+- Follow one session from start to end in [A session, start to end](sessions.md).

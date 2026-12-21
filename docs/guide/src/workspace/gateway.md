@@ -40,3 +40,8 @@ A model that is missing from the table is charged at the highest price in it, so
 ## Models
 
 With `agent.model` set, the harness is told to use that model and the gateway turns away any other. `agent.small_model` allows a second model, for the harness's background work. `agent.effort` sets how hard the model thinks, on models that accept it.
+
+## Next steps
+
+- Write a session's budget and model in [the session file](session-file.md).
+- Choose a harness and a sandbox in [Agents and sandboxes](agents.md).
