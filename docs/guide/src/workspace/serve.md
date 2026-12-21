@@ -1,4 +1,4 @@
-# For applications
+# Run sessions from your application
 
 `aw serve` runs sessions for an application over HTTP. Each one is the same session `aw run` would run, headless: a prompt goes in, and you get events as they happen, an output and an outcome.
 
@@ -29,3 +29,8 @@ The [Go SDK](https://github.com/agentfellows/agent-workspace/tree/main/sdk/go) a
 ## Who can start sessions
 
 Your application decides who may start a session and with what session file, because `aw serve` trusts whoever holds its key. It's best to listen on `127.0.0.1`, or behind your own authentication. The limits in a session file are enforced whoever wrote it.
+
+## Next steps
+
+- See what keeps a session contained in [Security](security.md).
+- Let AgentFellows run sessions for you, with people, budgets and approvals, from [Create and run agents](../agents.md).

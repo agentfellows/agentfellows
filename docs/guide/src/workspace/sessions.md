@@ -30,3 +30,8 @@ A session is one run of one agent, from a session file. `aw run` and `aw serve` 
 Every step is an event in the ledger: `session.created`, `sandbox.ready`, `model.request`, `budget.consumed`, `network.blocked`, `tool.request`, `session.ended` and more. `aw events ID` prints them, and `aw serve` streams them as they are written. Nothing the agent does can write to the ledger.
 
 When the chosen sandbox can't enforce a limit, that is written as `policy.unenforced`, so the record always says what wasn't guaranteed.
+
+## Next steps
+
+- Set what the agent may reach on the network with [the edge](edge.md).
+- Set the session's budget and model with [the gateway](gateway.md).

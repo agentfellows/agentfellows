@@ -53,3 +53,8 @@ The full description is in [RFC 0001](https://github.com/agentfellows/agent-work
 ## Examples
 
 The repository's `examples/manifests/` holds `hello.yaml` (the smallest session), `headless.yaml` (a prompt in, a result out), `local.yaml` (a local model), `persistent.yaml` (a workspace kept between sessions) and `checkout.yaml` (a repository and setup).
+
+## Next steps
+
+- Choose a harness and a sandbox in [Agents and sandboxes](agents.md).
+- Run sessions from your application with [aw serve](serve.md).

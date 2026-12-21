@@ -22,3 +22,8 @@ Agent Workspace sits between the agent and the machine. It isn't an agent, and i
 
 - To build an agent's behaviour, its prompts and its tools, an agent SDK is the right fit. Agent Workspace runs agents, and it leaves writing them to you.
 - To run many sessions across machines today, a hosted service is the better choice. Agent Workspace runs sessions on one machine.
+
+## Next steps
+
+- Run a first session with the [Quickstart](quickstart.md).
+- See how its parts fit together in [Architecture](architecture.md).

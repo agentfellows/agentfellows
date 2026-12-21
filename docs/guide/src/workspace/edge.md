@@ -44,3 +44,8 @@ The edge records `network.allowed` and `network.blocked`, with the host, the por
 The edge sees which host a connection goes to, but not what is sent, because HTTPS stays encrypted. Allowing `github.com` lets the agent push to any repository its credentials reach, so it helps to allow only the hosts a task needs.
 
 The person running `aw` chooses the edge, and a session can't change it.
+
+## Next steps
+
+- Set the session's budget and model with [the gateway](gateway.md).
+- Write the network rules in [the session file](session-file.md).

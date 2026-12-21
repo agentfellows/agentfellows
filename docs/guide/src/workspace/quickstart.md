@@ -2,7 +2,7 @@
 
 In a few steps you'll build `aw` and run an agent on a task in a sandbox.
 
-## Requirements
+## Before you start
 
 - [Go](https://go.dev/dl/) 1.26 or later, `make` and `git`.
 - [Docker](https://docs.docker.com/get-started/get-docker/), running. On a Mac with Apple silicon and macOS 26, Apple's `container` tool works in its place.
@@ -58,7 +58,7 @@ bin/aw watch ID          # time, spend and events as they happen
 
 If you leave out `--prompt`, the agent opens in your terminal instead.
 
-## Where to go next
+## Next steps
 
 - [The session file](session-file.md): the workspace, the agent, the budget and the network.
-- [For applications](serve.md): sessions over HTTP.
+- [Run sessions from your application](serve.md): sessions over HTTP.
