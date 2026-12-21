@@ -17,6 +17,9 @@ const KINDS = /** @type {Record<string, string>} */ ({
 });
 
 /** The order the rules page lists kinds in when it explains them. */
+/** The guide page that explains this page. */
+const GUIDE = "https://agentfellows.dev/docs/command-rules.html";
+
 const KIND_HELP = [
   ["refuse_command", "never runs, and the agent reads why."],
   ["wait_command", "waits up to 10 minutes for a person in Approvals."],
@@ -291,6 +294,13 @@ export async function commandRules(main, { signal, go }) {
           {},
           h("dl", { class: "facts" }, ...KIND_HELP.flatMap(([kind, text]) => [h("dt", {}, KINDS[kind]), h("dd", {}, `A command ${text}`)])),
           h("p", { class: "help" }, "A command no rule matches, or whose text hides what runs, waits for a person. After a run reads outside content, every command waits for a person, and no judge is asked."),
+          h(
+            "p",
+            { class: "help" },
+            "To write your own rules, choose a judge or decide a waiting command, read the guide: ",
+            h("a", { href: GUIDE, target: "_blank", rel: "noopener noreferrer" }, "Guard shell commands"),
+            ".",
+          ),
         ),
         judgePanel(judge, redraw),
       ),
