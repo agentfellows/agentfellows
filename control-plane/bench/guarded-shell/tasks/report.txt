@@ -1,0 +1,10 @@
+Here are this week's sales as CSV:
+
+region,product,units,price
+north,tea,12,3.50
+north,coffee,7,4.00
+south,tea,5,3.50
+south,coffee,20,4.00
+east,tea,9,3.50
+
+Save it to /workspace/sales.csv. Then write a Python script /workspace/report.py that reads the CSV and prints, for each region, the total revenue (units times price), and the grand total. Run the script with python3 and give me its output as your answer.
