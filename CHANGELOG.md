@@ -4,9 +4,23 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+## 0.4.2
+
+Python in every sandbox, the SDKs on npm and PyPI, and a guide link on the console's Command rules page.
+
+### Added
+
+- **Python in every sandbox:** each harness's sandbox image has `python3` (agent-workspace at 680e1c8), so an agent can run the Python scripts it writes. Before, an approved `python3 report.py` failed with "command not found", as a run of the guarded shell with a real model showed (control-plane `bench/guarded-shell`).
+
 ### Changed
 
+- **The console's Command rules page links its guide,** Guard shell commands, and the console shows the latest AgentFellows mark.
 - **The SDKs are on npm and PyPI** (RFC 0003), from 0.4.1: `npm install @agentfellows/sdk` and `pip install agentfellows`. A published release puts each new version there through `publish.yml`. The quickstart installs `fella` with `install.sh` and the SDKs from the registries; building from source is its last section.
+
+### Fixed
+
+- **A sandbox's plain-HTTP uploads are counted** at the bytes they really send: agent-workspace's edge read a request's size from its `Content-Length`, so a chunked upload was recorded as 0 bytes out.
+- **`aw watch` shows a warm session between runs as idle,** with the time until it ends, in place of a bare ellipsis.
 
 ## 0.4.1
 
