@@ -1,34 +1,35 @@
-/* The landing page's look. mdBook's `coal` theme is warm charcoal, and it is
-   the default; `light` is warm paper. One dull violet for links and the main
-   buttons, and lime only for what is found or live. Figtree for words,
-   Outfit for page titles and section headings, as on the landing page
-   and the blog, JetBrains Mono for labels and code. Rounded frames, thin lines, and code on
-   dark screens in both. */
+/* The look of the landing page and the console. mdBook's `coal` theme is
+   near black, and it is the default; `light` is warm paper. One muted
+   indigo, the console's, for links and the main buttons, and lime only for
+   what is found. Figtree for words, a serif for page titles and section
+   headings, as on the landing page, the blog and the console, JetBrains
+   Mono for labels and code. Rounded frames, thin lines, and code on dark
+   screens in both. */
 :root {
   --head: 56px;
   --sans: "Figtree", system-ui, sans-serif;
   --mono-font: "JetBrains Mono", ui-monospace, Menlo, monospace;
-  --head-font: "Outfit", system-ui, sans-serif;
+  --head-font: "Iowan Old Style", "Charter", "New York", Georgia, serif;
   --content-max-width: 760px;
   --sidebar-target-width: 272px;
   --sidebar-resize-indicator-width: 0px;
   --code-font-size: 0.86em;
-  --violet: #6A5CB8; --purple: #8577C9; --ink: #1D1C1A; --lime: #C6F432; --lav: #E9E5F6;
-  /* Code is a dark screen in both: keywords in soft violet, strings in soft lime. */
-  --code-bg: #161514; --code-line: #32302D; --code-fg: #F3EFEB; --code-dim: #8E8980;
-  --code-str: #D3E58F; --code-key: #B4A8E6;
+  --violet: #5B60D6; --purple: #8E93F5; --ink: #1D1C1A; --lime: #C6F432; --lav: #ECEDFB;
+  /* Code is a dark screen in both: keywords in soft indigo, strings in soft lime. */
+  --code-bg: #111114; --code-line: #26262D; --code-fg: #EDEDF0; --code-dim: #8C8C96;
+  --code-str: #D3E58F; --code-key: #B3B5EE;
 }
 /* The first page's panel and the diagram's first box are dark in both themes. */
 html.coal, html:not(.js), html.light :is(.dots, .flow .app) {
-  --bg: #1D1C1A; --panel: #242321; --line: #32302D; --fg: #F3EFEB; --muted: #B5AFA7; --dim: #8E8980;
-  --hot: #B4A8E6; --on-hot: #1D1C1A; --color-scheme: dark;
+  --bg: #0B0B0D; --panel: #141417; --line: #232329; --fg: #EDEDF0; --muted: #A3A3AD; --dim: #8C8C96;
+  --hot: #8E93F5; --on-hot: #0B0B0D; --color-scheme: dark;
 }
 html.light {
   --bg: #F6F3EE; --panel: #FCFAF7; --line: #E0DBD2; --fg: #1D1C1A; --muted: #5F5A53; --dim: #7D776F;
-  --hot: #5B4DA6; --on-hot: #FFFFFF; --color-scheme: light;
+  --hot: #4B50B8; --on-hot: #FFFFFF; --color-scheme: light;
 }
 /* The menu is a shade apart from the page. */
-html.coal .sidebar, html:not(.js) .sidebar { --bg: #181716; --panel: #2B2A27; }
+html.coal .sidebar, html:not(.js) .sidebar { --bg: #0E0E11; --panel: #19191E; }
 html.light .sidebar { --bg: #EEEAE3; --panel: #E2DDD3; }
 /* mdBook's own names for the same colours. */
 html.coal, html.light, html:not(.js), html.light :is(#mdbook-menu-bar, .sidebar, .dots, .flow .app) {
@@ -107,7 +108,7 @@ html.coal #mdbook-theme-toggle .sun, html.light #mdbook-theme-toggle .moon { dis
 .content main { padding-top: 48px; }
 .content :is(p, ul, ol) { line-height: 1.6; margin-block: 10px; }
 .content :is(h1, h2, h3, h4) { font-weight: 500; letter-spacing: -0.03em; line-height: 1.15; text-wrap: balance; }
-.content :is(h1, h2) { font-family: var(--head-font); font-weight: 500; letter-spacing: -0.02em; }
+.content :is(h1, h2) { font-family: var(--head-font); font-weight: 400; letter-spacing: -0.015em; }
 .content h1 { font-size: 4.4rem; line-height: 1.04; margin: 0 0 14px; }
 /* A section starts at a line. */
 .content h2 { position: relative; font-size: 2.6rem; margin: 48px 0 8px; padding-top: 22px; border-top: 1px solid var(--line); }
