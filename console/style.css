@@ -48,7 +48,9 @@
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --radius: 10px;
   --serif: "Iowan Old Style", "Charter", "New York", Georgia, serif;
-  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The system's own font first: San Francisco on Apple devices, Segoe UI
+     on Windows. Nothing is downloaded. */
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "Inter", sans-serif;
   font-size: 14px;
   line-height: 1.5;
   font-feature-settings: "cv11", "ss01";
