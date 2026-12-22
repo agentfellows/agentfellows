@@ -1,6 +1,6 @@
 # RFC 0004: A builder plugin for coding agents
 
-- **Status:** Draft
+- **Status:** Accepted, 2026-12-22: each open question as recommended
 - **Date:** 2026-12-22
 
 ## Summary
