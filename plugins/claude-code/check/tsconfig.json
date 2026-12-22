@@ -23,6 +23,9 @@
     "paths": {
       "@agentfellows/sdk": [
         "../../../sdk/src/index.ts"
+      ],
+      "openapi-fetch": [
+        "./node_modules/openapi-fetch/dist/index.d.mts"
       ]
     }
   },
