@@ -5,6 +5,7 @@
 - [Introduction](introduction.md)
 - [Quickstart](quickstart.md)
 - [Tutorial: your first agent app](tutorial.md)
+- [Build with a coding agent](coding-agents.md)
 - [Core concepts](concepts.md)
 
 # Agents and runs

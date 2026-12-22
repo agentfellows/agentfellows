@@ -138,6 +138,16 @@ print(run["answer"])
 
 `agent_id` is the agent the example creates the first time it runs. [`hello.ts`](examples/hello/hello.ts) does the same in TypeScript, and the [quickstart](https://agentfellows.dev/docs/quickstart) covers both.
 
+## Build with a coding agent
+
+Claude Code can write your agent app for you. Install the `agentfellows` plugin in Claude Code, then ask for an app with `/agentfellows:new-app`:
+
+```
+/plugin install agentfellows --marketplace agentfellows/agentfellows
+```
+
+It asks a few questions with options, then builds the app, runs it once for real and checks its page. [Build with a coding agent](https://agentfellows.dev/docs/coding-agents.html) explains it.
+
 ## Documentation
 
 You'll find the documentation at **[agentfellows.dev/docs](https://agentfellows.dev/docs/introduction)**:

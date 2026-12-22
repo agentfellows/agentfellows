@@ -1,0 +1,48 @@
+name: plugins
+
+# The builder plugin for coding agents (RFC 0004): its templates are
+# type-checked against the SDKs' source, so a change to the API that
+# breaks a template fails here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "plugins/**"
+      - ".claude-plugin/**"
+      - "sdk/src/**"
+      - "sdk-python/src/**"
+      - .github/workflows/plugins.yml
+  pull_request:
+    paths:
+      - "plugins/**"
+      - ".claude-plugin/**"
+      - "sdk/src/**"
+      - "sdk-python/src/**"
+      - .github/workflows/plugins.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    defaults:
+      run:
+        working-directory: plugins/claude-code/check
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The manifests are JSON
+        run: |
+          node -e 'for (const f of process.argv.slice(1)) JSON.parse(require("fs").readFileSync(f, "utf8"))' \
+            ../../../.claude-plugin/marketplace.json ../agentfellows/.claude-plugin/plugin.json
+      - run: npm ci
+      - name: The TypeScript templates type-check against the SDK
+        run: npm run check
+      - uses: astral-sh/setup-uv@v5
+      - name: The Python template type-checks against the SDK
+        run: uv run --no-project --with ../../../sdk-python --with starlette --with pyright pyright
+      - run: uv run --no-project --with ruff ruff check --line-length 100 templates/python-server
