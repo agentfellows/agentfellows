@@ -4,6 +4,15 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Added
+
+- **`fella invite NAME`:** invites a person to the console and prints the link they join with. It runs `fella-server invite` with the settings `fella up` gives the server, so the link uses the system's own address. Before, running `fella-server invite` by hand on a system `fella init` made printed a link on port 7080 even when the system ran on another port.
+
+### Changed
+
+- **`fella init`'s closing steps:** step 2 is now joining the console with `fella invite`, and the console's address is given as `localhost`, the address its passkeys belong to; a passkey made there does not work at `127.0.0.1`. For a provider's model, such as `claude-sonnet-5-5`, it points to the quickstart's API provider steps in place of `ollama pull`.
+- **Quickstart:** a fifth step, opening the console.
+
 ## 0.4.2
 
 Python in every sandbox, the SDKs on npm and PyPI, and a guide link on the console's Command rules page.

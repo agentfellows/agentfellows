@@ -42,6 +42,9 @@ commands:
   update DIR move the running system to the version in DIR (app/versions/<version>),
              and back if it does not come up
   supervise  run the supervisor in this terminal (what `up` asks the system to run)
+  invite NAME
+             invite a person to the console: prints the link they join with,
+             good once within 24 hours; the system must be running
   connectors draft a connector from a service's API description, or answer like
              the service on this machine; and the project's own connectors:
              add, update, list, show; see fella connectors help
@@ -230,9 +233,43 @@ fn run(args: &[String]) -> Result<(), String> {
                     Ok(())
                 }
                 "supervise" => supervise_here(config),
+                "invite" => {
+                    let name = o.process.ok_or("usage: fella invite NAME [-c FILE]")?;
+                    invite(&config, &name)
+                }
                 other => Err(format!("unknown command {other}; see fella help")),
             }
         }
+    }
+}
+
+/// Invites a person to the console by running the system's server program
+/// as `fella-server invite NAME`, with the settings `fella up` gives the
+/// server. Those settings hold the console's address, so the link printed
+/// is the one the person can open.
+fn invite(config: &Config, name: &str) -> Result<(), String> {
+    let server = config
+        .processes
+        .iter()
+        // The one that serves: `migrate` runs fella-server too, with the
+        // database owner's settings and not the server's.
+        .find(|p| {
+            std::path::Path::new(&p.program)
+                .file_name()
+                .is_some_and(|f| f == "fella-server")
+                && p.args.first().is_some_and(|a| a == "serve")
+        })
+        .ok_or("no process runs fella-server serve in this system")?;
+    let status = std::process::Command::new(&server.program)
+        .args(["invite", name])
+        .current_dir(&server.dir)
+        .envs(server.env.iter().map(|(k, v)| (k, v)))
+        .status()
+        .map_err(|e| format!("{}: {e}", server.program))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("fella-server invite ended with {status}"))
     }
 }
 

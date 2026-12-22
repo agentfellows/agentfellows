@@ -132,8 +132,11 @@ impl Welcome<'_> {
                 format!("{} up{up} -c {}/fella.toml", self.fella, self.dir),
             ),
             (
-                "Open the console",
-                format!("http://127.0.0.1:{}", self.port),
+                "Join the console",
+                format!(
+                    "{} invite \"Your name\" -c {}/fella.toml",
+                    self.fella, self.dir
+                ),
             ),
             (
                 "Build your app  ",
@@ -146,16 +149,37 @@ impl Welcome<'_> {
                 paint(BADGE, &format!(" {} ", n + 1))
             );
         }
+        // The console at `localhost`, the address its passkeys belong to:
+        // a passkey made there does not work at 127.0.0.1.
+        let model = if hosted(self.model) {
+            format!(
+                "{} is a provider's model: set the provider's address and key as\n  https://agentfellows.dev/docs/quickstart.html#api-provider shows.",
+                self.model
+            )
+        } else {
+            format!(
+                "Ollama running, with the model: ollama pull {}.",
+                self.model
+            )
+        };
         out += &paint(
             DIM,
             &format!(
-                "\n  Needs Docker running, and a model: Ollama (ollama pull {}) or an API key.\n  Docs: https://agentfellows.dev/docs",
-                self.model
+                "\n  The console: http://localhost:{} once you have joined.\n  Needs Docker running. {model}\n  Docs: https://agentfellows.dev/docs",
+                self.port
             ),
         );
         out += "\n\n";
         out
     }
+}
+
+/// Whether `model` is reached through a provider's API rather than Ollama,
+/// which `fella init` points the system at. Told apart by the names of the
+/// providers the quickstart lists; an Ollama model is named as Ollama names
+/// it, such as `qwen2.5:7b`.
+fn hosted(model: &str) -> bool {
+    model.starts_with("claude-") || model.starts_with("deepseek-")
 }
 
 /// The folder as a person would type it: the home folder as `~`.
@@ -486,9 +510,30 @@ mod tests {
             text.contains("1   Start it          fella up -c ~/my-desk/fella.toml"),
             "{text}"
         );
-        assert!(text.contains("http://127.0.0.1:7080"));
+        assert!(
+            text.contains(
+                "2   Join the console  fella invite \"Your name\" -c ~/my-desk/fella.toml"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("http://localhost:7080 once you have joined"));
         assert!(text.contains("~/my-desk/app.env has the address and key"));
         assert!(text.contains("ollama pull qwen2.5:7b"));
+    }
+
+    #[test]
+    fn a_providers_model_is_told_to_set_the_provider_not_pulled() {
+        let text = Welcome {
+            model: "claude-sonnet-5-5",
+            ..welcome(false)
+        }
+        .text(false);
+        assert!(!text.contains("ollama pull"), "{text}");
+        assert!(
+            text.contains("claude-sonnet-5-5 is a provider's model"),
+            "{text}"
+        );
+        assert!(text.contains("quickstart.html#api-provider"), "{text}");
     }
 
     #[test]
