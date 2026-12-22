@@ -165,7 +165,7 @@ impl Welcome<'_> {
         out += &paint(
             DIM,
             &format!(
-                "\n  The console: http://localhost:{} once you have joined.\n  Needs Docker running. {model}\n  Docs: https://agentfellows.dev/docs",
+                "\n  The console: http://localhost:{} once you have joined.\n  Needs Docker running. {model}\n  Docs: https://agentfellows.dev/docs, and to build with a coding agent,\n  https://agentfellows.dev/docs/coding-agents.html",
                 self.port
             ),
         );
@@ -350,6 +350,10 @@ name = "{name}"
 FELLA_LISTEN = "127.0.0.1:{server}"
 # Where people's pages are served: their passkeys belong to it.
 FELLA_ORIGIN = "http://localhost:{server}"
+# Applications on this machine the server may call, for their webhook
+# tools, separated by commas. The server calls only public addresses and
+# the ones listed here. Uncomment for an app's server on port 3001:
+# FELLA_PRIVATE_ADDRESSES = "http://localhost:3001"
 FELLA_BROKER_SOCKET = "{at}/broker/broker.sock"
 FELLA_SECRETS_FILE = "{at}/broker/secrets.json"
 FELLA_PLUGINS_DIR = "{at}/plugins"
@@ -519,6 +523,7 @@ mod tests {
         assert!(text.contains("http://localhost:7080 once you have joined"));
         assert!(text.contains("~/my-desk/app.env has the address and key"));
         assert!(text.contains("ollama pull qwen2.5:7b"));
+        assert!(text.contains("docs/coding-agents.html"));
     }
 
     #[test]
