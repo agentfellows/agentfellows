@@ -1883,8 +1883,11 @@ body.outside .role-note {
   display: grid;
 }
 
+/* Room above the bars for the top figure, so it never covers the
+   tallest bar. */
 .plot {
   position: relative;
+  padding-top: 1.1rem;
 }
 
 .chart svg {
@@ -1896,10 +1899,9 @@ body.outside .role-note {
 
 .chart .top {
   position: absolute;
-  top: -0.6rem;
+  top: 0;
   right: 0;
-  padding-left: 0.35rem;
-  background: var(--surface);
+  line-height: 1rem;
   color: var(--muted);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;

@@ -19,6 +19,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 - **Quickstart:** a fifth step, opening the console.
 - **`fella init`'s `fella.toml`** has `FELLA_PRIVATE_ADDRESSES` as a comment, ready to uncomment for an app on the same machine whose webhook tools the server must call, and its closing message points to Build with a coding agent.
 
+### Fixed
+
+- **The console's charts:** the figure for the tallest bar now sits above the chart, so it no longer cuts into the bar when the tallest one is the last day's.
+
 ## 0.4.2
 
 Python in every sandbox, the SDKs on npm and PyPI, and a guide link on the console's Command rules page.
