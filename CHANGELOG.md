@@ -13,6 +13,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 - **`fella init`'s closing steps:** step 2 is now joining the console with `fella invite`, and the console's address is given as `localhost`, the address its passkeys belong to; a passkey made there does not work at `127.0.0.1`. For a provider's model, such as `claude-sonnet-5-5`, it points to the quickstart's API provider steps in place of `ollama pull`.
 - **Quickstart:** a fifth step, opening the console.
+- **`fella init`'s `fella.toml`** has `FELLA_PRIVATE_ADDRESSES` as a comment, ready to uncomment for an app on the same machine whose webhook tools the server must call, and its closing message points to Build with a coding agent.
 
 ## 0.4.2
 
