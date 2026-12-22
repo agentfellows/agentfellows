@@ -954,6 +954,20 @@ td.task a {
   overflow-wrap: anywhere;
 }
 
+/* An agent's name, linked to its page: as plain as the text around it
+   until pointed at. */
+a.agent {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.agent:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 td.end {
   text-align: right;
   width: 1%;
