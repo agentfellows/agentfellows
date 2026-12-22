@@ -91,6 +91,16 @@ uv run --env-file "$HOME/my-desk/app.env" --with agentfellows hello.py "What is 
 
 The agent answers in a few sentences. [`hello.ts`](https://github.com/agentfellows/agentfellows/blob/main/examples/hello/hello.ts) or [`hello.py`](https://github.com/agentfellows/agentfellows/blob/main/examples/hello/hello.py) is the whole application: it creates the agent the first time, asks for a run and waits for it to end.
 
+## 5. Open the console
+
+The console shows every run, what it cost and what it did. Invite yourself, then open the link it prints:
+
+```sh
+fella invite "Your name" -c ~/my-desk/fella.toml
+```
+
+The page makes a passkey for you, which can be your device's screen lock or a security key, and you join as an admin. [Give people access](console-access.md) shows how to invite others.
+
 ## If something goes wrong
 
 - **A process isn't `ready`:** `fella logs PROCESS -c ~/my-desk/fella.toml` shows why.

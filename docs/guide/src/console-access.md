@@ -8,13 +8,19 @@ Choose the console's address first, as [Choose the console's address](#choose-th
 
 ## Invite the first person
 
-You can invite yourself from the server's machine:
+You can invite yourself from the server's machine. On a system that `fella init` made, with the system running:
+
+```sh
+fella invite "Your name" -c ~/my-desk/fella.toml
+```
+
+Elsewhere, such as in Docker Compose or Kubernetes, run the server's own command where the server runs, with its settings:
 
 ```sh
 fella-server invite "Your name"
 ```
 
-It prints a link that opens once, within 24 hours:
+Either prints a link that opens once, within 24 hours:
 
 ```
 Your name is invited to My desk. Open this link to join, once, by 2026-12-08 14:00 UTC:

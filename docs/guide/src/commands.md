@@ -18,6 +18,7 @@ AgentFellows has three programs you can run from a terminal. `fella` is the one 
 | `fella logs PROCESS` | Follows a process's log. `-n LINES` sets how many lines to show first, and `--no-follow` stops after them |
 | `fella check` | Reads the system file and shows the starting order |
 | `fella update DIR` | Moves the system to the version in `DIR`, and back if it fails to start |
+| `fella invite NAME` | Invites a person to the [console](console.md) and prints the link they join with, good once within 24 hours. The system must be running |
 
 ### Manage skills
 

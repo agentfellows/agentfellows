@@ -67,6 +67,7 @@ fella status         each process's state; --json for the status file
 fella logs PROCESS   follow a process's log; fella's own without a process; -n LINES, --no-follow
 fella check          read the system file and show the starting order
 fella update DIR     move the running system to the version in DIR, and back if it fails
+fella invite NAME    invite a person to the console: prints the link they join with
 ```
 
 Each takes `-c FILE` (default `./fella.toml`, or `FELLA_CONFIG`). Status lives in `~/Library/Application Support/fella/<name>/status.json` and logs in `~/Library/Logs/fella/<name>/` on macOS; under `$XDG_STATE_HOME/fella/<name>/` elsewhere; `FELLA_HOME` moves both.
