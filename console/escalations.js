@@ -5,7 +5,7 @@
 // and set by an admin.
 
 import { access, api, fresh } from "./api.js";
-import { ago, avatar, badge, failure, h, icon, pageHead, panel, quiet, when } from "./dom.js";
+import { agentLink, ago, badge, failure, h, icon, pageHead, panel, quiet, when } from "./dom.js";
 import { target } from "./notifications.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -375,7 +375,7 @@ export async function escalation(main, { signal, params, go }) {
           fact("State", badge(e.status)),
           fact("Kind", kindName(e.kind)),
           fact("Stuck", `${e.subject_kind} ${e.subject_id}`),
-          fact("Whose", e.member_id ? h("a", { href: `/agents/${e.member_id}` }, avatar(who.get(e.member_id) ?? "A member")) : null),
+          fact("Whose", e.member_id ? agentLink(e.member_id, who.get(e.member_id) ?? "A member") : null),
           fact("Policy", e.policy),
           fact("Where it stands", open ? stands(e) : null),
           fact("Raised", when(e.raised_at)),

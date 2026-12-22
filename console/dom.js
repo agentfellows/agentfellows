@@ -250,9 +250,18 @@ export function ago(iso) {
 }
 
 /**
- * A name with its initial in a plain circle.
+ * A person's name with its initial in a plain circle.
  * @param {string} name
  */
 export function avatar(name) {
   return h("span", { class: "who-is" }, h("span", { class: "avatar", "aria-hidden": "true" }, (name[0] ?? "?").toUpperCase()), name);
+}
+
+/**
+ * An agent's name, linked to its page.
+ * @param {string} id
+ * @param {string} name
+ */
+export function agentLink(id, name) {
+  return h("a", { href: `/agents/${id}`, class: "agent" }, name);
 }

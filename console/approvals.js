@@ -4,7 +4,7 @@
 // with a session takes the signed-in session. The server says which.
 
 import { access, api, ApiError, fresh } from "./api.js";
-import { ago, avatar, badge, failure, h, icon, names, pageHead, panel, quiet, when } from "./dom.js";
+import { agentLink, ago, badge, failure, h, icon, names, pageHead, panel, quiet, when } from "./dom.js";
 import { heldCommand } from "./commands.js";
 import { usePasskey } from "./passkeys.js";
 
@@ -46,13 +46,12 @@ function requester(p, who) {
 }
 
 /**
- * Who asked, as an avatar, linked to the agent's page when an agent asked.
+ * Who asked: the agent's name linked to its page, or an application.
  * @param {any} p
  * @param {Map<string, string>} who
  */
 function byWhom(p, who) {
-  const face = avatar(requester(p, who));
-  return p.agent_id ? h("a", { href: `/agents/${p.agent_id}` }, face) : face;
+  return p.agent_id ? agentLink(p.agent_id, requester(p, who)) : requester(p, who);
 }
 
 /**

@@ -2,7 +2,7 @@
 // revisions, paused, resumed or given a task from here.
 
 import { ApiError, access, api, fresh } from "./api.js";
-import { HARNESS_SUBAGENTS, ago, avatar, badge, dollars, failure, h, names, pageHead, panel, quiet, when } from "./dom.js";
+import { HARNESS_SUBAGENTS, agentLink, ago, badge, dollars, failure, h, names, pageHead, panel, quiet, when } from "./dom.js";
 import { markdown } from "./markdown.js";
 import { runTable } from "./runs.js";
 import { skillPath } from "./skills.js";
@@ -118,7 +118,7 @@ export async function agents(main, { signal }) {
                 h(
                   "tr",
                   {},
-                  h("td", { class: "task" }, h("a", { href: `/agents/${m.id}` }, avatar(m.name))),
+                  h("td", { class: "task" }, agentLink(m.id, m.name)),
                   h("td", {}, status(m.status)),
                   h("td", { class: "num" }, ago(m.created_at)),
                 ),

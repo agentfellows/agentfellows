@@ -61,7 +61,7 @@ The console uses few colors, each with one job, all muted so nothing on a page s
 - **Teal** `#3A9CAB`, then indigo, for the data in charts, such as the spend of each agent, and for a budget's meter until it is past 80%.
 - **The usual colors for a state,** muted: blue for running and queued, green for done and approved, red for failed and declined, amber for a warning, such as a budget past 80%.
 
-Agents' avatars are a plain grey circle with an initial, and link to the agent's page.
+An agent is shown by its name, which links to the agent's page. A person's name has their initial beside it, in a plain grey circle.
 
 ## Settings
 
@@ -74,7 +74,7 @@ Plain JavaScript modules, with no framework and no build step:
 
 - `index.html`, `style.css`, `mark.svg`
 - `app.js`: reads the address and draws its page
-- `dom.js`: building elements, the parts every page shares (a page's head, a panel, a state, a name with its initial, the icons), and the words for money, times and errors
+- `dom.js`: building elements, the parts every page shares (a page's head, a panel, a state, a person's name with their initial, an agent's name linked to its page, the icons), and the words for money, times and errors
 - `pages.js`: joining, signing in and the overview
 - `insights.js`: the overview's charts and sentences
 - `runs.js`: the runs, and one run followed live
