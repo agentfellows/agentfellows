@@ -144,6 +144,60 @@ function stackedBars(label, days, parts, format) {
 }
 
 /**
+ * A donut: each part's share of the whole, and beside it each part's
+ * name, count and share. The first part's share is in the middle.
+ * @param {string} label
+ * @param {Part[]} parts
+ */
+function donut(label, parts) {
+  const shown = parts.filter((p) => p.value > 0);
+  const total = shown.reduce((sum, p) => sum + p.value, 0);
+  const share = (/** @type {number} */ n) => (total === 0 ? 0 : Math.round((n / total) * 100));
+  // A circle whose length all round is 100, so a part's share in percent
+  // is the length of its dash. Each part's dash starts where the last one
+  // ended; the offset of 25 starts the first at the top.
+  const r = 50 / Math.PI;
+  const gap = shown.length > 1 ? 0.8 : 0;
+  const svg = s("svg", { viewBox: "0 0 42 42", role: "img", "aria-label": label }, s("circle", { cx: 21, cy: 21, r, class: "track" }));
+  let at = 0;
+  for (const p of shown) {
+    const length = (p.value / total) * 100;
+    svg.append(
+      s(
+        "circle",
+        { cx: 21, cy: 21, r, class: p.kind, "stroke-dasharray": `${Math.max(length - gap, 0.1)} ${100 - length + gap}`, "stroke-dashoffset": 25 - at },
+        s("title", {}, `${p.name}: ${p.value}, ${share(p.value)}%`),
+      ),
+    );
+    at += length;
+  }
+  const first = parts[0];
+  svg.append(
+    s("text", { x: 21, y: 21, class: "donut-share" }, total === 0 ? "" : `${share(first.value)}%`),
+    s("text", { x: 21, y: 26.5, class: "donut-of" }, total === 0 ? "" : first.name.toLowerCase()),
+  );
+  return h(
+    "div",
+    { class: "donut" },
+    svg,
+    h(
+      "ul",
+      { class: "donut-parts" },
+      ...parts.map((p) =>
+        h(
+          "li",
+          {},
+          s("svg", { viewBox: "0 0 10 10", "aria-hidden": "true" }, s("rect", { width: 10, height: 10, rx: 2, class: p.kind })),
+          h("span", { class: "part-name" }, p.name),
+          h("span", { class: "part-count" }, String(p.value)),
+          h("span", { class: "part-share quiet" }, `${share(p.value)}%`),
+        ),
+      ),
+    ),
+  );
+}
+
+/**
  * A legend: each kind's swatch and name.
  * @param {[string, string][]} entries kind and name
  */
@@ -481,22 +535,14 @@ function draw(all, weeks, who, budgets) {
     "Decisions",
     String(decided),
     decided === 0 ? `in ${shown} days` : `typically after ${duration(typical)}${late ? `, ${late} after more than an hour` : ""}`,
-    stackedBars(
-      "Approvals decided per day: approved, declined and expired",
-      days,
-      (d) =>
-        ["approved", "declined", "expired"].map((st) => ({
-          name: st,
-          value: decisions.filter((x) => x.day === d && x.status === st).reduce((sum, x) => sum + x.count, 0),
-          kind: DECISION_KIND[st],
-        })),
-      (n) => String(n),
+    donut(
+      "Approvals in these days: approved, declined and expired",
+      ["approved", "declined", "expired"].map((st) => ({
+        name: st[0].toUpperCase() + st.slice(1),
+        value: decisions.filter((x) => x.status === st).reduce((sum, x) => sum + x.count, 0),
+        kind: DECISION_KIND[st],
+      })),
     ),
-    legend([
-      ["good", "Approved"],
-      ["bad", "Declined"],
-      ["quiet", "Expired"],
-    ]),
   );
 
   // Run time by agent: the median as a bar, the slowest tenth as a mark.

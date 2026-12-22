@@ -2005,6 +2005,89 @@ body.outside .role-note {
 .insight rect.agent5 { fill: var(--data-6); }
 .insight rect.agent-rest { fill: var(--data-none); }
 .insight rect:hover { opacity: 0.8; }
+/* Decisions as a donut, its parts listed beside it. */
+.donut {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  min-height: 9.5rem;
+  padding: 0.5rem 0 0.25rem;
+}
+
+.donut > svg {
+  flex: none;
+  width: 9.5rem;
+  height: 9.5rem;
+}
+
+.donut circle {
+  fill: none;
+  stroke-width: 5;
+}
+
+.donut circle.track { stroke: var(--data-none); }
+.donut circle.good { stroke: var(--data-good); }
+.donut circle.bad { stroke: var(--data-bad); }
+.donut circle.quiet { stroke: var(--muted); opacity: 0.5; }
+
+.donut text {
+  text-anchor: middle;
+  fill: var(--ink);
+}
+
+.donut .donut-share {
+  font-family: var(--serif);
+  font-size: 7.5px;
+}
+
+.donut .donut-of {
+  font-size: 3.2px;
+  fill: var(--muted);
+}
+
+.donut-parts {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.donut-parts li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0;
+}
+
+.donut-parts li + li {
+  border-top: 1px solid var(--line);
+}
+
+.donut-parts svg {
+  flex: none;
+  width: 0.65rem;
+  height: 0.65rem;
+}
+
+.donut-parts .part-name {
+  flex: 1;
+}
+
+.donut-parts .part-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.donut-parts .part-share {
+  width: 2.75rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.donut-parts rect.good { fill: var(--data-good); }
+.donut-parts rect.bad { fill: var(--data-bad); }
+.donut-parts rect.quiet { fill: var(--muted); opacity: 0.5; }
+
 .legend rect,
 .times rect { stroke: none; }
 

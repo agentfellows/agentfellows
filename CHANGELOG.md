@@ -13,6 +13,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 - **The console's titles and dark mode:** page and panel titles and large figures are set in a serif, and dark mode is near black in place of grey.
 - **The console's colors:** fewer, each with one job and muted: indigo for actions and where you are, lime only for what waits for a person, teal and indigo for charts, and the usual colors for a state (blue running, green done, red failed, amber a warning). The main button is indigo in place of lime. A failed or stopped run's state now shows in red, and a run stopped by its budget in amber. An agent is shown by its name, without an initial, and the name links to the agent's page wherever it appears.
+- **The Overview's decisions chart** is a donut: the share approved, declined and expired over the days shown, each with its count beside it, in place of bars by day.
 - **`fella init`'s closing steps:** step 2 is now joining the console with `fella invite`, and the console's address is given as `localhost`, the address its passkeys belong to; a passkey made there does not work at `127.0.0.1`. For a provider's model, such as `claude-sonnet-5-5`, it points to the quickstart's API provider steps in place of `ollama pull`.
 - **Quickstart:** a fifth step, opening the console.
 - **`fella init`'s `fella.toml`** has `FELLA_PRIVATE_ADDRESSES` as a comment, ready to uncomment for an app on the same machine whose webhook tools the server must call, and its closing message points to Build with a coding agent.
