@@ -2,10 +2,12 @@
    and near black at night, as the person chooses, or as their device is set.
    Titles and large figures in a serif.
 
-   Two kinds of color, kept apart. The brand's: violet for where you are
-   and what is chosen, lime for an action and for what waits for a person.
-   The data's: quieter, less saturated colors for charts and names, so a
-   chart never shouts louder than what needs doing. */
+   Few colors, each with one job, all muted so nothing shouts:
+   - indigo, the brand's violet, for actions, links and where you are;
+   - lime, the logo's, only for what waits for a person;
+   - teal, then indigo, for the data in charts;
+   - the standard status colors, muted: blue running, green done, red
+     failed, amber a warning. */
 
 :root {
   color-scheme: light dark;
@@ -19,31 +21,31 @@
   --ink: #1a1c23;
   --ink-2: #474c59;
   --muted: #6b7080;
-  --accent: #6e45e2;
-  --accent-fill: #8b5cf6;
-  --accent-soft: #f1ecff;
+  --accent: #4b50b8;
+  --accent-fill: #5b60d6;
+  --accent-soft: #ecedfb;
   --lime: #c4f82a;
   --lime-hover: #b5ea17;
   --lime-ink: #1d2600;
-  --data-1: #8270b5;
-  --data-2: #647d96;
-  --data-3: #a39bbf;
-  --data-4: #598d77;
-  --data-5: #b39a62;
-  --data-6: #b76b7a;
-  --data-good: #598d77;
-  --data-bad: #b76b7a;
-  --data-warn: #b39a62;
-  --data-busy: #647d96;
+  --data-1: #3a9cab;
+  --data-2: #6a6ed8;
+  --data-3: #9fcfd6;
+  --data-4: #b3b5ee;
+  --data-5: #24707b;
+  --data-6: #3f4296;
+  --data-good: #5c9c74;
+  --data-bad: #c27583;
+  --data-warn: #c19a5b;
+  --data-busy: #6f8fc4;
   --data-none: #cdd0d8;
-  --good: #16884a;
-  --good-soft: #e7f6ee;
-  --bad: #cf3048;
-  --bad-soft: #fdecef;
-  --warn: #a86a12;
-  --warn-soft: #fdf3e2;
-  --busy: #2a66d9;
-  --busy-soft: #e8f0fe;
+  --good: #2f7d4f;
+  --good-soft: #e8f3ec;
+  --bad: #b4424f;
+  --bad-soft: #fbeeee;
+  --warn: #96661f;
+  --warn-soft: #f8f0e2;
+  --busy: #3b63b0;
+  --busy-soft: #eaf0fa;
   --shadow: 0 1px 2px rgb(20 22 30 / 0.04), 0 1px 1px rgb(20 22 30 / 0.03);
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --radius: 10px;
@@ -57,6 +59,8 @@
   color: var(--ink);
   background: var(--canvas);
   -webkit-font-smoothing: antialiased;
+  --button: #4b50c4;
+  --button-hover: #4045b0;
 }
 
 /* Dark: chosen, or the device's setting when nothing is chosen. The same
@@ -73,19 +77,31 @@
   --ink: #ededf0;
   --ink-2: #b9b9c2;
   --muted: #8c8c96;
-  --accent: #a98cff;
-  --accent-fill: #8b5cf6;
-  --accent-soft: #241d3d;
-  --good: #43c482;
-  --good-soft: #13281e;
-  --bad: #f26b7f;
-  --bad-soft: #31161c;
-  --warn: #e5ab4f;
-  --warn-soft: #2e2312;
-  --busy: #74a6ff;
-  --busy-soft: #142340;
+  --accent: #8e93f5;
+  --accent-fill: #5b60d6;
+  --accent-soft: #1c1c2e;
+  --good: #6dbf8b;
+  --good-soft: #142319;
+  --bad: #e0848e;
+  --bad-soft: #2a1619;
+  --warn: #d9a55a;
+  --warn-soft: #2a2114;
+  --busy: #7da2e0;
+  --busy-soft: #162036;
   --shadow: none;
   --data-none: #34343d;
+  --button: #5b60d6;
+  --button-hover: #6a6fe0;
+  --data-1: #2f8794;
+  --data-2: #42469f;
+  --data-3: #1e5960;
+  --data-4: #6f73cf;
+  --data-5: #5fb3bf;
+  --data-6: #33357a;
+  --data-good: #4f9d6d;
+  --data-bad: #b5636c;
+  --data-warn: #b08c4f;
+  --data-busy: #5a7fb8;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -100,19 +116,31 @@
     --ink: #ededf0;
     --ink-2: #b9b9c2;
     --muted: #8c8c96;
-    --accent: #a98cff;
-    --accent-fill: #8b5cf6;
-    --accent-soft: #241d3d;
-    --good: #43c482;
-    --good-soft: #13281e;
-    --bad: #f26b7f;
-    --bad-soft: #31161c;
-    --warn: #e5ab4f;
-    --warn-soft: #2e2312;
-    --busy: #74a6ff;
-    --busy-soft: #142340;
+    --accent: #8e93f5;
+    --accent-fill: #5b60d6;
+    --accent-soft: #1c1c2e;
+    --good: #6dbf8b;
+    --good-soft: #142319;
+    --bad: #e0848e;
+    --bad-soft: #2a1619;
+    --warn: #d9a55a;
+    --warn-soft: #2a2114;
+    --busy: #7da2e0;
+    --busy-soft: #162036;
     --shadow: none;
     --data-none: #34343d;
+    --button: #5b60d6;
+    --button-hover: #6a6fe0;
+    --data-1: #2f8794;
+    --data-2: #42469f;
+    --data-3: #1e5960;
+    --data-4: #6f73cf;
+    --data-5: #5fb3bf;
+    --data-6: #33357a;
+    --data-good: #4f9d6d;
+    --data-bad: #b5636c;
+    --data-warn: #b08c4f;
+    --data-busy: #5a7fb8;
   }
 }
 
@@ -412,6 +440,14 @@ pre {
   display: none;
 }
 
+/* Notifications are information, not a task: a soft indigo count. Lime
+   stays for approvals and escalations, which wait for a person. */
+.side nav a[href="/notifications"] .count-badge:not(.urgent) {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
 .count-badge.urgent {
   background: var(--bad);
   color: #fff;
@@ -499,15 +535,11 @@ a .who-is:hover {
   border-radius: 50%;
   font-size: 0.72rem;
   font-weight: 650;
-  color: #fff;
+  /* Neutral: a name is not data, and the avatar links to its page. */
+  background: var(--sunken);
+  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-
-.avatar.a0 { background: var(--data-1); }
-.avatar.a1 { background: var(--data-2); }
-.avatar.a2 { background: var(--data-3); }
-.avatar.a3 { background: var(--data-4); }
-.avatar.a4 { background: var(--data-5); }
-.avatar.a5 { background: var(--data-6); }
 
 .you {
   margin-left: 0.5rem;
@@ -716,16 +748,16 @@ button {
   line-height: 1.2;
   padding: 0.5rem 0.9rem;
   border-radius: 7px;
-  border: 1px solid var(--lime);
-  background: var(--lime);
-  color: var(--lime-ink);
+  border: 1px solid var(--button);
+  background: var(--button);
+  color: #ffffff;
   cursor: pointer;
   box-shadow: var(--shadow);
 }
 
 button:hover {
-  background: var(--lime-hover);
-  border-color: var(--lime-hover);
+  background: var(--button-hover);
+  border-color: var(--button-hover);
 }
 
 button.secondary,
@@ -972,6 +1004,10 @@ tr.removed .who-is {
   color: var(--good);
 }
 
+.status.failed,
+.status.guardrail,
+.status.interrupted,
+.status.timed_out,
 .status.error,
 .status.lost,
 .status.breaker,
@@ -985,6 +1021,7 @@ tr.removed .who-is {
   color: var(--bad);
 }
 
+.status.budget_exceeded,
 .status.budget,
 .status.waiting,
 .status.paused,
@@ -1002,7 +1039,7 @@ tr.removed .who-is {
   color: var(--busy);
 }
 
-.status:is(.done, .approved, .ran, .active, .error, .lost, .breaker, .time, .refused, .declined, .removed, .budget, .waiting, .paused, .invited, .running, .queued) .dot {
+.status:is(.done, .approved, .ran, .active, .failed, .guardrail, .interrupted, .timed_out, .error, .lost, .breaker, .time, .refused, .declined, .removed, .budget_exceeded, .budget, .waiting, .paused, .invited, .running, .queued) .dot {
   background: currentColor;
 }
 
@@ -1173,7 +1210,36 @@ a.stat:hover {
 meter {
   display: block;
   width: 100%;
-  height: 0.45rem;
+  height: 0.4rem;
+  border-radius: 999px;
+}
+
+/* Teal while there is room; amber, a warning, once a budget is past 80%
+   (the meter's high mark). */
+meter::-webkit-meter-bar {
+  background: var(--sunken);
+  border: 0;
+  border-radius: 999px;
+}
+
+meter::-webkit-meter-optimum-value {
+  background: var(--data-1);
+  border-radius: 999px;
+}
+
+meter::-webkit-meter-suboptimum-value,
+meter::-webkit-meter-even-less-good-value {
+  background: var(--data-warn);
+  border-radius: 999px;
+}
+
+meter::-moz-meter-bar {
+  background: var(--data-1);
+}
+
+meter:-moz-meter-sub-optimum::-moz-meter-bar,
+meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
+  background: var(--data-warn);
 }
 
 .parts li {

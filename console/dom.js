@@ -250,12 +250,9 @@ export function ago(iso) {
 }
 
 /**
- * A name with its initial in a colored circle, the color the same for a
- * name every time.
+ * A name with its initial in a plain circle.
  * @param {string} name
  */
 export function avatar(name) {
-  let n = 0;
-  for (const c of name) n = (n * 31 + c.charCodeAt(0)) >>> 0;
-  return h("span", { class: "who-is" }, h("span", { class: `avatar a${n % 6}`, "aria-hidden": "true" }, (name[0] ?? "?").toUpperCase()), name);
+  return h("span", { class: "who-is" }, h("span", { class: "avatar", "aria-hidden": "true" }, (name[0] ?? "?").toUpperCase()), name);
 }
