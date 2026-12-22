@@ -46,6 +46,16 @@ function requester(p, who) {
 }
 
 /**
+ * Who asked, as an avatar, linked to the agent's page when an agent asked.
+ * @param {any} p
+ * @param {Map<string, string>} who
+ */
+function byWhom(p, who) {
+  const face = avatar(requester(p, who));
+  return p.agent_id ? h("a", { href: `/agents/${p.agent_id}` }, face) : face;
+}
+
+/**
  * One waiting approval, with its buttons.
  * @param {any} p
  * @param {Map<string, string>} who
@@ -79,7 +89,7 @@ function waiting(p, who, done) {
     h(
       "header",
       {},
-      h("div", {}, h("span", { class: "tool-name" }, p.tool), h("span", { class: "from" }, "asked by ", avatar(requester(p, who)), " ", ago(p.created_at))),
+      h("div", {}, h("span", { class: "tool-name" }, p.tool), h("span", { class: "from" }, "asked by ", byWhom(p, who), " ", ago(p.created_at))),
       p.run_id ? h("a", { href: `/runs/${p.run_id}`, class: "panel-link" }, "Its run") : null,
     ),
     p.untrusted
@@ -147,7 +157,7 @@ export async function approvals(main, { signal, go }) {
                   "tr",
                   {},
                   h("td", {}, h("code", {}, p.tool)),
-                  h("td", {}, avatar(requester(p, who))),
+                  h("td", {}, byWhom(p, who)),
                   h(
                     "td",
                     {},

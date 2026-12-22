@@ -54,10 +54,14 @@ Once signed in, a person can invite others from the People page.
 
 The console has a sidebar of the pages, and each page is a title over panels. Titles and large figures are set in a serif. It is light, or near black at night, as the person picks at the foot of the sidebar or as their device is set, and the browser remembers the choice. On a narrow screen the sidebar becomes a bar of icons across the top, and tables scroll sideways.
 
-The console uses two kinds of color, kept apart:
+The console uses few colors, each with one job, all muted so nothing on a page shouts:
 
-- **The brand's,** for interaction: violet `#8B5CF6` for where you are and what is chosen; lime `#C4F82A` for an action (the main button) and for what waits for a person (the count beside Approvals, the dot by the Overview's waiting figures).
-- **The data's,** quieter and less saturated, for charts and names: muted violet `#8270B5`, slate blue `#647D96`, muted lavender `#A39BBF`, sage green `#598D77` (done, approved), muted amber `#B39A62` (budget) and dusty rose `#B76B7A` (error, declined).
+- **Indigo** `#5B60D6`, the brand's violet, for actions and where you are: the main button, links, the page you are on and what is chosen.
+- **Lime** `#C4F82A`, the logo's, only for what waits for a person: the count beside Approvals and Escalations, the dot by the Overview's waiting figures. The count beside Notifications is a soft indigo, as it tells and asks nothing.
+- **Teal** `#3A9CAB`, then indigo, for the data in charts, such as the spend of each agent, and for a budget's meter until it is past 80%.
+- **The usual colors for a state,** muted: blue for running and queued, green for done and approved, red for failed and declined, amber for a warning, such as a budget past 80%.
+
+Agents' avatars are a plain grey circle with an initial, and link to the agent's page.
 
 ## Settings
 

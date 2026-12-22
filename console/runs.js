@@ -44,7 +44,7 @@ export function runTable(runs, who) {
           "tr",
           {},
           h("td", { class: "task" }, h("a", { href: `/runs/${r.id}`, title: r.task }, r.task ? brief(r.task) : withheldTask())),
-          h("td", {}, who.has(r.agent_id) ? avatar(/** @type {string} */ (who.get(r.agent_id))) : ""),
+          h("td", {}, who.has(r.agent_id) ? h("a", { href: `/agents/${r.agent_id}` }, avatar(/** @type {string} */ (who.get(r.agent_id)))) : ""),
           h("td", {}, pill(r)),
           h("td", { class: "num" }, dollars(r.cost_usd)),
           h("td", { class: "num" }, ago(r.started_at ?? r.created_at)),
@@ -125,7 +125,7 @@ async function showWarm(place, who, signal) {
     return h(
       "tr",
       {},
-      h("td", {}, who.has(w.agent_id) ? avatar(/** @type {string} */ (who.get(w.agent_id))) : ""),
+      h("td", {}, who.has(w.agent_id) ? h("a", { href: `/agents/${w.agent_id}` }, avatar(/** @type {string} */ (who.get(w.agent_id)))) : ""),
       h("td", {}, h("code", {}, w.thread)),
       h(
         "td",
