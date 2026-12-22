@@ -52,7 +52,7 @@ Once signed in, a person can invite others from the People page.
 
 ## The look
 
-The console has a sidebar of the pages, and each page is a title over panels. It is light or dark, as the person picks at the foot of the sidebar or as their device is set, and the browser remembers the choice. On a narrow screen the sidebar becomes a bar of icons across the top, and tables scroll sideways.
+The console has a sidebar of the pages, and each page is a title over panels. Titles and large figures are set in a serif. It is light, or near black at night, as the person picks at the foot of the sidebar or as their device is set, and the browser remembers the choice. On a narrow screen the sidebar becomes a bar of icons across the top, and tables scroll sideways.
 
 The console uses two kinds of color, kept apart:
 

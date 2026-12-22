@@ -1,5 +1,6 @@
-/* The console's look. A sidebar and pages of panels on a cool grey, light
-   or dark as the person chooses, or as their device is set.
+/* The console's look. A sidebar and pages of panels on a cool grey by day
+   and near black at night, as the person chooses, or as their device is set.
+   Titles and large figures in a serif.
 
    Two kinds of color, kept apart. The brand's: violet for where you are
    and what is chosen, lime for an action and for what waits for a person.
@@ -46,6 +47,7 @@
   --shadow: 0 1px 2px rgb(20 22 30 / 0.04), 0 1px 1px rgb(20 22 30 / 0.03);
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --radius: 10px;
+  --serif: "Iowan Old Style", "Charter", "New York", Georgia, serif;
   font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 1.5;
@@ -59,16 +61,16 @@
    values twice, since a media query cannot name a block it shares. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #0e1014;
-  --side: #121419;
-  --surface: #161920;
-  --sunken: #1c2028;
-  --hover: #1b1f27;
-  --line: #262b35;
-  --line-strong: #343a46;
-  --ink: #e9ebf0;
-  --ink-2: #b6bbc6;
-  --muted: #8c92a1;
+  --canvas: #0b0b0d;
+  --side: #0e0e11;
+  --surface: #141417;
+  --sunken: #19191e;
+  --hover: #1c1c23;
+  --line: #232329;
+  --line-strong: #30303a;
+  --ink: #ededf0;
+  --ink-2: #b9b9c2;
+  --muted: #8c8c96;
   --accent: #a98cff;
   --accent-fill: #8b5cf6;
   --accent-soft: #241d3d;
@@ -81,21 +83,21 @@
   --busy: #74a6ff;
   --busy-soft: #142340;
   --shadow: none;
-  --data-none: #434957;
+  --data-none: #34343d;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --canvas: #0e1014;
-    --side: #121419;
-    --surface: #161920;
-    --sunken: #1c2028;
-    --hover: #1b1f27;
-    --line: #262b35;
-    --line-strong: #343a46;
-    --ink: #e9ebf0;
-    --ink-2: #b6bbc6;
-    --muted: #8c92a1;
+    --canvas: #0b0b0d;
+    --side: #0e0e11;
+    --surface: #141417;
+    --sunken: #19191e;
+    --hover: #1c1c23;
+    --line: #232329;
+    --line-strong: #30303a;
+    --ink: #ededf0;
+    --ink-2: #b9b9c2;
+    --muted: #8c8c96;
     --accent: #a98cff;
     --accent-fill: #8b5cf6;
     --accent-soft: #241d3d;
@@ -108,7 +110,7 @@
     --busy: #74a6ff;
     --busy-soft: #142340;
     --shadow: none;
-    --data-none: #434957;
+    --data-none: #34343d;
   }
 }
 
@@ -526,16 +528,20 @@ main {
 }
 
 h1 {
-  font-size: 1.45rem;
-  line-height: 1.25;
-  font-weight: 650;
+  font-family: var(--serif);
+  font-size: 1.95rem;
+  line-height: 1.1;
+  font-weight: 400;
   letter-spacing: -0.015em;
   margin: 0;
 }
 
 h2 {
-  font-size: 0.95rem;
-  font-weight: 600;
+  font-family: var(--serif);
+  font-size: 1.2rem;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: -0.01em;
   margin: 0;
 }
 
@@ -588,7 +594,7 @@ h2 {
 }
 
 h1.task {
-  font-size: 1.25rem;
+  font-size: 1.6rem;
   overflow-wrap: anywhere;
 }
 
@@ -1098,9 +1104,10 @@ a.stat:hover {
 }
 
 .stat-value {
-  font-size: 1.75rem;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font-family: var(--serif);
+  font-size: 2.2rem;
+  font-weight: 400;
+  letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
