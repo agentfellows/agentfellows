@@ -1,0 +1,10 @@
+{
+  "name": "agentfellows",
+  "version": "0.4.2",
+  "description": "Build an agent app on AgentFellows: a skill that knows its SDK, tools and approvals, and /agentfellows:new-app, which asks a few questions and builds, runs and checks the app.",
+  "author": { "name": "AgentFellows", "url": "https://agentfellows.dev" },
+  "homepage": "https://agentfellows.dev/docs/coding-agents.html",
+  "repository": "https://github.com/agentfellows/agentfellows",
+  "license": "Apache-2.0",
+  "keywords": ["agents", "agentfellows", "sdk"]
+}

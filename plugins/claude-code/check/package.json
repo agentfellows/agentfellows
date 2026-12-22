@@ -1,0 +1,20 @@
+{
+  "name": "agentfellows-plugin-check",
+  "private": true,
+  "description": "Type-checks the builder plugin's templates against the SDK's source, so they stay correct when the API changes.",
+  "type": "module",
+  "scripts": {
+    "check": "node copy-templates.js && tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "openapi-fetch": "0.17.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
+  }
+}

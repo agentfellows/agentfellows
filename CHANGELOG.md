@@ -6,6 +6,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ### Added
 
+- **A plugin for Claude Code, `agentfellows`** (RFC 0004): a skill that knows how an app on AgentFellows is built, templates for a TypeScript or Python server and a React or plain page, type-checked against the SDKs in CI, and `/agentfellows:new-app`, which asks a few questions with options and then builds the app, runs it once and checks its page. Install it with `/plugin install agentfellows --marketplace agentfellows/agentfellows`. The guide's new page, [Build with a coding agent](docs/guide/src/coding-agents.md), shows how.
 - **`fella invite NAME`:** invites a person to the console and prints the link they join with. It runs `fella-server invite` with the settings `fella up` gives the server, so the link uses the system's own address. Before, running `fella-server invite` by hand on a system `fella init` made printed a link on port 7080 even when the system ran on another port.
 
 ### Changed

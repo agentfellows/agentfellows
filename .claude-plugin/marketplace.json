@@ -1,0 +1,13 @@
+{
+  "name": "agentfellows",
+  "owner": { "name": "AgentFellows", "url": "https://agentfellows.dev" },
+  "metadata": { "description": "Plugins for building on AgentFellows, the open-source backend for AI agents." },
+  "plugins": [
+    {
+      "name": "agentfellows",
+      "source": "./plugins/claude-code/agentfellows",
+      "description": "Build an agent app on AgentFellows: a skill that knows its SDK, tools and approvals, and /agentfellows:new-app.",
+      "category": "development"
+    }
+  ]
+}

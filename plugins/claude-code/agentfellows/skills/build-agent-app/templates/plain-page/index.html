@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- A page with no build step. The app's server serves it at / and
+     answers its /api calls; it never talks to AgentFellows itself. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FILL IN: the app's name</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 0 auto; padding: 32px 20px; color: #1d1c1a; background: #f6f5f2; }
+    article { background: #fff; border: 1px solid #e4e1dc; border-radius: 12px; padding: 16px 18px; margin: 16px 0; }
+    .task { font-weight: 600; margin: 0 0 8px; } .meta { font-size: 13px; color: #6b665f; } .waiting { color: #9a5b00; } .error { color: #b42318; }
+    form { display: flex; gap: 10px; } input { flex: 1; padding: 12px; border: 1px solid #d6d2cc; border-radius: 10px; font: inherit; }
+    button { padding: 0 20px; border: 0; border-radius: 10px; background: #6a5cb8; color: #fff; font: inherit; }
+  </style>
+</head>
+<body>
+  <h1>FILL IN</h1>
+  <div id="items"></div>
+  <form id="ask"><input id="task" placeholder="Ask the agent"><button>Send</button></form>
+  <script type="module">
+    const items = document.getElementById("items");
+    // Text only, never HTML: answers and tool arguments come from a model.
+    const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? "" });
+
+    document.getElementById("ask").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = document.getElementById("task");
+      const task = input.value.trim();
+      if (!task) return;
+      input.value = "";
+      const card = el("article");
+      card.append(el("p", "task", task));
+      const result = el("div", "", "Working…");
+      card.append(result);
+      items.append(card);
+      const started = await fetch("/api/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ task }) });
+      if (!started.ok) { result.replaceChildren(el("p", "error", (await started.json()).error)); return; }
+      const { id } = await started.json();
+      for (;;) {
+        const run = await (await fetch(`/api/runs/${id}`)).json();
+        if (run.status === "ended") {
+          const meta = el("p", "meta", `$${run.cost_usd.toFixed(3)} · `);
+          meta.append(Object.assign(el("a", "", "See the run in the console"), { href: run.console_url, target: "_blank" }));
+          result.replaceChildren(run.outcome === "done" ? el("p", "", run.answer || "The agent answered nothing.") : el("p", "error", `The run ended ${run.outcome}: ${run.reason}`), meta);
+          break;
+        }
+        result.replaceChildren(el("p", "", "Working…"), ...run.waiting.map((w) => el("p", "waiting", `Waiting for a person to approve ${w.tool}, in the console.`)));
+        await new Promise((done) => setTimeout(done, 1000));
+      }
+    });
+  </script>
+</body>
+</html>
