@@ -38,6 +38,7 @@
   --data-warn: #c19a5b;
   --data-busy: #6f8fc4;
   --data-none: #cdd0d8;
+  --data-quiet: #9a9eab;
   --good: #2f7d4f;
   --good-soft: #e8f3ec;
   --bad: #b4424f;
@@ -90,6 +91,7 @@
   --busy-soft: #162036;
   --shadow: none;
   --data-none: #34343d;
+  --data-quiet: #747482;
   --button: #5b60d6;
   --button-hover: #6a6fe0;
   --data-1: #2f8794;
@@ -129,6 +131,7 @@
     --busy-soft: #162036;
     --shadow: none;
     --data-none: #34343d;
+    --data-quiet: #747482;
     --button: #5b60d6;
     --button-hover: #6a6fe0;
     --data-1: #2f8794;
@@ -1995,7 +1998,7 @@ body.outside .role-note {
 .insight rect.bad { fill: var(--data-bad); }
 .insight rect.warn { fill: var(--data-warn); }
 .insight rect.busy { fill: var(--data-busy); }
-.insight rect.quiet { fill: var(--data-none); }
+.insight rect.quiet { fill: var(--data-quiet); }
 .insight rect.ink { fill: var(--muted); stroke: none; }
 .insight rect.agent0 { fill: var(--data-1); }
 .insight rect.agent1 { fill: var(--data-2); }
@@ -2003,7 +2006,7 @@ body.outside .role-note {
 .insight rect.agent3 { fill: var(--data-4); }
 .insight rect.agent4 { fill: var(--data-5); }
 .insight rect.agent5 { fill: var(--data-6); }
-.insight rect.agent-rest { fill: var(--data-none); }
+.insight rect.agent-rest { fill: var(--data-quiet); }
 .insight rect:hover { opacity: 0.8; }
 /* Decisions as a donut, its parts listed beside it. */
 .donut {
@@ -2028,7 +2031,7 @@ body.outside .role-note {
 .donut circle.track { stroke: var(--data-none); }
 .donut circle.good { stroke: var(--data-good); }
 .donut circle.bad { stroke: var(--data-bad); }
-.donut circle.quiet { stroke: var(--muted); opacity: 0.5; }
+.donut circle.quiet { stroke: var(--data-quiet); }
 
 .donut text {
   text-anchor: middle;
@@ -2086,7 +2089,7 @@ body.outside .role-note {
 
 .donut-parts rect.good { fill: var(--data-good); }
 .donut-parts rect.bad { fill: var(--data-bad); }
-.donut-parts rect.quiet { fill: var(--muted); opacity: 0.5; }
+.donut-parts rect.quiet { fill: var(--data-quiet); }
 
 .legend rect,
 .times rect { stroke: none; }
