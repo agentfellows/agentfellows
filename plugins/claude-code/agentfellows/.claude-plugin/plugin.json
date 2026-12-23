@@ -1,6 +1,6 @@
 {
   "name": "agentfellows",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Build an agent app on AgentFellows: a skill that knows its SDK, tools and approvals, /agentfellows:new-app, which builds, runs and checks an app, and /agentfellows:new-agent, which makes an agent with its settings from a description or a file.",
   "author": { "name": "AgentFellows", "url": "https://agentfellows.dev" },
   "homepage": "https://agentfellows.dev/docs/coding-agents.html",
