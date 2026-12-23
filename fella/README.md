@@ -12,6 +12,7 @@ fella is the command-line tool of AgentFellows, the open-source backend for agen
 - **Logs and status:** one log file for each process, and a status file (JSON) that any other program can read.
 - **Updates,** `fella update app/versions/<version>`: whole versions side by side with a link to the one that runs; the application's own drain, backup, check and resume commands run at the right moments; and the version before starts again if the new one doesn't come up healthy (RFC 0002).
 - **Drafting and trying a connector,** `fella connectors draft` and `fella connectors stand-in`: a connector file drafted from a service's API description, and a local server that answers like the service, using armory's library ([control-plane RFC 0059](../control-plane/docs/rfcs/0059-growing-the-catalogue.md)).
+- **Agents,** `fella agents add FILE`: makes an agent from an agent file, its settings between `---` lines at the top and its instructions below.
 - **Skills and plugins,** `fella skills` and `fella plugins`: manage the system's skill library and its plugins from Tuff packs, through the server's API, the same way an application would ([ADR 0005](docs/decisions/0005-fella-is-the-command-line.md)).
 - **Starting at login on macOS,** as a launchd agent in your own session, which carries the `PATH` and language settings of the shell that ran `fella up` (launchd starts agents with almost none). `fella down` removes it, so a stopped system stays stopped.
 
@@ -72,9 +73,11 @@ fella invite NAME    invite a person to the console: prints the link they join w
 
 Each takes `-c FILE` (default `./fella.toml`, or `FELLA_CONFIG`). Status lives in `~/Library/Application Support/fella/<name>/status.json` and logs in `~/Library/Logs/fella/<name>/` on macOS; under `$XDG_STATE_HOME/fella/<name>/` elsewhere; `FELLA_HOME` moves both.
 
-## Skills and plugins
+## Agents, skills and plugins
 
 ```
+fella agents add FILE [--profile NAME] [--update]   an agent from its file
+
 fella skills list
 fella skills show NAME [--version N]
 fella skills add FOLDER [--name NAME] [--expect-version N]

@@ -12,6 +12,9 @@ pub struct Server {
     /// Its address, such as `http://127.0.0.1:7080`, for the console's
     /// pages too, which the same server serves.
     pub url: String,
+    /// The model the system was made with, `FELLA_MODEL`, for an agent
+    /// whose file names none.
+    pub model: Option<String>,
     /// The system's folder, to name in hints; `None` when the environment
     /// alone said where the server is.
     folder: Option<PathBuf>,
@@ -66,11 +69,13 @@ pub fn find(config: &Path) -> Result<Server, String> {
         }
     };
     let client = Client::new(&url, &key).map_err(|e| e.to_string())?;
+    let model = lookup("FELLA_MODEL");
     // The folder is worth naming in hints only when it holds a system.
     let folder = read.is_some().then_some(folder);
     Ok(Server {
         client,
         url: url.trim_end_matches('/').to_string(),
+        model,
         folder,
     })
 }
