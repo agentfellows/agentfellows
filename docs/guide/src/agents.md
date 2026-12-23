@@ -10,7 +10,7 @@ You'll need a running system, as the [Quickstart](quickstart.md) sets up, and th
 
 ## Create an agent
 
-You can also make an agent in the console, with **New agent** on the Agents page, and set its instructions, model and tools on the page that opens next. In code, to create an agent, add a member of the kind `agent` and give it settings. The model comes from a provider profile, which names the service that runs the model.
+You can also make an agent from an *agent file*, its settings between `---` lines at the top and its instructions below, with `fella agents add FILE -c ~/my-desk/fella.toml`, or in the console, with **New agent** on the Agents page, and set its instructions, model and tools on the page that opens next. `fella agents help` lists the settings a file may have. In code, to create an agent, add a member of the kind `agent` and give it settings. The model comes from a provider profile, which names the service that runs the model.
 
 ```ts
 const writer = await orThrow(

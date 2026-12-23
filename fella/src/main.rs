@@ -4,6 +4,7 @@
 //! and stops it cleanly (RFC 0001). Arguments are read by hand: there are
 //! few, and the help text below is the reference for them.
 
+mod agents;
 mod args;
 mod ask;
 mod config;
@@ -50,6 +51,7 @@ commands:
              add, update, list, show; see fella connectors help
 
 commands for what the system holds, through its server:
+  agents     the project's agents: add one from its file; see fella agents help
   skills     the project's skill library: list, show, add, remove, move; see fella skills help
   plugins    the project's plugins from Tuff packs: add, list, show, update, scan, trust,
              remove; see fella plugins help
@@ -60,7 +62,7 @@ options:
 environment:
   FELLA_HOME   keep status and logs under this folder instead of the system's places
   FELLA_URL, FELLA_KEY
-               the server for skills and plugins, in place of the system's app.env
+               the server for agents, skills and plugins, in place of the system's app.env
 ";
 
 fn main() -> ExitCode {
@@ -161,6 +163,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "init" => init::run(rest),
+        "agents" => agents::run(rest),
         "connectors" => connectors::run(rest),
         "skills" => skills::run(rest),
         "plugins" => plugins::run(rest),
