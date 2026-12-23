@@ -1,6 +1,6 @@
 [project]
 name = "agentfellows"
-version = "0.4.2"
+version = "0.4.3"
 description = "The Python SDK for AgentFellows, the open-source backend for agent apps: a typed client of its /v1 API"
 readme = "README.md"
 license = "Apache-2.0"

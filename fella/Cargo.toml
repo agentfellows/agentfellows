@@ -1,6 +1,6 @@
 [package]
 name = "fella"
-version = "0.4.2"
+version = "0.4.3"
 description = "Run an agent system's parts on one machine: started in order, kept running, stopped cleanly"
 edition = "2024"
 license = "Apache-2.0"
