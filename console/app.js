@@ -3,7 +3,7 @@
 // Links within the console change the address without loading a new
 // page (the History API), so the session in sessionStorage stays.
 
-import { agent, agents } from "./agents.js";
+import { agent, agents, newAgent } from "./agents.js";
 import { agentSettings } from "./agent-settings.js";
 import { access, api, onSessionEnded, session } from "./api.js";
 import { approvals } from "./approvals.js";
@@ -80,6 +80,7 @@ const PAGES = [
   { path: /^\/scheduled$/, label: "Scheduled work", href: "/scheduled", group: "Operate", icon: "clock", needs: "wakes:read", draw: scheduled },
   { path: /^\/notifications$/, label: "Notifications", href: "/notifications", group: "Operate", icon: "bell", draw: notifications },
   { path: /^\/agents$/, label: "Agents", href: "/agents", group: "Maintain", icon: "agents", draw: agents },
+  { path: /^\/agents\/new$/, needs: "org:write", draw: newAgent },
   { path: /^\/agents\/([0-9a-f-]+)$/, draw: agent },
   { path: /^\/agents\/([0-9a-f-]+)\/settings$/, needs: "agents:write", draw: agentSettings },
   { path: /^\/memory$/, label: "Memory", href: "/memory", group: "Maintain", icon: "memory", needs: "memory:read", draw: memory },
