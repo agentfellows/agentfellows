@@ -93,13 +93,67 @@ struct Welcome<'a> {
     foreground: bool,
 }
 
-// ANSI escape codes: 24-bit colours from the AgentFellows mark, and a reset.
-const LIME: &str = "\x1b[38;2;198;244;50m";
-const PURPLE: &str = "\x1b[38;2;139;92;246m";
+// ANSI escape codes: a lime badge, dim and bold text, and a reset.
 const BADGE: &str = "\x1b[48;2;198;244;50m\x1b[38;2;26;35;0m";
 const DIM: &str = "\x1b[38;2;143;138;166m";
 const BOLD: &str = "\x1b[1m";
 const RESET: &str = "\x1b[0m";
+
+/// The AgentFellows mark, one character a pixel: `L` lime, `p` its purple
+/// shadow, `e` the eyes, `.` nothing. Two rows make one line of text.
+const MARK: [&str; 16] = [
+    "LLLLLLLLLL.",
+    "LLLLLeLLeLp",
+    "LLLLLeLLeLp",
+    "LLLLLeLLeLp",
+    "LLLLLeLLeLp",
+    "LLLLLLLLLLp",
+    ".pppppppppp",
+    "..LLLL.LLL.",
+    "..LLLLpLLLp",
+    "..LLLLpLLLp",
+    "..LLLLp.ppp",
+    "..LLLLp....",
+    "..LLLLp....",
+    "..LLLLp....",
+    "...pppp....",
+    "...........",
+];
+
+/// The 24-bit red, green and blue of a pixel of the mark, or `None` where
+/// there is nothing and the terminal's own background shows.
+fn rgb(pixel: u8) -> Option<(u8, u8, u8)> {
+    match pixel {
+        b'L' => Some((198, 244, 50)),
+        b'p' => Some((139, 92, 246)),
+        b'e' => Some((26, 15, 74)),
+        _ => None,
+    }
+}
+
+/// The mark as lines of text. Each character is two pixels, one above the
+/// other: `▀` is the upper half of a cell, drawn in the foreground colour,
+/// with the lower half in the background colour.
+fn mark_lines() -> Vec<String> {
+    MARK.chunks(2)
+        .map(|pair| {
+            let (top, bottom) = (pair[0].as_bytes(), pair[1].as_bytes());
+            let mut line = String::new();
+            for (t, b) in top.iter().zip(bottom) {
+                line += &match (rgb(*t), rgb(*b)) {
+                    (None, None) => " ".to_string(),
+                    (Some((r, g, bl)), None) => format!("\x1b[38;2;{r};{g};{bl}m▀{RESET}"),
+                    (None, Some((r, g, bl))) => format!("\x1b[38;2;{r};{g};{bl}m▄{RESET}"),
+                    (Some(t), Some(b)) => format!(
+                        "\x1b[38;2;{};{};{}m\x1b[48;2;{};{};{}m▀{RESET}",
+                        t.0, t.1, t.2, b.0, b.1, b.2
+                    ),
+                };
+            }
+            line
+        })
+        .collect()
+}
 
 impl Welcome<'_> {
     /// The welcome, in colour with the mark for a terminal, else plain.
@@ -117,11 +171,16 @@ impl Welcome<'_> {
         let ready = format!("Your system is ready in {}", self.dir);
         let mut out = String::from("\n");
         if color {
-            let (l, p) = (LIME, PURPLE);
-            out += &format!(" {l}▐█████▌{RESET}       {title}\n");
-            out += &format!(" {l}▐█ █ █▌{p}▌{RESET}      {ready}\n");
-            out += &format!(" {l}▐█████▌{p}▌{RESET}\n");
-            out += &format!("  {p}▀▀▀▀▀▀▀{RESET}\n\n");
+            // The title and where the system is, beside the mark's head.
+            for (n, line) in mark_lines().iter().enumerate() {
+                let beside = match n {
+                    1 => title.as_str(),
+                    2 => ready.as_str(),
+                    _ => "",
+                };
+                out += &format!("  {line}    {beside}\n");
+            }
+            out += "\n";
         } else {
             out += &format!(" {title}\n {ready}\n\n");
         }
@@ -507,7 +566,7 @@ mod tests {
     #[test]
     fn the_plain_welcome_has_the_steps_and_no_escape_codes() {
         let text = welcome(false).text(false);
-        assert!(!text.contains('\x1b') && !text.contains('█'), "{text}");
+        assert!(!text.contains('\x1b') && !text.contains('▀'), "{text}");
         assert!(text.contains(&format!("AgentFellows {}", env!("CARGO_PKG_VERSION"))));
         assert!(text.contains("Your system is ready in ~/my-desk"));
         assert!(
@@ -544,7 +603,7 @@ mod tests {
     #[test]
     fn the_welcome_in_a_terminal_has_the_mark_in_colour() {
         let text = welcome(false).text(true);
-        assert!(text.contains(LIME) && text.contains(PURPLE) && text.contains('█'));
+        assert!(text.contains("198;244;50") && text.contains("139;92;246") && text.contains('▀'));
         // Every colour is reset, so the shell's prompt is left as it was.
         let last = text.rfind(RESET).unwrap();
         assert!(!text[last + RESET.len()..].contains('\x1b'), "{text:?}");
