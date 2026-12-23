@@ -2,10 +2,11 @@
 // revisions, paused, resumed or given a task from here.
 
 import { ApiError, access, api, fresh } from "./api.js";
-import { HARNESS_SUBAGENTS, agentLink, ago, badge, dollars, failure, h, names, pageHead, panel, quiet, when } from "./dom.js";
+import { HARNESS_SUBAGENTS, agentLink, ago, badge, dollars, failure, h, icon, names, pageHead, panel, quiet, when } from "./dom.js";
 import { markdown } from "./markdown.js";
 import { runTable } from "./runs.js";
 import { skillPath } from "./skills.js";
+import { field } from "./tools.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 
@@ -100,12 +101,77 @@ function status(status, going) {
 }
 
 /**
+ * The screen that makes an agent: a name first, then its settings page
+ * opens, where its instructions, model and tools are set. An agent is a
+ * member of the organisation, so making one needs `org:write`.
+ * @param {HTMLElement} main
+ * @param {Context} context
+ */
+export async function newAgent(main, { go }) {
+  const name = /** @type {HTMLInputElement} */ (
+    h("input", { id: "agent-name", name: "name", required: "", maxlength: "80", placeholder: "On-call", autocomplete: "off" })
+  );
+  const problems = h("div");
+  const make = h("button", { type: "submit" }, "Make it");
+  const form = /** @type {HTMLFormElement} */ (
+    h(
+      "form",
+      { class: "fields" },
+      problems,
+      field("agent-name", "Name", name, "How people and the console call it, such as On-call or Support triage."),
+      h("div", { class: "decide" }, make),
+    )
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    problems.replaceChildren();
+    make.setAttribute("disabled", "");
+    try {
+      const member = await fresh(() => api("POST", "/v1/members", { kind: "agent", name: name.value.trim() }));
+      go(`/agents/${member.id}/settings`);
+    } catch (err) {
+      make.removeAttribute("disabled");
+      problems.replaceChildren(failure(err));
+    }
+  });
+  main.replaceChildren(
+    pageHead({
+      title: "New agent",
+      back: ["/agents", "Agents"],
+      sub: "Give it a name. Its settings open next: what it does, the model it runs on, its tools and its budget.",
+    }),
+    h(
+      "div",
+      { class: "detail" },
+      h("div", { class: "stack" }, panel("The agent", {}, form)),
+      h(
+        "div",
+        { class: "stack" },
+        panel(
+          "Other ways to make one",
+          {},
+          h(
+            "p",
+            { class: "help" },
+            "In Claude Code, the AgentFellows plugin's /agentfellows:new-agent makes an agent and its settings from a description or a file. An application makes its own through the API's POST /v1/members.",
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/**
  * The project's agents.
  * @param {HTMLElement} main
  * @param {Context} context
  */
 export async function agents(main, { signal }) {
-  const head = pageHead({ title: "Agents", sub: "The agents of this project. Open one to give it a task, change its settings, or pause it." });
+  const head = pageHead({
+    title: "Agents",
+    sub: "The agents of this project. Open one to give it a task, change its settings, or pause it.",
+    actions: access.can("org:write") ? [h("a", { class: "button primary", href: "/agents/new" }, icon("plus"), "New agent")] : [],
+  });
   main.replaceChildren(head, quiet("Loading…"));
   const [{ members }, going] = await Promise.all([
     api("GET", "/v1/members", undefined, signal),
@@ -117,16 +183,15 @@ export async function agents(main, { signal }) {
   for (const r of going.runs) {
     running.set(r.agent_id, (running.get(r.agent_id) ?? 0) + 1);
   }
-  // Agents are made by the application, through the API, and run there;
-  // the console watches them and changes their settings. Said here, as a
-  // person who looks for a "New agent" button finds none.
+  // An agent is made here, or by an application or a coding agent through
+  // the API; either way its settings can be changed here later.
   const made = h(
     "p",
     { class: "help page-note" },
-    "Your application makes its agents, through the API's ",
+    "Make an agent here with New agent, or from your application or Claude Code through the API's ",
     h("code", {}, "POST /v1/members"),
-    ". Here you watch them, change their settings and tools, and pause them. ",
-    h("a", { href: "https://agentfellows.dev/docs/agents.html", target: "_blank", rel: "noopener" }, "How an application makes an agent"),
+    ". Either way, you change its settings and tools here later. ",
+    h("a", { href: "https://agentfellows.dev/docs/agents.html", target: "_blank", rel: "noopener" }, "How to make an agent"),
   );
   main.replaceChildren(
     head,
@@ -135,7 +200,7 @@ export async function agents(main, { signal }) {
       "section",
       { class: "panel flush" },
       list.length === 0
-        ? h("p", { class: "empty" }, "No agents yet. Your application makes them, with POST /v1/members.")
+        ? h("p", { class: "empty" }, "No agents yet. Make one with New agent, or from your application through the API.")
         : h(
             "table",
             {},

@@ -24,7 +24,8 @@ Once signed in, a person can invite others from the People page.
 | `/runs` | See the runs, newest first, by state. |
 | `/runs/ID` | See one run: its facts, what it does as it happens (its text, tool calls and approvals, from `/v1/runs/{id}/ag-ui`), its answer, and the runs it started, with each subagent marked and a helper's agent named. You also see its state and cost, and a button to stop it. |
 | `/approvals` | See what waits for a person's decision. You approve or decline each one with the session or the passkey its tool asks for, and you see what was decided lately. |
-| `/agents` | See the project's agents and their status. |
+| `/agents` | See the project's agents and whether each is running or idle. |
+| `/agents/new` | Make an agent: give it a name, and its settings page opens next. Needs `org:write`, as an agent is a member of the organisation. |
 | `/agents/ID` | See one agent's settings, instructions, helpers and the agents it helps, runs and revisions. From here you can pause or resume it, give it a task to start a run, or restore an earlier revision. |
 | `/agents/ID/settings` | Edit an agent's settings: instructions, what it runs on (a tier, or a profile and a model), harness and effort, who runs its subagents and how many at once, its line for other agents and the agents it may hand work to, tools, skills (each with its version and source, an untrusted plugin's marked, and any it names that the library does not hold kept), hosts and limits. Saving makes its next revision and names every problem at once. |
 | `/files` | See the project's files: a folder's folders and files. Make a folder or add a file there, change or take away its shares, see the shares it takes from above, and see whether it is restricted. The first time, you choose where the files are kept: a bucket, with its address, name, folder, region and key given there, or a folder connection. At the top folder, you see where they are kept and can choose another place. |
