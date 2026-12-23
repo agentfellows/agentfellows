@@ -6,6 +6,7 @@
 
 import { api, fresh } from "./api.js";
 import { failure, h, icon, pageHead, panel, quiet } from "./dom.js";
+import { logo } from "./logos.js";
 import { field, notDone, switchFor, tag } from "./tools.js";
 import { servicePath, servicesPanel } from "./services.js";
 
@@ -70,15 +71,60 @@ function storeDown(store) {
       );
 }
 
+/** A kind of service, in words, where a capital is not enough. */
+const KIND_WORDS = /** @type {Record<string, string>} */ ({ crm: "CRM" });
+
 /**
- * The connections, and a form to set a connector up again under a name.
+ * A connection's kind of service, in words, such as Email.
+ * @param {string | null} kind
+ */
+function kindWords(kind) {
+  if (!kind) {
+    return "Your own service";
+  }
+  return KIND_WORDS[kind] ?? `${kind[0].toUpperCase()}${kind.slice(1)}`;
+}
+
+/**
+ * One connection as a card, opening its own page: its service's logo,
+ * where it stands, and how many of its actions are in the catalog.
+ * @param {any} c
+ * @param {Set<string>} inCatalog
+ */
+function connectionCard(c, inCatalog) {
+  const on = c.tools.filter((/** @type {string} */ t) => inCatalog.has(t)).length;
+  return h(
+    "a",
+    { class: "card", href: connectionPath(c.name) },
+    h(
+      "div",
+      { class: "card-top" },
+      logo(c.connector, c.category),
+      h("div", { class: "card-title" }, h("b", {}, c.title), h("span", { class: "tool-name" }, c.name)),
+    ),
+    h("span", { class: "card-where" }, kindWords(c.category)),
+    h(
+      "div",
+      { class: "card-foot" },
+      standingBadge(c),
+      // One with no actions is the server's own, such as its model keys.
+      h("span", {}, c.tools.length ? `${on} of ${c.tools.length} actions on` : "the server's own"),
+    ),
+  );
+}
+
+/**
+ * The connections, as cards: the ready ones first, then those not set up
+ * yet, then those the server itself uses, such as its model keys, which
+ * have no actions for agents, then the project's own services.
  * @param {HTMLElement} main
  * @param {Context} context
  */
-export async function connections(main, { signal, go }) {
+export async function connections(main, { signal }) {
   const head = pageHead({
     title: "Connections",
     sub: "The services agents and applications reach, each with its own keys. Keys go to the key broker and are never shown again.",
+    actions: [h("a", { class: "button secondary", href: "/connections/new" }, icon("plus"), "Add a second account")],
   });
   main.replaceChildren(head, quiet("Loading…"));
   const [{ connections: list, store }, { tools: catalog }, services] = await Promise.all([
@@ -87,61 +133,58 @@ export async function connections(main, { signal, go }) {
     servicesPanel(signal),
   ]);
   const inCatalog = new Set(catalog.map((/** @type {any} */ t) => t.name));
-
-  const table = h(
-    "table",
-    { class: "connections" },
-    h(
-      "thead",
-      {},
-      h("tr", {}, h("th", {}, "Connection"), h("th", {}, "Kind"), h("th", {}, "State"), h("th", { class: "num" }, "Actions on")),
-    ),
-    h(
-      "tbody",
-      {},
-      ...list.map((/** @type {any} */ c) =>
-        h(
-          "tr",
-          {},
-          h(
-            "td",
-            { class: "task" },
-            h("a", { href: connectionPath(c.name) }, c.name === c.connector ? c.title : `${c.title}: ${c.name}`),
-            h("span", { class: "tool-about" }, c.name),
-          ),
-          h("td", {}, c.category || h("span", { class: "quiet" }, "none")),
-          h("td", {}, standingBadge(c)),
-          h("td", { class: "num" }, `${c.tools.filter((/** @type {string} */ t) => inCatalog.has(t)).length} of ${c.tools.length}`),
-        ),
-      ),
-    ),
-  );
+  const forAgents = list.filter((/** @type {any} */ c) => c.tools.length > 0);
+  const ready = forAgents.filter((/** @type {any} */ c) => standing(c)[1] === "active");
+  const notYet = forAgents.filter((/** @type {any} */ c) => standing(c)[1] !== "active");
+  const servers = list.filter((/** @type {any} */ c) => c.tools.length === 0);
+  /** @param {string} title @param {string} about @param {any[]} group */
+  const section = (title, about, group) =>
+    group.length === 0
+      ? h("div")
+      : h(
+          "section",
+          { class: "insights" },
+          h("div", { class: "section-head" }, h("h2", {}, title), h("span", { class: "panel-note" }, about)),
+          h("div", { class: "cards" }, ...group.map((c) => connectionCard(c, inCatalog))),
+        );
 
   main.replaceChildren(
     head,
     storeDown(store),
-    h(
-      "div",
-      { class: "detail" },
-      h("div", { class: "stack" }, panel("Connections", { flush: true, note: `${list.length}` }, table), services),
-      h("div", { class: "stack" }, panel("Add a connection", {}, addConnection(list, go))),
-    ),
+    section("Ready", "Switch on their actions on each one's page.", ready),
+    section("Not set up yet", "Open one to give it its key, or to sign in to it.", notYet),
+    section("Used by the server", "Keys the server itself uses, not given to agents.", servers),
+    h("section", { class: "insights" }, services),
   );
 }
 
 /**
- * The form that sets a connector up again under a name of its own, such
- * as a second account of the same service.
- * @param {any[]} list the connections, whose connectors may be chosen
- * @param {(path: string) => void} go
+ * The screen that sets a service up again under a name of its own, such
+ * as a second account of the same service: each built-in service is
+ * already on the Connections page once.
+ * @param {HTMLElement} main
+ * @param {Context} context
  */
-function addConnection(list, go) {
-  const own = list.filter((c) => c.name === c.connector);
-  const connector = /** @type {HTMLSelectElement} */ (
-    h("select", { id: "conn-connector", name: "connector" }, ...own.map((c) => h("option", { value: c.connector }, c.title)))
-  );
+export async function addConnection(main, { signal, go }) {
+  main.replaceChildren(quiet("Loading…"));
+  const { connections: list } = await api("GET", "/v1/connections", undefined, signal);
+  // The built-in services agents use, each once; not the server's own.
+  const own = list.filter((/** @type {any} */ c) => c.name === c.connector && c.tools.length > 0);
   const name = /** @type {HTMLInputElement} */ (
     h("input", { id: "conn-name", name: "name", required: "", spellcheck: "false", pattern: "[a-z][a-z0-9_]{1,39}", placeholder: "support_github" })
+  );
+  // The services as cards to pick one from, each a radio button.
+  const choices = h(
+    "div",
+    { class: "cards pick", role: "radiogroup", "aria-label": "Service" },
+    ...own.map((/** @type {any} */ c, /** @type {number} */ i) =>
+      h(
+        "label",
+        { class: "card" },
+        h("input", { type: "radio", name: "connector", value: c.connector, ...(i === 0 ? { checked: "", required: "" } : {}) }),
+        h("div", { class: "card-top" }, logo(c.connector, c.category), h("div", { class: "card-title" }, h("b", {}, c.title))),
+      ),
+    ),
   );
   const problems = h("div");
   const add = h("button", { type: "submit" }, "Add it");
@@ -149,10 +192,9 @@ function addConnection(list, go) {
     h(
       "form",
       { class: "fields" },
-      h("p", { class: "help" }, "A second account of the same service, with its own keys and settings."),
       problems,
-      field("conn-connector", "Service", connector),
-      field("conn-name", "Name", name, "Lower case, such as support_github. Its tools are named after it."),
+      h("fieldset", { class: "plain" }, h("legend", {}, "Service"), choices),
+      field("conn-name", "Name", name, "Lower case, such as support_github. Its actions are named after it, such as support_github.issues_create."),
       h("div", { class: "decide" }, add),
     )
   );
@@ -160,15 +202,23 @@ function addConnection(list, go) {
     e.preventDefault();
     problems.replaceChildren();
     add.setAttribute("disabled", "");
+    const picked = /** @type {HTMLInputElement | null} */ (form.querySelector("input[name=connector]:checked"));
     try {
-      await fresh(() => api("POST", "/v1/connections", { connector: connector.value, name: name.value.trim() }));
+      await fresh(() => api("POST", "/v1/connections", { connector: picked?.value, name: name.value.trim() }));
       go(connectionPath(name.value.trim()));
     } catch (err) {
       add.removeAttribute("disabled");
       problems.replaceChildren(notDone("Not added", err));
     }
   });
-  return form;
+  main.replaceChildren(
+    pageHead({
+      title: "Add a second account",
+      back: ["/connections", "Connections"],
+      sub: "Every built-in service is already on the Connections page, waiting for its key. Add one here only to reach a second account of a service, with its own keys and settings.",
+    }),
+    panel("The account", {}, form),
+  );
 }
 
 /**
@@ -214,7 +264,7 @@ export async function connection(main, { signal, go, params }) {
 
   main.replaceChildren(
     pageHead({
-      title: c.name === c.connector ? c.title : `${c.title}: ${c.name}`,
+      title: h("span", { class: "head-logo" }, logo(c.connector, c.category), c.name === c.connector ? c.title : `${c.title}: ${c.name}`),
       back: ["/connections", "Connections"],
       sub: h(
         "span",

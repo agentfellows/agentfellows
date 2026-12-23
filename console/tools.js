@@ -7,6 +7,7 @@
 
 import { api, fresh } from "./api.js";
 import { ago, failure, h, icon, pageHead, panel, quiet, words } from "./dom.js";
+import { logo, serverLogo } from "./logos.js";
 import { usePasskey } from "./passkeys.js";
 
 /** @typedef {import("./dom.js").Context} Context */
@@ -122,7 +123,7 @@ function catalogTable(catalog, servers) {
               h("a", { class: "tool-name", href: toolPath(t.name) }, t.name),
               t.description ? h("span", { class: "tool-about" }, t.description) : null,
             ),
-            h("td", {}, kindOf(t, servers)),
+            h("td", { class: "kind" }, kindOf(t, servers)),
             h("td", {}, approval(t)),
             h("td", { class: "tags" }, t.sends ? tag("Sends", "warn") : null, t.outside ? tag("Outside") : null),
           ),
@@ -132,14 +133,73 @@ function catalogTable(catalog, servers) {
 }
 
 /**
- * One MCP server: whether it is signed in to, what can be done to it,
- * and its tools, each switched on or off.
- * @param {any} s
- * @param {() => void} redraw
- * @param {Map<string, any>} inCatalog the catalog's tools by name
- * @param {() => Promise<void>} changed called after a switch, to show the catalog again
+ * The path of an MCP server's own page.
+ * @param {string} name
  */
-function serverPanel(s, redraw, inCatalog, changed) {
+function serverPath(name) {
+  return `/tools/servers/${encodeURIComponent(name)}`;
+}
+
+/**
+ * Where an MCP server stands, as a badge: a program on this machine, or
+ * signed in to or given its keys, or waiting for that.
+ * @param {any} s
+ */
+function serverState(s) {
+  const keyed = s.sign_in === "header";
+  const [word, kind] = s.program
+    ? ["program on this machine", "active"]
+    : s.signed_in && !s.sign_in_lapsed
+      ? [keyed ? "keys given" : "signed in", "active"]
+      : [keyed ? (s.sign_in_lapsed ? "key refused" : "keys missing") : s.sign_in_lapsed ? "sign-in stopped" : "not signed in", "paused"];
+  return h("span", { class: `status ${kind}` }, h("i", { class: "dot", "aria-hidden": "true" }), word);
+}
+
+/**
+ * One MCP server as a card on the Tools page, opening its own page.
+ * @param {any} s
+ * @param {Map<string, any>} inCatalog the catalog's tools by name
+ */
+function serverCard(s, inCatalog) {
+  const on = s.tools.filter((/** @type {any} */ t) => inCatalog.has(t.name)).length;
+  return h(
+    "a",
+    { class: "card", href: serverPath(s.name) },
+    h(
+      "div",
+      { class: "card-top" },
+      logo(serverLogo(s)),
+      h("div", { class: "card-title" }, h("b", {}, s.title || s.name), h("span", { class: "tool-name" }, s.name)),
+    ),
+    h("span", { class: "card-where" }, s.program ? s.program.command.join(" ") : s.url),
+    h(
+      "div",
+      { class: "card-foot" },
+      serverState(s),
+      h("span", {}, s.tools.length ? `${on} of ${s.tools.length} tools on` : "no tools listed"),
+    ),
+  );
+}
+
+/**
+ * An MCP server's own page: its tools, each switched on or off, where it
+ * runs, and signing in to it again, listing its tools again or removing it.
+ * @param {HTMLElement} main
+ * @param {Context} context
+ */
+export async function server(main, { signal, go, params }) {
+  const name = decodeURIComponent(params[0]);
+  main.replaceChildren(quiet("Loading…"));
+  const [{ tools: catalog }, { servers }] = await Promise.all([
+    api("GET", "/v1/tools", undefined, signal),
+    api("GET", "/v1/mcp-servers", undefined, signal),
+  ]);
+  const s = servers.find((/** @type {any} */ x) => x.name === name);
+  if (!s) {
+    main.replaceChildren(pageHead({ title: name, back: ["/tools", "Tools"] }), h("p", { class: "empty" }, "No MCP server has this name."));
+    return;
+  }
+  const redraw = () => go(serverPath(name));
   const said = h("div");
   /** @param {() => Promise<void>} step */
   const act = async (step) => {
@@ -151,17 +211,22 @@ function serverPanel(s, redraw, inCatalog, changed) {
     }
   };
 
-  const signIn = h("button", { type: "button", class: "small" }, s.signed_in ? "Sign in again" : "Sign in");
+  const program = s.program;
+  // A server that takes keys in headers (RFC 0071) has no sign-in page:
+  // a person gives a header's key again here instead.
+  const keyed = s.sign_in === "header";
+
+  const signIn = h("button", { type: "button" }, s.signed_in ? "Sign in again" : "Sign in");
   signIn.addEventListener("click", () =>
     act(async () => {
       const { url } = await api("POST", `/v1/mcp-servers/${encodeURIComponent(s.name)}/sign-in`, {
-        return_to: `${location.origin}/tools`,
+        return_to: `${location.origin}${serverPath(s.name)}`,
       });
       // The server's own sign-in page, which sends the person back here.
       location.assign(url);
     }),
   );
-  const refresh = h("button", { type: "button", class: "small secondary" }, "List its tools again");
+  const refresh = h("button", { type: "button", class: "secondary" }, "List its tools again");
   refresh.addEventListener("click", () =>
     act(async () => {
       const { switched_off } = await api("POST", `/v1/mcp-servers/${encodeURIComponent(s.name)}/tools/refresh`);
@@ -171,34 +236,16 @@ function serverPanel(s, redraw, inCatalog, changed) {
       redraw();
     }),
   );
-  const remove = h("button", { type: "button", class: "small danger" }, "Remove");
+  const remove = h("button", { type: "button", class: "danger" }, "Remove");
   remove.addEventListener("click", () => {
     if (!confirm(`Remove ${s.name}? Its tools leave the catalog, and its sign-in is forgotten.`)) {
       return;
     }
     act(async () => {
       await api("DELETE", `/v1/mcp-servers/${encodeURIComponent(s.name)}`);
-      redraw();
+      go("/tools");
     });
   });
-
-  const program = s.program;
-  // A server that takes keys in headers (RFC 0071) has no sign-in page:
-  // a person gives a header's key again here instead.
-  const keyed = s.sign_in === "header";
-  const where = program
-    ? h("code", { class: "where" }, program.command.join(" "))
-    : h("code", { class: "where" }, s.url);
-  const state = program
-    ? h("span", { class: "status active" }, h("i", { class: "dot", "aria-hidden": "true" }), "program on this machine")
-    : s.signed_in && !s.sign_in_lapsed
-      ? h("span", { class: "status active" }, h("i", { class: "dot", "aria-hidden": "true" }), keyed ? "keys given" : "signed in")
-      : h(
-          "span",
-          { class: "status paused" },
-          h("i", { class: "dot", "aria-hidden": "true" }),
-          keyed ? (s.sign_in_lapsed ? "key refused" : "keys missing") : "not signed in",
-        );
 
   const lapsed = s.sign_in_lapsed
     ? h(
@@ -223,8 +270,41 @@ function serverPanel(s, redraw, inCatalog, changed) {
           .join(" "),
       )
     : keyed
-      ? h("p", { class: "help" }, `Its keys go in ${s.headers.join(", ")}, kept by the broker.`)
-      : null;
+      ? h("p", { class: "help" }, `Its keys go in ${s.headers.join(", ")}, kept by the broker. Agents never see them.`)
+      : h("p", { class: "help" }, "Signed in on its own page. The broker keeps the sign-in; agents never see it.");
+
+  /** @type {Map<string, any>} */
+  const inCatalog = new Map(catalog.map((/** @type {any} */ t) => [t.name, t]));
+  const count = h("span", { class: "panel-note" });
+  /** @param {Map<string, any>} now */
+  const counted = (now) => {
+    count.textContent = `${s.tools.filter((/** @type {any} */ t) => now.has(t.name)).length} of ${s.tools.length} on`;
+  };
+  counted(inCatalog);
+  // After a switch, the count is read again from the catalog.
+  const changed = async () => {
+    const { tools: now } = await api("GET", "/v1/tools");
+    counted(new Map(now.map((/** @type {any} */ t) => [t.name, t])));
+  };
+
+  // The tools switched on come first; a long list can be searched, and
+  // each description is cut at two lines, whole on hover.
+  const sorted = [...s.tools].sort((a, b) => Number(Boolean(b.on)) - Number(Boolean(a.on)));
+  const switches = h(
+    "ul",
+    { class: "checklist switches clamp" },
+    ...sorted.map((/** @type {any} */ t) => switchFor(t, said, { guessed: true, catalog: inCatalog.get(t.name), changed })),
+  );
+  const box = /** @type {HTMLInputElement} */ (
+    h("input", { type: "search", class: "find", placeholder: "Find a tool", "aria-label": "Find a tool", spellcheck: "false" })
+  );
+  box.addEventListener("input", () => {
+    const q = box.value.trim().toLowerCase();
+    for (const li of switches.children) {
+      /** @type {HTMLElement} */ (li).hidden = q !== "" && !(li.textContent ?? "").toLowerCase().includes(q);
+    }
+  });
+  const find = s.tools.length > 8 ? box : null;
 
   const list =
     s.tools.length === 0
@@ -234,28 +314,42 @@ function serverPanel(s, redraw, inCatalog, changed) {
           program || s.signed_in ? "It lists no tools." : keyed ? "Give its keys to list its tools." : "Sign in to list its tools.",
         )
       : h(
-          "ul",
-          { class: "checklist switches" },
-          ...s.tools.map((/** @type {any} */ t) => switchFor(t, said, { guessed: true, catalog: inCatalog.get(t.name), changed })),
+          "div",
+          {},
+          h(
+            "p",
+            { class: "help" },
+            "Switch on the tools agents may use. Each joins the catalog, and its calls wait for a person's approval until you change that. An agent is given tools from the catalog in its settings.",
+          ),
+          find,
+          switches,
         );
 
-  return panel(
-    s.title || s.name,
-    {
-      note: state,
-      action: h(
-        "div",
-        { class: "decide" },
-        program || keyed ? null : signIn,
-        program || s.signed_in ? refresh : null,
-        remove,
-      ),
-    },
-    h("div", { class: "server-where" }, where, reach),
-    lapsed,
-    keyed ? keyAgain(s, redraw) : null,
+  main.replaceChildren(
+    pageHead({
+      title: h("span", { class: "head-logo" }, logo(serverLogo(s)), s.title || s.name),
+      back: ["/tools", "Tools"],
+      sub: h("span", {}, serverState(s), " ", h("span", { class: "tool-name" }, s.name), " · MCP server"),
+      actions: [program || keyed ? null : signIn, program || s.signed_in ? refresh : null, remove].filter((b) => b !== null),
+    }),
+    lapsed ?? h("div"),
     said,
-    list,
+    h(
+      "div",
+      { class: "detail" },
+      h("div", { class: "stack" }, panel("Its tools", { note: count }, list)),
+      h(
+        "div",
+        { class: "stack" },
+        panel(
+          "Where it runs",
+          {},
+          h("code", { class: "where" }, program ? program.command.join(" ") : s.url),
+          reach,
+          keyed ? keyAgain(s, redraw) : null,
+        ),
+      ),
+    ),
   );
 }
 
@@ -420,7 +514,7 @@ export function switchFor(t, said, how = {}) {
         "span",
         {},
         h("span", { class: "choice" }, t.name, " ", level),
-        t.description ? h("span", { class: "help" }, t.description) : null,
+        t.description ? h("span", { class: "help", title: t.description }, t.description) : null,
         state,
       ),
     ),
@@ -433,10 +527,11 @@ export function switchFor(t, said, how = {}) {
  * a program on this machine, which the broker runs in a sandbox. Filled
  * from a plugin's waiting server when `from` names one: its address or
  * command is the plugin's, sent as `from_plugin` and not typed again.
- * @param {() => void} redraw
+ * Once added, its own page opens, to switch its tools on.
+ * @param {(path: string) => void} go
  * @param {{ plugin: string, server: any } | null} [from]
  */
-function addServer(redraw, from = null) {
+function addServer(go, from = null) {
   const problems = h("div");
   const where = /** @type {HTMLSelectElement} */ (
     h(
@@ -611,7 +706,7 @@ function addServer(redraw, from = null) {
         if (added.tools_error) {
           alert(`It was added, but listing its tools failed: ${added.tools_error}`);
         }
-        redraw();
+        go(serverPath(name.value.trim()));
         return;
       }
       if (where.value === "url") {
@@ -624,7 +719,7 @@ function addServer(redraw, from = null) {
           }),
         );
         const { url: signInAt } = await fresh(() =>
-          api("POST", `/v1/mcp-servers/${encodeURIComponent(name.value.trim())}/sign-in`, { return_to: `${location.origin}/tools` }),
+          api("POST", `/v1/mcp-servers/${encodeURIComponent(name.value.trim())}/sign-in`, { return_to: `${location.origin}${serverPath(name.value.trim())}` }),
         );
         location.assign(signInAt);
         return;
@@ -643,7 +738,7 @@ function addServer(redraw, from = null) {
       if (made.tools_error) {
         alert(`It was added, but listing its tools failed: ${made.tools_error}`);
       }
-      redraw();
+      go(serverPath(name.value.trim()));
     } catch (e) {
       add.removeAttribute("disabled");
       problems.replaceChildren(notDone("Not added", e));
@@ -653,23 +748,80 @@ function addServer(redraw, from = null) {
 }
 
 /**
- * The tools: the catalog, then each MCP server with its tools.
+ * The tools: the catalog, then each MCP server as a card.
  * @param {HTMLElement} main
  * @param {Context} context
  */
 export async function tools(main, { signal, go }) {
+  // An older link, /tools?plugin=P&server=S, opens the add screen.
+  if (new URLSearchParams(location.search).has("plugin")) {
+    go(`/tools/servers/new${location.search}`);
+    return;
+  }
   const head = pageHead({
     title: "Tools",
     sub: "What agents may call. An agent is given tools from this catalog in its settings.",
-    actions: [h("a", { class: "button", href: "/tools/new" }, "Add a webhook tool")],
+    actions: [
+      h("a", { class: "button primary", href: "/tools/servers/new" }, icon("plus"), "Add an MCP server"),
+      h("a", { class: "button secondary", href: "/tools/new" }, "Add a webhook tool"),
+    ],
   });
   main.replaceChildren(head, quiet("Loading…"));
   const [{ tools: catalog }, mcp] = await Promise.all([
     api("GET", "/v1/tools", undefined, signal),
     api("GET", "/v1/mcp-servers", undefined, signal).catch((/** @type {unknown} */ e) => ({ failed: e })),
   ]);
-  const redraw = () => go("/tools");
-  // /tools?plugin=P&server=S fills the form from a plugin's waiting server.
+
+  /** @type {Map<string, string>} */
+  const titles = new Map(mcp.failed ? [] : mcp.servers.map((/** @type {any} */ s) => [s.name, s.title || s.name]));
+  /** @type {Map<string, any>} */
+  const inCatalog = new Map(catalog.map((/** @type {any} */ t) => [t.name, t]));
+
+  const servers = mcp.failed
+    ? failure(mcp.failed)
+    : mcp.servers.length === 0
+      ? h(
+          "div",
+          { class: "card empty-card" },
+          logo("mcp"),
+          h(
+            "p",
+            {},
+            "No MCP servers yet. An MCP server brings a service's own tools, such as GitHub's or Notion's. Add one, then switch on the tools agents may use.",
+          ),
+          h("a", { class: "button primary", href: "/tools/servers/new" }, "Add an MCP server"),
+        )
+      : h("div", { class: "cards" }, ...mcp.servers.map((/** @type {any} */ s) => serverCard(s, inCatalog)));
+
+  main.replaceChildren(
+    head,
+    h(
+      "section",
+      { class: "insights" },
+      h("div", { class: "section-head" }, h("h2", {}, "MCP servers")),
+      servers,
+    ),
+    h(
+      "section",
+      { class: "insights" },
+      h("div", { class: "section-head" }, h("h2", {}, "Catalog")),
+      panel(
+        "Tools agents may be given",
+        { flush: true, note: `${catalog.length} ${catalog.length === 1 ? "tool" : "tools"}` },
+        catalogTable(catalog, titles),
+      ),
+    ),
+  );
+}
+
+/**
+ * The screen that adds an MCP server, beside a short guide to the three
+ * ways one runs. /tools/servers/new?plugin=P&server=S fills it from a
+ * plugin's waiting server.
+ * @param {HTMLElement} main
+ * @param {Context} context
+ */
+export async function addServerPage(main, { signal, go }) {
   const query = new URLSearchParams(location.search);
   /** @type {{ plugin: string, server: any } | null} */
   let from = null;
@@ -678,48 +830,49 @@ export async function tools(main, { signal, go }) {
     const s = p?.servers?.find((/** @type {any} */ x) => x.name === query.get("server") && !x.added);
     from = s ? { plugin: p.name, server: s } : null;
   }
-
-  /** @type {Map<string, string>} */
-  const titles = new Map(mcp.failed ? [] : mcp.servers.map((/** @type {any} */ s) => [s.name, s.title || s.name]));
-  /** @param {any[]} list */
-  const catalogPanel = (list) =>
-    panel("Catalog", { flush: true, note: `${list.length} ${list.length === 1 ? "tool" : "tools"}` }, catalogTable(list, titles));
-  let shown = catalogPanel(catalog);
-  // After a switch, the catalog is read and drawn again where it is, so
-  // the page need not be left and opened again to see it.
-  const changed = async () => {
-    const { tools: now } = await api("GET", "/v1/tools");
-    const next = catalogPanel(now);
-    shown.replaceWith(next);
-    shown = next;
-  };
-  /** @type {Map<string, any>} */
-  const inCatalog = new Map(catalog.map((/** @type {any} */ t) => [t.name, t]));
-
-  const servers = mcp.failed
-    ? [failure(mcp.failed)]
-    : mcp.servers.length === 0
-      ? [h("p", { class: "empty" }, "No MCP servers yet.")]
-      : mcp.servers.map((/** @type {any} */ s) => serverPanel(s, redraw, inCatalog, changed));
-
+  /** @param {string} title @param {string} text */
+  const way = (title, text) => h("li", {}, h("b", {}, title), h("p", {}, text));
   main.replaceChildren(
-    head,
-    shown,
+    pageHead({
+      title: from ? "Add the plugin's MCP server" : "Add an MCP server",
+      back: ["/tools", "Tools"],
+      sub: "Its tools are listed once it is added. You then switch on the ones agents may use.",
+    }),
     h(
-      "section",
-      { class: "insights" },
-      h("div", { class: "section-head" }, h("h2", {}, "MCP servers")),
+      "div",
+      { class: "detail" },
+      h("div", { class: "stack" }, panel("The server", {}, addServer(go, from))),
       h(
         "div",
-        { class: "detail" },
-        h("div", { class: "stack" }, ...servers),
-        h("div", { class: "stack" }, panel(from ? "Add the plugin's MCP server" : "Add an MCP server", {}, addServer(redraw, from))),
+        { class: "stack" },
+        panel(
+          "Which way it runs",
+          {},
+          h(
+            "ul",
+            { class: "ways" },
+            way(
+              "At an address, signing in on its page",
+              "Most hosted servers. You sign in on the service's own page next, and the broker keeps the sign-in.",
+            ),
+            way(
+              "At an address, with a key in a header",
+              "Servers that take a token. GitHub's is at https://api.githubcopilot.com/mcp/, with the header Authorization and the value Bearer followed by a personal access token.",
+            ),
+            way(
+              "A program on this machine",
+              "A server you start with a command, such as one that reads a folder of notes. It runs in a sandbox and reaches only the folders you name.",
+            ),
+          ),
+          h(
+            "p",
+            { class: "help" },
+            "Agents never see a key or a sign-in. Each tool you switch on waits for a person's approval on every call until you change that.",
+          ),
+        ),
       ),
     ),
   );
-  if (from) {
-    document.getElementById("add-server")?.scrollIntoView({ block: "start" });
-  }
 }
 
 /**

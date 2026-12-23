@@ -11,7 +11,7 @@ import { budgets } from "./budgets.js";
 import { commandRules } from "./commands.js";
 import { file, files } from "./files.js";
 import { agentMemory, memory } from "./memory.js";
-import { connection, connections } from "./connections.js";
+import { addConnection, connection, connections } from "./connections.js";
 import { addService, service } from "./services.js";
 import { audit } from "./audit.js";
 import { avatar, failure, h, icon } from "./dom.js";
@@ -30,7 +30,7 @@ import { notifications } from "./notifications.js";
 import { yourSignIn } from "./sign-in.js";
 import { people } from "./people.js";
 import { run, runs } from "./runs.js";
-import { tool, tools } from "./tools.js";
+import { addServerPage, server, tool, tools } from "./tools.js";
 
 /** @typedef {import("./dom.js").Context} Context */
 /** @typedef {(main: HTMLElement, context: Context) => Promise<void>} Draw */
@@ -87,6 +87,8 @@ const PAGES = [
   { path: /^\/files$/, label: "Files", href: "/files", group: "Maintain", icon: "files", needs: "files:read", draw: files },
   { path: /^\/files\/view$/, needs: "files:read", draw: file },
   { path: /^\/tools$/, label: "Tools", href: "/tools", group: "Maintain", icon: "tools", setup: true, draw: tools },
+  { path: /^\/tools\/servers\/new$/, setup: true, draw: addServerPage },
+  { path: /^\/tools\/servers\/([^/]+)$/, setup: true, draw: server },
   { path: /^\/tools\/new$/, needs: "agents:write", draw: tool },
   { path: /^\/tools\/([^/]+)$/, setup: true, draw: tool },
   // The menu's Skills stays lit on the plugins' pages, its second tab.
@@ -96,6 +98,7 @@ const PAGES = [
   { path: /^\/plugins$/, needs: "plugins:read", draw: plugins },
   { path: /^\/plugins\/([^/]+)$/, needs: "plugins:read", draw: plugin },
   { path: /^\/connections$/, label: "Connections", href: "/connections", group: "Maintain", icon: "connections", setup: true, draw: connections },
+  { path: /^\/connections\/new$/, setup: true, draw: addConnection },
   { path: /^\/connections\/services\/new$/, needs: "connectors:write", draw: addService },
   { path: /^\/connections\/services\/([^/]+)$/, setup: true, draw: service },
   { path: /^\/connections\/([^/]+)$/, setup: true, draw: connection },
