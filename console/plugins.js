@@ -301,7 +301,7 @@ function serversPanel(p, admin) {
           s.added
             ? h("a", { href: "/tools" }, `Added as ${s.added}`)
             : admin
-              ? h("a", { class: "button small", href: `/tools?plugin=${encodeURIComponent(p.name)}&server=${encodeURIComponent(s.name)}` }, "Add it")
+              ? h("a", { class: "button small", href: `/tools/servers/new?plugin=${encodeURIComponent(p.name)}&server=${encodeURIComponent(s.name)}` }, "Add it")
               : tag("Waiting", "warn"),
         );
       }),

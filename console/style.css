@@ -2127,6 +2127,220 @@ body.outside .role-note {
   max-width: 60rem;
 }
 
+/* Cards: an MCP server or a connection, each opening its own page. */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.85rem;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 1rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+a.card:hover,
+label.card:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+a.card:hover {
+  text-decoration: none;
+}
+
+.card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.card-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.card-title b {
+  font-weight: 600;
+}
+
+.card-where {
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.empty-card {
+  align-items: flex-start;
+  max-width: 34rem;
+}
+
+.empty-card p {
+  color: var(--ink-2);
+}
+
+/* A service's logo in a square tile, one color with the text. */
+
+.logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 8px;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.logo svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: currentColor;
+}
+
+.logo.plain .icon {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: none;
+  color: var(--muted);
+}
+
+.head-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Picking a service: cards that are radio buttons. */
+
+fieldset.plain {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+fieldset.plain legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-weight: 500;
+}
+
+.cards.pick {
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.6rem;
+}
+
+.cards.pick .card {
+  flex-direction: row;
+  align-items: center;
+  padding: 0.6rem 0.75rem;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.cards.pick input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cards.pick .card:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cards.pick .card:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The ways an MCP server runs, on the screen that adds one. */
+
+.ways {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.ways p {
+  margin: 0.2rem 0 0;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.button .icon,
+button .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+a.button {
+  gap: 0.4rem;
+}
+
+/* A link that does what a page is for, solid as a button. */
+a.button.primary {
+  background: var(--button);
+  border-color: var(--button);
+  color: #ffffff;
+  box-shadow: var(--shadow);
+}
+
+a.button.primary:hover {
+  background: var(--button-hover);
+  border-color: var(--button-hover);
+}
+
+table.tools td.kind {
+  white-space: nowrap;
+}
+
+/* A long list of a server's tools: searched, each description cut at two lines. */
+
+input.find {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+.switches.clamp .help {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.checklist li[hidden] {
+  display: none;
+}
+
 /* Narrower screens: one column, then the sidebar becomes a bar on top. */
 
 @media (max-width: 1100px) {
