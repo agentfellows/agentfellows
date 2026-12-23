@@ -1,6 +1,6 @@
 # Making an agent from a description or a file
 
-An agent is made with two calls: it is added as a member, then given its settings. Each later change of settings is a new revision, so a person can change anything in the console afterwards, and go back.
+An agent is made from an *agent file* with one command, `fella agents add`. Each later change of its settings is a new revision, so a person can change anything in the console afterwards, and go back.
 
 ## An agent file
 
@@ -25,51 +25,37 @@ tools:
 You are an on-call engineer for a small checkout service ...
 ```
 
-| Field | Setting | When it is not given |
+| Setting | What it is | When it is not given |
 |---|---|---|
-| `name` | The member's name | Needed |
-| `about` | `about`, one line of what it is for | Left out |
-| `harness` | `harness`: `talk`, `claude-code`, `opencode`, `pi` | `talk` with no files or code to work on, else `claude-code` |
-| `model` | `model` | `FELLA_MODEL` from `app.env` |
-| `profile` | The name of a provider profile, turned into `profile_id` | The project's only profile; with several, ask |
-| `daily_budget_usd` | `daily_budget_usd` | `2` |
-| `run_minutes` | `run_minutes` | `15` |
-| `tools` | `tools`, each a name in the catalog | None: `[]` |
-| `hosts` | `hosts`, host names a sandboxed agent may reach | None |
-| The body | `instructions` | Needed |
+| `name` | The agent's name | Needed |
+| `about` | One line of what it is for | Left out |
+| `harness` | `talk`, `claude-code`, `opencode` or `pi` | The server's default |
+| `model` | The model | The system's `FELLA_MODEL` |
+| `profile` | The provider profile's name | The project's only profile; with several, name one |
+| `daily_budget_usd` | What it may spend a day | `2` |
+| `run_minutes` | A run's time limit | `15` |
+| `tools` | The tools it may use, a `- name` line each | None |
+| `hosts` | Hosts a sandboxed agent may reach, a `- host` line each | None |
+| The body | Its instructions | Needed |
 
-## The calls
+The settings are a small part of YAML: `key: value` lines, and lists as `- item` lines under their key.
 
-Load `app.env` into the shell without printing it, and read the key from its file inside each call, so the key never appears in a command's output or in your answer:
+## Making it
 
 ```sh
-set -a; . DIR/app.env; set +a
-auth() { printf 'authorization: Bearer %s' "$(cat "$FELLA_KEY_FILE")"; }
+fella agents add FILE -c DIR/fella.toml
 ```
 
-1. **The catalog and the profiles,** to check the tools and find `profile_id`:
-   ```sh
-   curl -sS -H "$(auth)" "$FELLA_URL/v1/tools"      # .tools[].name
-   curl -sS -H "$(auth)" "$FELLA_URL/v1/profiles"   # .profiles[] with id and name
-   curl -sS -H "$(auth)" "$FELLA_URL/v1/members"    # .members[] of kind agent, to find one by name
-   ```
-2. **Add the agent:**
-   ```sh
-   curl -sS -H "$(auth)" -H 'content-type: application/json' \
-     -d '{"kind":"agent","name":"On-call"}' "$FELLA_URL/v1/members"   # answers its id
-   ```
-3. **Give it its settings,** written to a file first so the instructions need no escaping by hand. Build the JSON with a short script (`python3` or `node`) from the agent file, then:
-   ```sh
-   curl -sS -X PUT -H "$(auth)" -H 'content-type: application/json' \
-     --data-binary @settings.json "$FELLA_URL/v1/agents/ID/settings"
-   ```
-   `settings.json` holds `instructions`, `profile_id`, `model`, `harness`, `daily_budget_usd`, `run_minutes`, `tools`, and `about` and `hosts` when given. Delete it afterwards.
-4. **Read it back:** `curl -sS -H "$(auth)" "$FELLA_URL/v1/agents/ID"`, and check the settings are the ones you meant.
+`DIR` is the system's folder, where `fella init` wrote `fella.toml` and `app.env`. `fella` reads the server's address and key from there, so they never pass through you. The command checks every tool is in the project's catalog, makes the agent, gives it its settings, and prints its console page.
 
-A refused call answers an error in words, such as a tool that is not in the catalog: say it to the user as it is, and fix only what it names.
+- **`--update`** gives an agent of the same name these settings as a new revision. Without it, an existing agent is left as it is.
+- **`--profile NAME`** chooses the provider profile when the project has several.
+- **`--json`** prints the agent and its settings.
+
+A refusal says what to fix: a tool not in the catalog, an unknown setting and its line, or a name that is taken.
 
 ## What a person does, never you
 
 - **Switching on an MCP server's tools,** and adding the server or a connection with its key: in the console, on the Tools and Connections pages.
 - **Deciding approvals,** with their passkey, on the Approvals page.
-- **Making the agent a sandboxed one that reaches more hosts,** when the instructions need it: say which hosts and why, and let them add them in the agent's settings.
+- **Making a sandboxed agent reach more hosts,** when the instructions need it: say which hosts and why, and let them add them to the file or the agent's settings.
