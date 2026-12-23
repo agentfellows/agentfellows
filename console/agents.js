@@ -83,11 +83,20 @@ function agentLinks(ids, who) {
 }
 
 /**
- * A member's status as a word, coloured as runs' states are.
- * @param {string} status
+ * What an agent is doing now, in a word: running, with how many runs,
+ * or idle; paused when a person stopped it. "Active" alone read as
+ * "running" when it only meant "not paused".
+ * @param {string} status the member's
+ * @param {number} going how many of its runs are going now
  */
-function status(status) {
-  return badge(status);
+function status(status, going) {
+  if (status !== "active") {
+    return badge(status);
+  }
+  if (going > 0) {
+    return h("span", { class: "status running" }, h("i", { class: "dot", "aria-hidden": "true" }), going === 1 ? "running" : `running ${going}`);
+  }
+  return h("span", { class: "status" }, h("i", { class: "dot", "aria-hidden": "true" }), "idle");
 }
 
 /**
@@ -96,17 +105,37 @@ function status(status) {
  * @param {Context} context
  */
 export async function agents(main, { signal }) {
-  const head = pageHead({ title: "Agents", sub: "The agents of this project. Open one to give it a task, or to pause it." });
+  const head = pageHead({ title: "Agents", sub: "The agents of this project. Open one to give it a task, change its settings, or pause it." });
   main.replaceChildren(head, quiet("Loading…"));
-  const { members } = await api("GET", "/v1/members", undefined, signal);
+  const [{ members }, going] = await Promise.all([
+    api("GET", "/v1/members", undefined, signal),
+    api("GET", "/v1/runs?status=running&limit=100", undefined, signal).catch(() => ({ runs: [] })),
+  ]);
   const list = members.filter((/** @type {any} */ m) => m.kind === "agent");
+  /** @type {Map<string, number>} */
+  const running = new Map();
+  for (const r of going.runs) {
+    running.set(r.agent_id, (running.get(r.agent_id) ?? 0) + 1);
+  }
+  // Agents are made by the application, through the API, and run there;
+  // the console watches them and changes their settings. Said here, as a
+  // person who looks for a "New agent" button finds none.
+  const made = h(
+    "p",
+    { class: "help page-note" },
+    "Your application makes its agents, through the API's ",
+    h("code", {}, "POST /v1/members"),
+    ". Here you watch them, change their settings and tools, and pause them. ",
+    h("a", { href: "https://agentfellows.dev/docs/agents.html", target: "_blank", rel: "noopener" }, "How an application makes an agent"),
+  );
   main.replaceChildren(
     head,
+    made,
     h(
       "section",
       { class: "panel flush" },
       list.length === 0
-        ? h("p", { class: "empty" }, "No agents yet. An application makes them with POST /v1/members.")
+        ? h("p", { class: "empty" }, "No agents yet. Your application makes them, with POST /v1/members.")
         : h(
             "table",
             {},
@@ -119,7 +148,7 @@ export async function agents(main, { signal }) {
                   "tr",
                   {},
                   h("td", { class: "task" }, agentLink(m.id, m.name)),
-                  h("td", {}, status(m.status)),
+                  h("td", {}, status(m.status, running.get(m.id) ?? 0)),
                   h("td", { class: "num" }, ago(m.created_at)),
                 ),
               ),
@@ -161,6 +190,8 @@ export async function agent(main, { signal, go, params }) {
   const m = a.member;
   const s = a.settings;
   const out = h("div");
+  // Its runs going now, from the newest 20: enough to say "running".
+  const going = recent.runs.filter((/** @type {any} */ r) => r.status === "running").length;
 
   // Pausing stops new runs; runs already going carry on.
   const paused = m.status === "paused";
@@ -208,7 +239,7 @@ export async function agent(main, { signal, go, params }) {
         "dl",
         { class: "facts" },
         ...[
-          fact("Status", status(m.status)),
+          fact("Status", status(m.status, going)),
           fact("Model", s.model ? h("code", {}, s.model) : s.tier !== null && s.tier !== undefined ? `tier ${s.tier}` : ""),
           fact("Harness", s.harness ?? "pi"),
           fact("Effort", s.effort),
@@ -274,7 +305,7 @@ export async function agent(main, { signal, go, params }) {
     pageHead({
       title: m.name,
       back: ["/agents", "Agents"],
-      sub: h("span", { class: "head-facts" }, status(m.status), s.model ? h("code", {}, s.model) : null),
+      sub: h("span", { class: "head-facts" }, status(m.status, going), s.model ? h("code", {}, s.model) : null),
       actions: m.status === "retired" || !access.can("org:write") ? [] : [toggle],
     }),
     out,

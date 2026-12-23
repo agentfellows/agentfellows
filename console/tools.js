@@ -81,10 +81,25 @@ export function notDone(title, e) {
 }
 
 /**
+ * A catalog tool's kind in words: an MCP server's tool says which server,
+ * as "Connection" told a person nothing they had chosen.
+ * @param {any} t
+ * @param {Map<string, string>} servers each MCP server's name and title
+ */
+function kindOf(t, servers) {
+  const server = servers.get(t.name.split(".")[0]);
+  if (t.kind === "connector" && server !== undefined) {
+    return `MCP: ${server}`;
+  }
+  return KINDS[t.kind] ?? t.kind;
+}
+
+/**
  * The catalog, as a table.
  * @param {any[]} catalog
+ * @param {Map<string, string>} servers each MCP server's name and title
  */
-function catalogTable(catalog) {
+function catalogTable(catalog, servers) {
   if (catalog.length === 0) {
     return h("p", { class: "empty" }, "The catalog is empty. Add a webhook tool, or switch on an MCP server's tools below.");
   }
@@ -107,7 +122,7 @@ function catalogTable(catalog) {
               h("a", { class: "tool-name", href: toolPath(t.name) }, t.name),
               t.description ? h("span", { class: "tool-about" }, t.description) : null,
             ),
-            h("td", {}, KINDS[t.kind] ?? t.kind),
+            h("td", {}, kindOf(t, servers)),
             h("td", {}, approval(t)),
             h("td", { class: "tags" }, t.sends ? tag("Sends", "warn") : null, t.outside ? tag("Outside") : null),
           ),
@@ -121,8 +136,10 @@ function catalogTable(catalog) {
  * and its tools, each switched on or off.
  * @param {any} s
  * @param {() => void} redraw
+ * @param {Map<string, any>} inCatalog the catalog's tools by name
+ * @param {() => Promise<void>} changed called after a switch, to show the catalog again
  */
-function serverPanel(s, redraw) {
+function serverPanel(s, redraw, inCatalog, changed) {
   const said = h("div");
   /** @param {() => Promise<void>} step */
   const act = async (step) => {
@@ -216,7 +233,11 @@ function serverPanel(s, redraw) {
           { class: "empty" },
           program || s.signed_in ? "It lists no tools." : keyed ? "Give its keys to list its tools." : "Sign in to list its tools.",
         )
-      : h("ul", { class: "checklist switches" }, ...s.tools.map((/** @type {any} */ t) => switchFor(t, said)));
+      : h(
+          "ul",
+          { class: "checklist switches" },
+          ...s.tools.map((/** @type {any} */ t) => switchFor(t, said, { guessed: true, catalog: inCatalog.get(t.name), changed })),
+        );
 
   return panel(
     s.title || s.name,
@@ -322,32 +343,72 @@ function headerRow(n, fixed) {
 }
 
 /**
- * A switch for one of a server's tools: on puts it in the catalog. A tool
- * that writes or deletes is put there needing a person's approval, which
- * its own page can change.
+ * What a switched-on tool does now, in a line under it: in the catalog,
+ * and whether a person approves each call, with a link to change that.
+ * Nothing for one that is off.
+ * @param {string} name
+ * @param {boolean} on
+ * @param {boolean} approved whether each call waits for a person
+ */
+function onLine(name, on, approved) {
+  if (!on) {
+    return null;
+  }
+  return h(
+    "span",
+    { class: "switch-state" },
+    icon("check"),
+    approved ? "In the catalog. Each call waits for a person's approval. " : "In the catalog. Its calls need no approval. ",
+    h("a", { href: toolPath(name) }, "Change"),
+  );
+}
+
+/**
+ * A switch for one of a server's tools: on puts it in the catalog, at
+ * once. A tool that writes or deletes is put there needing a person's
+ * approval, which its own page can change; the line under the switch
+ * says so, so the person need not look elsewhere.
  * @param {any} t
  * @param {HTMLElement} said where a failure is shown
+ * @param {{ guessed?: boolean, catalog?: any, changed?: () => Promise<void> }} [how]
+ *   guessed: the level is an MCP server's hint, or MCP's default when it
+ *   gives none; catalog: the tool as the catalog holds it, when on;
+ *   changed: called after a switch
  */
-export function switchFor(t, said) {
+export function switchFor(t, said, how = {}) {
   const box = /** @type {HTMLInputElement} */ (
     h("input", { type: "checkbox", name: "on", value: t.name, ...(t.on ? { checked: "" } : {}) })
   );
+  const state = h("span", {}, onLine(t.name, Boolean(t.on), how.catalog?.needs_approval ?? t.level !== "read"));
   box.addEventListener("change", async () => {
     said.replaceChildren();
     box.disabled = true;
+    const approved = t.level !== "read";
     try {
       if (box.checked) {
-        await api("POST", "/v1/tools", { name: t.name, kind: "connector", needs_approval: t.level !== "read" });
+        await api("POST", "/v1/tools", { name: t.name, kind: "connector", needs_approval: approved });
       } else {
         await api("DELETE", `/v1/tools/${encodeURIComponent(t.name)}`);
       }
+      state.replaceChildren(onLine(t.name, box.checked, approved) ?? h("span", { class: "switch-state off" }, "Out of the catalog."));
+      await how.changed?.();
     } catch (e) {
       box.checked = !box.checked;
       said.replaceChildren(notDone(`${t.name} was not switched`, e));
     }
     box.disabled = false;
   });
-  const level = t.level === "destructive" ? tag("deletes", "bad") : t.level === "write" ? tag("writes", "warn") : tag("reads");
+  // An MCP server's tool that does not say it only reads, or that it
+  // deletes nothing, counts as one that may delete (MCP's default), and
+  // needs approval for it; it is not known to delete, so it says "may".
+  const level =
+    t.level === "destructive"
+      ? how.guessed
+        ? h("span", { class: "tag warn", title: "The server does not say this tool deletes nothing, so it is treated as one that may." }, "may delete")
+        : tag("deletes", "bad")
+      : t.level === "write"
+        ? tag("writes", "warn")
+        : tag("reads");
   return h(
     "li",
     {},
@@ -360,6 +421,7 @@ export function switchFor(t, said) {
         {},
         h("span", { class: "choice" }, t.name, " ", level),
         t.description ? h("span", { class: "help" }, t.description) : null,
+        state,
       ),
     ),
   );
@@ -512,7 +574,12 @@ function addServer(redraw, from = null) {
         : null,
       problems,
       field("mcp-where", "Where it runs", where),
-      field("mcp-name", "Name", name, "Lower case. Its tools are named after it, such as docs.search."),
+      field(
+        "mcp-name",
+        "Name",
+        name,
+        "Lower case. Its tools are named after it, such as docs.search. A connector on the Connections page keeps its own name, such as github: give a server of the same service another, such as gh.",
+      ),
       field("mcp-title", "Title", title),
       urlFields,
       pageFields,
@@ -612,15 +679,32 @@ export async function tools(main, { signal, go }) {
     from = s ? { plugin: p.name, server: s } : null;
   }
 
+  /** @type {Map<string, string>} */
+  const titles = new Map(mcp.failed ? [] : mcp.servers.map((/** @type {any} */ s) => [s.name, s.title || s.name]));
+  /** @param {any[]} list */
+  const catalogPanel = (list) =>
+    panel("Catalog", { flush: true, note: `${list.length} ${list.length === 1 ? "tool" : "tools"}` }, catalogTable(list, titles));
+  let shown = catalogPanel(catalog);
+  // After a switch, the catalog is read and drawn again where it is, so
+  // the page need not be left and opened again to see it.
+  const changed = async () => {
+    const { tools: now } = await api("GET", "/v1/tools");
+    const next = catalogPanel(now);
+    shown.replaceWith(next);
+    shown = next;
+  };
+  /** @type {Map<string, any>} */
+  const inCatalog = new Map(catalog.map((/** @type {any} */ t) => [t.name, t]));
+
   const servers = mcp.failed
     ? [failure(mcp.failed)]
     : mcp.servers.length === 0
       ? [h("p", { class: "empty" }, "No MCP servers yet.")]
-      : mcp.servers.map((/** @type {any} */ s) => serverPanel(s, redraw));
+      : mcp.servers.map((/** @type {any} */ s) => serverPanel(s, redraw, inCatalog, changed));
 
   main.replaceChildren(
     head,
-    panel("Catalog", { flush: true, note: `${catalog.length} ${catalog.length === 1 ? "tool" : "tools"}` }, catalogTable(catalog)),
+    shown,
     h(
       "section",
       { class: "insights" },

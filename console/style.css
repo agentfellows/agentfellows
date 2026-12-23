@@ -2096,6 +2096,37 @@ body.outside .role-note {
 .legend rect,
 .times rect { stroke: none; }
 
+/* Under a tool's switch, once it is on: in the catalog, and how its calls
+   are decided, with a link to change that. */
+.switch-state {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--good);
+}
+
+.switch-state .icon {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.switch-state a {
+  color: var(--accent);
+}
+
+.switch-state.off {
+  color: var(--muted);
+}
+
+/* A line under a page's head that says how the page fits, such as where
+   agents come from. */
+.page-note {
+  margin: -0.5rem 0 1rem;
+  max-width: 60rem;
+}
+
 /* Narrower screens: one column, then the sidebar becomes a bar on top. */
 
 @media (max-width: 1100px) {
