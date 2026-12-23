@@ -523,12 +523,11 @@ fn well_known(url: &Url, name: &str) -> Result<Url, String> {
 /// A `tools/call` result: its structured answer, or its text as
 /// `{ "text": ... }`; a tool's error is an error.
 pub(crate) fn answer_of(name: &str, result: &Value) -> Result<Value, String> {
-    let text: Vec<&str> = result["content"]
+    let text: Vec<String> = result["content"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|c| c["type"] == "text")
-        .filter_map(|c| c["text"].as_str())
+        .filter_map(text_of)
         .collect();
     if result["isError"] == true {
         return Err(format!("{name}: {}", text.join("\n")));
@@ -536,6 +535,34 @@ pub(crate) fn answer_of(name: &str, result: &Value) -> Result<Value, String> {
     match result.get("structuredContent") {
         Some(v) if !v.is_null() => Ok(v.clone()),
         _ => Ok(json!({ "text": text.join("\n") })),
+    }
+}
+
+/// One part of a tool's answer as text, or `None` for a part with none
+/// to give (an image). MCP has a tool answer in text parts and in
+/// resources: a server that sends a file, as GitHub's does for
+/// `get_file_contents`, puts its text in an embedded resource and only a
+/// line about it in a text part, so reading text parts alone lost the
+/// file. A resource of bytes, or a link to one, is named, not read.
+fn text_of(part: &Value) -> Option<String> {
+    match part["type"].as_str()? {
+        "text" => part["text"].as_str().map(str::to_string),
+        "resource" => {
+            let r = &part["resource"];
+            let uri = r["uri"].as_str().unwrap_or("a resource");
+            match r["text"].as_str() {
+                Some(text) => Some(format!("{uri}:\n{text}")),
+                None => Some(format!(
+                    "{uri}: {} bytes, not shown",
+                    r["mimeType"].as_str().unwrap_or("binary")
+                )),
+            }
+        }
+        "resource_link" => {
+            let uri = part["uri"].as_str()?;
+            Some(format!("a link to {uri}"))
+        }
+        _ => None,
     }
 }
 
@@ -618,6 +645,37 @@ async fn read_json(resp: reqwest::Response) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_answer_keeps_an_embedded_resources_text() {
+        // As GitHub's server answers get_file_contents: a line in a text
+        // part, and the file itself in an embedded resource.
+        let result = json!({ "content": [
+            { "type": "text", "text": "successfully downloaded text file (SHA: abc)" },
+            { "type": "resource", "resource": {
+                "uri": "repo://o/r/contents/a.py", "mimeType": "text/plain", "text": "print(1)\n" } },
+            { "type": "resource", "resource": { "uri": "repo://o/r/contents/logo.png", "mimeType": "image/png", "blob": "iVBO" } },
+            { "type": "resource_link", "uri": "repo://o/r/contents/b.py", "name": "b.py" },
+            { "type": "image", "data": "iVBO", "mimeType": "image/png" },
+        ] });
+        let text = answer_of("gh.get_file_contents", &result).unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(text.contains("successfully downloaded"), "{text}");
+        assert!(
+            text.contains("repo://o/r/contents/a.py:\nprint(1)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("logo.png: image/png bytes, not shown"),
+            "{text}"
+        );
+        assert!(
+            text.contains("a link to repo://o/r/contents/b.py"),
+            "{text}"
+        );
+    }
+
     use super::*;
 
     #[test]
