@@ -305,10 +305,24 @@ export async function agentSettings(main, { signal, go, params }) {
           })),
           new Set(s.tools ?? []),
         );
+  // How many tools it has, said beside the panel's title and kept up to
+  // date: an agent saved with none ticked had no tools, and nothing said
+  // so until a run failed for want of them.
+  const toolCount = h("span", { class: "quiet" });
+  const countTools = () => {
+    if (rolesTools.checked) {
+      toolCount.textContent = "Its role's";
+      return;
+    }
+    const n = toolList.querySelectorAll("input:checked").length;
+    toolCount.textContent = n === 0 ? "None chosen: it has no tools from the catalog" : `${n} chosen`;
+  };
   const showTools = () => {
     toolList.hidden = rolesTools.checked;
+    countTools();
   };
   rolesTools.addEventListener("change", showTools);
+  toolList.addEventListener("change", countTools);
   showTools();
 
   // Each library skill with its version and where it came from, a
@@ -374,8 +388,13 @@ export async function agentSettings(main, { signal, go, params }) {
           panel("Instructions", { note: "What it is for, and how it works" }, instructions),
           panel(
             "Tools",
-            {},
-            h("label", { class: "inline-check" }, rolesTools, "Start with its role's tools"),
+            { note: toolCount },
+            h(
+              "label",
+              { class: "inline-check" },
+              rolesTools,
+              h("span", {}, "Start with its role's tools", h("span", { class: "help" }, "Untick it to choose this agent's own tools from the catalog, below.")),
+            ),
             toolList,
           ),
           panel("Skills", {}, skillList),

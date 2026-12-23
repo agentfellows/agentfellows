@@ -22,6 +22,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 ### Fixed
 
 - **The console's charts:** the figure for the tallest bar now sits above the chart, so it no longer cuts into the bar when the tallest one is the last day's.
+- **MCP tools' answers that carry a file:** the text of an embedded resource in a tool's answer now reaches the agent. GitHub's server answers `get_file_contents` with the file in a resource and a line about it in text, and only the line got through, so an agent could not read code.
+- **An MCP server's name taken by a connection:** the error says which connection on the Connections page holds the name, such as the built-in GitHub connector for `github`, and offers another.
+- **The console's Tools page:** a tool switched on says so under its switch, with how its calls are decided and a link to change that, and the catalog shows it at once. An MCP server's tool that does not say it deletes nothing is marked "may delete" in place of "deletes". The catalog names an MCP tool's server, such as "MCP: GitHub", in place of "Connection".
+- **The console's Agents page** says that an application makes its agents through the API, with a link to how, and shows an agent as running or idle in place of "active". An agent's settings say how many tools it has, and say plainly when it has none.
 
 ## 0.4.2
 
