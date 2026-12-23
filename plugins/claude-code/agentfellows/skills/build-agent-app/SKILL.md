@@ -33,6 +33,8 @@ Decide with the user, in this order. [reference/agents.md](reference/agents.md) 
 3. **Its tools:** the app's own (webhook tools), a connector such as `web.search`, or an MCP server such as GitHub's. [reference/tools.md](reference/tools.md).
 4. **What waits for a person:** every tool that changes something outside, such as sending, paying, merging or publishing, gets `needs_approval: true` and, when it sends something out, `sends: true`. A person decides it in the console with their passkey. Never build a way around this.
 
+**Only an agent, no app?** When the user wants an agent and not an app around it, such as an on-call helper they give tasks in the console, make it from [reference/agent-file.md](reference/agent-file.md) and skip steps 3 to 5.
+
 ## 3. Write the app from the templates
 
 Copy the templates in [templates/](templates/) and fill in the parts marked `FILL IN`. Never write SDK calls from memory: the templates and [reference/sdk.md](reference/sdk.md) hold the real ones.
