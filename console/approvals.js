@@ -12,11 +12,15 @@ import { usePasskey } from "./passkeys.js";
 
 /**
  * Decides an approval: with the session, or, when the server refuses that
- * for this tool (`passkey`), with the person's passkey.
+ * for this tool (`passkey`), with the person's passkey. `step` is told what
+ * is happening, since an approved call is made before the server answers.
  * @param {string} id
  * @param {"approve" | "decline"} decision
+ * @param {(words: string) => void} step
  */
-async function decide(id, decision) {
+async function decide(id, decision, step) {
+  const doing = decision === "approve" ? "Approved. Making the call…" : "Declining…";
+  step(doing);
   try {
     await api("POST", `/v1/approvals/${id}/decide`, { decision });
   } catch (e) {
@@ -24,7 +28,9 @@ async function decide(id, decision) {
       throw e;
     }
     const started = await api("POST", `/v1/approvals/${id}/decide/start`, { decision });
+    step("Waiting for your passkey…");
     const credential = await usePasskey(started.options);
+    step(doing);
     await api("POST", `/v1/approvals/${id}/decide/finish`, {
       ceremony: started.ceremony,
       credential,
@@ -54,6 +60,9 @@ function byWhom(p, who) {
   return p.agent_id ? agentLink(p.agent_id, requester(p, who)) : requester(p, who);
 }
 
+/** Whether a person is deciding one now, so the page is not redrawn under them. */
+let deciding = false;
+
 /**
  * One waiting approval, with its buttons.
  * @param {any} p
@@ -70,10 +79,13 @@ function waiting(p, who, done) {
         other.setAttribute("disabled", "");
       }
       out.replaceChildren();
+      deciding = true;
       try {
-        await fresh(() => decide(p.id, decision));
+        await fresh(() => decide(p.id, decision, (words) => out.replaceChildren(quiet(words))));
+        deciding = false;
         done();
       } catch (e) {
+        deciding = false;
         for (const other of card.querySelectorAll("button")) {
           other.removeAttribute("disabled");
         }
@@ -129,6 +141,27 @@ export async function approvals(main, { signal, go }) {
     api("GET", "/v1/approvals?limit=30", undefined, signal),
   ]);
   const again = () => go("/approvals");
+  // A run woken by a decision often asks for the next one seconds later:
+  // check every few seconds while the page is open, and show what changed.
+  const shown = pending.approvals.map((/** @type {any} */ p) => p.id).join();
+  const check = async () => {
+    if (signal.aborted) {
+      return;
+    }
+    if (!deciding && document.visibilityState === "visible") {
+      try {
+        const now = await api("GET", "/v1/approvals?status=pending&limit=100", undefined, signal);
+        if (now.approvals.map((/** @type {any} */ p) => p.id).join() !== shown) {
+          again();
+          return;
+        }
+      } catch {
+        // A failed check is tried again at the next one.
+      }
+    }
+    setTimeout(check, 4000);
+  };
+  setTimeout(check, 4000);
   const decided = recent.approvals.filter((/** @type {any} */ p) => p.status !== "pending");
   main.replaceChildren(
     head,

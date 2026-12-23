@@ -26,6 +26,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 ### Fixed
 
 - **A run started in the console goes on after each approval.** Each run the agent page starts is a conversation of its own, so when one of its calls waits for a person, deciding it wakes the agent to carry on. Before, the run ended at the first approval and nothing continued.
+- **The console's Approvals page shows new requests by itself,** checking every few seconds while it is open, so the next step of a run woken by a decision appears without reloading. While a decision is made it says what is happening: waiting for the passkey, then making the approved call, which can take a few seconds with an outside service.
 - **The console's charts:** the figure for the tallest bar now sits above the chart, so it no longer cuts into the bar when the tallest one is the last day's.
 - **MCP tools' answers that carry a file:** the text of an embedded resource in a tool's answer now reaches the agent. GitHub's server answers `get_file_contents` with the file in a resource and a line about it in text, and only the line got through, so an agent could not read code.
 - **An MCP server's name taken by a connection:** the error says which connection on the Connections page holds the name, such as the built-in GitHub connector for `github`, and offers another.
