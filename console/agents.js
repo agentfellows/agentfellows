@@ -284,13 +284,16 @@ export async function agent(main, { signal, go, params }) {
     "form",
     { class: "start" },
     task,
-    h("div", { class: "form-foot" }, h("span", { class: "quiet" }, "It runs with the settings shown here."), h("button", { type: "submit" }, "Start a run")),
+    h("div", { class: "form-foot" }, h("span", { class: "quiet" }, "It runs with the settings shown here, and goes on after each approval."), h("button", { type: "submit" }, "Start a run")),
   );
   start.addEventListener("submit", async (e) => {
     e.preventDefault();
     out.replaceChildren();
     try {
-      const r = await fresh(() => api("POST", "/v1/runs", { agent_id: id, task: task.value }));
+      // A conversation of its own (a `thread:` label), so that when a call
+      // waits for a person, deciding it wakes the agent to go on.
+      const thread = `thread:console-${crypto.randomUUID().slice(0, 8)}`;
+      const r = await fresh(() => api("POST", "/v1/runs", { agent_id: id, task: task.value, labels: [thread] }));
       go(`/runs/${r.id}`);
     } catch (e) {
       out.replaceChildren(failure(e));
