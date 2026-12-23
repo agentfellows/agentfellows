@@ -11,6 +11,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ### Changed
 
+- **A clearer first run:** Homebrew's message after installing points to the quickstart instead of giving example commands, `fella init` draws the current mark, and the quickstart starts the system with the same command `fella init` gives.
 - **The console's Tools and Connections pages show cards.** Each MCP server is a card with its logo, opening a page of its own for its tools, with those on listed first and a box to find one. Adding an MCP server is a screen of its own, with a short guide to the three ways a server runs. Connections are cards with each service's logo, grouped as ready, not set up yet and used by the server, and adding a second account is a screen of its own.
 - **The console's titles and dark mode:** page and panel titles and large figures are set in a serif, and dark mode is near black in place of grey.
 - **The console's colors:** fewer, each with one job and muted: indigo for actions and where you are, lime only for what waits for a person, teal and indigo for charts, and the usual colors for a state (blue running, green done, red failed, amber a warning). The main button is indigo in place of lime. A failed or stopped run's state now shows in red, and a run stopped by its budget in amber. An agent is shown by its name, without an initial, and the name links to the agent's page wherever it appears.

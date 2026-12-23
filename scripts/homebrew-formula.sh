@@ -43,10 +43,10 @@ $(package x86_64-unknown-linux-gnu)
 
   def caveats
     <<~EOS
-      Docker must be running, and you need a model: Ollama, or an API key.
+      fella is installed. To make your first system and start it, follow
+      the quickstart from its second step:
 
-        fella init ~/my-desk
-        fella up --foreground -c ~/my-desk/fella.toml
+        https://agentfellows.dev/docs/quickstart.html#2-make-a-system
     EOS
   end
 

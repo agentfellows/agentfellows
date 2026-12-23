@@ -60,16 +60,16 @@ The provider's API needs to be compatible with Anthropic's Messages API. For exa
 ## 3. Start it
 
 ```sh
-fella up --foreground -c ~/my-desk/fella.toml
+fella up -c ~/my-desk/fella.toml
 ```
 
-The first start downloads Postgres. Leave this terminal running and use a second one for the next step. Ctrl-C stops everything.
-
-To check that every process is up:
+On a Mac, this starts the system in the background, and again each time you log in. The first start downloads Postgres, so give it a minute. To check that every process is up:
 
 ```sh
 fella status -c ~/my-desk/fella.toml
 ```
+
+`fella down -c ~/my-desk/fella.toml` stops it. On Linux, run `fella up --foreground -c ~/my-desk/fella.toml` instead: the system runs in that terminal until Ctrl-C stops it, so use a second terminal for the next step.
 
 ## 4. Ask an agent
 
