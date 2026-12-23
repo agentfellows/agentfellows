@@ -247,10 +247,10 @@ pub async fn add(
     crate::keys::project(tx, project_id).await?;
     let taken = connectors::connections(tx, project_id)
         .await?
-        .iter()
-        .any(|c| c.name == s.name);
-    if taken {
-        return Err(Error::Exists(format!("a connection {}", s.name)));
+        .into_iter()
+        .find(|c| c.name == s.name);
+    if let Some(c) = taken {
+        return Err(Error::Exists(name_taken(&s.name, &c.connector)));
     }
     let added = tx
         .execute(
@@ -270,7 +270,10 @@ pub async fn add(
         )
         .await?;
     if added == 0 {
-        return Err(Error::Exists(format!("a connection {}", s.name)));
+        return Err(Error::Exists(format!(
+            "an MCP server named {}: give this one another name",
+            s.name
+        )));
     }
     record(
         tx,
@@ -415,6 +418,20 @@ pub async fn tools<C: GenericClient>(
         )
         .await?;
     Ok(rows.iter().map(|r| tool_of(name, r)).collect())
+}
+
+/// Says which connection holds a name an MCP server asked for, and offers
+/// another, so a person who never opened the Connections page knows why
+/// `github` is refused: the built-in GitHub connector holds it.
+fn name_taken(name: &str, connector: &str) -> String {
+    let title = connectors::all()
+        .into_iter()
+        .find(|c| c.name == connector)
+        .map(|c| c.title)
+        .unwrap_or_else(|| connector.to_string());
+    format!(
+        "{name} as a name: the {title} connection on the Connections page has it, so give this server another, such as {name}_mcp"
+    )
 }
 
 fn tool_of(server: &str, r: &tokio_postgres::Row) -> McpTool {
@@ -628,6 +645,13 @@ async fn record(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_taken_name_says_what_holds_it() {
+        let said = name_taken("github", "github");
+        assert!(said.contains("the GitHub connection"), "{said}");
+        assert!(said.contains("such as github_mcp"), "{said}");
+    }
 
     #[test]
     fn a_tools_verb_is_a_plain_name() {
