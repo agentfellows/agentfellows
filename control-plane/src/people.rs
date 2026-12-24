@@ -369,31 +369,8 @@ pub async fn add_passkey(
     if by_key && !sign_in_link && has_passkey(tx, &person.project_id).await? {
         return Err(only_the_first());
     }
-    let name = if name.trim().is_empty() {
-        "passkey"
-    } else {
-        name.trim()
-    };
-    let row = tx
-        .query_one(
-            "INSERT INTO agent_runtime.passkeys (person_id, name, credential)
-             VALUES ($1::text::uuid, $2, $3) RETURNING id::text",
-            &[&person.id, &name, credential],
-        )
-        .await?;
-    let passkey_id: String = row.get(0);
-    audit::append(
-        tx,
-        &person.project_id,
-        Entry {
-            actor: person.actor(),
-            action: "passkey.registered".into(),
-            target_kind: "passkey".into(),
-            target_id: passkey_id.clone(),
-            data: audit::data(&serde_json::json!({ "name": name })),
-        },
-    )
-    .await?;
+    // The same keeping and audit as for a signed-in person adding another.
+    let passkey_id = add_another_passkey(tx, &person, name, credential).await?;
     Ok((get(tx, &person.id).await?, passkey_id))
 }
 
