@@ -11,7 +11,6 @@ publish = false # until v0.1.0
 tokio = { version = "1", features = ["rt", "time", "sync"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 deadpool-postgres = "0.14"
-serde_json = "1"
 # Time zones for quiet hours and the digest's time, read in the recipient's
 # own zone.
 jiff = "0.2"
