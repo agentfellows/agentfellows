@@ -551,11 +551,11 @@ mod tests {
 
     #[test]
     fn a_new_project_starts_with_its_one_service() {
-        let p = first_profile(" FELLA_AW_KEY=http://127.0.0.1:7181/ ").unwrap();
+        let p = first_profile(" AW_LOCAL_KEY=http://127.0.0.1:7181/ ").unwrap();
         assert_eq!(p.name, "Local");
         assert_eq!(p.kind, KIND_COMPATIBLE);
         assert_eq!(p.service_url, "http://127.0.0.1:7181");
-        assert_eq!(p.key_env, "FELLA_AW_KEY");
+        assert_eq!(p.key_env, "AW_LOCAL_KEY");
         // None to choose from, or several: no profile is made.
         assert!(first_profile("").is_none());
         assert!(first_profile("A_KEY=http://127.0.0.1:7181,B_KEY=http://127.0.0.1:7182").is_none());
