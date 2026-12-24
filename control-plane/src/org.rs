@@ -17,7 +17,7 @@ use serde_json::Value;
 use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
-use crate::audit::{self, Actor, Entry};
+use crate::audit::{Actor, record};
 use crate::keys::project;
 
 /// A grade: an order of seniority and the limits that go with it. The
@@ -181,30 +181,6 @@ async fn lock(tx: &Transaction<'_>, project_id: &str) -> Result<(), Error> {
     tx.execute(
         "SELECT pg_advisory_xact_lock(hashtext('org:' || $1::text))",
         &[&project_id],
-    )
-    .await?;
-    Ok(())
-}
-
-async fn record(
-    tx: &Transaction<'_>,
-    project_id: &str,
-    actor: &Actor,
-    action: &str,
-    kind: &str,
-    id: &str,
-    data: Value,
-) -> Result<(), Error> {
-    audit::append(
-        tx,
-        project_id,
-        Entry {
-            actor: actor.clone(),
-            action: action.into(),
-            target_kind: kind.into(),
-            target_id: id.into(),
-            data: audit::data(&data),
-        },
     )
     .await?;
     Ok(())
