@@ -198,8 +198,8 @@ pub(crate) async fn restore_agent(
     Ok(answer)
 }
 
-/// Replaces a tool of the catalog: its description, schema, address and
-/// approval; its name and kind stay.
+/// Takes a tool out of the catalog. Agents given it keep its name, so
+/// adding it again gives it back to them.
 pub(crate) async fn remove_tool(
     State(api): State<Api>,
     caller: Caller,
@@ -213,6 +213,8 @@ pub(crate) async fn remove_tool(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// Replaces a tool of the catalog: its description, schema, address and
+/// approval; its name and kind stay.
 pub(crate) async fn replace_tool(
     State(api): State<Api>,
     caller: Caller,
