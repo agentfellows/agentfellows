@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
-use crate::audit::{self, Actor, Entry};
+use crate::audit::{Actor, record};
 use crate::gateway;
 use crate::org;
 use crate::runs::Run;
@@ -1248,30 +1248,6 @@ pub async fn tidy_all(pool: &Pool) -> Result<usize, Error> {
 /// Who did a change, as agent-lore's versions name them.
 fn actor_name(actor: &Actor) -> String {
     format!("{}:{}", actor.kind, actor.id)
-}
-
-async fn record(
-    tx: &Transaction<'_>,
-    project_id: &str,
-    actor: &Actor,
-    action: &str,
-    kind: &str,
-    id: &str,
-    data: Value,
-) -> Result<(), Error> {
-    audit::append(
-        tx,
-        project_id,
-        Entry {
-            actor: actor.clone(),
-            action: action.into(),
-            target_kind: kind.into(),
-            target_id: id.into(),
-            data: audit::data(&data),
-        },
-    )
-    .await?;
-    Ok(())
 }
 
 #[cfg(test)]

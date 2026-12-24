@@ -100,6 +100,32 @@ pub fn canonical(e: &Event) -> String {
     )
 }
 
+/// Records one entry in the chain through `tx`, for the many changes that
+/// say who did what to which thing, with `data` as their detail.
+pub async fn record(
+    tx: &Transaction<'_>,
+    project_id: &str,
+    actor: &Actor,
+    action: &str,
+    kind: &str,
+    id: &str,
+    data: serde_json::Value,
+) -> Result<(), Error> {
+    append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: action.into(),
+            target_kind: kind.into(),
+            target_id: id.into(),
+            data: self::data(&data),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 /// SHA-256 over the previous hash and the event's canonical encoding.
 pub fn compute_hash(prev: &[u8], e: &Event) -> Vec<u8> {
     let mut h = Sha256::new();
