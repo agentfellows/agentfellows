@@ -111,6 +111,17 @@ fn database_url() -> Result<String, String> {
     var("FELLA_DATABASE_URL").ok_or_else(|| "set FELLA_DATABASE_URL".to_string())
 }
 
+/// The server's `Api` as the environment sets it, for every command that
+/// works through the server's own code rather than only the database.
+async fn open_api() -> Result<Api, String> {
+    Api::new(
+        pool(&database_url()?)?,
+        &origin(),
+        runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
+    )
+    .await
+}
+
 async fn migrate() -> Result<(), String> {
     let url = match var("FELLA_OWNER_DATABASE_URL") {
         Some(url) => url,
@@ -162,12 +173,7 @@ async fn migrate() -> Result<(), String> {
 }
 
 async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
-    let api = Api::new(
-        pool(&database_url()?)?,
-        &origin(),
-        runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
-    )
-    .await?;
+    let api = open_api().await?;
     let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
     let tx = conn
         .transaction()
@@ -238,12 +244,7 @@ async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
 /// server, and the link they join the console with (RFC 0060). The
 /// invite is shown here once, as `POST /v1/people` answers it once.
 async fn invite(name: &str) -> Result<(), String> {
-    let api = Api::new(
-        pool(&database_url()?)?,
-        &origin(),
-        runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
-    )
-    .await?;
+    let api = open_api().await?;
     let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
     let tx = conn
         .transaction()
@@ -417,12 +418,7 @@ fn tools_url_warnings(tools_url: &str, services: &str) -> Vec<String> {
 /// leaves the old key working.
 async fn renew(path: &Path) -> Result<(), String> {
     let old = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let api = Api::new(
-        pool(&database_url()?)?,
-        &origin(),
-        runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
-    )
-    .await?;
+    let api = open_api().await?;
     let mut conn = api.pool.get().await.map_err(|e| format!("database: {e}"))?;
     let tx = conn
         .transaction()
@@ -481,12 +477,7 @@ async fn serve() -> Result<(), String> {
     if let Some(warning) = origin_warning(&origin()) {
         eprintln!("fella-server: warning: {warning}");
     }
-    let mut api = Api::new(
-        pool(&database_url()?)?,
-        &origin(),
-        runtime::profiles::env_keys(&var("FELLA_SERVICES").unwrap_or_default()),
-    )
-    .await?;
+    let mut api = open_api().await?;
     // Passkeys at more than one address, such as the console at the
     // server's own beside an application's pages (RFC 0060).
     let others: Vec<String> = var("FELLA_PASSKEY_ORIGINS")
