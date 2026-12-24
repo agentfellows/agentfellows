@@ -66,11 +66,7 @@ pub type KeyLookup = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 /// is written by an application, which could otherwise have any variable,
 /// such as the database's password, sent to an address of its own.
 pub fn env_keys(allowed: &str) -> KeyLookup {
-    let allowed: Vec<(String, String)> = allowed
-        .split(',')
-        .filter_map(|pair| pair.trim().split_once('='))
-        .map(|(name, url)| (name.to_string(), url.trim_end_matches('/').to_string()))
-        .collect();
+    let allowed = services(allowed);
     Arc::new(move |name: &str, url: &str| {
         allowed
             .iter()
@@ -78,6 +74,34 @@ pub fn env_keys(allowed: &str) -> KeyLookup {
             .then(|| std::env::var(name).ok())
             .flatten()
     })
+}
+
+/// The pairs `VARIABLE=URL` in `allowed`, each URL without a trailing `/`.
+fn services(allowed: &str) -> Vec<(String, String)> {
+    allowed
+        .split(',')
+        .filter_map(|pair| pair.trim().split_once('='))
+        .map(|(name, url)| (name.to_string(), url.trim_end_matches('/').to_string()))
+        .collect()
+}
+
+/// The profile a new project starts with, made by `fella-server init`:
+/// the one service `allowed` (`FELLA_SERVICES`) pairs with its key, so a
+/// system's first agent can be made at once. It is named `Local`, the
+/// name the quickstart's hello example looks for before it makes one.
+/// With no service, or several, which to use is the person's choice, and
+/// there is none.
+pub fn first_profile(allowed: &str) -> Option<Profile> {
+    match services(allowed).as_slice() {
+        [(key_env, service_url)] => Some(Profile {
+            name: "Local".to_string(),
+            kind: KIND_COMPATIBLE.to_string(),
+            service_url: service_url.clone(),
+            key_env: key_env.clone(),
+            ..Profile::default()
+        }),
+        _ => None,
+    }
 }
 
 /// An environment variable name: capitals, digits and underscores, not
@@ -523,6 +547,18 @@ mod tests {
         assert!(keys("PATH", "http://127.0.0.1:7172").is_none());
         assert!(keys("HOME", "http://127.0.0.1:7171").is_none());
         assert!(env_keys("")("PATH", "http://127.0.0.1:7171").is_none());
+    }
+
+    #[test]
+    fn a_new_project_starts_with_its_one_service() {
+        let p = first_profile(" FELLA_AW_KEY=http://127.0.0.1:7181/ ").unwrap();
+        assert_eq!(p.name, "Local");
+        assert_eq!(p.kind, KIND_COMPATIBLE);
+        assert_eq!(p.service_url, "http://127.0.0.1:7181");
+        assert_eq!(p.key_env, "FELLA_AW_KEY");
+        // None to choose from, or several: no profile is made.
+        assert!(first_profile("").is_none());
+        assert!(first_profile("A_KEY=http://127.0.0.1:7181,B_KEY=http://127.0.0.1:7182").is_none());
     }
 
     #[test]

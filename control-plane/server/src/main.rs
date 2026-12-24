@@ -8,8 +8,8 @@
 //!   `FELLA_DATABASE_URL`), and with `FELLA_APP_ROLE` grants that role
 //!   what the server and the broker need.
 //! - `init NAME` makes the project and its first key, with every scope
-//!   (`*`, those to come included),
-//!   and prints the key once. It refuses when a project exists. With
+//!   (`*`, those to come included), and, when `FELLA_SERVICES` names one
+//!   service, the provider profile `Local` for it, and prints the key once. It refuses when a project exists. With
 //!   `--key-file PATH` it writes the key to that file, readable by its
 //!   owner alone, instead of printing it, and a second run with the file
 //!   in place does nothing: a step a process manager can run every start.
@@ -202,6 +202,15 @@ async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
     let made = keys::create_key(&tx, &actor, &project.id, "first key", &scopes)
         .await
         .map_err(|e| e.to_string())?;
+    // A system with one model service starts with a profile for it, so
+    // its first agent can be made at once, by `fella agents add` or in
+    // the console.
+    let first = runtime::profiles::first_profile(&var("FELLA_SERVICES").unwrap_or_default());
+    if let Some(p) = first.clone() {
+        runtime::profiles::create_in(&tx, &actor, &project.id, p)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     // Written before the project is kept, so a key that could not be
     // written leaves no project behind without one.
     if let Some(path) = key_file {
@@ -209,6 +218,9 @@ async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
     }
     tx.commit().await.map_err(|e| format!("database: {e}"))?;
     println!("project {} ({})", project.name, project.id);
+    if let Some(p) = first {
+        println!("its provider profile {}, for {}", p.name, p.service_url);
+    }
     match key_file {
         Some(path) => println!(
             "its first key is in {}, readable by you alone",

@@ -16,6 +16,8 @@ AgentFellows works with the models, tools and pages you already have, so you can
 
 A provider profile names the service that runs an agent's model calls. Each agent chooses a profile and a model, so one project can use several providers, for example a local model for drafts and a hosted one for reviews.
 
+A system made with `fella init` starts with one profile, called `Local`, for the model you chose there. You can make your first agent right away and add more profiles whenever you need them.
+
 A profile's fields:
 
 | Field | What it is |
