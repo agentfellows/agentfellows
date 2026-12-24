@@ -2980,6 +2980,26 @@ async fn save_file_text(
     )
 }
 
+/// The answer for a missing or wrong inputs token, the same whichever
+/// part of the run it was asked for.
+fn refused_inputs_token() -> ApiError {
+    ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        "unauthenticated",
+        "this is not the run's inputs token".to_string(),
+    )
+}
+
+/// The bearer token a session fetches its run's inputs and skills with.
+fn inputs_token(headers: &HeaderMap) -> Result<&str, ApiError> {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .map(str::trim)
+        .ok_or_else(refused_inputs_token)
+}
+
 /// A run's `n`th input, for its session to fetch before its sandbox
 /// starts (RFC 0022): only with the run's own inputs token, and only while
 /// the run is running.
@@ -2988,19 +3008,7 @@ async fn run_input(
     Path((id, n)): Path<(String, usize)>,
     headers: HeaderMap,
 ) -> Answer {
-    let refused = || {
-        ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "unauthenticated",
-            "this is not the run's inputs token".to_string(),
-        )
-    };
-    let token = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|h| h.strip_prefix("Bearer "))
-        .map(str::trim)
-        .ok_or_else(refused)?;
+    let token = inputs_token(&headers)?;
     let (project_id, upload) = {
         let conn = api.pool.get().await.map_err(Error::from)?;
         let row = conn
@@ -3011,7 +3019,7 @@ async fn run_input(
             )
             .await
             .map_err(Error::from)?
-            .ok_or_else(refused)?;
+            .ok_or_else(refused_inputs_token)?;
         let project_id: String = row.get(0);
         let given = runtime::uploads::of_run(&**conn, &id).await?;
         let upload = given
@@ -3036,19 +3044,7 @@ async fn run_skill(
     Path((id, n)): Path<(String, usize)>,
     headers: HeaderMap,
 ) -> Answer {
-    let refused = || {
-        ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "unauthenticated",
-            "this is not the run's inputs token".to_string(),
-        )
-    };
-    let token = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|h| h.strip_prefix("Bearer "))
-        .map(str::trim)
-        .ok_or_else(refused)?;
+    let token = inputs_token(&headers)?;
     let missing = || Error::NotFound(format!("skill file {n} of run {id}"));
     // Postgres counts an array's places from 1.
     let place = i32::try_from(n)
@@ -3065,7 +3061,7 @@ async fn run_skill(
             )
             .await
             .map_err(Error::from)?
-            .ok_or_else(refused)?;
+            .ok_or_else(refused_inputs_token)?;
         let stored: Option<String> = row.get(1);
         let stored = stored.ok_or_else(missing)?;
         (row.get::<_, String>(0), stored)
@@ -3680,19 +3676,23 @@ async fn finish_decision(
     let decided =
         proposals::decide(&tx, &signed.person, &id, approve, proposals::With::Passkey).await?;
     tx.commit().await.map_err(Error::from)?;
-    let answer = if approve {
-        proposals::carry_out(
-            &api.pool,
-            &api.http,
-            &api.broker,
-            caller.project_id(),
-            &decided.id,
-        )
-        .await?
-    } else {
-        decided
-    };
+    let answer = carry_out_if_approved(&api, caller.project_id(), approve, decided).await?;
     Ok(Json(answer).into_response())
+}
+
+/// What follows a decision, however it was made: an approved proposal is
+/// carried out now, a declined one is answered as decided.
+async fn carry_out_if_approved(
+    api: &Api,
+    project_id: &str,
+    approve: bool,
+    decided: proposals::Proposal,
+) -> Result<proposals::Proposal, Error> {
+    if approve {
+        proposals::carry_out(&api.pool, &api.http, &api.broker, project_id, &decided.id).await
+    } else {
+        Ok(decided)
+    }
 }
 
 #[derive(Deserialize)]
@@ -3742,18 +3742,7 @@ async fn decide_proposal(
     }
     let decided = proposals::decide(&tx, person, &id, approve, with).await?;
     tx.commit().await.map_err(Error::from)?;
-    let answer = if approve {
-        proposals::carry_out(
-            &api.pool,
-            &api.http,
-            &api.broker,
-            caller.project_id(),
-            &decided.id,
-        )
-        .await?
-    } else {
-        decided
-    };
+    let answer = carry_out_if_approved(&api, caller.project_id(), approve, decided).await?;
     Ok(Json(answer).into_response())
 }
 
