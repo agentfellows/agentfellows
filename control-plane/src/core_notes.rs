@@ -29,20 +29,10 @@ pub struct CoreNotes {
     pub updated_by: Option<Actor>,
 }
 
-/// `agent`'s core notes: empty when it has none.
-pub async fn of<C: GenericClient>(
-    c: &C,
-    project_id: &str,
-    agent_id: &str,
-) -> Result<CoreNotes, Error> {
-    let row = c
-        .query_opt(
-            "SELECT text, updated_at, by_kind, by_id FROM agent_runtime.core_notes
-             WHERE project_id::text = $1 AND member_id::text = $2",
-            &[&project_id, &agent_id],
-        )
-        .await?;
-    Ok(match row {
+/// The notes in a row of `text, updated_at, by_kind, by_id`, or empty
+/// ones when nobody has written any.
+fn from_row(row: Option<tokio_postgres::Row>) -> CoreNotes {
+    match row {
         Some(r) => CoreNotes {
             text: r.get(0),
             updated_at: Some(r.get(1)),
@@ -56,7 +46,23 @@ pub async fn of<C: GenericClient>(
             updated_at: None,
             updated_by: None,
         },
-    })
+    }
+}
+
+/// `agent`'s core notes: empty when it has none.
+pub async fn of<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    agent_id: &str,
+) -> Result<CoreNotes, Error> {
+    let row = c
+        .query_opt(
+            "SELECT text, updated_at, by_kind, by_id FROM agent_runtime.core_notes
+             WHERE project_id::text = $1 AND member_id::text = $2",
+            &[&project_id, &agent_id],
+        )
+        .await?;
+    Ok(from_row(row))
 }
 
 /// Replaces `agent`'s core notes with `text`, empty to clear them.
@@ -115,21 +121,7 @@ pub async fn project<C: GenericClient>(c: &C, project_id: &str) -> Result<CoreNo
             &[&project_id],
         )
         .await?;
-    Ok(match row {
-        Some(r) => CoreNotes {
-            text: r.get(0),
-            updated_at: Some(r.get(1)),
-            updated_by: Some(Actor {
-                kind: r.get(2),
-                id: r.get(3),
-            }),
-        },
-        None => CoreNotes {
-            text: String::new(),
-            updated_at: None,
-            updated_by: None,
-        },
-    })
+    Ok(from_row(row))
 }
 
 /// Replaces the project's notes with `text`, empty to clear them.
