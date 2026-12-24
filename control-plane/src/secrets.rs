@@ -99,22 +99,6 @@ impl SecretStore {
     }
 }
 
-/// Copies every secret in the file into the Keychain, as this program, so
-/// it may read them without asking. Answers the names copied, never a
-/// value. The file is left in place for its owner to delete.
-#[cfg(target_os = "macos")]
-pub async fn file_to_keychain(
-    file: &FileStore,
-    keychain: &KeychainStore,
-) -> Result<Vec<String>, agent_coffer::Error> {
-    let names = file.names().await?;
-    for name in &names {
-        let value = file.read(name).await?;
-        keychain.put(name, &value).await?;
-    }
-    Ok(names)
-}
-
 fn read_only(store: &SecretStore) -> agent_coffer::Error {
     agent_coffer::Error::Invalid(format!(
         "{} is changed with its own tools; the file and the Keychain take a key here",

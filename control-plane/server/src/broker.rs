@@ -1067,14 +1067,6 @@ impl Broker {
         }
     }
 
-    /// How many copies of programs run now.
-    pub fn programs_running(&self) -> usize {
-        self.programs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len()
-    }
-
     /// A program's environment, read from the store for a person's own
     /// request, such as listing its tools.
     async fn program_values(
