@@ -635,6 +635,36 @@ pub async fn borrowers<C: GenericClient>(
     Ok(rows.iter().map(|r| r.get(0)).collect())
 }
 
+/// What a connection leaves behind when it goes: its settings, its
+/// allowed actions and its tools. Shared with a project's own connector,
+/// whose own connection goes with it.
+pub(crate) async fn forget_connection(
+    tx: &Transaction<'_>,
+    project_id: &str,
+    name: &str,
+) -> Result<(), Error> {
+    tx.execute(
+        "DELETE FROM agent_runtime.connector_settings WHERE project_id::text = $1 AND connector = $2",
+        &[&project_id, &name],
+    )
+    .await?;
+    // Emptied, not deleted: the server role may update this row, and a
+    // connection added again under the name starts with no allowed action.
+    tx.execute(
+        "UPDATE agent_runtime.connection_application_actions SET actions = '{}', updated_at = now()
+         WHERE project_id::text = $1 AND connection = $2",
+        &[&project_id, &name],
+    )
+    .await?;
+    tx.execute(
+        "DELETE FROM agent_runtime.tools
+         WHERE project_id::text = $1 AND kind = 'connector' AND name LIKE $2",
+        &[&project_id, &format!("{name}.%")],
+    )
+    .await?;
+    Ok(())
+}
+
 /// Removes an added connection with its settings and its tools in the
 /// catalog, recorded as `connection.removed`. Its keys are the broker's
 /// to remove. The first connection of a connector cannot be removed: its
@@ -666,25 +696,7 @@ pub async fn remove_connection(
     if gone == 0 {
         return Err(Error::NotFound(format!("a connection {name}")));
     }
-    tx.execute(
-        "DELETE FROM agent_runtime.connector_settings WHERE project_id::text = $1 AND connector = $2",
-        &[&project_id, &name],
-    )
-    .await?;
-    // Emptied, not deleted: the server role may update this row, and a
-    // connection added again under the name starts with no allowed action.
-    tx.execute(
-        "UPDATE agent_runtime.connection_application_actions SET actions = '{}', updated_at = now()
-         WHERE project_id::text = $1 AND connection = $2",
-        &[&project_id, &name],
-    )
-    .await?;
-    tx.execute(
-        "DELETE FROM agent_runtime.tools
-         WHERE project_id::text = $1 AND kind = 'connector' AND name LIKE $2",
-        &[&project_id, &format!("{name}.%")],
-    )
-    .await?;
+    forget_connection(tx, project_id, name).await?;
     audit::append(
         tx,
         project_id,

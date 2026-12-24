@@ -536,23 +536,7 @@ pub async fn remove(
     name: &str,
 ) -> Result<(), Error> {
     refuse_while_connected(tx, project_id, name).await?;
-    tx.execute(
-        "DELETE FROM agent_runtime.connector_settings WHERE project_id::text = $1 AND connector = $2",
-        &[&project_id, &name],
-    )
-    .await?;
-    tx.execute(
-        "UPDATE agent_runtime.connection_application_actions SET actions = '{}', updated_at = now()
-         WHERE project_id::text = $1 AND connection = $2",
-        &[&project_id, &name],
-    )
-    .await?;
-    tx.execute(
-        "DELETE FROM agent_runtime.tools
-         WHERE project_id::text = $1 AND kind = 'connector' AND name LIKE $2",
-        &[&project_id, &format!("{name}.%")],
-    )
-    .await?;
+    crate::connectors::forget_connection(tx, project_id, name).await?;
     let removed = tx
         .execute(
             "DELETE FROM agent_runtime.project_connectors WHERE project_id::text = $1 AND name = $2",
