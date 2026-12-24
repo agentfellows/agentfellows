@@ -11,7 +11,8 @@ use runtime::{Error, gateway};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Answer, Api, ApiError, Caller, Purpose, start_assertion};
+use super::proposals::start_assertion;
+use crate::{Answer, Api, ApiError, Caller, Purpose};
 
 // The tool gateway's settings: the guardrail policy every call is checked
 // against, and the secret webhook calls are signed with (RFC 0001, step 4).

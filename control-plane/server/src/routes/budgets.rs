@@ -10,7 +10,8 @@ use runtime::{Error, budgets, insights};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::{Answer, Api, Caller, shift_runtime};
+use super::scheduling::shift_runtime;
+use crate::{Answer, Api, Caller};
 
 // Budgets: what the project, a group, a member or a label may spend in a
 // UTC day, week or month, checked at pre-flight like every hold.
