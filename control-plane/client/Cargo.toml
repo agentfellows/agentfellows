@@ -1,6 +1,6 @@
 [package]
 name = "agentfellows-client"
-version = "0.4.3"
+version = "0.4.4"
 description = "The Rust client for AgentFellows, the open-source backend for agent apps: a typed client of its /v1 API"
 edition.workspace = true
 license.workspace = true
