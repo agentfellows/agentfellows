@@ -48,6 +48,7 @@ pub mod notices;
 pub mod org;
 pub mod outbound;
 pub mod people;
+pub mod plain_facts;
 pub mod plugin_libraries;
 pub mod plugin_scan;
 pub mod plugins;
