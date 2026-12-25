@@ -2009,6 +2009,7 @@ class ListMcpServersAnswerServersItem(TypedDict):
     program: NotRequired[ListMcpServersAnswerServersItemProgram2 | None]
     sign_in: Literal["oauth", "header", "address", "none"]
     headers: list[str]
+    fact_hosts: list[str]
 
 
 class ListMcpServersAnswerServersItemToolsItem(TypedDict):
@@ -2065,6 +2066,10 @@ class SignInMcpServerAnswer(TypedDict):
 class PutMcpServerSecretAnswer(TypedDict):
     tools: int
     tools_error: str | None
+
+
+class SetMcpServerFactHostsAnswer(TypedDict):
+    fact_hosts: list[str]
 
 
 class RefreshMcpToolsAnswer(TypedDict):
