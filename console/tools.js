@@ -348,8 +348,65 @@ export async function server(main, { signal, go, params }) {
           reach,
           keyed ? keyAgain(s, redraw) : null,
         ),
+        panel("Addresses agents may hear after an approval", {}, factHosts(s, redraw)),
       ),
     ),
+  );
+}
+
+/**
+ * The hosts whose addresses an agent is told after a person approves a
+ * call of this server's tools (RFC 0073), as a form. Only a person's
+ * passkey session may change them: they say where an agent may be sent.
+ * @param {any} s
+ * @param {() => void} redraw
+ */
+function factHosts(s, redraw) {
+  const problems = h("div");
+  const hosts = /** @type {HTMLInputElement} */ (
+    h("input", {
+      id: `fact-hosts-${s.name}`,
+      spellcheck: "false",
+      autocomplete: "off",
+      placeholder: "github.com",
+      value: s.fact_hosts.join(", "),
+    })
+  );
+  const save = h("button", { type: "submit", class: "small" }, "Save the hosts");
+  const form = /** @type {HTMLFormElement} */ (
+    h(
+      "form",
+      { class: "fields" },
+      problems,
+      field(hosts.id, "Hosts, separated by commas", hosts),
+      h("div", { class: "decide" }, save),
+    )
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    problems.replaceChildren();
+    save.setAttribute("disabled", "");
+    try {
+      const fact_hosts = hosts.value
+        .split(",")
+        .map((x) => x.trim().toLowerCase())
+        .filter((x) => x !== "");
+      await fresh(() => api("PUT", `/v1/mcp-servers/${encodeURIComponent(s.name)}/fact-hosts`, { fact_hosts }));
+      redraw();
+    } catch (e) {
+      save.removeAttribute("disabled");
+      problems.replaceChildren(notDone("Not saved", e));
+    }
+  });
+  return h(
+    "div",
+    {},
+    h(
+      "p",
+      { class: "help" },
+      "Hosts whose addresses an agent is told after a person approves a call, such as github.com. Numbers and short IDs in the answer are told too; its sentences never are.",
+    ),
+    form,
   );
 }
 
