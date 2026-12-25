@@ -4,7 +4,7 @@ requires-python = ">=3.11"
 
 [[package]]
 name = "agentfellows"
-version = "0.4.4"
+version = "0.4.5"
 source = { editable = "../../sdk-python" }
 dependencies = [
     { name = "httpx" },
