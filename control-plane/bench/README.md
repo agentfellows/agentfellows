@@ -9,5 +9,6 @@ The measurements behind the control plane's RFCs: in each folder the scripts, ev
 | [`subagents`](subagents/README.md) | Who runs an agent's subagents, and helpers on another model | [0067](../docs/rfcs/0067-subagents.md), [0068](../docs/rfcs/0068-subagents-of-other-agents.md) |
 | [`../judge-set`](../judge-set/README.md) | Command judges on 76 commands | [0066](../docs/rfcs/0066-a-guarded-shell.md) |
 | [`guarded-shell`](guarded-shell/README.md) | The guarded shell's exit criteria with a real model, on Claude Code and OpenCode | [0066](../docs/rfcs/0066-a-guarded-shell.md) |
+| [`plain-facts`](plain-facts/README.md) | An agent that reads its pull request's address from its wake, with a real model and GitHub's MCP server | [0073](../docs/rfcs/0073-the-plain-facts-of-an-approved-call.md) |
 
-The scripts read the server's address, a key file, the agent and the profile from the environment, so they run against any server. None needs more than Python's standard library.
+The scripts read the server's address, a key file, the agent and the profile from the environment, so they run against any server. The Python scripts need only Python's standard library; `plain-facts` drives the console with Playwright, for its passkey.
