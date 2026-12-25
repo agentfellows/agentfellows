@@ -129,6 +129,12 @@ pub struct Header {
     /// The only hosts a request may go to, unless a person set the base.
     /// A native connector's say where its program goes, in words.
     pub hosts: Vec<String>,
+    /// The hosts whose addresses may pass in an agent's wake after a
+    /// person approves one of its outside actions (control-plane RFC
+    /// 0073), such as `github.com` for a service that answers with links
+    /// there. None unless the manifest says.
+    #[serde(default)]
+    pub fact_hosts: Vec<String>,
     /// Where every path is joined to; none for a native connector.
     #[serde(default)]
     pub base: String,
@@ -567,6 +573,18 @@ impl Manifest {
             problems.push(format!(
                 "the category {cat:?} is lower-case letters, digits and _"
             ));
+        }
+        for host in &c.fact_hosts {
+            // A bare host: an address read against it must match exactly.
+            let bare = !host.is_empty()
+                && host.chars().all(|ch| {
+                    ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '.' || ch == '-'
+                });
+            if !bare {
+                problems.push(format!(
+                    "the fact host {host:?} is a host in lower-case letters, digits, . and -"
+                ));
+            }
         }
         if c.provider != provider.name {
             problems.push(format!(
