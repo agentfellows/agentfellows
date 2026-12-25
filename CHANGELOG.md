@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Fixed
+
+- **A woken agent keeps its first task in view:** after each approval, the agent is reminded of the task its work began with. Before, each reminder quoted the wake before it, so after a few approvals the first task was cut away. A database is migrated to schema version 70, which keeps that first task with each run that goes on from another.
+
 ## 0.4.5
 
 An agent hears the plain facts of an approved call, such as the address of the pull request it opened, and an agent's commits no longer name Claude.

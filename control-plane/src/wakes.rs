@@ -419,6 +419,18 @@ fn run_label(key: &str, i: usize) -> String {
     }
 }
 
+/// The task a shift's work began with, when it goes on from an earlier
+/// run: each wake's `goal`, set by [`runs::go_on`], when they all carry
+/// the same one. Wakes for different work leave it unset, and the run's
+/// own task is then its goal.
+fn goal_of(reasons: &[Reason]) -> Option<String> {
+    let first = reasons.first()?.data.get("goal")?.as_str()?;
+    reasons
+        .iter()
+        .all(|r| r.data.get("goal").and_then(|g| g.as_str()) == Some(first))
+        .then(|| first.to_string())
+}
+
 /// One task for a shift: the wake's, or every wake's, numbered.
 fn task_of(reasons: &[Reason]) -> String {
     // Wakes asking the same thing, such as a room's messages that came
@@ -678,7 +690,6 @@ impl Starter {
                 Ended::Failed(format!("a run did not end done: {record}"))
             });
         }
-        let outside = reasons.iter().any(|r| r.outside);
         let planned: Vec<PreparedRun> = if reasons.iter().any(|r| r.prepare) {
             let wakes: Vec<Value> = wakes
                 .iter()
@@ -732,7 +743,7 @@ impl Starter {
             labels.retain(|l| *l != shift_label(&shift.key));
             labels.push(own.clone());
             let run = self
-                .run_one(&project_id, shift, p, &labels, &own, outside)
+                .run_one(&project_id, shift, p, &labels, &own, &reasons)
                 .await?;
             // A brief's piece left open by a run that ended takes its
             // answer, or is marked as one it could not do (RFC 0025).
@@ -769,7 +780,7 @@ impl Starter {
         p: &PreparedRun,
         labels: &[String],
         own: &str,
-        outside: bool,
+        reasons: &[Reason],
     ) -> Result<runs::Run, Error> {
         let run = {
             let mut conn = self.pool.get().await?;
@@ -798,8 +809,13 @@ impl Starter {
                         None,
                     )
                     .await?;
-                    if outside {
+                    // What the wakes carry to the run: whether its task may
+                    // hold outside content, and the task its work began with.
+                    if reasons.iter().any(|r| r.outside) {
                         crate::memory::mark_task_outside(&*tx, &r.id).await?;
+                    }
+                    if let Some(goal) = goal_of(reasons) {
+                        runs::set_goal(&*tx, &r.id, &goal).await?;
                     }
                     tx.commit().await?;
                     r
@@ -1159,5 +1175,33 @@ mod tests {
             labels_of(&two, &r),
             ["story:1", "chat", "woken", "shift:4b1c"]
         );
+    }
+
+    /// A wake with this `goal` in its data, as `runs::go_on` sends it.
+    fn going_on(goal: Option<&str>) -> Reason {
+        Reason {
+            task: "A person has decided the call you proposed.".into(),
+            data: goal.map_or(Value::Null, |g| json!({ "goal": g })),
+            ..Reason::default()
+        }
+    }
+
+    #[test]
+    fn a_goal_carries_on_only_when_every_wake_shares_it() {
+        let fix = going_on(Some("Fix issue #1."));
+        assert_eq!(
+            goal_of(std::slice::from_ref(&fix)).as_deref(),
+            Some("Fix issue #1.")
+        );
+        assert_eq!(
+            goal_of(&[fix.clone(), fix.clone()]).as_deref(),
+            Some("Fix issue #1.")
+        );
+        // Work begun elsewhere, or a different piece of work, leaves it
+        // unset, so the run's own task is its goal.
+        assert_eq!(goal_of(&[going_on(None)]), None);
+        assert_eq!(goal_of(&[fix.clone(), going_on(Some("Answer Ben."))]), None);
+        assert_eq!(goal_of(&[fix, going_on(None)]), None);
+        assert_eq!(goal_of(&[]), None);
     }
 }
