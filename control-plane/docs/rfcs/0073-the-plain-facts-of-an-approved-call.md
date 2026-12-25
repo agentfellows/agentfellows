@@ -1,6 +1,6 @@
 # RFC 0073: The plain facts of an approved call
 
-**Status:** Accepted, 2026-12-25. Builds on [RFC 0050](0050-no-send-after-outside-content.md) (a run that read outside content sends nothing unasked), [RFC 0013](0013-connectors-as-data.md) (connectors and MCP servers), [RFC 0034](0034-memory-a-person-can-read.md) (what marks a run as having read outside content) and the proposals of RFC 0001.
+**Status:** Accepted, 2026-12-25; step 1 built. Builds on [RFC 0050](0050-no-send-after-outside-content.md) (a run that read outside content sends nothing unasked), [RFC 0013](0013-connectors-as-data.md) (connectors and MCP servers), [RFC 0034](0034-memory-a-person-can-read.md) (what marks a run as having read outside content) and the proposals of RFC 0001.
 
 ## In one paragraph
 
@@ -36,7 +36,7 @@ When a person approves a call, the server makes it and keeps what the service an
    The host matters because an address in the wake is one the run may then open unasked (RFC 0050's rule on opening pages counts the run's task), and an address on a stranger's host could carry the run's data away.
 
    Everything else is left out: longer strings, strings with spaces, addresses elsewhere, and any value under a key that is itself not a plain fact.
-4. **Fact hosts.** A remote MCP server's fact hosts start as the host of its own address; a server that is a program starts with none, so its addresses are left out until a person adds a host. A built-in connector's come from its manifest, such as `github.com` for `github`. A person changes them on the server's or connection's page, as a setting that says where data may go (RFC 0009): an application's key cannot. GitHub's MCP server is the case in point: it lives at `api.githubcopilot.com` and answers with addresses on `github.com`, so its person adds `github.com`.
+4. **Fact hosts.** A remote MCP server's fact hosts start as the host of its own address; a server that is a program starts with none, so its addresses are left out until a person adds a host. A built-in connector's come from its manifest, such as `github.com` for `github`. A person changes them on the server's page, as a setting that says where data may go (RFC 0009): an application's key cannot. Step 1 simplifies this: MCP servers keep a `fact_hosts` list in their own table, which a person changes, and a connector's come from its manifest alone, with no person's override yet. GitHub's MCP server is the case in point: it lives at `api.githubcopilot.com` and answers with addresses on `github.com`, so its person adds `github.com`.
 5. **Keys.** A fact keeps its path of keys, such as `number` or `head.ref`, cut to 100 characters, with array positions as numbers. A key that fails the string rule above drops its whole branch, since a key can hold words too.
 6. **How much.** At most 40 facts, in the order they appear, and at most 2,000 characters in all. The rest is counted: "and 12 more fields left out".
 7. **The wake's wording.**

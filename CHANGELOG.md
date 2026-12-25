@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Added
+
+- **An agent hears the plain facts of an approved call:** when a person approves a call of an MCP server's tool, the agent is woken with the numbers, yes-or-no values, short IDs and addresses in the answer, such as a new pull request's number and address, and never its sentences, which a stranger may have written. Addresses pass only on a server's fact hosts, which start as the server's own host and which a person changes on its page in the console or with `PUT /v1/mcp-servers/{name}/fact-hosts`; the GitHub connector allows `github.com`. A database is migrated to schema version 69, and `GET /v1/mcp-servers` answers each server's `fact_hosts` (control-plane RFC 0073).
+
 ### Changed
 
 - **Agents' commits are their own:** an agent on Claude Code no longer adds a trailer naming Claude as co-author to its commits, or a line naming Claude Code to its pull requests, whatever model it runs (agent-workspace at 6ae2dce).

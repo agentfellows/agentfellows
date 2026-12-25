@@ -84,6 +84,12 @@ A connector tool takes these from its service's description, and you can make on
 
 To add an MCP server, a signed-in person uses `POST /v1/mcp-servers`, signs in to the server, and turns on the tools you need. A server may keep some tools for screens of its own. MCP Apps marks these with a `visibility` that lacks `model`. Such tools aren't listed, so no agent can be given them.
 
+### The addresses an agent may hear after an approval
+
+When a person approves a call of one of a server's tools, the agent is told a few plain facts from the answer, such as the number of the pull request it just opened. It hears numbers, yes-or-no values and short IDs. It also hears addresses, but only on hosts you have allowed, because an address in an agent's task is one it may open. Every sentence in the answer stays out, since a stranger may have written it.
+
+A server added by its address starts with its own host. A server that answers with links on another host needs that host added: GitHub's server lives at `api.githubcopilot.com` and answers with addresses on `github.com`, so add `github.com`. A person with a passkey session changes the list on the server's page in the console, or with `PUT /v1/mcp-servers/{name}/fact-hosts`. An API key cannot, since the list says where an agent may be sent. A server that is a program starts with no hosts.
+
 ### A server that takes a key in a header
 
 Some servers take a key in a header instead of using a sign-in page, such as `X-API-Key` or `Authorization: Bearer ...`. To add one, set `sign_in` to `header` and give each header's whole value:
