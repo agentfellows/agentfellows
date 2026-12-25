@@ -500,10 +500,13 @@ async fn wake_proposer(tx: &Transaction<'_>, project_id: &str, p: &Proposal) -> 
         .await?
         .iter()
         .any(|t| t.name == p.tool && !t.outside);
+    // The task the work began with, not the run's own: a run woken by an
+    // earlier decision has that wake for its task.
+    let goal = crate::runs::goal_of(tx, &run).await?;
     let told = if p.status == "approved"
         && crate::connectors::opens_address(tx, project_id, &p.tool).await?
     {
-        opened(p, &run.task)
+        opened(p, &goal)
     } else {
         // Only an outside tool's done call gives plain facts: a trusted
         // tool's whole result is told, and nothing else has an answer.
@@ -512,7 +515,7 @@ async fn wake_proposer(tx: &Transaction<'_>, project_id: &str, p: &Proposal) -> 
         } else {
             crate::connectors::fact_hosts(tx, project_id, &p.tool).await?
         };
-        told(p, &run.task, trusted_tool, &hosts)
+        told(p, &goal, trusted_tool, &hosts)
     };
     let data = json!({ "approval_id": p.id, "run_id": run.id, "status": p.status });
     let key = format!("approval:{}:decided", p.id);

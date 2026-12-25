@@ -1224,6 +1224,10 @@ pub(crate) async fn go_on(
     // would have run, so its own limits hold the run as they hold every
     // other it starts.
     let prepare = crate::shift_hook::get(tx, &run.project_id).await?.is_some();
+    // The task the work began with goes along, so each later wake can say
+    // it again; a wake told of the run before would otherwise quote that
+    // run's own wake, and the first task would be cut away.
+    data["goal"] = serde_json::json!(goal_of(tx, run).await?);
     if prepare {
         data["task"] = serde_json::json!(told);
     }
@@ -1259,6 +1263,35 @@ pub(crate) async fn go_on(
 
 /// The source of the wake a child's end sends its parent's agent.
 pub const CHILD_SOURCE: &str = "child";
+
+/// The task a run's work began with: the first task of the runs that went
+/// on from one another after decisions and children's ends, or the run's
+/// own task when it began the work.
+pub async fn goal_of<C: GenericClient>(c: &C, run: &Run) -> Result<String, Error> {
+    let row = c
+        .query_opt(
+            "SELECT goal FROM agent_runtime.runs WHERE id::text = $1",
+            &[&run.id],
+        )
+        .await?;
+    let goal: Option<String> = row.and_then(|r| r.get(0));
+    Ok(goal.unwrap_or_else(|| run.task.clone()))
+}
+
+/// Keeps the task a woken run's work began with, set as the run is asked
+/// for, before it starts.
+pub(crate) async fn set_goal<C: GenericClient>(
+    c: &C,
+    run_id: &str,
+    goal: &str,
+) -> Result<(), Error> {
+    c.execute(
+        "UPDATE agent_runtime.runs SET goal = $2 WHERE id::text = $1",
+        &[&run_id, &goal],
+    )
+    .await?;
+    Ok(())
+}
 
 /// One run.
 pub async fn get<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<Run, Error> {
