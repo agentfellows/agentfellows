@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 68;
+pub const SCHEMA_VERSION: i32 = 69;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -33,7 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
     V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
-    V60, V61, V62, V63, V64, V65, V66, V67, V68,
+    V60, V61, V62, V63, V64, V65, V66, V67, V68, V69,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -883,6 +883,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_inputs_token ON agent_runtime.runs (in
 /// old one, after it, for the renames of RFC 0065 (`proposal` is
 /// `approval`, `notice` is `notification`, and the run outcomes): it then
 /// gets new events, and events recorded before still match the old name.
+/// Version 69: the hosts whose addresses an agent may be told after a
+/// person approves a call of an MCP server's tool (RFC 0073). A server
+/// added before starts with the host of its own address, as one added now
+/// does; a program has none. It only adds.
+const V69: &str = r#"
+ALTER TABLE agent_runtime.mcp_servers
+    ADD COLUMN IF NOT EXISTS fact_hosts text[] NOT NULL DEFAULT '{}';
+UPDATE agent_runtime.mcp_servers
+   SET fact_hosts = ARRAY[lower(substring(url from '^https?://(?:[^/@?#]*@)?([^/:?#]+)'))]
+ WHERE url ~ '^https?://' AND fact_hosts = '{}';
+"#;
+
 /// Version 68: how a remote MCP server is signed in to (RFC 0071):
 /// MCP's OAuth, as before, or keys a person gives in headers, whose names
 /// are kept here and whose values the broker keeps. It only adds.
@@ -1715,6 +1727,7 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT ON agent_runtime.recovery_codes TO {role};
          GRANT UPDATE (used_at) ON agent_runtime.recovery_codes TO {role};
          GRANT INSERT, DELETE ON agent_runtime.mcp_servers TO {role};
+         GRANT UPDATE (fact_hosts) ON agent_runtime.mcp_servers TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.mcp_tools TO {role};
          GRANT INSERT, DELETE ON agent_runtime.mcp_programs TO {role};
          GRANT INSERT, DELETE ON agent_runtime.sign_ins_lapsed TO {role};

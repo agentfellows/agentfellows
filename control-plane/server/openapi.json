@@ -10111,7 +10111,8 @@
                           "tools",
                           "sign_in_lapsed",
                           "sign_in",
-                          "headers"
+                          "headers",
+                          "fact_hosts"
                         ],
                         "properties": {
                           "name": {
@@ -10249,6 +10250,13 @@
                               "type": "string"
                             },
                             "description": "For `header`, the names of the headers that carry its keys."
+                          },
+                          "fact_hosts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The hosts whose addresses an agent may be told after a person approves a call of this server's tools (RFC 0073). A remote server starts with the host of its own address, a program with none. Change them at `PUT /v1/mcp-servers/{name}/fact-hosts`."
                           }
                         }
                       }
@@ -10712,6 +10720,84 @@
                         "null"
                       ],
                       "description": "Why its tools could not be listed."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/mcp-servers/{name}/fact-hosts": {
+      "put": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "setMcpServerFactHosts",
+        "summary": "Set the hosts an MCP server's addresses may be on",
+        "description": "A person's passkey session only, an admin's: it says where an agent may be sent after an approval, so an API key never changes it (RFC 0009). Replaces the server's `fact_hosts` (RFC 0073): after a person approves a call of its tools, an agent is told the numbers, short IDs and addresses on these hosts found in the answer, and nothing else. Each host is lower-case letters, digits, `.` and `-`, such as `github.com`, at most 20. Recorded as `mcp.fact_hosts_set`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The connection's name, such as linear."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "fact_hosts"
+                ],
+                "properties": {
+                  "fact_hosts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replaced.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "fact_hosts"
+                  ],
+                  "properties": {
+                    "fact_hosts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   }
                 }

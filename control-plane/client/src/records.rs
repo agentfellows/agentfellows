@@ -1595,6 +1595,10 @@ pub struct McpServer {
     pub category: String,
     pub client_name: String,
     pub signed_in: bool,
+    /// The hosts whose addresses an agent may be told after a person
+    /// approves a call of its tools (RFC 0073).
+    #[serde(default)]
+    pub fact_hosts: Vec<String>,
     pub tools: Vec<McpTool>,
     /// Its sign-in stopped working (RFC 0016).
     #[serde(default)]

@@ -110,6 +110,7 @@ pub const OPERATIONS: &[&str] = &[
     "removeMcpServer",
     "signInMcpServer",
     "putMcpServerSecret",
+    "setMcpServerFactHosts",
     "refreshMcpTools",
     "listSignInApps",
     "setSignInApp",
@@ -2290,6 +2291,24 @@ impl Client {
             )
             .await?;
         field(answer, "url")
+    }
+
+    /// Sets the hosts whose addresses an agent may be told after a person
+    /// approves a call of an MCP server's tools (RFC 0073). Needs a
+    /// person's passkey session, never a key.
+    pub async fn set_mcp_fact_hosts(
+        &self,
+        name: &str,
+        fact_hosts: &[String],
+    ) -> Result<Vec<String>, Error> {
+        let answer: Value = self
+            .with_body(
+                Method::PUT,
+                &format!("/v1/mcp-servers/{name}/fact-hosts"),
+                &json!({ "fact_hosts": fact_hosts }),
+            )
+            .await?;
+        field(answer, "fact_hosts")
     }
 
     /// Lists an MCP server's tools again: the names that left the catalog

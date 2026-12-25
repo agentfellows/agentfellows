@@ -38,6 +38,9 @@ pub const HEADER: &str = "header";
 /// The most headers a server's keys go in.
 const MAX_HEADERS: usize = 8;
 
+/// The most fact hosts a server has.
+const MAX_FACT_HOSTS: usize = 20;
+
 /// The key a header's value is stored under, after the connection, such
 /// as `header_x-api-key`: header names are the same in any case.
 pub fn header_secret(header: &str) -> String {
@@ -60,6 +63,10 @@ pub struct Server {
     pub sign_in: String,
     /// For [`HEADER`], the names of the headers that carry its keys.
     pub headers: Vec<String>,
+    /// The hosts whose addresses an agent may be told after a person
+    /// approves a call of this server's tools (RFC 0073). A remote server
+    /// starts with its own host, a program with none.
+    pub fact_hosts: Vec<String>,
 }
 
 impl Server {
@@ -171,7 +178,8 @@ pub fn verb_of(tool: &str) -> String {
     v
 }
 
-const SERVER_COLUMNS: &str = "name, url, title, category, client_name, sign_in, headers";
+const SERVER_COLUMNS: &str =
+    "name, url, title, category, client_name, sign_in, headers, fact_hosts";
 
 fn server_of(r: &tokio_postgres::Row) -> Server {
     Server {
@@ -182,7 +190,79 @@ fn server_of(r: &tokio_postgres::Row) -> Server {
         client_name: r.get(4),
         sign_in: r.get(5),
         headers: r.get(6),
+        fact_hosts: r.get(7),
     }
+}
+
+/// The host of a remote server's address, which its fact hosts start as:
+/// its answers most often link to its own pages. A program has none.
+pub fn own_host(url: &str) -> Vec<String> {
+    reqwest::Url::parse(url)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .into_iter()
+        .collect()
+}
+
+/// Whether `host` is a host an address may be on: lower-case letters,
+/// digits, `.` and `-`, such as `github.com`, with no scheme or path.
+fn valid_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-')
+}
+
+/// Sets the hosts whose addresses an agent may be told after an approval
+/// (RFC 0073), recorded as `mcp.fact_hosts_set` with the hosts. They are a
+/// setting that says where data may go, so the route that calls this is a
+/// person's alone (RFC 0009). Answers the server as it now is.
+pub async fn set_fact_hosts(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    name: &str,
+    hosts: &[String],
+) -> Result<Server, Error> {
+    if hosts.len() > MAX_FACT_HOSTS {
+        return Err(Error::Invalid(format!(
+            "an MCP server has at most {MAX_FACT_HOSTS} fact hosts"
+        )));
+    }
+    if let Some(bad) = hosts.iter().find(|h| !valid_host(h)) {
+        return Err(Error::Invalid(format!(
+            "{bad:?} is not a host: lower-case letters, digits, . and -, such as github.com"
+        )));
+    }
+    // Once each, in the order given.
+    let mut kept: Vec<String> = Vec::new();
+    for h in hosts {
+        if !kept.contains(h) {
+            kept.push(h.clone());
+        }
+    }
+    let changed = tx
+        .execute(
+            "UPDATE agent_runtime.mcp_servers SET fact_hosts = $3
+             WHERE project_id::text = $1 AND name = $2",
+            &[&project_id, &name, &kept],
+        )
+        .await?;
+    if changed == 0 {
+        return Err(Error::NotFound(format!("an MCP server {name}")));
+    }
+    record(
+        tx,
+        actor,
+        project_id,
+        "mcp.fact_hosts_set",
+        name,
+        json!({ "fact_hosts": kept }),
+    )
+    .await?;
+    server(tx, project_id, name).await
 }
 
 /// Adds the MCP server at `url` as the connection `name`, recorded as
@@ -252,11 +332,12 @@ pub async fn add(
     if let Some(c) = taken {
         return Err(Error::Exists(name_taken(&s.name, &c.connector)));
     }
+    let fact_hosts = own_host(&s.url);
     let added = tx
         .execute(
             "INSERT INTO agent_runtime.mcp_servers
-               (project_id, name, url, title, category, client_name, sign_in, headers)
-             VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
+               (project_id, name, url, title, category, client_name, sign_in, headers, fact_hosts)
+             VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING",
             &[
                 &project_id,
                 &s.name,
@@ -266,6 +347,7 @@ pub async fn add(
                 &s.client_name,
                 &s.sign_in,
                 &s.headers,
+                &fact_hosts,
             ],
         )
         .await?;
@@ -281,10 +363,14 @@ pub async fn add(
         project_id,
         "mcp.added",
         &s.name,
-        json!({ "url": s.url, "sign_in": s.sign_in, "headers": s.headers }),
+        json!({ "url": s.url, "sign_in": s.sign_in, "headers": s.headers,
+                "fact_hosts": fact_hosts }),
     )
     .await?;
-    Ok(s.clone())
+    Ok(Server {
+        fact_hosts,
+        ..s.clone()
+    })
 }
 
 /// Adds a program on this machine as the MCP server `name` (RFC 0018),
@@ -316,6 +402,7 @@ pub async fn add_program(
             // A program has no sign-in; its keys are its environment's.
             sign_in: OAUTH.into(),
             headers: Vec::new(),
+            fact_hosts: Vec::new(),
         },
     )
     .await?;
@@ -651,6 +738,24 @@ mod tests {
         let said = name_taken("github", "github");
         assert!(said.contains("the GitHub connection"), "{said}");
         assert!(said.contains("such as github_mcp"), "{said}");
+    }
+
+    #[test]
+    fn a_remote_server_starts_with_its_own_host() {
+        assert_eq!(
+            own_host("https://API.githubcopilot.com/mcp/"),
+            vec!["api.githubcopilot.com"]
+        );
+        assert!(own_host(&program_url("files")).is_empty());
+    }
+
+    #[test]
+    fn a_fact_host_is_a_bare_host() {
+        assert!(valid_host("github.com"));
+        assert!(!valid_host("https://github.com"));
+        assert!(!valid_host("github.com/a"));
+        assert!(!valid_host("GitHub.com"));
+        assert!(!valid_host(""));
     }
 
     #[test]

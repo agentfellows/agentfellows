@@ -70,7 +70,7 @@ use routes::files::{
 use routes::health::{health, health_parts, metrics, openapi};
 use routes::mcp_servers::{
     add_mcp_program, add_mcp_server, list_mcp_servers, put_mcp_secret, refresh_mcp_tools,
-    remove_mcp_server, sign_in_mcp_server,
+    remove_mcp_server, set_mcp_fact_hosts, sign_in_mcp_server,
 };
 use routes::memory::{
     agent_core_notes, export_agent_memory, forget_agent_memory, forget_shared_memory,
@@ -317,6 +317,7 @@ pub fn router(api: Api) -> Router {
             "/v1/mcp-servers/{name}/secrets/{header}",
             put(put_mcp_secret),
         )
+        .route("/v1/mcp-servers/{name}/fact-hosts", put(set_mcp_fact_hosts))
         .route(
             "/v1/mcp-servers/{name}/tools/refresh",
             post(refresh_mcp_tools),

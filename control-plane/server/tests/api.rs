@@ -288,7 +288,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 249);
+    assert_eq!(operations, 250);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -12275,6 +12275,46 @@ async fn an_agent_uses_an_mcp_servers_tools() {
             { "name": "tracker.list_issues", "tool": "list_issues", "title": "List issues",
               "description": "Lists the team's issues.", "level": "read", "on": false },
         ])
+    );
+
+    // RFC 0073: a remote server's fact hosts start as its own host; a
+    // person changes them, an application's key never does.
+    assert_eq!(tracker["fact_hosts"], json!(["127.0.0.1"]), "{listed}");
+    let hosts = json!({ "fact_hosts": ["github.com", "github.com", "api.github.com"] });
+    let (status, _) = send(
+        Method::PUT,
+        "/v1/mcp-servers/tracker/fact-hosts",
+        key,
+        Some(hosts.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a person's, never a key's");
+    let (status, bad) = send(
+        Method::PUT,
+        "/v1/mcp-servers/tracker/fact-hosts",
+        &session,
+        Some(json!({ "fact_hosts": ["https://github.com/acme"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    let (status, set) = send(
+        Method::PUT,
+        "/v1/mcp-servers/tracker/fact-hosts",
+        &session,
+        Some(hosts),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    assert_eq!(set["fact_hosts"], json!(["github.com", "api.github.com"]));
+    let (_, listed) = send(Method::GET, "/v1/mcp-servers", key, None).await;
+    assert_eq!(
+        listed["servers"][0]["fact_hosts"],
+        json!(["github.com", "api.github.com"])
+    );
+    let (_, audit) = send(Method::GET, "/v1/audit?limit=300", key, None).await;
+    assert!(
+        audit.to_string().contains("mcp.fact_hosts_set"),
+        "the change is recorded"
     );
 
     // On only when switched on; one that deletes only by a person.
