@@ -1,0 +1,8 @@
+Issue #1 in agentfellows/agent-examples: Discount codes give the wrong total
+
+Customers using a discount code are charged the wrong amount.
+
+- A desk chair at $200.00 with `FRIENDS25` (25% off) came to **$189.00**. With $50.00 off, it should be **$162.00**: $150.00 of items, free shipping, $12.00 tax.
+- A mug at $12.00 with `WELCOME10` (10% off) came to **$7.16**, less than the mug costs. It should be **$16.66**: $10.80 of items, $5.00 shipping, $0.86 tax.
+
+Orders without a code look right.
