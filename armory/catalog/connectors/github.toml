@@ -9,6 +9,9 @@ category = "developer"
 provider = "github"
 secrets = ["github_token"]
 hosts = ["api.github.com"]
+# Its answers link to pages here, which an agent may be told after a
+# person approves an action (control-plane RFC 0073).
+fact_hosts = ["github.com"]
 base = "https://api.github.com"
 # A GitHub Enterprise server's API instead; only a person may set it.
 base_setting = "api"
