@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Changed
+
+- **Agents' commits are their own:** an agent on Claude Code no longer adds a trailer naming Claude as co-author to its commits, or a line naming Claude Code to its pull requests, whatever model it runs (agent-workspace at 6ae2dce).
+
 ## 0.4.4
 
 A new system can make its first agent straight away.
