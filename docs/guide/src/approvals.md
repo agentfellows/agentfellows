@@ -14,6 +14,15 @@ When an agent calls such a tool, the server holds the call and tells the agent t
 
 An approval expires after 48 hours, unless the tool sets `approval_hours` to another length.
 
+### What the agent hears with the decision
+
+When the person approves, the server makes the call and wakes the agent with how it went, so the agent can carry on from where it stopped. What it hears of the answer depends on where the tool's words come from:
+
+- **Your own tools** and other trusted tools give their whole answer.
+- **Outside tools,** which include every MCP server's tools, give only the plain facts of their answer: numbers, yes-or-no values, short IDs, and addresses on the hosts you allowed for that server. Every sentence stays out, because a stranger may have written it. For example, after opening a pull request through GitHub's MCP server, the agent hears something like `number = 7, html_url = https://github.com/acme/app/pull/7, state = open`, and the pull request's title and description stay with the person.
+
+The person always sees the whole answer on the approval in the console. [Tools & MCP](tools.md#the-addresses-an-agent-may-hear-after-an-approval) shows how to choose the hosts whose addresses an agent may hear.
+
 ## See what is waiting
 
 ```ts
