@@ -1,6 +1,6 @@
 {
   "name": "@agentfellows/sdk",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "The TypeScript SDK for AgentFellows, the open-source backend for agent apps: a typed client of its /v1 API",
   "license": "Apache-2.0",
   "homepage": "https://agentfellows.dev/docs/sdk",
