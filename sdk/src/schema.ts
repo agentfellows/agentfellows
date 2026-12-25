@@ -3078,6 +3078,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/mcp-servers/{name}/fact-hosts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set the hosts an MCP server's addresses may be on
+     * @description A person's passkey session only, an admin's: it says where an agent may be sent after an approval, so an API key never changes it (RFC 0009). Replaces the server's `fact_hosts` (RFC 0073): after a person approves a call of its tools, an agent is told the numbers, short IDs and addresses on these hosts found in the answer, and nothing else. Each host is lower-case letters, digits, `.` and `-`, such as `github.com`, at most 20. Recorded as `mcp.fact_hosts_set`.
+     */
+    put: operations["setMcpServerFactHosts"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/mcp-servers/{name}/tools/refresh": {
     parameters: {
       query?: never;
@@ -11928,6 +11948,8 @@ export interface operations {
               sign_in: "oauth" | "header" | "address" | "none";
               /** @description For `header`, the names of the headers that carry its keys. */
               headers: string[];
+              /** @description The hosts whose addresses an agent may be told after a person approves a call of this server's tools (RFC 0073). A remote server starts with the host of its own address, a program with none. Change them at `PUT /v1/mcp-servers/{name}/fact-hosts`. */
+              fact_hosts: string[];
             }[];
           };
         };
@@ -12145,6 +12167,41 @@ export interface operations {
             tools: number;
             /** @description Why its tools could not be listed. */
             tools_error: string | null;
+          };
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  setMcpServerFactHosts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The connection's name, such as linear. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          fact_hosts: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description Replaced. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            fact_hosts: string[];
           };
         };
       };
