@@ -1,6 +1,6 @@
 # RFC 0073: The plain facts of an approved call
 
-**Status:** Proposed, 2026-12-25. Builds on [RFC 0050](0050-no-send-after-outside-content.md) (a run that read outside content sends nothing unasked), [RFC 0013](0013-connectors-as-data.md) (connectors and MCP servers), [RFC 0034](0034-memory-a-person-can-read.md) (what marks a run as having read outside content) and the proposals of RFC 0001.
+**Status:** Accepted, 2026-12-25. Builds on [RFC 0050](0050-no-send-after-outside-content.md) (a run that read outside content sends nothing unasked), [RFC 0013](0013-connectors-as-data.md) (connectors and MCP servers), [RFC 0034](0034-memory-a-person-can-read.md) (what marks a run as having read outside content) and the proposals of RFC 0001.
 
 ## In one paragraph
 
