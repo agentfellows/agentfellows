@@ -251,6 +251,7 @@ pub(crate) async fn list_mcp_servers(State(api): State<Api>, caller: Caller) -> 
         out.push(
             json!({ "name": s.name, "url": s.url, "title": s.title, "category": s.category,
                          "client_name": s.client_name, "sign_in": s.sign_in, "headers": s.headers,
+                         "fact_hosts": s.fact_hosts,
                          "signed_in": signed_in, "tools": tools,
                          "sign_in_lapsed": lapsed_of(&lapsed, &s.name), "program": program }),
         );
@@ -307,6 +308,8 @@ pub(crate) async fn add_mcp_server(
         client_name: req.client_name.trim().to_string(),
         sign_in,
         headers: req.headers.keys().cloned().collect(),
+        // `add` starts it as the server's own host.
+        fact_hosts: Vec::new(),
     };
     let mut conn = api.pool.get().await.map_err(Error::from)?;
     let tx = conn.transaction().await.map_err(Error::from)?;
@@ -413,6 +416,41 @@ pub(crate) async fn put_mcp_secret(
         .map_err(broker_error)?;
     let (tools, why) = list_mcp_tools(&api, person, &s).await?;
     Ok(Json(json!({ "tools": tools, "tools_error": why })).into_response())
+}
+
+/// The hosts to set as an MCP server's fact hosts.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NewFactHosts {
+    fact_hosts: Vec<String>,
+}
+
+/// Sets the hosts whose addresses an agent may be told after a person
+/// approves a call of the server's tools (RFC 0073). It says where an
+/// agent may be sent, as a setting that says where a key goes does, so it
+/// is a passkey's admin's alone (RFC 0009), never an application's key.
+pub(crate) async fn set_mcp_fact_hosts(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(name): Path<String>,
+    Json(req): Json<NewFactHosts>,
+) -> Answer {
+    let person = caller
+        .passkey_person("set an MCP server's fact hosts")
+        .map(|(p, _)| p)?;
+    caller.role(people::Role::Admin, "set an MCP server's fact hosts")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let s = runtime::mcp::set_fact_hosts(
+        &tx,
+        &person.actor(),
+        &person.project_id,
+        &name,
+        &req.fact_hosts,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(json!({ "fact_hosts": s.fact_hosts })).into_response())
 }
 
 /// Removes an MCP server, its tools and its sign-in: a passkey's person's.

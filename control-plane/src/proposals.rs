@@ -505,7 +505,14 @@ async fn wake_proposer(tx: &Transaction<'_>, project_id: &str, p: &Proposal) -> 
     {
         opened(p, &run.task)
     } else {
-        told(p, &run.task, trusted_tool)
+        // Only an outside tool's done call gives plain facts: a trusted
+        // tool's whole result is told, and nothing else has an answer.
+        let hosts = if trusted_tool {
+            Vec::new()
+        } else {
+            crate::connectors::fact_hosts(tx, project_id, &p.tool).await?
+        };
+        told(p, &run.task, trusted_tool, &hosts)
     };
     let data = json!({ "approval_id": p.id, "run_id": run.id, "status": p.status });
     let key = format!("approval:{}:decided", p.id);
@@ -530,7 +537,7 @@ fn opened(p: &Proposal, task: &str) -> String {
 }
 
 /// What the agent is told of a decided proposal.
-fn told(p: &Proposal, task: &str, trusted_tool: bool) -> String {
+fn told(p: &Proposal, task: &str, trusted_tool: bool, fact_hosts: &[String]) -> String {
     let cut = |text: &str, most: usize| text.chars().take(most).collect::<String>();
     let mut out = format!("A person has decided the call of {} you proposed: ", p.tool);
     out.push_str(match (p.status.as_str(), p.failure.is_empty()) {
@@ -554,11 +561,41 @@ fn told(p: &Proposal, task: &str, trusted_tool: bool) -> String {
             ));
         }
     }
+    if !trusted_tool && p.status == "approved" && p.failure.is_empty() {
+        out.push_str(&plain_facts_line(p, fact_hosts));
+    }
     out.push_str(&format!(
         "\n\nThe task you proposed it for: {}\n\nGo on with that task, if anything is left to do.",
         cut(task, 1_000)
     ));
     out
+}
+
+/// The line that gives the plain facts of an outside tool's answer
+/// (RFC 0073), or nothing when it has none. The words of the answer are
+/// left out: they come from outside, so only values with no room for a
+/// sentence are told.
+fn plain_facts_line(p: &Proposal, fact_hosts: &[String]) -> String {
+    let Some(result) = &p.result else {
+        return String::new();
+    };
+    let found = crate::plain_facts::plain_facts(result, fact_hosts);
+    if found.facts.is_empty() {
+        return String::new();
+    }
+    let facts: Vec<String> = found
+        .facts
+        .iter()
+        .map(|(key, value)| format!("{key} = {value}"))
+        .collect();
+    let mut line = format!(
+        "\n\nPlain facts from its result (text left out, as its words come from outside): {}",
+        facts.join(", ")
+    );
+    if found.left_out > 0 {
+        line.push_str(&format!(", and {} more fields left out", found.left_out));
+    }
+    line
 }
 
 /// Does an approved proposal's action, once, and keeps what it answered:
@@ -880,14 +917,60 @@ mod tests {
     /// A task is trusted, so a stranger's words never reach one.
     #[test]
     fn an_agent_is_not_told_outside_content() {
-        let all = told(&decided(false), "Launch", true);
+        let all = told(&decided(false), "Launch", true, &[]);
         assert!(all.contains("the words") && all.contains("the answer"));
-        let outside_arguments = told(&decided(true), "Launch", true);
+        let outside_arguments = told(&decided(true), "Launch", true, &[]);
         assert!(!outside_arguments.contains("the words"));
-        let outside_tool = told(&decided(false), "Launch", false);
+        let outside_tool = told(&decided(false), "Launch", false, &[]);
         assert!(!outside_tool.contains("the answer"));
         let mut failed = decided(false);
         failed.failure = "the page said no".into();
-        assert!(!told(&failed, "Launch", false).contains("the page said no"));
+        assert!(!told(&failed, "Launch", false, &[]).contains("the page said no"));
+    }
+
+    /// What GitHub's MCP server answers for a new pull request: JSON as
+    /// text, with the pull request's words among its numbers.
+    fn pull_request() -> Proposal {
+        let mut p = decided(false);
+        p.tool = "gh.create_pull_request".into();
+        let answer = json!({
+            "number": 7,
+            "html_url": "https://github.com/acme/app/pull/7",
+            "state": "open",
+            "draft": false,
+            "title": "Fix the login page",
+            "user": { "login": "octo cat" },
+        });
+        p.result = Some(json!({ "text": answer.to_string() }));
+        p
+    }
+
+    #[test]
+    fn an_outside_tools_plain_facts_are_told() {
+        let hosts = ["github.com".to_string()];
+        let said = told(&pull_request(), "Launch", false, &hosts);
+        let want = "A person has decided the call of gh.create_pull_request you proposed: \
+approved, and it is done. Do not call it again for this.\n\nIts arguments: {\"text\":\"the words\"}\n\n\
+Plain facts from its result (text left out, as its words come from outside): \
+draft = false, html_url = https://github.com/acme/app/pull/7, number = 7, state = open, and 2 more fields left out\n\n\
+The task you proposed it for: Launch\n\nGo on with that task, if anything is left to do.";
+        assert_eq!(said, want);
+    }
+
+    #[test]
+    fn plain_facts_are_told_only_for_a_done_outside_call() {
+        let hosts = ["github.com".to_string()];
+        // A trusted tool is told the whole result, not facts.
+        assert!(!told(&pull_request(), "Launch", true, &hosts).contains("Plain facts"));
+        let mut failed = pull_request();
+        failed.failure = "no".into();
+        assert!(!told(&failed, "Launch", false, &hosts).contains("Plain facts"));
+        let mut declined = pull_request();
+        declined.status = "declined".into();
+        assert!(!told(&declined, "Launch", false, &hosts).contains("Plain facts"));
+        // No facts, no line.
+        let mut words = decided(false);
+        words.result = Some(json!({ "text": "Done, thanks" }));
+        assert!(!told(&words, "Launch", false, &hosts).contains("Plain facts"));
     }
 }

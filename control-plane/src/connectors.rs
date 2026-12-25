@@ -68,6 +68,10 @@ pub struct Connector {
     pub settings: Vec<Setting>,
     /// The hosts the broker reaches for it.
     pub hosts: Vec<String>,
+    /// The hosts whose addresses an agent may be told after a person
+    /// approves one of its outside actions (RFC 0073); none unless the
+    /// manifest says.
+    pub fact_hosts: Vec<String>,
     pub actions: Vec<Action>,
     pub limits: Limits,
 }
@@ -198,6 +202,7 @@ pub fn from_manifest(m: &agent_armory::Manifest) -> Connector {
             })
             .collect(),
         hosts: c.hosts.clone(),
+        fact_hosts: c.fact_hosts.clone(),
         actions: m
             .actions
             .iter()
@@ -240,6 +245,7 @@ fn models() -> Connector {
         one_key: true,
         settings: Vec::new(),
         hosts: Vec::new(),
+        fact_hosts: Vec::new(),
         actions: Vec::new(),
         limits: Limits {
             per_minute: 0,
@@ -306,6 +312,7 @@ fn judge() -> Connector {
             ),
         ],
         hosts: Vec::new(),
+        fact_hosts: Vec::new(),
         actions: Vec::new(),
         limits: Limits {
             per_minute: 0,
@@ -361,6 +368,7 @@ fn bucket() -> Connector {
             ),
         ],
         hosts: Vec::new(),
+        fact_hosts: Vec::new(),
         actions: Vec::new(),
         limits: Limits {
             per_minute: 0,
@@ -464,6 +472,23 @@ pub async fn opens_address<C: GenericClient>(
 ) -> Result<bool, Error> {
     let found = resolve(c, project_id, tool).await?;
     Ok(found.is_some_and(|r| r.action.name == "web.fetch"))
+}
+
+/// The hosts whose addresses an agent may be told after a person approves
+/// a call of `tool` (RFC 0073): its connector's, or its MCP server's. None
+/// for a tool of neither.
+pub async fn fact_hosts<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    tool: &str,
+) -> Result<Vec<String>, Error> {
+    if let Some(r) = resolve(c, project_id, tool).await? {
+        return Ok(r.connector.fact_hosts);
+    }
+    Ok(crate::mcp::resolve(c, project_id, tool)
+        .await?
+        .map(|m| m.server.fact_hosts)
+        .unwrap_or_default())
 }
 
 /// The tool an action is, on a connection: `founder_bluesky.post`.
