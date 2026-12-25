@@ -2680,6 +2680,19 @@ class Client(SyncBase):
             fields={"value": value},
         )
 
+    def set_mcp_server_fact_hosts(
+        self, name: str, *, fact_hosts: list[str]
+    ) -> t.SetMcpServerFactHostsAnswer:
+        """Set the hosts an MCP server's addresses may be on.
+
+        `PUT /v1/mcp-servers/{name}/fact-hosts`
+
+        A person's passkey session only, an admin's: it says where an agent may be sent after an approval, so an API key never changes it (RFC 0009). Replaces the server's `fact_hosts` (RFC 0073): after a person approves a call of its tools, an agent is told the numbers, short IDs and addresses on these hosts found in the answer, and nothing else. Each host is lower-case letters, digits, `.` and `-`, such as `github.com`, at most 20. Recorded as `mcp.fact_hosts_set`.
+        """
+        return self._request(
+            "PUT", f"/v1/mcp-servers/{segment(name)}/fact-hosts", fields={"fact_hosts": fact_hosts}
+        )
+
     def refresh_mcp_tools(self, name: str) -> t.RefreshMcpToolsAnswer:
         """Refresh an MCP server's tools.
 
@@ -6015,6 +6028,19 @@ class AsyncClient(AsyncBase):
             "PUT",
             f"/v1/mcp-servers/{segment(name)}/secrets/{segment(header)}",
             fields={"value": value},
+        )
+
+    async def set_mcp_server_fact_hosts(
+        self, name: str, *, fact_hosts: list[str]
+    ) -> t.SetMcpServerFactHostsAnswer:
+        """Set the hosts an MCP server's addresses may be on.
+
+        `PUT /v1/mcp-servers/{name}/fact-hosts`
+
+        A person's passkey session only, an admin's: it says where an agent may be sent after an approval, so an API key never changes it (RFC 0009). Replaces the server's `fact_hosts` (RFC 0073): after a person approves a call of its tools, an agent is told the numbers, short IDs and addresses on these hosts found in the answer, and nothing else. Each host is lower-case letters, digits, `.` and `-`, such as `github.com`, at most 20. Recorded as `mcp.fact_hosts_set`.
+        """
+        return await self._request(
+            "PUT", f"/v1/mcp-servers/{segment(name)}/fact-hosts", fields={"fact_hosts": fact_hosts}
         )
 
     async def refresh_mcp_tools(self, name: str) -> t.RefreshMcpToolsAnswer:
