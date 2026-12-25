@@ -4,6 +4,14 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+## 0.4.4
+
+A new system can make its first agent straight away.
+
+### Changed
+
+- **A new system starts with a provider profile:** `fella init` now gives the project the profile `Local`, for the model chosen there, when the system is first started. Before, a system had no profile until the quickstart's hello example made one, so `fella agents add` or **New agent** in the console first asked for one on the Models page. The hello example finds `Local` and uses it. A system made before this release keeps working as it is, and can add a profile on the Models page.
+
 ## 0.4.3
 
 Make an agent from Claude Code or the console, a run that goes on after each approval, MCP servers and connections as cards, a new look for the console, and a clearer first run.

@@ -3,8 +3,8 @@ name: agentfellows
 description: AgentFellows, the open-source backend for agent apps, on your own Kubernetes cluster.
 type: application
 # The chart's own version, and the release whose images it runs.
-version: 0.4.3
-appVersion: "0.4.3"
+version: 0.4.4
+appVersion: "0.4.4"
 home: https://github.com/agentfellows/agentfellows
 sources:
   - https://github.com/agentfellows/agentfellows
