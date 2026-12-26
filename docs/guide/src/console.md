@@ -2,7 +2,7 @@
 
 The server has pages for your project's people at its own address, such as `http://localhost:7080`. People sign in with a passkey, which can be the device's screen lock or a security key. The console is for operating the system. The pages your own users work in belong to [your application](your-application.md).
 
-![The Overview: what waits for a person, sentences for what stands out, charts of spend, runs, decisions and run time, then recent runs, budgets and the server's parts](images/console-overview.webp)
+![The Overview: what waits for a person, sentences for what stands out, charts of spend, runs, decisions and run time, then recent runs and budgets](images/console-overview.webp)
 
 ## Find your way around
 
