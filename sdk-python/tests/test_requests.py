@@ -141,6 +141,24 @@ def test_a_runs_canvases_are_read_by_the_run_and_its_number() -> None:
     assert (seen.last.method, seen.last.url.path) == ("GET", "/v1/runs/r1/canvases/3")
 
 
+def test_questions_are_listed_with_their_filters_and_canvas_days_is_set() -> None:
+    seen = Seen({"questions": [], "summary": {}, "cursor": None})
+    af = seen.client()
+    af.list_questions(state="open", outcome="declined", limit=5, cursor="c1")
+    assert (seen.last.method, seen.last.url.path) == ("GET", "/v1/questions")
+    assert dict(seen.last.url.params) == {
+        "state": "open",
+        "outcome": "declined",
+        "limit": "5",
+        "cursor": "c1",
+    }
+    af.set_canvas_settings(canvas_days=90)
+    assert (seen.last.method, seen.last.url.path) == ("PUT", "/v1/canvases/settings")
+    assert json.loads(seen.last.content) == {"canvas_days": 90}
+    af.set_canvas_settings(canvas_days=None)
+    assert json.loads(seen.last.content) == {"canvas_days": None}
+
+
 def test_the_async_client_answers_a_canvas_too() -> None:
     seen = Seen({"status": "answered", "answer": {"choice": "stop"}})
 

@@ -3379,6 +3379,55 @@ class Client(SyncBase):
             idempotency_key=idempotency_key,
         )
 
+    def list_questions(
+        self,
+        *,
+        since: str | Omit = OMIT,
+        until: str | Omit = OMIT,
+        agent: str | Omit = OMIT,
+        state: Literal["open", "answered"] | Omit = OMIT,
+        outcome: Literal["recommended", "other", "declined"] | Omit = OMIT,
+        limit: int | Omit = OMIT,
+        cursor: str | Omit = OMIT,
+    ) -> t.QuestionList:
+        """List the questions agents asked on canvases, across runs.
+
+        `GET /v1/questions`
+
+        Needs the scope `runs:read`, or a person's session. A viewer's session is rejected, since questions and notes are a run's words. Newest first, each with its answer, who gave it and when. `summary` counts the whole period and agent asked for, whatever the state and outcome. Page with `cursor`.
+        """
+        return self._request(
+            "GET",
+            "/v1/questions",
+            query={
+                "since": since,
+                "until": until,
+                "agent": agent,
+                "state": state,
+                "outcome": outcome,
+                "limit": limit,
+                "cursor": cursor,
+            },
+        )
+
+    def get_canvas_settings(self) -> t.CanvasSettings:
+        """Get how long canvases are kept.
+
+        `GET /v1/canvases/settings`
+
+        Needs the scope `runs:read`.
+        """
+        return self._request("GET", "/v1/canvases/settings")
+
+    def set_canvas_settings(self, *, canvas_days: int | None | Omit = OMIT) -> t.CanvasSettings:
+        """Set how long canvases are kept.
+
+        `PUT /v1/canvases/settings`
+
+        Needs the scope `policy:write`, which an admin holds: a canvas older than `canvas_days` is deleted, with its questions and answers, the next time the daily prune runs. Recorded as `canvas_settings.set`. It is also the section `canvas` of the project's settings document.
+        """
+        return self._request("PUT", "/v1/canvases/settings", fields={"canvas_days": canvas_days})
+
 
 class AsyncClient(AsyncBase):
     """As `Client`, each method to be awaited."""
@@ -6789,4 +6838,57 @@ class AsyncClient(AsyncBase):
             f"/v1/runs/{segment(id)}/canvases/{segment(n)}/answers/{segment(block)}",
             fields={"choice": choice, "declined": declined, "note": note},
             idempotency_key=idempotency_key,
+        )
+
+    async def list_questions(
+        self,
+        *,
+        since: str | Omit = OMIT,
+        until: str | Omit = OMIT,
+        agent: str | Omit = OMIT,
+        state: Literal["open", "answered"] | Omit = OMIT,
+        outcome: Literal["recommended", "other", "declined"] | Omit = OMIT,
+        limit: int | Omit = OMIT,
+        cursor: str | Omit = OMIT,
+    ) -> t.QuestionList:
+        """List the questions agents asked on canvases, across runs.
+
+        `GET /v1/questions`
+
+        Needs the scope `runs:read`, or a person's session. A viewer's session is rejected, since questions and notes are a run's words. Newest first, each with its answer, who gave it and when. `summary` counts the whole period and agent asked for, whatever the state and outcome. Page with `cursor`.
+        """
+        return await self._request(
+            "GET",
+            "/v1/questions",
+            query={
+                "since": since,
+                "until": until,
+                "agent": agent,
+                "state": state,
+                "outcome": outcome,
+                "limit": limit,
+                "cursor": cursor,
+            },
+        )
+
+    async def get_canvas_settings(self) -> t.CanvasSettings:
+        """Get how long canvases are kept.
+
+        `GET /v1/canvases/settings`
+
+        Needs the scope `runs:read`.
+        """
+        return await self._request("GET", "/v1/canvases/settings")
+
+    async def set_canvas_settings(
+        self, *, canvas_days: int | None | Omit = OMIT
+    ) -> t.CanvasSettings:
+        """Set how long canvases are kept.
+
+        `PUT /v1/canvases/settings`
+
+        Needs the scope `policy:write`, which an admin holds: a canvas older than `canvas_days` is deleted, with its questions and answers, the next time the daily prune runs. Recorded as `canvas_settings.set`. It is also the section `canvas` of the project's settings document.
+        """
+        return await self._request(
+            "PUT", "/v1/canvases/settings", fields={"canvas_days": canvas_days}
         )
