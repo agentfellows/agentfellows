@@ -114,3 +114,42 @@ def test_the_async_client_sends_the_same() -> None:
     asyncio.run(calls())
     assert json.loads(seen.requests[0].content) == {"from": "a.md", "to": "b.md"}
     assert seen.requests[1].content == b"hello"
+
+
+def test_an_answer_to_a_canvas_sends_only_what_is_given() -> None:
+    seen = Seen({"status": "answered", "answer": {"choice": "pg"}, "woken": True})
+    af = seen.client()
+    kept = af.answer_run_canvas("r1", 2, "decision_1", choice="pg", idempotency_key="k-1")
+    assert seen.last.method == "PUT"
+    assert seen.last.url.path == "/v1/runs/r1/canvases/2/answers/decision_1"
+    assert json.loads(seen.last.content) == {"choice": "pg"}
+    assert seen.last.headers["idempotency-key"] == "k-1"
+    assert kept.get("woken") is True
+
+    # None is a null choice, which is how none of the options is said.
+    af.answer_run_canvas("r1", 2, "decision_1", choice=None, declined=True, note="I want both.")
+    sent = {"choice": None, "declined": True, "note": "I want both."}
+    assert json.loads(seen.last.content) == sent
+
+
+def test_a_runs_canvases_are_read_by_the_run_and_its_number() -> None:
+    seen = Seen({"canvases": []})
+    af = seen.client()
+    assert af.list_run_canvases("r1") == {"canvases": []}
+    assert seen.last.url.path == "/v1/runs/r1/canvases"
+    af.get_run_canvas("r1", 3)
+    assert (seen.last.method, seen.last.url.path) == ("GET", "/v1/runs/r1/canvases/3")
+
+
+def test_the_async_client_answers_a_canvas_too() -> None:
+    seen = Seen({"status": "answered", "answer": {"choice": "stop"}})
+
+    async def call() -> None:
+        http = httpx.AsyncClient(transport=httpx.MockTransport(seen))
+        async with AsyncClient("http://server.test/", "af_key", http_client=http) as af:
+            await af.answer_run_canvas("r1", 1, "root", choice="stop")
+        await http.aclose()
+
+    asyncio.run(call())
+    assert seen.last.url.path == "/v1/runs/r1/canvases/1/answers/root"
+    assert json.loads(seen.last.content) == {"choice": "stop"}

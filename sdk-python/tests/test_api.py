@@ -96,3 +96,27 @@ def test_a_reserved_word_and_a_null_body_reach_the_server(af: Client) -> None:
     # A body of `null` clears a tier, and one never set is no error.
     af.set_tier(5, body=None)
     assert all(t.get("tier") != 5 for t in af.list_tiers()["tiers"])
+
+
+def test_canvas_is_saved_on_and_a_canvas_that_is_not_there_is_not_found(af: Client) -> None:
+    ada = af.add_member(kind="agent", name="Planner")
+    profile = af.create_profile(
+        name="Local canvas",
+        kind="compatible",
+        service_url="http://127.0.0.1:7171",
+        key_env="AW_LOCAL_KEY",
+    )
+    saved = af.revise_agent(
+        ada["id"],
+        instructions="Plan with the person.",
+        profile_id=profile.get("id"),
+        model="qwen2.5:7b",
+        daily_budget_usd=1,
+        canvas="on",
+    )
+    assert saved["settings"].get("canvas") == "results/v2"
+    run = af.request_run(agent_id=ada["id"], task="Plan the move.")
+    assert af.list_run_canvases(run["id"])["canvases"] == []
+    with pytest.raises(ApiError) as missing:
+        af.answer_run_canvas(run["id"], 1, "decision_1", choice="pg")
+    assert (missing.value.status, missing.value.code) == (404, "not_found")
