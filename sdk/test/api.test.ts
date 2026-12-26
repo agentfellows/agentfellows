@@ -167,4 +167,20 @@ describe("answers on a canvas", () => {
     });
     await expect(orThrow(answer)).rejects.toMatchObject({ status: 404, code: "not_found" });
   });
+
+  it("lists the questions, none yet, and keeps canvases for a number of days", async () => {
+    const page = await orThrow(
+      client.GET("/v1/questions", { params: { query: { state: "open", limit: 5 } } }),
+    );
+    expect(page.questions).toEqual([]);
+    expect(page.summary).toEqual({ asked: 0, answered: 0, recommended: 0, declined: 0 });
+    expect(page.cursor).toBeNull();
+
+    const kept = await orThrow(client.PUT("/v1/canvases/settings", { body: { canvas_days: 90 } }));
+    expect(kept.canvas_days).toBe(90);
+    const off = await orThrow(client.PUT("/v1/canvases/settings", { body: { canvas_days: null } }));
+    expect(off.canvas_days).toBeNull();
+    const refused = client.PUT("/v1/canvases/settings", { body: { canvas_days: 0 } });
+    await expect(orThrow(refused)).rejects.toMatchObject({ status: 400, code: "invalid" });
+  });
 });

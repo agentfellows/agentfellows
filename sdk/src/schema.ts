@@ -4130,6 +4130,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/questions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the questions agents asked on canvases, across runs
+     * @description Needs the scope `runs:read`, or a person's session. A viewer's session is rejected, since questions and notes are a run's words. Newest first, each with its answer, who gave it and when. `summary` counts the whole period and agent asked for, whatever the state and outcome. Page with `cursor`.
+     */
+    get: operations["listQuestions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/canvases/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get how long canvases are kept
+     * @description Needs the scope `runs:read`.
+     */
+    get: operations["getCanvasSettings"];
+    /**
+     * Set how long canvases are kept
+     * @description Needs the scope `policy:write`, which an admin holds: a canvas older than `canvas_days` is deleted, with its questions and answers, the next time the daily prune runs. Recorded as `canvas_settings.set`. It is also the section `canvas` of the project's settings document.
+     */
+    put: operations["setCanvasSettings"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5423,7 +5467,7 @@ export interface components {
       exported_at?: string;
       /** @description The version of the server that read it. */
       server?: string;
-      /** @description `wake`, `warm`, `escalation`, `policy`, `memory`, `models`, `connections`, `decide_with` and, for a person, `you`; each as its own route reads it. No secret is in it: a connection names each key it needs under `needs`, with whether the project has it. */
+      /** @description `wake`, `warm`, `canvas`, `escalation`, `policy`, `memory`, `models`, `connections`, `decide_with` and, for a person, `you`; each as its own route reads it. No secret is in it: a connection names each key it needs under `needs`, with whether the project has it. */
       sections: {
         [key: string]: unknown;
       };
@@ -6349,6 +6393,58 @@ export interface components {
       already?: boolean;
       /** @description The agent has been woken for this answer, by this request or, for a repeat, by the first. A repeat tries a wake that failed once more; the wake's key makes sure there is one. `false` while the run is still going, which wakes the agent when it ends, for a stopped run, and when the wake failed. */
       woken?: boolean;
+    };
+    CanvasSettings: {
+      /** @description A canvas older than this many days is deleted, with its questions and answers. Absent or null keeps a canvas as long as its run. A read of, or an answer to, a deleted canvas is answered 410 `gone`. */
+      canvas_days?: number | null;
+    };
+    /** @description The figures for the period and agent asked for. The share of answers that took the recommendation is `recommended` over `answered`, and the share declined is `declined` over `answered`. */
+    QuestionSummary: {
+      asked: number;
+      answered: number;
+      /** @description Answered with the option the agent recommended. */
+      recommended: number;
+      /** @description Answered by declining every option. */
+      declined: number;
+    };
+    /** @description One question an agent asked on a canvas, and its answer if it has one. */
+    Question: {
+      /** Format: uuid */
+      run_id: string;
+      /** Format: uuid */
+      agent_id: string;
+      /** Format: uuid */
+      canvas_id: string;
+      /** @description The canvas's place in its run. */
+      n: number;
+      /** @description The question's block id on the canvas, such as `decision_1`. */
+      block: string;
+      /** @enum {string} */
+      kind: "decide" | "confirm";
+      question: string;
+      options: {
+        id: string;
+        title: string;
+      }[];
+      /** @description The option the agent recommended. */
+      recommended: string | null;
+      /** @description The run had read outside content when it showed the question. */
+      outside: boolean;
+      /** Format: date-time */
+      asked_at: string;
+      /**
+       * @description What the answer came to; null while the question is open.
+       * @enum {string|null}
+       */
+      outcome: "recommended" | "other" | "declined" | null;
+      /** @description `{ choice, declined?, note?, answered_by, answered_at }`; null while the question is open. `answered_by` is `key:<id>` or `person:<id>`. */
+      answer: Record<string, never> | null;
+    };
+    QuestionList: {
+      questions: components["schemas"]["Question"][];
+      summary: components["schemas"]["QuestionSummary"];
+      /** @description Where the next page starts, or null on the last page. */
+      cursor: string | null;
     };
   };
   responses: {
@@ -12452,6 +12548,15 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
+      /** @description The canvas was deleted, as the project's `canvas_days` asks (`gone`). The run keeps its own record. */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
     };
   };
   getConnectionLimits: {
@@ -14317,6 +14422,15 @@ export interface operations {
           "application/json": components["schemas"]["Error"];
         };
       };
+      /** @description The canvas was deleted, as the project's `canvas_days` asks (`gone`). The run keeps its own record. */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
       /** @description The choice is not one the canvas offered: `unknown_block`, `unknown_action`, `wrong_block_kind`, `decline_not_offered` or `unknown_option`, the code in `error.code`. */
       422: {
         headers: {
@@ -14326,6 +14440,93 @@ export interface operations {
           "application/json": components["schemas"]["Error"];
         };
       };
+    };
+  };
+  listQuestions: {
+    parameters: {
+      query?: {
+        /** @description Only questions asked at or after this time. */
+        since?: string;
+        /** @description Only questions asked before this time. */
+        until?: string;
+        /** @description Only questions asked by this agent's runs. */
+        agent?: string;
+        /** @description Only questions still waiting for an answer, or only those answered. */
+        state?: "open" | "answered";
+        /** @description Only answered questions: the person took the agent's recommendation, chose another option, or declined every option. */
+        outcome?: "recommended" | "other" | "declined";
+        /** @description The most questions to answer with. Absent is 50. */
+        limit?: number;
+        /** @description The `cursor` of the page before, to read the page after it. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The questions. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuestionList"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  getCanvasSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The settings. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CanvasSettings"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+    };
+  };
+  setCanvasSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CanvasSettings"];
+      };
+    };
+    responses: {
+      /** @description The settings as kept. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CanvasSettings"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
     };
   };
 }
