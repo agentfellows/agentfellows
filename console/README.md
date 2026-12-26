@@ -60,8 +60,9 @@ The console has a sidebar of the pages, and each page is a title over panels. Ti
 
 The console uses few colors, each with one job, all muted so nothing on a page shouts:
 
-- **Indigo** `#5B60D6`, the brand's violet, for actions and where you are: the main button, links, the page you are on and what is chosen.
-- **Lime** `#C4F82A`, the logo's, only for what waits for a person: the count beside Approvals and Escalations, the dot by the Overview's waiting figures. The count beside Notifications is a soft indigo, as it tells and asks nothing.
+- **Black, white and grey** for the pages, the main button and the page you are on.
+- **Blue** `#22698F`, lighter in dark mode, for links and what is chosen. The count beside Notifications is a soft blue, as it tells and asks nothing.
+- **Gold** `#E0B04A`, only for what waits for a person: the count beside Approvals and Escalations, the dot by the Overview's waiting figures.
 - **Teal** `#3A9CAB`, then indigo, for the data in charts, such as the spend of each agent, and for a budget's meter until it is past 80%.
 - **The usual colors for a state,** muted: blue for running and queued, green for done and approved, red for failed and declined, amber for a warning, such as a budget past 80%.
 
@@ -76,7 +77,8 @@ An agent is shown by its name, which links to the agent's page. A person's name 
 
 Plain JavaScript modules, with no framework and no build step:
 
-- `index.html`, `style.css`, `mark.svg`
+- `index.html`, `style.css`
+- `logo.svg`: the mark on the pages; `mark.svg`: the same on a black tile, for the browser's tab
 - `app.js`: reads the address and draws its page
 - `dom.js`: building elements, the parts every page shares (a page's head, a panel, a state, a person's name with their initial, an agent's name linked to its page, the icons), and the words for money, times and errors
 - `pages.js`: joining, signing in and the overview
