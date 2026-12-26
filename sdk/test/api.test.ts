@@ -99,3 +99,72 @@ describe("the client", () => {
     expect(made.secret).toMatch(/^whs_[0-9a-f]{64}$/);
   });
 });
+
+describe("answers on a canvas", () => {
+  /** An agent with `canvas` on, and a run of it that has shown nothing. */
+  async function agentWithCanvas() {
+    const member = await orThrow(
+      client.POST("/v1/members", { body: { kind: "agent", name: `Planner ${idempotencyKey()}` } }),
+    );
+    const profile = await orThrow(
+      client.POST("/v1/profiles", {
+        body: {
+          name: `Local ${idempotencyKey()}`,
+          kind: "compatible",
+          service_url: "http://127.0.0.1:7171",
+          key_env: "AW_LOCAL_KEY",
+        },
+      }),
+    );
+    const agent = await orThrow(
+      client.PUT("/v1/agents/{id}/settings", {
+        params: { path: { id: member.id } },
+        body: {
+          instructions: "Plan with the person.",
+          profile_id: profile.id,
+          model: "qwen2.5:7b",
+          daily_budget_usd: 1,
+          canvas: "on",
+        },
+      }),
+    );
+    return { member, agent };
+  }
+
+  it("saves `on` as the newest catalog, and refuses a name the server lacks", async () => {
+    const { member, agent } = await agentWithCanvas();
+    expect(agent.settings.canvas).toBe("results/v2");
+    const refused = client.PUT("/v1/agents/{id}/settings", {
+      params: { path: { id: member.id } },
+      body: { ...agent.settings, canvas: "results/v9" as "on" },
+    });
+    await expect(orThrow(refused)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("reads a run's canvases, none yet, and one that is not there", async () => {
+    const { member } = await agentWithCanvas();
+    const run = await orThrow(
+      client.POST("/v1/runs", { body: { agent_id: member.id, task: "Plan the move." } }),
+    );
+    const listed = await orThrow(
+      client.GET("/v1/runs/{id}/canvases", { params: { path: { id: run.id } } }),
+    );
+    expect(listed.canvases).toEqual([]);
+    const missing = client.GET("/v1/runs/{id}/canvases/{n}", {
+      params: { path: { id: run.id, n: 1 } },
+    });
+    await expect(orThrow(missing)).rejects.toMatchObject({ status: 404, code: "not_found" });
+  });
+
+  it("answers a canvas the run never showed with a not found", async () => {
+    const { member } = await agentWithCanvas();
+    const run = await orThrow(
+      client.POST("/v1/runs", { body: { agent_id: member.id, task: "Plan the move." } }),
+    );
+    const answer = client.PUT("/v1/runs/{id}/canvases/{n}/answers/{block}", {
+      params: { path: { id: run.id, n: 1, block: "decision_1" } },
+      body: { choice: "pg", note: "Only if we can export later." },
+    });
+    await expect(orThrow(answer)).rejects.toMatchObject({ status: 404, code: "not_found" });
+  });
+});
