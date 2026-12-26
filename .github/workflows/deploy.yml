@@ -8,6 +8,7 @@ on:
     paths:
       - "deploy/**"
       - scripts/package.sh
+      - scripts/third-party-licenses.py
       - scripts/images.sh
       - scripts/sandbox-images.sh
       - "examples/hello/**"
@@ -16,6 +17,7 @@ on:
     paths:
       - "deploy/**"
       - scripts/package.sh
+      - scripts/third-party-licenses.py
       - scripts/images.sh
       - scripts/sandbox-images.sh
       - "examples/hello/**"
@@ -79,6 +81,9 @@ jobs:
           says local/aw:$v help | grep -q 'Usage:'
           docker run --rm --entrypoint docker local/aw:$v --version
           docker run --rm local/agentfellows:$v git --version
+          # The licenses of what the programs are built from are beside them.
+          docker run --rm local/agentfellows:$v grep -q '^- tuff-core ' /usr/share/doc/agentfellows/THIRD-PARTY-LICENSES
+          docker run --rm --entrypoint grep local/aw:$v -q '^- gopkg.in/yaml.v3 ' /usr/share/doc/agentfellows/THIRD-PARTY-LICENSES
       - run: scripts/sandbox-images.sh agent-workspace local
       # The programs are in the images now: their build is no longer needed.
       - name: Drop the builds

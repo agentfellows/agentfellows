@@ -20,6 +20,7 @@ RUN apt-get update \
 ARG TARGETARCH
 COPY --from=dist $TARGETARCH/fella-server $TARGETARCH/fella-broker $TARGETARCH/fella-fs /usr/local/bin/
 COPY LICENSE NOTICE /usr/share/doc/agentfellows/
+COPY --from=dist $TARGETARCH/THIRD-PARTY-LICENSES /usr/share/doc/agentfellows/
 
 # Not root. The broker's socket, keys and plugins live under /data, which a
 # deploy mounts and shares between the server and the broker.

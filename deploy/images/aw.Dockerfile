@@ -15,6 +15,7 @@ FROM docker:28-cli
 ARG TARGETARCH
 COPY --from=dist $TARGETARCH/aw /usr/local/bin/aw
 COPY LICENSE NOTICE /usr/share/doc/agentfellows/
+COPY --from=dist $TARGETARCH/THIRD-PARTY-LICENSES /usr/share/doc/agentfellows/
 
 ENTRYPOINT ["aw"]
 CMD ["serve"]

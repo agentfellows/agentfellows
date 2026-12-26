@@ -34,8 +34,8 @@ In the programs
   Copyright 2011-2016 Canonical Ltd. Apache License 2.0, and MIT for the
   parts that come from libyaml. Built into aw.
 
-The programs also use other Rust crates and Go modules. Cargo.lock here
-and go.sum in agent-workspace name each one with its version.
+The programs also use other Rust crates and Go modules. A release's
+THIRD-PARTY-LICENSES file names each one and holds its license.
 
 
 In the console

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds what one install needs into dist/fella-vVERSION-TARGET.tar.gz, with
 # its checksum: fella, the server, the broker, fella-fs, and agent-workspace's
-# aw from a checkout of its repository.
+# aw from a checkout of its repository. Beside them, the licenses of the
+# outside code they are built from. Needs Rust, Go and Python 3.
 # Usage: scripts/package.sh TARGET [path to agent-workspace]
 #   TARGET: aarch64-apple-darwin, x86_64-unknown-linux-gnu or
 #           aarch64-unknown-linux-gnu
@@ -32,7 +33,8 @@ done
 out="$PWD/dist/$name/aw"
 (cd "$aw" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
 	-ldflags "-s -w -X main.version=$(git describe --tags --always)" -o "$out" ./cmd/aw)
-cp LICENSE NOTICE "dist/$name/" 2>/dev/null || cp LICENSE "dist/$name/"
+cp LICENSE NOTICE "dist/$name/"
+scripts/third-party-licenses.py "$target" "$aw" >"dist/$name/THIRD-PARTY-LICENSES"
 
 tar -C dist -czf "dist/$name.tar.gz" "$name"
 rm -rf "dist/$name"
