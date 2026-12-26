@@ -1,7 +1,7 @@
-/* The look of the landing page and the console. mdBook's `coal` theme is
-   near black, and it is the default; `light` is warm paper. One muted
-   indigo, the console's, for links and the main buttons, and lime only for
-   what is found. Figtree for words, a serif for page titles and section
+/* The look of the landing page and the console: black, white and grey.
+   mdBook's `coal` theme is near black, and it is the default; `light` is
+   near white. The main buttons are the ink's colour, links are a soft blue,
+   and gold is only for what is found. Figtree for words, a serif for page titles and section
    headings, as on the landing page, the blog and the console, JetBrains
    Mono for labels and code. Rounded frames, thin lines, and code on dark
    screens in both. */
@@ -14,23 +14,23 @@
   --sidebar-target-width: 272px;
   --sidebar-resize-indicator-width: 0px;
   --code-font-size: 0.86em;
-  --violet: #5B60D6; --purple: #8E93F5; --ink: #1D1C1A; --lime: #C6F432; --lav: #ECEDFB;
-  /* Code is a dark screen in both: keywords in soft indigo, strings in soft lime. */
-  --code-bg: #111114; --code-line: #26262D; --code-fg: #EDEDF0; --code-dim: #8C8C96;
-  --code-str: #D3E58F; --code-key: #B3B5EE;
+  --found: #E0B04A; --on-found: #111111;
+  /* Code is a dark screen in both: keywords in soft blue, strings in soft green. */
+  --code-bg: #121212; --code-line: #2A2A2A; --code-fg: #F0F0F0; --code-dim: #929292;
+  --code-str: #A9D8BF; --code-key: #9CCAE6;
 }
 /* The first page's panel and the diagram's first box are dark in both themes. */
 html.coal, html:not(.js), html.light :is(.dots, .flow .app) {
-  --bg: #0B0B0D; --panel: #141417; --line: #232329; --fg: #EDEDF0; --muted: #A3A3AD; --dim: #8C8C96;
-  --hot: #8E93F5; --on-hot: #0B0B0D; --color-scheme: dark;
+  --bg: #0C0C0C; --panel: #151515; --line: #262626; --fg: #F6F6F6; --muted: #A6A6A6; --dim: #8E8E8E;
+  --hot: #79B8DE; --mark-shadow: #7A7A7A; --button: #F6F6F6; --on-button: #111111; --color-scheme: dark;
 }
 html.light {
-  --bg: #F6F3EE; --panel: #FCFAF7; --line: #E0DBD2; --fg: #1D1C1A; --muted: #5F5A53; --dim: #7D776F;
-  --hot: #4B50B8; --on-hot: #FFFFFF; --color-scheme: light;
+  --bg: #FAFAFA; --panel: #FFFFFF; --line: #E2E2E2; --fg: #111111; --muted: #5E5E5E; --dim: #6E6E6E;
+  --hot: #22698F; --mark-shadow: #A3A3A3; --button: #111111; --on-button: #FFFFFF; --color-scheme: light;
 }
 /* The menu is a shade apart from the page. */
-html.coal .sidebar, html:not(.js) .sidebar { --bg: #0E0E11; --panel: #19191E; }
-html.light .sidebar { --bg: #EEEAE3; --panel: #E2DDD3; }
+html.coal .sidebar, html:not(.js) .sidebar { --bg: #101010; --panel: #1E1E1E; }
+html.light .sidebar { --bg: #F4F4F4; --panel: #E6E6E6; }
 /* mdBook's own names for the same colours. */
 html.coal, html.light, html:not(.js), html.light :is(#mdbook-menu-bar, .sidebar, .dots, .flow .app) {
   --sidebar-bg: var(--bg); --sidebar-fg: var(--muted); --sidebar-non-existant: var(--dim); --sidebar-active: var(--fg);
@@ -41,13 +41,13 @@ html.coal, html.light, html:not(.js), html.light :is(#mdbook-menu-bar, .sidebar,
   --table-border-color: var(--line); --table-header-bg: var(--panel); --table-alternate-bg: transparent;
   --searchbar-border-color: var(--line); --searchbar-bg: var(--panel); --searchbar-fg: var(--fg); --searchbar-shadow-color: transparent;
   --searchresults-header-fg: var(--dim); --searchresults-border-color: var(--line); --searchresults-li-bg: var(--panel);
-  --search-mark-bg: var(--lime); --overlay-bg: rgba(0, 0, 0, 0.4);
+  --search-mark-bg: var(--found); --overlay-bg: rgba(0, 0, 0, 0.4);
 }
 
 html { scroll-padding-top: calc(var(--head) + 20px); }
 body { font-family: var(--sans); font-size: 1.55rem; line-height: 1.55; -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
-mark { color: var(--ink); }
+mark { color: var(--on-found); }
 
 /* The header, over the whole width. mdBook moves its own when the mouse is on
    it, which made this one flicker: `!important` keeps it still. */
@@ -63,7 +63,7 @@ mark { color: var(--ink); }
 }
 #mdbook-menu-bar .icon-button:hover, .right-buttons a:hover { border-color: var(--hot); color: var(--hot); }
 #mdbook-sidebar-toggle { order: 0; }
-.menu-title { order: 1; flex: 1; margin: 0 0 0 4px; text-align: left; line-height: 1; opacity: 1 !important; }
+.menu-title { order: 1; flex: 1; display: flex; align-items: center; margin: 0 0 0 4px; text-align: left; line-height: 1; opacity: 1 !important; }
 .menu-title a { display: inline-flex; align-items: center; gap: 11px; font: 600 2rem var(--sans); letter-spacing: -0.035em; color: var(--fg); text-decoration: none; }
 .menu-title small { font: 1.2rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-left: 1px solid var(--line); padding-left: 11px; }
 .menu-title svg { height: 32px; width: auto; }
@@ -140,15 +140,15 @@ pre > .buttons button { background: var(--code-bg); border-color: var(--code-lin
 table :is(th, td):first-child, table td code { white-space: nowrap; }
 table td { min-width: 9em; }
 table td:first-child { min-width: 0; }
-/* A screenshot, framed like a table, so a light page does not melt into the paper. */
+/* A screenshot, framed like a table, so a light one does not melt into the page. */
 .content img { display: block; max-width: 100%; height: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 10px; }
 table { width: 100%; margin: 0; }
 table :is(th, td) { padding: 7px 12px; border: 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 table thead tr { border: 0; }
-table thead th { padding: 8px 12px; font: 500 1.15rem var(--mono-font); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: color-mix(in srgb, var(--violet) 9%, var(--panel)); }
+table thead th { padding: 8px 12px; font: 500 1.15rem var(--mono-font); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: color-mix(in srgb, var(--fg) 4%, var(--panel)); }
 table tr:last-child td { border-bottom: 0; }
 table td:first-child { color: var(--fg); }
-blockquote { margin: 22px 0; padding: 4px 18px; border: 0; border-left: 3px solid var(--purple); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--violet) 12%, var(--bg)); }
+blockquote { margin: 22px 0; padding: 4px 18px; border: 0; border-left: 3px solid var(--hot); border-radius: 0 8px 8px 0; background: var(--panel); }
 
 /* The first page: the landing page's hero in small, and the buttons. */
 .dots { margin-bottom: 30px; }
@@ -158,25 +158,25 @@ blockquote { margin: 22px 0; padding: 4px 18px; border: 0; border-left: 3px soli
 .cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .content .btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 18px; border: 1px solid var(--dim); border-radius: 8px; font-weight: 600; font-size: 1.5rem; color: var(--fg); text-decoration: none; }
 .content .btn:hover { border-color: var(--fg); color: var(--fg); text-decoration: none; }
-.content .btn.hot { background: var(--violet); border-color: var(--violet); color: #fff; }
-.content .btn.hot:hover { border-color: var(--violet); color: #fff; filter: brightness(1.1); }
+.content .btn.hot { background: var(--button); border-color: var(--button); color: var(--on-button); }
+.content .btn.hot:hover { border-color: var(--button); color: var(--on-button); opacity: 0.88; }
 /* How a run moves through the parts. The numbers match the steps below the picture. */
 .flow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin: 12px 0; text-align: center; }
 .flow > .app, .flow > .app + span, .flow > section, .flow .wide, .flow strong { grid-column: 1 / -1; }
 .flow div { position: relative; padding: 10px 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); overflow: hidden; }
 .flow > .app { background: var(--panel); }
-.flow section { display: grid; grid-template-columns: subgrid; gap: 10px; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--violet) 12%, var(--bg)); }
+.flow section { display: grid; grid-template-columns: subgrid; gap: 10px; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--fg) 5%, var(--bg)); }
 .content .flow strong { font: 500 1.2rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg); }
 .flow b { display: block; font-weight: 600; line-height: 1.3; }
 .flow small { display: block; font-size: 1.3rem; line-height: 1.4; color: var(--muted); }
-.flow i { position: absolute; top: 0; left: 0; width: 24px; font: 600 1.3rem/24px var(--mono-font); background: var(--violet); color: #fff; border-radius: 0 0 6px 0; }
+.flow i { position: absolute; top: 0; left: 0; width: 24px; font: 600 1.3rem/24px var(--mono-font); background: var(--button); color: var(--on-button); border-radius: 0 0 6px 0; }
 .flow span { line-height: 1.2; color: var(--hot); }
-.flow div.out { padding: 10px 8px; background: color-mix(in srgb, var(--violet) 26%, var(--bg)); border-color: var(--purple); color: var(--fg); }
+.flow div.out { padding: 10px 8px; background: color-mix(in srgb, var(--fg) 10%, var(--bg)); border-color: var(--dim); color: var(--fg); }
 .flow div.out small { color: var(--muted); }
 /* What you can do: a row for each group. A longer list of pages wraps. */
 .groups { display: grid; gap: 6px; margin: 12px 0; }
 .groups > div { display: grid; grid-template-columns: 190px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
-.groups > div > div { padding: 10px 12px; background: color-mix(in srgb, var(--violet) 16%, var(--bg)); color: var(--fg); }
+.groups > div > div { padding: 10px 12px; background: color-mix(in srgb, var(--fg) 6%, var(--bg)); color: var(--fg); }
 .groups b { display: block; font-weight: 600; line-height: 1.3; }
 .groups small { display: block; margin-top: 2px; font-size: 1.3rem; line-height: 1.4; color: var(--muted); }
 .groups nav { display: flex; flex-wrap: wrap; align-content: center; gap: 6px; padding: 10px 12px; }
@@ -195,9 +195,9 @@ html.af :is(.nav-wrapper, .nav-wide-wrapper) { display: none !important; }
 .af-next { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: var(--content-max-width); margin: 36px auto 0; width: 100%; }
 .af-next a { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); font-weight: 600; text-decoration: none !important; transition: border-color 0.15s; }
 .af-next a:hover { border-color: var(--hot); }
-.af-next a[rel~="next"] { background: var(--violet); border-color: var(--violet); color: #fff; }
-.af-next a[rel~="next"]:hover { filter: brightness(1.1); }
-.af-next a[rel~="next"] small { color: rgba(255, 255, 255, 0.72); }
+.af-next a[rel~="next"] { background: var(--button); border-color: var(--button); color: var(--on-button); }
+.af-next a[rel~="next"]:hover { opacity: 0.88; }
+.af-next a[rel~="next"] small { color: inherit; opacity: 0.72; }
 .af-next a[rel~="next"] { grid-column: 2; text-align: right; }
 .af-next small { display: block; font: 500 1.05rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); margin-bottom: 4px; }
 .af-foot { max-width: var(--content-max-width); margin: 22px auto 0; width: 100%; padding-top: 12px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; font: 1.3rem var(--mono-font); color: var(--dim); }
