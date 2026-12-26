@@ -2,7 +2,8 @@
 //! agent works, in the shape AG-UI's clients know, built from what the
 //! server already holds. The run's lifecycle is its own; each tool call
 //! is the gateway's record of it, its arguments and its result; the text
-//! is the harness's output; a proposal is a custom event, and one left
+//! is the harness's output; a canvas the agent showed is a custom event in
+//! the place of its `show` call (RFC 0074); a proposal is a custom event, and one left
 //! waiting for a person when the run ends is AG-UI's interrupt. Nothing
 //! here comes from the agent's say-so about what it did.
 //!
@@ -53,9 +54,28 @@ pub async fn events<C: GenericClient>(c: &C, run: &Run, output: &str) -> Result<
             &[&run.id],
         )
         .await?;
+    let canvases = crate::canvases::of_run(c, &run.id).await?;
     for r in &calls {
         let (id, tool, arguments): (String, String, Value) = (r.get(0), r.get(1), r.get(2));
         let (result, refused): (Option<Value>, Option<String>) = (r.get(3), r.get(4));
+        // A `show` call is not drawn as a tool call: the canvas it kept takes
+        // its place, so a page that draws calls as cards does not draw one
+        // answer twice and the arguments, which can be large, are not sent
+        // twice. A call refused for repair or by a limit kept none and is
+        // left out too; it stays in the run's record and the audit trail.
+        if tool == crate::canvases::TOOL {
+            let kept = result
+                .as_ref()
+                .and_then(|v| v["canvas"].as_i64())
+                .and_then(|n| canvases.iter().find(|canvas| i64::from(canvas.n) == n));
+            if let Some(canvas) = kept {
+                out.push(keyed(
+                    format!("canvas.{}", canvas.id),
+                    json!({ "type": "CUSTOM", "name": "canvas", "value": canvas.event_value() }),
+                ));
+            }
+            continue;
+        }
         out.push(keyed(
             format!("call.{id}.start"),
             json!({ "type": "TOOL_CALL_START", "toolCallId": id, "toolCallName": tool }),

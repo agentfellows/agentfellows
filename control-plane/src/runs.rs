@@ -582,7 +582,10 @@ fn check_own(agent: &Agent, limits: &Limits) -> Result<(), Error> {
     let name = &agent.member.place.name;
     if let Some(tools) = &limits.tools {
         let has = agent.settings.tools.as_deref().unwrap_or_default();
-        if let Some(t) = tools.iter().find(|t| !has.contains(t)) {
+        // `show` is the server's own tool, not in the agent's list: its
+        // agent has it when `canvas` is on (RFC 0074).
+        let shows = |t: &String| t == crate::canvas::TOOL && agent.settings.canvas.is_some();
+        if let Some(t) = tools.iter().find(|t| !has.contains(t) && !shows(t)) {
             return Err(Error::Invalid(format!(
                 "{t} is not one of {name}'s tools: a run is given only tools its agent has"
             )));

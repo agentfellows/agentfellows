@@ -491,6 +491,8 @@ export async function agentSettings(main, { signal, go, params }) {
       helpers: subagents.value === "server" ? ticked("helpers") : [],
       warm: Number(warm.value),
       warm_for: ticked("warm_for"),
+      // Not edited here yet: kept as it is, so saving never turns canvases off.
+      canvas: s.canvas ?? null,
       daily_budget_usd: Number(budget.value),
       run_minutes: Number(minutes.value),
       runs_per_day: Number(perDay.value),

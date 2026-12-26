@@ -16,7 +16,7 @@ use super::rules::code_problems;
 use super::{MAX_PROBLEMS_SHOWN, Problem};
 
 /// The catalog's schema, vendored as data so the server needs no file at run time.
-const SHOW_SCHEMA: &str = include_str!("../../canvas/results-v2/show.json");
+pub(super) const SHOW_SCHEMA: &str = include_str!("../../canvas/results-v2/show.json");
 
 /// Where the compiled schema lives for boon (the schema's own `$id`).
 const SHOW_URL: &str = "https://agentfellows.dev/canvas/catalogs/results/v2/show.json";

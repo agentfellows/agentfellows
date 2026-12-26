@@ -168,6 +168,13 @@ pub struct Settings {
     /// none is conversations alone. See [`warm_for`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warm_for: Option<Vec<String>>,
+    /// The canvas catalog its runs show answers on with the tool `show`
+    /// (RFC 0074), by its short name, such as `results/v2`. `on` is saved as
+    /// the newest the server has; none, or `off`, is off. Saved with the
+    /// revision, so a server that learns a newer catalog never changes the
+    /// one an existing agent uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<String>,
 }
 
 /// The minutes a sandbox is kept warm when an agent does not say
@@ -380,6 +387,19 @@ pub async fn check_settings<C: GenericClient>(
         problems.push(format!(
             "warm_for names {t:?}: it takes {WARM_CONVERSATIONS} and {WARM_TREES}"
         ));
+    }
+    match s.canvas.as_deref() {
+        None => {}
+        Some("off") => s.canvas = None,
+        Some("on") => s.canvas = Some(crate::canvas::NEWEST.to_string()),
+        Some(name) if crate::canvas::catalog_id(name).is_some() => {}
+        Some(name) => {
+            let known: Vec<&str> = crate::canvas::CATALOGS.iter().map(|(n, _)| *n).collect();
+            problems.push(format!(
+                "canvas names {name:?}: it takes on, off or a catalog this server has ({})",
+                known.join(", ")
+            ));
+        }
     }
     // An empty line is no line.
     s.about = s

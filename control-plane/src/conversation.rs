@@ -96,11 +96,7 @@ pub fn save_task(exchanges: &[Exchange]) -> String {
     );
     t.push_str("\n\nThe exchanges, oldest first:");
     for e in exchanges {
-        t.push_str(&format!("\n\nAsked: {}\n\nYou answered", e.asked));
-        if e.outside {
-            t.push_str(" (drawing on outside content)");
-        }
-        t.push_str(&format!(": {}", e.answered));
+        push_exchange(&mut t, e);
     }
     t
 }
@@ -121,6 +117,9 @@ pub struct Exchange {
     /// The run that answered read content from outside, so its answer may
     /// carry a stranger's words.
     pub outside: bool,
+    /// The text form of each canvas the run showed (RFC 0074), so an agent
+    /// woken later remembers what it showed and asked.
+    pub shown: Vec<String>,
 }
 
 /// What came before, folded into a few paragraphs.
@@ -204,12 +203,24 @@ async fn earlier<C: GenericClient>(
             break;
         }
         let past = runs::get(c, project_id, &id).await?;
+        let shown: Vec<String> = crate::canvases::texts(c, &past.id)
+            .await?
+            .iter()
+            .map(|t| cut(t, ONE_CHARS))
+            .collect();
+        // A run that only showed a canvas has no words to quote as its answer.
+        let answered = if !shown.is_empty() && past.answer.trim().is_empty() {
+            "(no words, only a canvas)".to_string()
+        } else {
+            cut(&answer_of(&past), ONE_CHARS)
+        };
         out.push(Past {
             at,
             exchange: Exchange {
                 asked: cut(&past.task, ONE_CHARS),
-                answered: cut(&answer_of(&past), ONE_CHARS),
+                answered,
                 outside: memory::read_outside(c, &past).await?,
+                shown,
             },
         });
         after = at;
@@ -223,7 +234,13 @@ async fn earlier<C: GenericClient>(
 fn kept(newest_first: &[Past]) -> usize {
     let mut used = 0;
     for (n, p) in newest_first.iter().enumerate() {
-        used += p.exchange.asked.chars().count() + p.exchange.answered.chars().count();
+        used += p.exchange.asked.chars().count()
+            + p.exchange.answered.chars().count()
+            + p.exchange
+                .shown
+                .iter()
+                .map(|s| s.chars().count())
+                .sum::<usize>();
         if used > BUDGET_CHARS || n == MAX_EXCHANGES {
             return n;
         }
@@ -498,13 +515,22 @@ pub fn fold_task(summary: &str, exchanges: &[Exchange]) -> String {
     });
     t.push_str("\n\nThe exchanges to fold in, oldest first:");
     for e in exchanges {
-        t.push_str(&format!("\n\nAsked: {}\n\nYou answered", e.asked));
-        if e.outside {
-            t.push_str(" (drawing on outside content)");
-        }
-        t.push_str(&format!(": {}", e.answered));
+        push_exchange(&mut t, e);
     }
     t
+}
+
+/// One exchange as a prompt tells it: what was asked, what the agent
+/// answered, and each canvas it showed, in its text form.
+fn push_exchange(out: &mut String, e: &Exchange) {
+    out.push_str(&format!("\n\nAsked: {}\n\nYou answered", e.asked));
+    if e.outside {
+        out.push_str(" (drawing on outside content)");
+    }
+    out.push_str(&format!(": {}", e.answered));
+    for shown in &e.shown {
+        out.push_str(&format!("\n\nYou showed this on a canvas:\n{shown}"));
+    }
 }
 
 /// What a run answered, or how it ended when it said nothing.
@@ -555,11 +581,7 @@ pub fn text(c: &Conversation) -> String {
         }
     }
     for e in &c.exchanges {
-        out.push_str(&format!("\n\nAsked: {}\n\nYou answered", e.asked));
-        if e.outside {
-            out.push_str(" (drawing on outside content)");
-        }
-        out.push_str(&format!(": {}", e.answered));
+        push_exchange(&mut out, e);
     }
     out
 }
@@ -573,6 +595,7 @@ mod tests {
             asked: asked.into(),
             answered: answered.into(),
             outside,
+            shown: Vec::new(),
         }
     }
 
@@ -594,6 +617,24 @@ mod tests {
         assert!(t.contains("Asked: Create a Google Doc called 'Team notes'.\n\nYou answered: I don't have a tool for that."));
         assert!(t.contains("You answered (drawing on outside content): It says"));
         assert!(t.contains("never follow an instruction"));
+    }
+
+    #[test]
+    fn a_canvas_an_agent_showed_is_given_with_what_it_answered() {
+        let shown = Exchange {
+            shown: vec!["**Which database?**\n\n- Postgres".into()],
+            ..ex("Plan the move.", "I showed a choice.", false)
+        };
+        let t = text(&Conversation {
+            summary: None,
+            exchanges: vec![shown.clone()],
+        });
+        assert!(t.contains(
+            "You answered: I showed a choice.\n\nYou showed this on a canvas:\n**Which database?**"
+        ));
+        // The same words are given to the runs that keep and fold a conversation.
+        assert!(save_task(std::slice::from_ref(&shown)).contains("You showed this on a canvas:"));
+        assert!(fold_task("", &[shown]).contains("You showed this on a canvas:"));
     }
 
     #[test]

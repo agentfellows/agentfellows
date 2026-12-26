@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 70;
+pub const SCHEMA_VERSION: i32 = 71;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -33,7 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
     V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
-    V60, V61, V62, V63, V64, V65, V66, V67, V68, V69, V70,
+    V60, V61, V62, V63, V64, V65, V66, V67, V68, V69, V70, V71,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -890,6 +890,58 @@ const V70: &str = r#"
 ALTER TABLE agent_runtime.runs ADD COLUMN IF NOT EXISTS goal text;
 "#;
 
+/// Version 71: canvases (RFC 0074): what an agent showed a person with the
+/// `show` tool, kept with its run as it passed the check, with the A2UI
+/// messages and the text form made that day, so an old canvas draws as it
+/// did whatever the server has become; the answers people gave to its
+/// questions; and each question listed by itself, so questions across runs
+/// are found without opening every canvas. It only adds.
+const V71: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.canvases (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    run_id     uuid NOT NULL REFERENCES agent_runtime.runs (id),
+    -- 1, 2, 3 ... within the run.
+    n          integer NOT NULL,
+    -- The full catalog id, its version included.
+    catalog_id text NOT NULL,
+    -- The nested input, as it passed the check.
+    answer     jsonb NOT NULL,
+    messages   jsonb NOT NULL,
+    text       text NOT NULL,
+    fallback   boolean NOT NULL DEFAULT false,
+    -- The run had read outside content when it was kept (RFC 0050).
+    outside    boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (run_id, n)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.canvas_answers (
+    canvas_id   uuid NOT NULL REFERENCES agent_runtime.canvases (id) ON DELETE CASCADE,
+    -- The question block's id, such as decision_1.
+    block       text NOT NULL,
+    -- { choice, declined?, note? }, as checked.
+    context     jsonb NOT NULL,
+    answered_by text NOT NULL,
+    answered_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (canvas_id, block)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime.canvas_questions (
+    canvas_id   uuid NOT NULL REFERENCES agent_runtime.canvases (id) ON DELETE CASCADE,
+    block       text NOT NULL,
+    -- decide or confirm.
+    kind        text NOT NULL CHECK (kind IN ('decide', 'confirm')),
+    question    text NOT NULL,
+    -- [{ id, title }], as shown.
+    options     jsonb NOT NULL,
+    recommended text,
+    project_id  uuid NOT NULL REFERENCES agent_runtime.projects (id),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (canvas_id, block)
+);
+CREATE INDEX IF NOT EXISTS canvas_questions_by_project
+    ON agent_runtime.canvas_questions (project_id, created_at DESC);
+"#;
+
 /// Version 69: the hosts whose addresses an agent may be told after a
 /// person approves a call of an MCP server's tool (RFC 0073). A server
 /// added before starts with the host of its own address, as one added now
@@ -1727,6 +1779,8 @@ pub fn grant_sql(role: &str) -> String {
              agent_runtime.timers, agent_runtime.waits TO {role};
          GRANT UPDATE (memory_tokens, memory_untrusted, task_outside) ON agent_runtime.runs TO {role};
          GRANT UPDATE (goal) ON agent_runtime.runs TO {role};
+         GRANT INSERT ON agent_runtime.canvases, agent_runtime.canvas_answers,
+             agent_runtime.canvas_questions TO {role};
          GRANT UPDATE (prompt) ON agent_runtime.runs TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};
          GRANT UPDATE (description, outside, input_schema, url, needs_approval, approval_hours,

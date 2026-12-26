@@ -288,7 +288,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 250);
+    assert_eq!(operations, 252);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -22282,4 +22282,721 @@ async fn files_in_a_live_bucket() {
             .unwrap_or_else(|e| panic!("{path} in the bucket: {e}"));
         println!("in the bucket: {prefix}/{path}, {:?} bytes", info.size);
     }
+}
+
+// RFC 0074 step 3: an agent shows a canvas with the tool `show`.
+
+/// The settings of an agent, changed by `edit` and saved as its next revision.
+async fn revise_agent(addr: &str, key: &str, agent: &str, edit: impl FnOnce(&mut Value)) -> Value {
+    let got: Value = http()
+        .get(format!("{addr}/v1/agents/{agent}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut settings = got["settings"].clone();
+    edit(&mut settings);
+    let revised = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(key)
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        revised.status(),
+        StatusCode::OK,
+        "{}",
+        revised.text().await.unwrap()
+    );
+    revised.json().await.unwrap()
+}
+
+/// An agent of the fake whose runs show canvases.
+async fn canvas_agent(addr: &str, key: &str, fake: &common::Fake) -> String {
+    let agent = agent_on(addr, key, fake, 5.0).await;
+    revise_agent(addr, key, &agent, |s| s["canvas"] = json!("on")).await;
+    agent
+}
+
+/// A run's gateway: where and how it calls its tools, once its session has
+/// started.
+struct Gateway {
+    url: String,
+    token: String,
+    session: String,
+}
+
+impl Gateway {
+    async fn of(addr: &str, key: &str, fake: &common::Fake, run: &str) -> Gateway {
+        let running = wait_run(addr, key, run, |r| r["session_id"].is_string()).await;
+        let session = running["session_id"].as_str().unwrap().to_string();
+        let service = fake.manifest(&session)["tools"]["services"][0].clone();
+        Gateway {
+            url: service["url"].as_str().unwrap().to_string(),
+            token: service["token"].as_str().unwrap().to_string(),
+            session,
+        }
+    }
+
+    async fn names(&self) -> Vec<String> {
+        let (_, listed) = mcp(
+            &self.url,
+            &self.token,
+            &self.session,
+            "tools/list",
+            json!({}),
+        )
+        .await;
+        listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// A call of `name` with `arguments` written as `text`, in that key
+    /// order, as an agent's harness sends it.
+    async fn call_text(&self, name: &str, arguments: &str) -> Value {
+        let body = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{name}","arguments":{arguments}}}}}"#
+        );
+        let r = http()
+            .post(format!("{}/mcp", self.url))
+            .bearer_auth(&self.token)
+            .header(runtime::gateway::SESSION_HEADER, &self.session)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        r.json::<Value>().await.unwrap()["result"].clone()
+    }
+
+    async fn call(&self, name: &str, arguments: &Value) -> Value {
+        self.call_text(name, &arguments.to_string()).await
+    }
+
+    async fn show(&self, answer: &Value) -> Value {
+        self.call("show", answer).await
+    }
+}
+
+/// What a tool's answer said, whether it worked or not.
+fn said(result: &Value) -> String {
+    result["content"][0]["text"].as_str().unwrap().to_string()
+}
+
+fn one_text(words: &str) -> Value {
+    json!({ "blocks": [{ "component": "Text", "text": words }] })
+}
+
+/// A canvas with a question on it.
+fn one_question() -> Value {
+    json!({ "blocks": [
+        { "component": "Text", "text": "One choice to make." },
+        { "component": "Decision", "question": "Which database should we use?",
+          "options": [
+              { "id": "pg", "title": "Postgres", "summary": "It scales." },
+              { "id": "lite", "title": "SQLite", "summary": "It is simple." }],
+          "recommended": "pg", "why": "It will grow." }
+    ] })
+}
+
+async fn get_json(addr: &str, key: &str, path: &str) -> Value {
+    http()
+        .get(format!("{addr}{path}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+/// RFC 0074 section 4: a call that fails the catalog's check is answered
+/// with what to fix and nothing is kept; the call made again, whole, is
+/// kept, with its text form and its messages. The run's events carry the
+/// canvas under a key that never changes, in the place of the `show` call;
+/// the canvas is read back over `/v1`; and `canvas.shown` is in the audit
+/// chain without any of its words. The agent was given the catalog's
+/// instructions right after its own.
+#[tokio::test]
+async fn a_bad_canvas_is_repaired_and_the_good_one_is_kept() {
+    let fake = common::Fake::start().await;
+    let (addr, key, db_url) = start_on_db().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let run = ask_run(&addr, &key, &agent, "hang on a plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+
+    // The tool is listed with the catalog's whole schema, and the prompt
+    // has the catalog's instructions straight after the agent's own.
+    let (_, listed) = mcp(
+        &gateway.url,
+        &gateway.token,
+        &gateway.session,
+        "tools/list",
+        json!({}),
+    )
+    .await;
+    let tool = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "show")
+        .unwrap_or_else(|| panic!("{listed}"))
+        .clone();
+    assert!(
+        tool["inputSchema"]["$defs"]["Decision"].is_object(),
+        "{tool}"
+    );
+    assert!(tool["inputSchema"].get("$id").is_none(), "{tool}");
+    let prompt = fake.prompt(&gateway.session);
+    assert!(
+        prompt.starts_with("Draft posts.\n\n# Showing results with agent-canvas"),
+        "{}",
+        &prompt[..200.min(prompt.len())]
+    );
+
+    // A block the catalog does not have: sent back with what to fix.
+    let bad = gateway
+        .show(&json!({ "blocks": [{ "component": "Poem", "text": "Roses." }] }))
+        .await;
+    assert_eq!(bad["isError"], true, "{bad}");
+    assert!(said(&bad).contains("call show again"), "{bad}");
+    assert!(said(&bad).contains("blocks[0]"), "{bad}");
+    let none = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases")).await;
+    assert_eq!(none["canvases"], json!([]), "nothing kept: {none}");
+
+    // The whole answer again, with a question on it.
+    let good = gateway.show(&one_question()).await;
+    assert_ne!(good["isError"], true, "{good}");
+    let told = &good["structuredContent"];
+    assert_eq!((&told["canvas"], &told["shown"]), (&json!(1), &json!(true)));
+    assert!(
+        told["message"].as_str().unwrap().contains("woken"),
+        "{told}"
+    );
+
+    // A second canvas, a plain one, is number 2.
+    let second = gateway.show(&one_text("And a note.")).await;
+    assert_eq!(second["structuredContent"]["canvas"], 2, "{second}");
+
+    let listed = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases")).await;
+    let canvases = listed["canvases"].as_array().unwrap();
+    assert_eq!(canvases.len(), 2, "{listed}");
+    let first = &canvases[0];
+    assert_eq!(first["n"], 1);
+    assert_eq!(first["surfaceId"], "canvas_1");
+    assert_eq!(
+        first["catalogId"],
+        "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json"
+    );
+    assert_eq!(
+        (&first["fallback"], &first["outside"]),
+        (&json!(false), &json!(false))
+    );
+    assert_eq!(first["answers"], json!({}));
+    assert_eq!(first["answer"], one_question());
+    assert!(
+        first["text"]
+            .as_str()
+            .unwrap()
+            .contains("Which database should we use?")
+    );
+    assert_eq!(
+        first["messages"][0]["createSurface"]["surfaceId"],
+        "canvas_1"
+    );
+    assert_eq!(
+        first["messages"][1]["updateComponents"]["components"][0]["id"],
+        "root"
+    );
+    let one = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases/2")).await;
+    assert_eq!(one["id"], canvases[1]["id"], "{one}");
+    let missing = http()
+        .get(format!("{addr}/v1/runs/{run}/canvases/3"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+    // The events: the canvases in the place of their calls, each under its
+    // own key, which asking again does not change. The refused call and
+    // its repair are not drawn as tool calls.
+    let events = get_json(&addr, &key, &format!("/v1/runs/{run}/ag-ui")).await;
+    let keys: Vec<String> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["key"].as_str().unwrap().to_string())
+        .collect();
+    let (id1, id2) = (
+        canvases[0]["id"].as_str().unwrap(),
+        canvases[1]["id"].as_str().unwrap(),
+    );
+    assert_eq!(
+        &keys[..3],
+        &[
+            "run.started".to_string(),
+            format!("canvas.{id1}"),
+            format!("canvas.{id2}")
+        ],
+        "{keys:?}"
+    );
+    assert!(keys.iter().all(|k| !k.starts_with("call.")), "{keys:?}");
+    let event = &events["events"][1]["event"];
+    assert_eq!(
+        (&event["type"], &event["name"]),
+        (&json!("CUSTOM"), &json!("canvas"))
+    );
+    let value = &event["value"];
+    assert_eq!(value["id"], id1);
+    assert_eq!(value["surfaceId"], "canvas_1");
+    assert_eq!(value["messages"], first["messages"]);
+    assert_eq!(value["text"], first["text"]);
+    assert_eq!(value["answers"], json!({}));
+    assert!(value.get("answer").is_none(), "{value}");
+    let again = get_json(&addr, &key, &format!("/v1/runs/{run}/ag-ui")).await;
+    let keys_again: Vec<&str> = again["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys_again[..3], keys[..3]);
+
+    // The question was listed by itself, from the checked answer.
+    let db = connect(&db_url).await;
+    let rows = db
+        .query(
+            "SELECT block, kind, question, recommended, options FROM agent_runtime.canvas_questions
+             WHERE canvas_id::text = $1",
+            &[&id1],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    let (block, kind, question, recommended, options): (
+        String,
+        String,
+        String,
+        Option<String>,
+        Value,
+    ) = (
+        rows[0].get(0),
+        rows[0].get(1),
+        rows[0].get(2),
+        rows[0].get(3),
+        rows[0].get(4),
+    );
+    assert_eq!((block.as_str(), kind.as_str()), ("decision_1", "decide"));
+    assert_eq!(question, "Which database should we use?");
+    assert_eq!(recommended.as_deref(), Some("pg"));
+    assert_eq!(
+        options,
+        json!([{ "id": "pg", "title": "Postgres" }, { "id": "lite", "title": "SQLite" }])
+    );
+
+    // The audit chain has the canvases and none of their words.
+    let audit = get_json(&addr, &key, "/v1/audit?limit=100").await;
+    let shown: Vec<&Value> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "canvas.shown")
+        .collect();
+    assert_eq!(shown.len(), 2, "{audit}");
+    // Newest first.
+    assert_eq!(shown[1]["actor"]["kind"], "agent");
+    assert_eq!(shown[1]["data"]["run_id"], run.as_str());
+    assert_eq!(shown[1]["data"]["questions"], 1);
+    assert_eq!(shown[0]["data"]["questions"], 0);
+    assert!(
+        !audit.to_string().contains("Which database"),
+        "no words in the chain"
+    );
+    // The three calls are in the chain as calls, the first refused to be repaired.
+    let calls: Vec<&Value> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "tool.called" && e["data"]["tool"] == "show")
+        .collect();
+    assert_eq!(calls.len(), 3, "{audit}");
+    assert!(
+        calls.iter().any(|e| e["data"]["rule"] == "canvas-repair"),
+        "{calls:?}"
+    );
+}
+
+/// RFC 0074 section 4: a call that fails twice in a row is kept as a canvas
+/// of the agent's words as plain text, marked `fallback`, read in the order
+/// the agent wrote them; the agent is told, and the next call it makes is a
+/// first try again.
+#[tokio::test]
+async fn a_canvas_that_fails_twice_is_kept_as_the_agents_words() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let run = ask_run(&addr, &key, &agent, "hang on a plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+
+    // `title` is written before `text`; sorted by name, `text` would be first.
+    let broken =
+        r#"{"blocks":[{"title":"Written first.","text":"Written second.","component":"Poem"}]}"#;
+    let first = gateway.call_text("show", broken).await;
+    assert_eq!(first["isError"], true, "{first}");
+    assert!(said(&first).contains("call show again"), "{first}");
+    let second = gateway.call_text("show", broken).await;
+    assert_ne!(second["isError"], true, "kept as text: {second}");
+    let told = &second["structuredContent"];
+    assert_eq!(
+        (&told["canvas"], &told["fallback"]),
+        (&json!(1), &json!(true))
+    );
+    assert!(
+        told["message"].as_str().unwrap().contains("plain text"),
+        "{told}"
+    );
+
+    let canvas = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases/1")).await;
+    assert_eq!(canvas["fallback"], true, "{canvas}");
+    let text = canvas["text"].as_str().unwrap();
+    assert!(
+        text.find("Written first.").unwrap() < text.find("Written second.").unwrap(),
+        "in the order written: {text}"
+    );
+    assert_eq!(canvas["answer"]["blocks"][0]["component"], "Text");
+    let events = get_json(&addr, &key, &format!("/v1/runs/{run}/ag-ui")).await;
+    assert_eq!(
+        events["events"][1]["event"]["value"]["fallback"], true,
+        "{events}"
+    );
+
+    // A bad call after a fallback is a first try: sent back, not kept.
+    let again = gateway.call_text("show", broken).await;
+    assert_eq!(again["isError"], true, "{again}");
+    // Then a good one is a canvas of its own; the fallback stays.
+    let good = gateway.show(&one_text("Fine.")).await;
+    assert_eq!(good["structuredContent"]["canvas"], 2, "{good}");
+    let all = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases")).await;
+    assert_eq!(all["canvases"].as_array().unwrap().len(), 2, "{all}");
+
+    // A call that is not even an object takes the same road: sent back first.
+    let odd = gateway.call_text("show", r#""just words""#).await;
+    assert_eq!(odd["isError"], true, "{odd}");
+    assert!(said(&odd).contains("call show again"), "{odd}");
+}
+
+/// RFC 0074 section 2: a subagent is not given `show`, and a run given its
+/// own tools has it only when it names it and its agent has `canvas` on.
+#[tokio::test]
+async fn only_runs_that_may_show_are_given_show() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    // A tool of the project's own, so a subagent has a gateway at all.
+    let added = http()
+        .post(format!("{addr}/v1/tools"))
+        .bearer_auth(&key)
+        .json(
+            &json!({ "name": "notes.add", "kind": "webhook", "url": "https://example.com/hook",
+                       "description": "Adds a note." }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), StatusCode::CREATED);
+    revise_agent(&addr, &key, &agent, |s| s["tools"] = json!(["notes.add"])).await;
+
+    // A subagent of an agent with canvas on has no `show`, and its call is refused.
+    let parent = ask_run(&addr, &key, &agent, "hang on the plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &parent).await;
+    assert!(gateway.names().await.contains(&"show".to_string()));
+    assert!(gateway.names().await.contains(&"subagent_run".to_string()));
+    let (url, token, session) = (
+        gateway.url.clone(),
+        gateway.token.clone(),
+        gateway.session.clone(),
+    );
+    let started = tokio::spawn(async move {
+        let params =
+            json!({ "name": "subagent_run", "arguments": { "task": "linger over a piece" } });
+        mcp(&url, &token, &session, "tools/call", params).await
+    });
+    let mut child = None;
+    for _ in 0..250 {
+        let children = get_json(&addr, &key, &format!("/v1/runs?parent_run_id={parent}")).await;
+        if let Some(c) = children["runs"][0]
+            .as_object()
+            .filter(|c| c["session_id"].is_string())
+        {
+            child = Some(c["id"].as_str().unwrap().to_string());
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let child = child.expect("the subagent started");
+    let theirs = Gateway::of(&addr, &key, &fake, &child).await;
+    assert_eq!(theirs.names().await, vec!["notes.add".to_string()]);
+    let refused = theirs.show(&one_text("Mine.")).await;
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(
+        said(&refused).contains("may not use the tool show"),
+        "{refused}"
+    );
+    let prompt = fake.prompt(&theirs.session);
+    assert!(
+        !prompt.contains("Showing results with agent-canvas"),
+        "no instructions for it"
+    );
+    started.await.unwrap();
+
+    // Its own tools: `show` when it names it, none when it does not.
+    let ask = |tools: Value| {
+        let (addr, key, agent) = (addr.clone(), key.clone(), agent.clone());
+        async move {
+            http()
+                .post(format!("{addr}/v1/runs"))
+                .bearer_auth(&key)
+                .json(&json!({ "agent_id": agent, "task": "hang on this", "tools": tools }))
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    let named = ask(json!(["show"])).await;
+    assert_eq!(
+        named.status(),
+        StatusCode::CREATED,
+        "{}",
+        named.text().await.unwrap()
+    );
+    let named: Value = named.json().await.unwrap();
+    let theirs = Gateway::of(&addr, &key, &fake, named["id"].as_str().unwrap()).await;
+    assert_eq!(theirs.names().await, vec!["show".to_string()]);
+
+    // An agent with canvas off has no `show` to name.
+    revise_agent(&addr, &key, &agent, |s| s["canvas"] = json!("off")).await;
+    let refused = ask(json!(["show"])).await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert!(refused.text().await.unwrap().contains("show is not one of"),);
+}
+
+/// RFC 0074 section 5: a conversation's next run is given the text form of
+/// each canvas the earlier run showed, so an agent woken later remembers
+/// what it showed and asked.
+#[tokio::test]
+async fn a_conversations_next_run_is_given_the_canvas() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let first = ask_labelled(
+        &addr,
+        &key,
+        &agent,
+        "linger over the choice",
+        &["thread:plan"],
+    )
+    .await;
+    let gateway = Gateway::of(&addr, &key, &fake, &first).await;
+    let shown = gateway.show(&one_question()).await;
+    assert_ne!(shown["isError"], true, "{shown}");
+    wait_run(&addr, &key, &first, |r| r["status"] == "ended").await;
+
+    let canvas = get_json(&addr, &key, &format!("/v1/runs/{first}/canvases/1")).await;
+    let text = canvas["text"].as_str().unwrap().to_string();
+    let next = ask_labelled(&addr, &key, &agent, "What did I ask?", &["thread:plan"]).await;
+    let ran = wait_run(&addr, &key, &next, |r| r["status"] == "ended").await;
+    let prompt = fake.prompt(ran["session_id"].as_str().unwrap());
+    assert!(prompt.contains("## The conversation so far"), "{prompt}");
+    assert!(
+        prompt.contains(&format!("You showed this on a canvas:\n{text}")),
+        "{prompt}"
+    );
+    assert!(prompt.contains("Which database should we use?"), "{prompt}");
+}
+
+/// RFC 0074 section 11: a call over 256 KB is refused with the reason; a run
+/// keeps at most 20 canvases and 1 MB of them, and is told to answer in text.
+#[tokio::test]
+async fn canvases_are_limited_in_size_and_number() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let words = |blocks: usize| {
+        let block = json!({ "component": "Text", "text": "a".repeat(10_000) });
+        json!({ "blocks": vec![block; blocks] })
+    };
+
+    let run = ask_run(&addr, &key, &agent, "hang on the big ones").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+    let over = gateway.show(&words(27)).await;
+    assert_eq!(over["isError"], true, "{over}");
+    assert!(said(&over).contains("at most 256 KB"), "{over}");
+    // Four of 250 KB fit under 1 MB; the fifth would not.
+    for n in 1..=4 {
+        let kept = gateway.show(&words(25)).await;
+        assert_eq!(kept["structuredContent"]["canvas"], n, "{kept}");
+    }
+    let too_much = gateway.show(&words(25)).await;
+    assert_eq!(too_much["isError"], true, "{too_much}");
+    assert!(said(&too_much).contains("answer in text"), "{too_much}");
+    assert!(said(&too_much).contains("1024 KB"), "{too_much}");
+    let kept = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases")).await;
+    assert_eq!(kept["canvases"].as_array().unwrap().len(), 4, "{kept}");
+
+    // Twenty small ones, then no more.
+    let other = ask_run(&addr, &key, &agent, "hang on the many").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &other).await;
+    for n in 1..=20 {
+        let kept = gateway.show(&one_text(&format!("Note {n}."))).await;
+        assert_eq!(kept["structuredContent"]["canvas"], n, "{kept}");
+    }
+    let twenty_first = gateway.show(&one_text("One more.")).await;
+    assert_eq!(twenty_first["isError"], true, "{twenty_first}");
+    assert!(
+        said(&twenty_first).contains("20 canvases"),
+        "{twenty_first}"
+    );
+    assert!(
+        said(&twenty_first).contains("answer in text"),
+        "{twenty_first}"
+    );
+}
+
+/// RFC 0074 section 3: `canvas: on` is saved as the newest catalog and `off`
+/// as none, a catalog the server does not have is refused, and a run reads
+/// the setting of its own revision: turning it off leaves a run going with
+/// its tool, and a run started after has none.
+#[tokio::test]
+async fn the_canvas_setting_is_checked_and_pinned_to_the_revision() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = agent_on(&addr, &key, &fake, 5.0).await;
+
+    let on = revise_agent(&addr, &key, &agent, |s| s["canvas"] = json!("on")).await;
+    assert_eq!(on["settings"]["canvas"], "results/v2", "{on}");
+    let revision = on["revision"].as_i64().unwrap();
+    let bad = http()
+        .put(format!("{addr}/v1/agents/{agent}/settings"))
+        .bearer_auth(&key)
+        .json(&{
+            let mut s = on["settings"].clone();
+            s["canvas"] = json!("results/v9");
+            s
+        })
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let said_so = bad.text().await.unwrap();
+    assert!(
+        said_so.contains("canvas") && said_so.contains("results/v2"),
+        "{said_so}"
+    );
+
+    let before = ask_run(&addr, &key, &agent, "hang on this").await;
+    let had = Gateway::of(&addr, &key, &fake, &before).await;
+    assert!(had.names().await.contains(&"show".to_string()));
+
+    let off = revise_agent(&addr, &key, &agent, |s| s["canvas"] = json!("off")).await;
+    assert!(off["settings"].get("canvas").is_none(), "{off}");
+    assert_eq!(off["revision"].as_i64().unwrap(), revision + 1);
+    // The run going keeps its revision, and so its tool and its catalog.
+    assert!(had.names().await.contains(&"show".to_string()));
+    assert_eq!(
+        had.show(&one_text("Still here.")).await["structuredContent"]["canvas"],
+        1
+    );
+    // One asked for after has none, and no instructions for it.
+    let after = ask_run(&addr, &key, &agent, "hang on that").await;
+    let fresh = Gateway::of(&addr, &key, &fake, &after).await;
+    assert!(!fresh.names().await.contains(&"show".to_string()));
+    assert!(
+        !fake
+            .prompt(&fresh.session)
+            .contains("Showing results with agent-canvas")
+    );
+}
+
+/// RFC 0074 section 6: canvases hold a run's words, so a key without
+/// `runs:read` and a viewer's session do not read them.
+#[tokio::test]
+async fn canvases_are_read_with_runs_read_and_not_by_a_viewer() {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let run = ask_run(&addr, &key, &agent, "hang on a plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+    gateway.show(&one_text("Hello.")).await;
+
+    let keyed: Value = http()
+        .post(format!("{addr}/v1/keys"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "no runs", "scopes": ["project:read"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let narrow = keyed["secret"].as_str().unwrap().to_string();
+
+    let admin = signed_in_person(&addr, &key, "Rosa").await;
+    let mut phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let val = person_with_passkey(&addr, &admin, "Val", &mut phone).await;
+    let role = http()
+        .put(format!("{addr}/v1/people/{val}/role"))
+        .bearer_auth(&admin)
+        .json(&json!({ "role": "viewer" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(role.status(), StatusCode::OK);
+    let viewer = sign_in(&addr, &val, &mut phone).await;
+
+    for path in [
+        format!("/v1/runs/{run}/canvases"),
+        format!("/v1/runs/{run}/canvases/1"),
+    ] {
+        for (who, token, status) in [
+            ("the project's key", &key, StatusCode::OK),
+            ("an admin's session", &admin, StatusCode::OK),
+            ("a key without runs:read", &narrow, StatusCode::FORBIDDEN),
+            ("a viewer's session", &viewer, StatusCode::FORBIDDEN),
+        ] {
+            let got = http()
+                .get(format!("{addr}{path}"))
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(got.status(), status, "{who}: {path}");
+        }
+    }
+    let nobody = http()
+        .get(format!("{addr}/v1/runs/{run}/canvases"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(nobody.status(), StatusCode::UNAUTHORIZED);
+    let unknown = http()
+        .get(format!(
+            "{addr}/v1/runs/0196f6a2-0000-7000-8000-000000000001/canvases"
+        ))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
 }

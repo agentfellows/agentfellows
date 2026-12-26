@@ -275,7 +275,7 @@ async fn start(pool: &Pool, run: &Run, args: &Arguments) -> Result<Result<Run, S
                 .await?
                 .into_iter()
                 .map(|t| t.name)
-                .filter(|n| n != TOOL && !crate::briefs::is_tool(n))
+                .filter(|n| n != TOOL && n != crate::canvas::TOOL && !crate::briefs::is_tool(n))
                 .collect();
             let skills = run.skills.clone().unwrap_or(agent.settings.skills.clone());
             (agent, has, skills, run.tools.clone(), run.skills.clone())
