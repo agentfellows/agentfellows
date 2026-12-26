@@ -21,6 +21,13 @@
   <a href="https://agentfellows.dev"><img src="https://img.shields.io/badge/docs-agentfellows.dev-22698F?labelColor=111111" alt="Docs"></a>
 </p>
 
+<p align="center">
+  <b>English</b> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
+
 ---
 
 AgentFellows is an open-source backend for applications that run AI agents. Your application starts agent runs through one API, and AgentFellows runs each agent in its harness inside a sandbox, keeps its state and memory, and enforces approvals, budgets and an audit log.
