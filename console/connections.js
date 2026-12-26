@@ -52,7 +52,7 @@ function standing(c) {
  */
 function standingBadge(c) {
   const [word, kind] = standing(c);
-  return h("span", { class: `status ${kind}` }, h("i", { class: "dot", "aria-hidden": "true" }), word);
+  return h("span", { class: `status ${kind}` }, word);
 }
 
 /**

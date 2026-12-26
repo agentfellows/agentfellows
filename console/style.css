@@ -1,32 +1,32 @@
-/* The console's look. A sidebar and pages of panels on a cool grey by day
-   and near black at night, as the person chooses, or as their device is set.
-   Titles and large figures in a serif.
+/* The console's look, the landing page's: a sidebar and pages of panels in
+   black, white and grey, light by day and near black at night, as the person
+   chooses, or as their device is set. Titles and large figures in a serif.
 
    Few colors, each with one job, all muted so nothing shouts:
-   - indigo, the brand's violet, for actions, links and where you are;
-   - lime, the logo's, only for what waits for a person;
+   - the ink itself, black or white, for the main buttons;
+   - blue, for links and where you are;
+   - gold, only for the count of what waits for a person;
    - teal, then indigo, for the data in charts;
-   - the standard status colors, muted: blue running, green done, red
-     failed, amber a warning. */
+   - the standard status colors, muted, as colored words: blue running,
+     green done, red failed, amber a warning. */
 
 :root {
   color-scheme: light dark;
-  --canvas: #f4f5f7;
-  --side: #fbfbfc;
+  --canvas: #fafafa;
+  --side: #ffffff;
   --surface: #ffffff;
-  --sunken: #f1f2f5;
-  --hover: #f6f7f9;
-  --line: #e3e5ea;
-  --line-strong: #d2d5dc;
-  --ink: #1a1c23;
-  --ink-2: #474c59;
-  --muted: #6b7080;
-  --accent: #4b50b8;
-  --accent-fill: #5b60d6;
-  --accent-soft: #ecedfb;
-  --lime: #c4f82a;
-  --lime-hover: #b5ea17;
-  --lime-ink: #1d2600;
+  --sunken: #f3f3f3;
+  --hover: #f5f5f5;
+  --line: #e2e2e2;
+  --line-strong: #c9c9c9;
+  --ink: #111111;
+  --ink-2: #454545;
+  --muted: #666666;
+  --accent: #22698f;
+  --accent-fill: #22698f;
+  --accent-soft: #eaf2f7;
+  --wait: #e0b04a;
+  --wait-ink: #111111;
   --data-1: #3a9cab;
   --data-2: #6a6ed8;
   --data-3: #9fcfd6;
@@ -37,8 +37,8 @@
   --data-bad: #c27583;
   --data-warn: #c19a5b;
   --data-busy: #6f8fc4;
-  --data-none: #cdd0d8;
-  --data-quiet: #9a9eab;
+  --data-none: #d0d0d0;
+  --data-quiet: #9a9a9a;
   --good: #2f7d4f;
   --good-soft: #e8f3ec;
   --bad: #b4424f;
@@ -60,27 +60,28 @@
   color: var(--ink);
   background: var(--canvas);
   -webkit-font-smoothing: antialiased;
-  --button: #4b50c4;
-  --button-hover: #4045b0;
+  --button: #111111;
+  --button-ink: #ffffff;
+  --button-hover: #333333;
 }
 
 /* Dark: chosen, or the device's setting when nothing is chosen. The same
    values twice, since a media query cannot name a block it shares. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #0b0b0d;
-  --side: #0e0e11;
-  --surface: #141417;
-  --sunken: #19191e;
-  --hover: #1c1c23;
-  --line: #232329;
-  --line-strong: #30303a;
-  --ink: #ededf0;
-  --ink-2: #b9b9c2;
-  --muted: #8c8c96;
-  --accent: #8e93f5;
-  --accent-fill: #5b60d6;
-  --accent-soft: #1c1c2e;
+  --canvas: #0c0c0c;
+  --side: #101010;
+  --surface: #151515;
+  --sunken: #1e1e1e;
+  --hover: #1c1c1c;
+  --line: #262626;
+  --line-strong: #3a3a3a;
+  --ink: #f6f6f6;
+  --ink-2: #bdbdbd;
+  --muted: #929292;
+  --accent: #79b8de;
+  --accent-fill: #79b8de;
+  --accent-soft: #16242d;
   --good: #6dbf8b;
   --good-soft: #142319;
   --bad: #e0848e;
@@ -90,10 +91,11 @@
   --busy: #7da2e0;
   --busy-soft: #162036;
   --shadow: none;
-  --data-none: #34343d;
-  --data-quiet: #747482;
-  --button: #5b60d6;
-  --button-hover: #6a6fe0;
+  --data-none: #383838;
+  --data-quiet: #787878;
+  --button: #f6f6f6;
+  --button-ink: #111111;
+  --button-hover: #d9d9d9;
   --data-1: #2f8794;
   --data-2: #42469f;
   --data-3: #1e5960;
@@ -108,19 +110,19 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --canvas: #0b0b0d;
-    --side: #0e0e11;
-    --surface: #141417;
-    --sunken: #19191e;
-    --hover: #1c1c23;
-    --line: #232329;
-    --line-strong: #30303a;
-    --ink: #ededf0;
-    --ink-2: #b9b9c2;
-    --muted: #8c8c96;
-    --accent: #8e93f5;
-    --accent-fill: #5b60d6;
-    --accent-soft: #1c1c2e;
+    --canvas: #0c0c0c;
+    --side: #101010;
+    --surface: #151515;
+    --sunken: #1e1e1e;
+    --hover: #1c1c1c;
+    --line: #262626;
+    --line-strong: #3a3a3a;
+    --ink: #f6f6f6;
+    --ink-2: #bdbdbd;
+    --muted: #929292;
+    --accent: #79b8de;
+    --accent-fill: #79b8de;
+    --accent-soft: #16242d;
     --good: #6dbf8b;
     --good-soft: #142319;
     --bad: #e0848e;
@@ -130,10 +132,11 @@
     --busy: #7da2e0;
     --busy-soft: #162036;
     --shadow: none;
-    --data-none: #34343d;
-    --data-quiet: #747482;
-    --button: #5b60d6;
-    --button-hover: #6a6fe0;
+    --data-none: #383838;
+    --data-quiet: #787878;
+    --button: #f6f6f6;
+    --button-ink: #111111;
+    --button-hover: #d9d9d9;
     --data-1: #2f8794;
     --data-2: #42469f;
     --data-3: #1e5960;
@@ -389,7 +392,7 @@ pre {
 }
 
 .side nav a[aria-current="page"] {
-  background: var(--accent-soft);
+  background: var(--sunken);
   color: var(--ink);
 }
 
@@ -399,6 +402,17 @@ pre {
 
 .side nav .label {
   flex: 1;
+}
+
+/* The logo is drawn in black, for light; in dark its shades are swapped. */
+:root[data-theme="dark"] img[src$="/logo.svg"] {
+  filter: invert(1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) img[src$="/logo.svg"] {
+    filter: invert(1);
+  }
 }
 
 /* A heading over a group of the menu's pages (RFC 0061). */
@@ -427,11 +441,11 @@ pre {
 
 .count-badge {
   min-width: 1.4rem;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lime-ink) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--wait-ink) 12%, transparent);
   padding: 0 0.4rem;
   border-radius: 999px;
-  background: var(--lime);
-  color: var(--lime-ink);
+  background: var(--wait);
+  color: var(--wait-ink);
   font-size: 0.75rem;
   font-weight: 700;
   line-height: 1.4rem;
@@ -443,8 +457,8 @@ pre {
   display: none;
 }
 
-/* Notifications are information, not a task: a soft indigo count. Lime
-   stays for approvals and escalations, which wait for a person. */
+/* Notifications are information, not a task: a soft blue count. Gold
+   is for approvals and escalations, which wait for a person. */
 .side nav a[href="/notifications"] .count-badge:not(.urgent) {
   background: var(--accent-soft);
   color: var(--accent);
@@ -753,7 +767,7 @@ button {
   border-radius: 7px;
   border: 1px solid var(--button);
   background: var(--button);
-  color: #ffffff;
+  color: var(--button-ink);
   cursor: pointer;
   box-shadow: var(--shadow);
 }
@@ -991,33 +1005,18 @@ tr.removed .who-is {
   white-space: nowrap;
 }
 
-/* A state: a dot and a word, tinted by what it means. */
+/* A state: a word, colored by what it means. */
 
 .status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.12rem 0.55rem 0.12rem 0.45rem;
-  border-radius: 999px;
-  background: var(--sunken);
   color: var(--ink-2);
-  font-size: 0.8rem;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
-}
-
-.status .dot {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: 50%;
-  background: var(--muted);
 }
 
 .status.done,
 .status.approved,
 .status.ran,
 .status.active {
-  background: var(--good-soft);
   color: var(--good);
 }
 
@@ -1034,7 +1033,6 @@ tr.removed .who-is {
 .status.removed,
 .status.revoked,
 .status.expired {
-  background: var(--bad-soft);
   color: var(--bad);
 }
 
@@ -1046,28 +1044,12 @@ tr.removed .who-is {
 .status.replaced,
 .status.expiring,
 .status.unused {
-  background: var(--warn-soft);
   color: var(--warn);
 }
 
 .status.running,
 .status.queued {
-  background: var(--busy-soft);
   color: var(--busy);
-}
-
-.status:is(.done, .approved, .ran, .active, .failed, .guardrail, .interrupted, .timed_out, .error, .lost, .breaker, .time, .refused, .declined, .removed, .budget_exceeded, .budget, .waiting, .paused, .invited, .running, .queued) .dot {
-  background: currentColor;
-}
-
-.status.running .dot {
-  animation: pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.3;
-  }
 }
 
 /* Callouts: a line that matters more than the facts around it. */
@@ -1173,7 +1155,7 @@ a.stat:hover {
   font-size: 0.8rem;
 }
 
-/* Waiting for a person: a lime dot by its label. */
+/* Waiting for a person: a gold dot by its label. */
 .stat.attention .stat-label::before {
   content: "";
   display: inline-block;
@@ -1181,8 +1163,8 @@ a.stat:hover {
   height: 0.5rem;
   margin-right: 0.45rem;
   border-radius: 50%;
-  background: var(--lime);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lime) 30%, transparent);
+  background: var(--wait);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wait) 30%, transparent);
   vertical-align: 0.05rem;
 }
 
@@ -1318,11 +1300,6 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
 .dot.down {
   background: var(--bad);
   box-shadow: 0 0 0 3px var(--bad-soft);
-}
-
-.status .dot {
-  margin: 0;
-  box-shadow: none;
 }
 
 .revisions li {
@@ -1801,7 +1778,7 @@ body.outside .role-note {
 
 .findings {
   list-style: none;
-  margin: 0;
+  margin: 0 0 1rem;
   padding: 0;
   display: grid;
   gap: 0.5rem;
@@ -2310,7 +2287,7 @@ a.button {
 a.button.primary {
   background: var(--button);
   border-color: var(--button);
-  color: #ffffff;
+  color: var(--button-ink);
   box-shadow: var(--shadow);
 }
 
@@ -2450,12 +2427,6 @@ input.find {
   td.task {
     min-width: 14rem;
     max-width: 16rem;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .status.running .dot {
-    animation: none;
   }
 }
 

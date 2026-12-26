@@ -194,6 +194,11 @@ const FILES: &[File] = &[
         body: include_str!("../../../console/plugins.js"),
     },
     File {
+        path: "/logo.svg",
+        kind: "image/svg+xml",
+        body: include_str!("../../../console/logo.svg"),
+    },
+    File {
         path: "/mark.svg",
         kind: "image/svg+xml",
         body: include_str!("../../../console/mark.svg"),

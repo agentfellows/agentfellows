@@ -30,10 +30,10 @@ export function servicePath(name, version) {
  */
 function standingBadge(s) {
   if (s.approved === null || s.approved === undefined) {
-    return h("span", { class: "status paused" }, h("i", { class: "dot", "aria-hidden": "true" }), "waits for an admin");
+    return h("span", { class: "status paused" }, "waits for an admin");
   }
   const words = s.latest > s.approved ? `version ${s.approved} in use, ${s.latest} waits` : `version ${s.approved} in use`;
-  return h("span", { class: "status active" }, h("i", { class: "dot", "aria-hidden": "true" }), words);
+  return h("span", { class: "status active" }, words);
 }
 
 /**
@@ -334,10 +334,10 @@ export async function service(main, { signal, go, params }) {
 
   const inUse = approved === v.version;
   const state = inUse
-    ? h("span", { class: "status active" }, h("i", { class: "dot", "aria-hidden": "true" }), "in use")
+    ? h("span", { class: "status active" }, "in use")
     : v.approved_at
-      ? h("span", { class: "status replaced" }, h("i", { class: "dot", "aria-hidden": "true" }), "approved before")
-      : h("span", { class: "status paused" }, h("i", { class: "dot", "aria-hidden": "true" }), "waits for an admin");
+      ? h("span", { class: "status replaced" }, "approved before")
+      : h("span", { class: "status paused" }, "waits for an admin");
   // Approving an older version than the one in use is allowed by the
   // server; the page offers it only for a version newer than the one used.
   const approvable = admin && !v.approved_at && (approved === null || v.version > approved);
