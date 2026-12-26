@@ -1620,6 +1620,48 @@ class CanvasAnswered(TypedDict):
     woken: NotRequired[bool]
 
 
+class CanvasSettings(TypedDict):
+    canvas_days: NotRequired[int | None]
+
+
+class QuestionSummary(TypedDict):
+    """The figures for the period and agent asked for. The share of answers that took the recommendation is `recommended` over `answered`, and the share declined is `declined` over `answered`."""
+
+    asked: int
+    answered: int
+    recommended: int
+    declined: int
+
+
+class Question(TypedDict):
+    """One question an agent asked on a canvas, and its answer if it has one."""
+
+    run_id: str
+    agent_id: str
+    canvas_id: str
+    n: int
+    block: str
+    kind: Literal["decide", "confirm"]
+    question: str
+    options: list[QuestionOptionsItem]
+    recommended: str | None
+    outside: bool
+    asked_at: str
+    outcome: Literal["recommended", "other", "declined"] | None
+    answer: dict[str, Any] | None
+
+
+class QuestionOptionsItem(TypedDict):
+    id: str
+    title: str
+
+
+class QuestionList(TypedDict):
+    questions: list[Question]
+    summary: QuestionSummary
+    cursor: str | None
+
+
 class HealthAnswer(TypedDict):
     ok: bool
 
