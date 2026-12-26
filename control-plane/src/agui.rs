@@ -73,6 +73,17 @@ pub async fn events<C: GenericClient>(c: &C, run: &Run, output: &str) -> Result<
                     format!("canvas.{}", canvas.id),
                     json!({ "type": "CUSTOM", "name": "canvas", "value": canvas.event_value() }),
                 ));
+                // Each answer to a question on it is an event of its own, so
+                // a page that streams marks the question settled. The canvas
+                // event is not rewritten.
+                for (block, answer) in canvas.answers.as_object().into_iter().flatten() {
+                    out.push(keyed(
+                        format!("canvas.{}.answered.{block}", canvas.id),
+                        json!({ "type": "CUSTOM", "name": "canvas_answer",
+                                "value": { "id": canvas.id, "n": canvas.n,
+                                           "block": block, "answer": answer } }),
+                    ));
+                }
             }
             continue;
         }

@@ -107,9 +107,9 @@ use routes::rooms::{
     stop_brief,
 };
 use routes::runs::{
-    clear_hold, get_run, import_memory, import_run, list_holds, list_runs, request_run, run_ag_ui,
-    run_canvas, run_canvases, run_commands, run_events, run_input, run_memory, run_output,
-    run_prompt, run_skill, set_hold, stop_run,
+    answer_canvas, clear_hold, get_run, import_memory, import_run, list_holds, list_runs,
+    request_run, run_ag_ui, run_canvas, run_canvases, run_commands, run_events, run_input,
+    run_memory, run_output, run_prompt, run_skill, set_hold, stop_run,
 };
 use routes::scheduling::{
     end_warm_sandbox, get_schedule, get_shift_hook, get_timer, get_wait, get_wake_settings,
@@ -441,6 +441,10 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}/ag-ui", get(run_ag_ui))
         .route("/v1/runs/{id}/canvases", get(run_canvases))
         .route("/v1/runs/{id}/canvases/{n}", get(run_canvas))
+        .route(
+            "/v1/runs/{id}/canvases/{n}/answers/{block}",
+            put(answer_canvas),
+        )
         .route("/v1/runs/{id}/inputs/{n}", get(run_input))
         .route("/v1/runs/{id}/skills/{n}", get(run_skill))
         .route("/v1/imports/runs", post(import_run))
@@ -825,6 +829,8 @@ pub struct ApiError {
     status: StatusCode,
     code: &'static str,
     message: String,
+    /// What a refusal also shows, such as the answer that came first.
+    answer: Option<Value>,
 }
 
 impl ApiError {
@@ -833,6 +839,20 @@ impl ApiError {
             status,
             code,
             message: message.into(),
+            answer: None,
+        }
+    }
+
+    /// A refusal that shows the answer already kept.
+    fn with_answer(
+        status: StatusCode,
+        code: &'static str,
+        message: impl Into<String>,
+        answer: Value,
+    ) -> ApiError {
+        ApiError {
+            answer: Some(answer),
+            ..ApiError::new(status, code, message)
         }
     }
 }
@@ -861,7 +881,10 @@ impl From<Error> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let body = json!({ "error": { "code": self.code, "message": self.message } });
+        let mut body = json!({ "error": { "code": self.code, "message": self.message } });
+        if let Some(answer) = self.answer {
+            body["error"]["answer"] = answer;
+        }
         (self.status, Json(body)).into_response()
     }
 }

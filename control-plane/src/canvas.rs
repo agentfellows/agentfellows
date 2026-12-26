@@ -31,7 +31,7 @@ mod salvage;
 mod text;
 
 pub use check::{check, model_messages, repair_message};
-pub use choice::{ChoiceError, ChoiceErrorCode, choice_message};
+pub use choice::{ChoiceError, ChoiceErrorCode, choice_message, kept_context};
 pub use flatten::{A2UI_VERSION, CATALOG_ID, DEFAULT_SURFACE_ID, flatten, flatten_components};
 pub use salvage::{EMPTY_FALLBACK, Fallback, fallback, salvage, salvage_json};
 pub use text::text_form;

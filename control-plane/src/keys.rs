@@ -63,6 +63,9 @@ pub const SCOPES: &[&str] = &[
     "connection_events:write",
     "plugins:read",
     "plugins:write",
+    // Answers a question on a canvas (RFC 0074): a page's backend may hold
+    // a key with this scope alone.
+    "runs:answer",
 ];
 
 /// The scope that is every scope, those to come included: the project's

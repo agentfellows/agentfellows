@@ -3127,7 +3127,7 @@ export interface paths {
     };
     /**
      * Get a run's events as AG-UI
-     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, except `show`, whose canvas takes its place as a `CUSTOM` event named `canvas` (its `value` the canvas as `GET /v1/runs/{id}/canvases` gives it, without `answer` and `created_at`; its key `canvas.{id}`), `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
+     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, except `show`, whose canvas takes its place as a `CUSTOM` event named `canvas` (its `value` the canvas as `GET /v1/runs/{id}/canvases` gives it, without `answer` and `created_at`; its key `canvas.{id}`), `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each answer to a question on a canvas as a `CUSTOM` event named `canvas_answer`, right after its canvas (its `value` the canvas `id` and `n`, the question's `block` and the `answer`; its key `canvas.{id}.answered.{block}`); each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
      */
     get: operations["runAgUi"];
     put?: never;
@@ -4110,13 +4110,36 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/runs/{id}/canvases/{n}/answers/{block}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Answer a question on a run's canvas
+     * @description Needs the scope `runs:answer`, or a person's session (an operator or an admin). A person's choice on a `Decision` or a `Confirm` block of the run's canvas `n` (RFC 0074): exactly what `<agent-canvas>`'s `canvas-action` event carries as its `detail.context`, so a page passes it to its backend and the backend passes it here. The scope is its own, so a page's backend may hold a key that answers and nothing else. A choice is not an approval: it releases no action, and the tools' own rules still hold after the wake. The choice is checked against the canvas as it was kept: the block must be a question, `choice` one of its option ids (`proceed` or `stop` for a `Confirm`), or `null` with `declined: true` for a `Decision`. `note` is text, trimmed and cut to 1,000 characters; no other property is allowed, and the body is at most 4 KB. The answer is kept once and `canvas.answered` is appended to the audit chain with the block, whether it was declined and the length of the note, and none of its words. The agent is then woken with the choice, quoting the question and the option's title, once for the answer: now when the run has ended, or when it ends when it is still going (`woken` is `false` until then, and also when hours, caps or the budget hold the wake). The same answer sent again is a `200` with `already: true` and wakes no one; a different answer to an answered question is a `409` with `already_answered` and the first answer. An answer to a canvas of a run stopped by a person or the kill switch is a `409` with `stopped`.
+     */
+    put: operations["answerRunCanvas"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     Error: {
       error: {
-        /** @enum {string} */
+        /**
+         * @description `already_answered` and `stopped` answer a canvas question (a 409); `bad_action`, `unknown_block`, `unknown_action`, `wrong_block_kind`, `decline_not_offered` and `unknown_option` say why a choice could not be made into a message for the agent (a 400 for `bad_action`, a 422 for the others).
+         * @enum {string}
+         */
         code:
           | "invalid"
           | "unauthenticated"
@@ -4126,8 +4149,18 @@ export interface components {
           | "internal"
           | "limit"
           | "too_many_requests"
-          | "broker";
+          | "broker"
+          | "already_answered"
+          | "stopped"
+          | "bad_action"
+          | "unknown_block"
+          | "unknown_action"
+          | "wrong_block_kind"
+          | "decline_not_offered"
+          | "unknown_option";
         message: string;
+        /** @description With `already_answered`: the answer that was kept first, `{ choice, declined?, note? }`. */
+        answer?: Record<string, never>;
       };
     };
     /**
@@ -4164,6 +4197,7 @@ export interface components {
       | "memory:write"
       | "events:read"
       | "events:write"
+      | "runs:answer"
       | "runs:import"
       | "memory:import"
       | "wakes:read"
@@ -6297,6 +6331,24 @@ export interface components {
         public: boolean;
         outside: boolean;
       }[];
+    };
+    /** @description A person's choice on a canvas: an option's id, or `null` with `declined: true` for none of them, and a note. */
+    CanvasChoice: {
+      /** @description An option's id, or `null` with `declined: true`. */
+      choice?: string | null;
+      /** @description `true` with a `null` choice: none of the options. Only a `Decision` offers it. */
+      declined?: boolean;
+      /** @description The person's own words, trimmed and cut to 1,000 characters. */
+      note?: string;
+    };
+    CanvasAnswered: {
+      /** @enum {string} */
+      status: "answered";
+      answer: components["schemas"]["CanvasChoice"];
+      /** @description `true` when this answer was kept before; nothing was done again. */
+      already?: boolean;
+      /** @description Given with a new answer: the agent was woken now. `false` while the run is still going, which wakes the agent when it ends, and when hours, caps or the budget hold the wake. */
+      woken?: boolean;
     };
   };
   responses: {
@@ -14210,6 +14262,70 @@ export interface operations {
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+    };
+  };
+  answerRunCanvas: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Any string up to 255 characters, chosen by the client. The same key sent again with the same request returns the first response, without doing the work twice; with a different request it is rejected. Responses holding a secret (a new key, an invite) take no key. */
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        /** @description The run. */
+        id: string;
+        /** @description The canvas's place in the run, from 1. */
+        n: number;
+        /** @description The question block's id, such as `decision_1`, or `root` for a canvas that is one `Confirm`. */
+        block: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CanvasChoice"];
+      };
+    };
+    responses: {
+      /** @description The answer is kept. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CanvasAnswered"];
+        };
+      };
+      /** @description The body is not shaped as a choice (`bad_action`), or is too large (`invalid`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The question was answered another way first (`already_answered`, with the first answer), or the run was stopped (`stopped`). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description The choice is not one the canvas offered: `unknown_block`, `unknown_action`, `wrong_block_kind`, `decline_not_offered` or `unknown_option`, the code in `error.code`. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
     };
   };
 }

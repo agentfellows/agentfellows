@@ -106,6 +106,7 @@ pub const OPERATIONS: &[&str] = &[
     "runAgUi",
     "listRunCanvases",
     "getRunCanvas",
+    "answerRunCanvas",
     "listMcpServers",
     "addMcpServer",
     "addMcpProgram",
@@ -2258,6 +2259,25 @@ impl Client {
     /// One canvas of a run, by its number from 1.
     pub async fn run_canvas(&self, id: &str, n: u32) -> Result<Value, Error> {
         self.get(&format!("/v1/runs/{id}/canvases/{n}")).await
+    }
+
+    /// Answers a question on a run's canvas (RFC 0074): `choice` is an
+    /// option's id, or `null` with `declined: true` for "none of these",
+    /// and `note` is the person's words. Needs `runs:answer`. The answer
+    /// again, as it was, is `already`; a different one is a conflict.
+    pub async fn answer_canvas(
+        &self,
+        run_id: &str,
+        n: u32,
+        block: &str,
+        choice: &Value,
+    ) -> Result<Value, Error> {
+        self.with_body(
+            Method::PUT,
+            &format!("/v1/runs/{run_id}/canvases/{n}/answers/{block}"),
+            choice,
+        )
+        .await
     }
 
     // MCP servers (RFC 0013 step 4): a server added by its address, signed
