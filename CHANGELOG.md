@@ -4,6 +4,11 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Changed
+
+- **The console is black, white and grey, and opens in dark:** it no longer follows the device's setting. The switch at the foot of the menu picks light or dark, and the browser remembers it. Gold marks what waits for a person, and a state is a colored word.
+- **`fella init` draws its mark in the terminal's own text color,** so it shows on dark and light terminals alike.
+
 ### Fixed
 
 - **A woken agent keeps its first task in view:** after each approval, the agent is reminded of the task its work began with. Before, each reminder quoted the wake before it, so after a few approvals the first task was cut away. A database is migrated to schema version 70, which keeps that first task with each run that goes on from another.
