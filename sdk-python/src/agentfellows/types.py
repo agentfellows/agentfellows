@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
 
-Scope: TypeAlias = 'Literal["project:read", "keys:read", "keys:write", "audit:read", "people:read", "people:write", "org:read", "org:write", "agents:read", "agents:write", "runs:read", "runs:start", "files:read", "files:write", "runs:stop", "holds:read", "holds:write", "policy:read", "policy:write", "approvals:read", "connectors:read", "escalations:read", "escalations:write", "connectors:write", "connectors:call", "memory:read", "memory:write", "events:read", "events:write", "runs:import", "memory:import", "wakes:read", "wakes:write", "signals:send", "notifications:write", "audit:write", "settings:read", "briefs:read", "briefs:write", "connection_events:read", "connection_events:write", "*"]'
+Scope: TypeAlias = 'Literal["project:read", "keys:read", "keys:write", "audit:read", "people:read", "people:write", "org:read", "org:write", "agents:read", "agents:write", "runs:read", "runs:start", "files:read", "files:write", "runs:stop", "holds:read", "holds:write", "policy:read", "policy:write", "approvals:read", "connectors:read", "escalations:read", "escalations:write", "connectors:write", "connectors:call", "memory:read", "memory:write", "events:read", "events:write", "runs:answer", "runs:import", "memory:import", "wakes:read", "wakes:write", "signals:send", "notifications:write", "audit:write", "settings:read", "briefs:read", "briefs:write", "connection_events:read", "connection_events:write", "*"]'
 FileRole: TypeAlias = 'Literal["read", "add", "change", "manage"]'
 FileMember: TypeAlias = "FileMember1 | FileMember2 | FileMember3"
 PersonRole: TypeAlias = 'Literal["admin", "operator", "viewer"]'
@@ -27,8 +27,17 @@ class ErrorError(TypedDict):
         "limit",
         "too_many_requests",
         "broker",
+        "already_answered",
+        "stopped",
+        "bad_action",
+        "unknown_block",
+        "unknown_action",
+        "wrong_block_kind",
+        "decline_not_offered",
+        "unknown_option",
     ]
     message: str
+    answer: NotRequired[dict[str, Any]]
 
 
 class Project(TypedDict):
@@ -1594,6 +1603,21 @@ class ProjectConnectorDraftedActionsItem(TypedDict):
     level: Literal["read", "write", "destructive"]
     public: bool
     outside: bool
+
+
+class CanvasChoice(TypedDict):
+    """A person's choice on a canvas: an option's id, or `null` with `declined: true` for none of them, and a note."""
+
+    choice: NotRequired[str | None]
+    declined: NotRequired[bool]
+    note: NotRequired[str]
+
+
+class CanvasAnswered(TypedDict):
+    status: Literal["answered"]
+    answer: CanvasChoice
+    already: NotRequired[bool]
+    woken: NotRequired[bool]
 
 
 class HealthAnswer(TypedDict):

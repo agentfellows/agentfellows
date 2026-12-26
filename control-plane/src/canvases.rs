@@ -16,7 +16,7 @@ use agent_guard::Call;
 use deadpool_postgres::Pool;
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio_postgres::GenericClient;
+use tokio_postgres::{GenericClient, Transaction};
 
 use crate::Error;
 use crate::agents::{Settings, Tool};
@@ -451,6 +451,256 @@ pub async fn get<C: GenericClient>(c: &C, run_id: &str, n: i32) -> Result<Canvas
         .into_iter()
         .find(|canvas| canvas.n == n)
         .ok_or_else(|| Error::NotFound(format!("canvas {n} of this run")))
+}
+
+/// The source of the wake a person's answer sends the agent that asked.
+pub const SOURCE: &str = "canvas";
+
+/// Why an answer was refused. The server turns each into its own status
+/// and code; `Failed` is the server's own trouble, not the caller's.
+#[derive(Debug)]
+pub enum Refused {
+    /// The choice is not one the canvas offered, or is not shaped as one.
+    Choice(canvas::ChoiceError),
+    /// The question was answered another way first; this is that answer.
+    AlreadyAnswered(Value),
+    /// The run was stopped by a person or the kill switch.
+    Stopped,
+    Failed(Error),
+}
+
+impl From<Error> for Refused {
+    fn from(e: Error) -> Refused {
+        Refused::Failed(e)
+    }
+}
+
+impl From<tokio_postgres::Error> for Refused {
+    fn from(e: tokio_postgres::Error) -> Refused {
+        Refused::Failed(e.into())
+    }
+}
+
+/// What a kept answer looks like to the caller.
+#[derive(Debug)]
+pub struct Replied {
+    /// `{ choice, declined?, note? }`, as kept.
+    pub context: Value,
+    /// This request was a repeat of the answer already kept.
+    pub already: bool,
+    /// The agent was woken by this request. Always false for a repeat,
+    /// whose first request did the waking, and false while the run is
+    /// still going: its end wakes the agent.
+    pub woken: bool,
+}
+
+/// A person's answer to the question `block` of the run's canvas `n`
+/// (RFC 0074 section 8), in the caller's transaction. The caller commits
+/// when this returns `Ok`, and drops the transaction when it refuses.
+///
+/// The run's row is locked, as `show` locks it. Two answers made at once
+/// are then one after the other, so the second sees the first and is a
+/// repeat or a 409, and the run cannot end between reading its state and
+/// keeping the answer (its end would then wake nobody for it).
+pub async fn answer(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    run_id: &str,
+    n: i32,
+    block: &str,
+    body: &Value,
+) -> Result<Replied, Refused> {
+    let found = tx
+        .query_opt(
+            "SELECT 1 FROM agent_runtime.runs
+             WHERE project_id = $1::text::uuid AND id::text = $2 FOR UPDATE",
+            &[&project_id, &run_id],
+        )
+        .await?;
+    if found.is_none() {
+        return Err(Error::NotFound(format!("run {run_id}")).into());
+    }
+    let run = crate::runs::get(tx, project_id, run_id).await?;
+    let row = tx
+        .query_opt(
+            "SELECT id::text, messages, outside FROM agent_runtime.canvases
+             WHERE run_id::text = $1 AND n = $2",
+            &[&run_id, &n],
+        )
+        .await?
+        .ok_or_else(|| Error::NotFound(format!("canvas {n} of this run")))?;
+    let (canvas_id, messages, outside): (String, Value, bool) =
+        (row.get(0), row.get(1), row.get(2));
+    let messages: Vec<Value> = messages.as_array().cloned().unwrap_or_default();
+
+    // The choice must be one the canvas offered. Its message is made now
+    // to check it, and made again when the agent is woken.
+    let context = canvas::kept_context(body).map_err(Refused::Choice)?;
+    let told = choice_text(tx, &canvas_id, n, block, &messages, &context).await?;
+
+    let first = tx
+        .query_opt(
+            "SELECT context FROM agent_runtime.canvas_answers
+             WHERE canvas_id::text = $1 AND block = $2",
+            &[&canvas_id, &block],
+        )
+        .await?;
+    if let Some(first) = first {
+        let first: Value = first.get(0);
+        return if first == context {
+            Ok(Replied {
+                context: first,
+                already: true,
+                woken: false,
+            })
+        } else {
+            Err(Refused::AlreadyAnswered(first))
+        };
+    }
+    let cancelled =
+        run.status == "ended" && run.outcome.as_deref() == Some(crate::runs::outcome::CANCELLED);
+    if cancelled {
+        return Err(Refused::Stopped);
+    }
+
+    tx.execute(
+        "INSERT INTO agent_runtime.canvas_answers (canvas_id, block, context, answered_by)
+         VALUES ($1::text::uuid, $2, $3, $4)",
+        &[
+            &canvas_id,
+            &block,
+            &context,
+            &format!("{}:{}", actor.kind, actor.id),
+        ],
+    )
+    .await?;
+    // Whether it was declined and how long the note was, and none of its words.
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "canvas.answered".into(),
+            target_kind: "canvas".into(),
+            target_id: canvas_id.clone(),
+            data: audit::data(&json!({
+                "run_id": run.id,
+                "n": n,
+                "block": block,
+                "declined": context["declined"] == json!(true),
+                "note_chars": context["note"].as_str().map_or(0, |t| t.chars().count()),
+            })),
+        },
+    )
+    .await?;
+
+    // A run still going is woken when it ends (`wake_answers`).
+    let woken = if run.status == "ended" {
+        wake(tx, &run, &canvas_id, block, told, outside).await
+    } else {
+        false
+    };
+    Ok(Replied {
+        context,
+        already: false,
+        woken,
+    })
+}
+
+/// The agent's next message for a choice. The question's kind, from the
+/// list kept with the canvas, names the action the drawer would have
+/// raised; a block that is no question is asked as a `decide`, so the
+/// check says what it is instead.
+async fn choice_text(
+    tx: &Transaction<'_>,
+    canvas_id: &str,
+    n: i32,
+    block: &str,
+    messages: &[Value],
+    context: &Value,
+) -> Result<String, Refused> {
+    let kind = tx
+        .query_opt(
+            "SELECT kind FROM agent_runtime.canvas_questions
+             WHERE canvas_id::text = $1 AND block = $2",
+            &[&canvas_id, &block],
+        )
+        .await?
+        .map_or_else(|| "decide".to_string(), |r| r.get::<_, String>(0));
+    let name = if kind == "confirm" {
+        "confirm"
+    } else {
+        "decide"
+    };
+    let action = json!({
+        "name": name,
+        "surfaceId": format!("canvas_{n}"),
+        "sourceComponentId": block,
+        "context": context,
+    });
+    canvas::choice_message(&action, messages).map_err(Refused::Choice)
+}
+
+/// Wakes the run's agent with the choice, once for the answer. A wake that
+/// fails is reported and rolled back alone: it must never undo the record
+/// that a person answered. Says whether the agent was woken.
+async fn wake(
+    tx: &Transaction<'_>,
+    run: &Run,
+    canvas_id: &str,
+    block: &str,
+    told: String,
+    outside: bool,
+) -> bool {
+    let data = json!({ "canvas_id": canvas_id, "run_id": run.id, "block": block });
+    let key = format!("canvas:{canvas_id}:{block}:answered");
+    if tx.batch_execute("SAVEPOINT canvas_wake").await.is_err() {
+        return false;
+    }
+    match crate::runs::go_on(tx, run, SOURCE, key, told, data, outside).await {
+        Ok(()) => tx
+            .batch_execute("RELEASE SAVEPOINT canvas_wake")
+            .await
+            .is_ok(),
+        Err(e) => {
+            eprintln!("fella-server: waking after an answer on canvas {canvas_id}: {e}");
+            let _ = tx.batch_execute("ROLLBACK TO SAVEPOINT canvas_wake").await;
+            false
+        }
+    }
+}
+
+/// Wakes the agent of a run that has just ended with the answers people
+/// gave while it was going, one wake for each, in the order given (RFC
+/// 0074 section 8). Each wake has the key its answer would have had, so
+/// none is sent twice. The caller does not call this for a run stopped by
+/// a person.
+pub(crate) async fn wake_answers(tx: &Transaction<'_>, run: &Run) -> Result<(), Error> {
+    let rows = tx
+        .query(
+            "SELECT c.id::text, c.n, c.messages, c.outside, a.block, a.context
+             FROM agent_runtime.canvas_answers a
+             JOIN agent_runtime.canvases c ON c.id = a.canvas_id
+             WHERE c.run_id::text = $1 ORDER BY a.answered_at, c.n, a.block",
+            &[&run.id],
+        )
+        .await?;
+    for r in &rows {
+        let (canvas_id, n, messages, outside): (String, i32, Value, bool) =
+            (r.get(0), r.get(1), r.get(2), r.get(3));
+        let (block, context): (String, Value) = (r.get(4), r.get(5));
+        let messages: Vec<Value> = messages.as_array().cloned().unwrap_or_default();
+        // Made once more from what was kept: it passed when it was posted.
+        match choice_text(tx, &canvas_id, n, &block, &messages, &context).await {
+            Ok(told) => {
+                wake(tx, run, &canvas_id, &block, told, outside).await;
+            }
+            Err(Refused::Failed(e)) => return Err(e),
+            Err(other) => eprintln!("fella-server: a kept answer no longer reads: {other:?}"),
+        }
+    }
+    Ok(())
 }
 
 /// The text form of each canvas a run showed, in order: what a later run of

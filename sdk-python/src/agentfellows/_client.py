@@ -2711,7 +2711,7 @@ class Client(SyncBase):
 
         `GET /v1/runs/{id}/ag-ui`
 
-        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, except `show`, whose canvas takes its place as a `CUSTOM` event named `canvas` (its `value` the canvas as `GET /v1/runs/{id}/canvases` gives it, without `answer` and `created_at`; its key `canvas.{id}`), `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
+        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, except `show`, whose canvas takes its place as a `CUSTOM` event named `canvas` (its `value` the canvas as `GET /v1/runs/{id}/canvases` gives it, without `answer` and `created_at`; its key `canvas.{id}`), `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each answer to a question on a canvas as a `CUSTOM` event named `canvas_answer`, right after its canvas (its `value` the canvas `id` and `n`, the question's `block` and the `answer`; its key `canvas.{id}.answered.{block}`); each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
         """
         return self._request(
             "GET", f"/v1/runs/{segment(id)}/ag-ui", query={"known": known, "wait": wait}, wait=wait
@@ -3353,6 +3353,30 @@ class Client(SyncBase):
             "POST",
             f"/v1/project-connectors/{segment(name)}/approve",
             fields={"version": version, "digest": digest},
+        )
+
+    def answer_run_canvas(
+        self,
+        id: str,
+        n: int,
+        block: str,
+        *,
+        choice: str | None | Omit = OMIT,
+        declined: bool | Omit = OMIT,
+        note: str | Omit = OMIT,
+        idempotency_key: str | Omit = OMIT,
+    ) -> t.CanvasAnswered:
+        """Answer a question on a run's canvas.
+
+        `PUT /v1/runs/{id}/canvases/{n}/answers/{block}`
+
+        Needs the scope `runs:answer`, or a person's session (an operator or an admin). A person's choice on a `Decision` or a `Confirm` block of the run's canvas `n` (RFC 0074): exactly what `<agent-canvas>`'s `canvas-action` event carries as its `detail.context`, so a page passes it to its backend and the backend passes it here. The scope is its own, so a page's backend may hold a key that answers and nothing else. A choice is not an approval: it releases no action, and the tools' own rules still hold after the wake. The choice is checked against the canvas as it was kept: the block must be a question, `choice` one of its option ids (`proceed` or `stop` for a `Confirm`), or `null` with `declined: true` for a `Decision`. `note` is text, trimmed and cut to 1,000 characters; no other property is allowed, and the body is at most 4 KB. The answer is kept once and `canvas.answered` is appended to the audit chain with the block, whether it was declined and the length of the note, and none of its words. The agent is then woken with the choice, quoting the question and the option's title, once for the answer: now when the run has ended, or when it ends when it is still going (`woken` is `false` until then, and also when hours, caps or the budget hold the wake). The same answer sent again is a `200` with `already: true` and wakes no one; a different answer to an answered question is a `409` with `already_answered` and the first answer. An answer to a canvas of a run stopped by a person or the kill switch is a `409` with `stopped`.
+        """
+        return self._request(
+            "PUT",
+            f"/v1/runs/{segment(id)}/canvases/{segment(n)}/answers/{segment(block)}",
+            fields={"choice": choice, "declined": declined, "note": note},
+            idempotency_key=idempotency_key,
         )
 
 
@@ -6081,7 +6105,7 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/runs/{id}/ag-ui`
 
-        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, except `show`, whose canvas takes its place as a `CUSTOM` event named `canvas` (its `value` the canvas as `GET /v1/runs/{id}/canvases` gives it, without `answer` and `created_at`; its key `canvas.{id}`), `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
+        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, except `show`, whose canvas takes its place as a `CUSTOM` event named `canvas` (its `value` the canvas as `GET /v1/runs/{id}/canvases` gives it, without `answer` and `created_at`; its key `canvas.{id}`), `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each answer to a question on a canvas as a `CUSTOM` event named `canvas_answer`, right after its canvas (its `value` the canvas `id` and `n`, the question's `block` and the `answer`; its key `canvas.{id}.answered.{block}`); each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
         """
         return await self._request(
             "GET", f"/v1/runs/{segment(id)}/ag-ui", query={"known": known, "wait": wait}, wait=wait
@@ -6741,4 +6765,28 @@ class AsyncClient(AsyncBase):
             "POST",
             f"/v1/project-connectors/{segment(name)}/approve",
             fields={"version": version, "digest": digest},
+        )
+
+    async def answer_run_canvas(
+        self,
+        id: str,
+        n: int,
+        block: str,
+        *,
+        choice: str | None | Omit = OMIT,
+        declined: bool | Omit = OMIT,
+        note: str | Omit = OMIT,
+        idempotency_key: str | Omit = OMIT,
+    ) -> t.CanvasAnswered:
+        """Answer a question on a run's canvas.
+
+        `PUT /v1/runs/{id}/canvases/{n}/answers/{block}`
+
+        Needs the scope `runs:answer`, or a person's session (an operator or an admin). A person's choice on a `Decision` or a `Confirm` block of the run's canvas `n` (RFC 0074): exactly what `<agent-canvas>`'s `canvas-action` event carries as its `detail.context`, so a page passes it to its backend and the backend passes it here. The scope is its own, so a page's backend may hold a key that answers and nothing else. A choice is not an approval: it releases no action, and the tools' own rules still hold after the wake. The choice is checked against the canvas as it was kept: the block must be a question, `choice` one of its option ids (`proceed` or `stop` for a `Confirm`), or `null` with `declined: true` for a `Decision`. `note` is text, trimmed and cut to 1,000 characters; no other property is allowed, and the body is at most 4 KB. The answer is kept once and `canvas.answered` is appended to the audit chain with the block, whether it was declined and the length of the note, and none of its words. The agent is then woken with the choice, quoting the question and the option's title, once for the answer: now when the run has ended, or when it ends when it is still going (`woken` is `false` until then, and also when hours, caps or the budget hold the wake). The same answer sent again is a `200` with `already: true` and wakes no one; a different answer to an answered question is a `409` with `already_answered` and the first answer. An answer to a canvas of a run stopped by a person or the kill switch is a `409` with `stopped`.
+        """
+        return await self._request(
+            "PUT",
+            f"/v1/runs/{segment(id)}/canvases/{segment(n)}/answers/{segment(block)}",
+            fields={"choice": choice, "declined": declined, "note": note},
+            idempotency_key=idempotency_key,
         )

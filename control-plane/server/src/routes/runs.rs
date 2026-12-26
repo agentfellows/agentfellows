@@ -564,6 +564,91 @@ pub(crate) async fn run_canvas(
     Ok(Json(canvas).into_response())
 }
 
+/// A person's answer to a question on a run's canvas (RFC 0074 section 8).
+/// The body is what the drawer's `canvas-action` event carries as its
+/// context. A choice is not an approval: any key with `runs:answer`, or a
+/// person's session, may make one, and it releases nothing.
+pub(crate) async fn answer_canvas(
+    State(api): State<Api>,
+    caller: Caller,
+    headers: HeaderMap,
+    uri: Uri,
+    Path((id, n, block)): Path<(String, i32, String)>,
+    Json(body): Json<Value>,
+) -> Answer {
+    caller.needs("runs:answer")?;
+    // The body is a choice and maybe a note of 1,000 characters.
+    if body.to_string().len() > 4 * 1024 {
+        return Err(Error::Invalid("an answer is at most 4 KB".into()).into());
+    }
+    let once = Once::new(&headers, "PUT", &uri, &body);
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    if let Some(first) = once.replay(&api, &tx, caller.project_id()).await? {
+        return Ok(first);
+    }
+    let said = runtime::canvases::answer(
+        &tx,
+        &caller.actor(),
+        caller.project_id(),
+        &id,
+        n,
+        &block,
+        &body,
+    )
+    .await;
+    // A refusal drops the transaction, which undoes whatever it began.
+    let replied = match said {
+        Ok(replied) => replied,
+        Err(refused) => return Err(refused_answer(refused)),
+    };
+    let mut reply = json!({
+        "status": "answered",
+        "answer": replied.context,
+    });
+    if replied.already {
+        reply["already"] = json!(true);
+    } else {
+        reply["woken"] = json!(replied.woken);
+    }
+    let answered = once
+        .keep(&tx, caller.project_id(), StatusCode::OK, &reply)
+        .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(answered)
+}
+
+/// The answer to a choice that was refused: a code the page can act on.
+/// A choice the canvas did not offer is 422, and one not shaped as a
+/// choice is 400.
+fn refused_answer(refused: runtime::canvases::Refused) -> ApiError {
+    use runtime::canvas::ChoiceErrorCode;
+    use runtime::canvases::Refused;
+    match refused {
+        Refused::Choice(e) => {
+            let status = if e.code == ChoiceErrorCode::BadAction {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::UNPROCESSABLE_ENTITY
+            };
+            ApiError::new(status, e.code.as_str(), e.message)
+        }
+        Refused::AlreadyAnswered(first) => ApiError::with_answer(
+            StatusCode::CONFLICT,
+            "already_answered",
+            "this question was answered already: a person cannot change an answer, \
+             and the agent may ask again in a new canvas",
+            first,
+        ),
+        Refused::Stopped => ApiError::new(
+            StatusCode::CONFLICT,
+            "stopped",
+            "this run was stopped, so its canvas is closed",
+        ),
+        Refused::Failed(e) => e.into(),
+    }
+}
+
 pub(crate) async fn run_output(
     State(api): State<Api>,
     caller: Caller,

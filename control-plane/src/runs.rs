@@ -987,8 +987,13 @@ pub async fn end(
     if now {
         if outcome == outcome::CANCELLED {
             stop_below(tx, actor, project_id, id).await?;
-        } else if outcome != outcome::BLOCKED {
-            wake_parent(tx, &run).await?;
+        } else {
+            // Answers people gave to its questions while it went wake it
+            // now (RFC 0074), a blocked run too: it is over for good.
+            crate::canvases::wake_answers(tx, &run).await?;
+            if outcome != outcome::BLOCKED {
+                wake_parent(tx, &run).await?;
+            }
         }
     }
     Ok(run)

@@ -288,7 +288,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 252);
+    assert_eq!(operations, 253);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -22999,4 +22999,559 @@ async fn canvases_are_read_with_runs_read_and_not_by_a_viewer() {
         .await
         .unwrap();
     assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+}
+
+// RFC 0074 step 4: a person's choice on a canvas, and the agent's wake.
+
+/// Answers a question on a run's canvas: the status and the body.
+async fn put_choice(
+    addr: &str,
+    token: &str,
+    run: &str,
+    n: u32,
+    block: &str,
+    body: &Value,
+) -> (StatusCode, Value) {
+    let r = http()
+        .put(format!("{addr}/v1/runs/{run}/canvases/{n}/answers/{block}"))
+        .bearer_auth(token)
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    (r.status(), r.json().await.unwrap())
+}
+
+/// The tasks of the runs that woke an agent with a choice, as the runs say.
+async fn choice_wakes(addr: &str, key: &str) -> Vec<String> {
+    let runs = get_json(addr, key, "/v1/runs?limit=200").await;
+    let mut tasks: Vec<String> = runs["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["task"].as_str())
+        .filter(|t| t.starts_with("You asked:"))
+        .map(String::from)
+        .collect();
+    tasks.sort();
+    tasks
+}
+
+/// The wakes once there are `count` of them, waiting up to ten seconds.
+async fn wait_choice_wakes(addr: &str, key: &str, count: usize) -> Vec<String> {
+    for _ in 0..200 {
+        let tasks = choice_wakes(addr, key).await;
+        if tasks.len() >= count {
+            return tasks;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    choice_wakes(addr, key).await
+}
+
+/// A canvas that is one `Confirm`, whose block is `root`.
+fn one_confirm() -> Value {
+    json!({ "blocks": [{ "component": "Confirm", "question": "Ship it?", "recommended": "stop" }] })
+}
+
+/// RFC 0074 section 8, a run that has ended: a choice is kept, audited
+/// without its words, and wakes the agent once with the question and the
+/// option's title; the same answer again wakes no one, a different one is
+/// refused with the first; a decline with a note is told in its own words;
+/// a note is cut at 1,000 characters; a run that failed is woken too. The
+/// events carry each answer under a key of its own, in order.
+#[tokio::test]
+async fn a_choice_wakes_the_agent_once_with_the_exact_message() {
+    let fake = common::Fake::start().await;
+    let (addr, key, db_url) = start_on_db().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let run = ask_run(&addr, &key, &agent, "linger over the plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+    for _ in 0..2 {
+        let shown = gateway.show(&one_question()).await;
+        assert_ne!(shown["isError"], true, "{shown}");
+    }
+    wait_run(&addr, &key, &run, |r| r["status"] == "ended").await;
+
+    // An option, with a note, long past the most a note may be.
+    let long = "x".repeat(1_500);
+    let (status, said) = put_choice(
+        &addr,
+        &key,
+        &run,
+        1,
+        "decision_1",
+        &json!({ "choice": "lite", "note": format!("  Fast enough. {long}  ") }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    assert_eq!(
+        (&said["status"], &said["woken"]),
+        (&json!("answered"), &json!(true))
+    );
+    assert!(said.get("already").is_none(), "{said}");
+    let kept_note = said["answer"]["note"].as_str().unwrap();
+    assert_eq!(kept_note.chars().count(), 1_000, "cut at 1,000 characters");
+    assert!(kept_note.starts_with("Fast enough. xxx"), "trimmed");
+    let wakes = wait_choice_wakes(&addr, &key, 1).await;
+    assert_eq!(
+        wakes[0],
+        format!(
+            "You asked: Which database should we use? The person chose: SQLite [lite] \
+             (you recommended Postgres). Their note: {}",
+            Value::String(kept_note.to_string())
+        )
+    );
+
+    // The same answer again is the first, and wakes no one. A different one
+    // is refused and shows the first.
+    let same = json!({ "choice": "lite", "note": kept_note });
+    let (status, again) = put_choice(&addr, &key, &run, 1, "decision_1", &same).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["already"], true, "{again}");
+    assert_eq!(again["answer"]["choice"], "lite");
+    let (status, other) = put_choice(
+        &addr,
+        &key,
+        &run,
+        1,
+        "decision_1",
+        &json!({ "choice": "pg" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{other}");
+    assert_eq!(other["error"]["code"], "already_answered");
+    assert_eq!(other["error"]["answer"]["choice"], "lite");
+    // The key the request carries answers a retry with the first answer.
+    let keyed = |token: &str| {
+        http()
+            .put(format!(
+                "{addr}/v1/runs/{run}/canvases/2/answers/decision_1"
+            ))
+            .bearer_auth(token)
+            .header("Idempotency-Key", "decline-1")
+            .json(&json!({ "choice": null, "declined": true, "note": "Neither: files." }))
+            .send()
+    };
+
+    // A run that failed after it asked is woken by the answer as well.
+    let db = connect(&db_url).await;
+    db.execute(
+        "UPDATE agent_runtime.runs SET outcome = 'failed' WHERE id::text = $1",
+        &[&run],
+    )
+    .await
+    .unwrap();
+    let first = keyed(&key).await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    let first: Value = first.json().await.unwrap();
+    assert_eq!(first["woken"], true, "{first}");
+    let retried: Value = keyed(&key).await.unwrap().json().await.unwrap();
+    assert_eq!(
+        retried, first,
+        "a retry with the key is answered as the first"
+    );
+    let wakes = wait_choice_wakes(&addr, &key, 2).await;
+    assert_eq!(wakes.len(), 2, "{wakes:?}");
+    assert!(
+        wakes.contains(
+            &"You asked: Which database should we use? The person chose none of your \
+              options. Their note: \"Neither: files.\""
+                .to_string()
+        ),
+        "{wakes:?}"
+    );
+    // The same answer, a third way, and still two wakes.
+    let (status, again) = put_choice(
+        &addr,
+        &key,
+        &run,
+        2,
+        "decision_1",
+        &json!({ "choice": null, "declined": true, "note": "Neither: files." }),
+    )
+    .await;
+    assert_eq!((status, &again["already"]), (StatusCode::OK, &json!(true)));
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(choice_wakes(&addr, &key).await.len(), 2);
+
+    // The answers are read back, and the events have them in order.
+    let canvases = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases")).await;
+    assert_eq!(
+        canvases["canvases"][0]["answers"]["decision_1"]["choice"],
+        "lite"
+    );
+    assert_eq!(
+        canvases["canvases"][1]["answers"]["decision_1"],
+        json!({ "choice": null, "declined": true, "note": "Neither: files." })
+    );
+    let (id1, id2) = (
+        canvases["canvases"][0]["id"].as_str().unwrap(),
+        canvases["canvases"][1]["id"].as_str().unwrap(),
+    );
+    let events = get_json(&addr, &key, &format!("/v1/runs/{run}/ag-ui")).await;
+    let canvas_events: Vec<&Value> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["key"].as_str().unwrap().starts_with("canvas."))
+        .collect();
+    let keys: Vec<&str> = canvas_events
+        .iter()
+        .map(|e| e["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            format!("canvas.{id1}"),
+            format!("canvas.{id1}.answered.decision_1"),
+            format!("canvas.{id2}"),
+            format!("canvas.{id2}.answered.decision_1"),
+        ]
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+    );
+    let event = &canvas_events[1]["event"];
+    assert_eq!(
+        (&event["type"], &event["name"]),
+        (&json!("CUSTOM"), &json!("canvas_answer"))
+    );
+    assert_eq!(event["value"]["block"], "decision_1");
+    assert_eq!(event["value"]["n"], 1);
+    assert_eq!(event["value"]["answer"]["choice"], "lite");
+
+    // The chain says an answer was given, whether it declined and how long
+    // the note was, and none of the words.
+    let audit = get_json(&addr, &key, "/v1/audit?limit=100").await;
+    let given: Vec<&Value> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "canvas.answered")
+        .collect();
+    assert_eq!(given.len(), 2, "{audit}");
+    // Newest first.
+    assert_eq!(given[0]["data"]["declined"], true);
+    assert_eq!(given[0]["data"]["note_chars"], 15);
+    assert_eq!(given[1]["data"]["declined"], false);
+    assert_eq!(given[1]["data"]["note_chars"], 1_000);
+    assert_eq!(given[1]["data"]["block"], "decision_1");
+    assert_eq!(given[1]["data"]["run_id"], run.as_str());
+    assert_eq!(given[1]["actor"]["kind"], "key");
+    assert!(
+        !audit.to_string().contains("Neither"),
+        "no words in the chain"
+    );
+    assert!(
+        !audit.to_string().contains("Fast enough"),
+        "no words in the chain"
+    );
+}
+
+/// RFC 0074 section 8, a run still going: the answer is kept at once and
+/// the agent is woken when the run ends, once.
+#[tokio::test]
+async fn a_choice_made_while_the_run_goes_wakes_it_when_it_ends() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let run = ask_run(&addr, &key, &agent, "linger over the plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+    gateway.show(&one_confirm()).await;
+
+    let (status, said) = put_choice(
+        &addr,
+        &key,
+        &run,
+        1,
+        "root",
+        &json!({ "choice": "proceed", "note": "Yes, today." }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    assert_eq!(said["woken"], false, "{said}");
+    let now = get_json(&addr, &key, &format!("/v1/runs/{run}")).await;
+    assert_ne!(now["status"], "ended", "answered while it went");
+    assert!(choice_wakes(&addr, &key).await.is_empty());
+    // Asked again, it is the same answer and wakes nobody.
+    let (_, again) = put_choice(
+        &addr,
+        &key,
+        &run,
+        1,
+        "root",
+        &json!({ "choice": "proceed", "note": "Yes, today." }),
+    )
+    .await;
+    assert_eq!(again["already"], true);
+
+    wait_run(&addr, &key, &run, |r| r["status"] == "ended").await;
+    let wakes = wait_choice_wakes(&addr, &key, 1).await;
+    assert_eq!(
+        wakes,
+        [
+            r#"You asked: Ship it? The person chose: Go ahead [proceed] (you recommended Stop). Their note: "Yes, today.""#
+        ]
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(
+        choice_wakes(&addr, &key).await.len(),
+        1,
+        "one answer, one wake"
+    );
+}
+
+/// RFC 0074 section 8: two different answers made at once are one answer
+/// and one refusal; a run stopped by a person is not woken by an answer
+/// made before, and its canvas takes no answer after.
+#[tokio::test]
+async fn two_answers_at_once_are_one_and_a_stopped_run_is_closed() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let run = ask_run(&addr, &key, &agent, "hang on a plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+    gateway.show(&one_question()).await;
+    gateway.show(&one_question()).await;
+
+    let (for_pg, for_lite) = (json!({ "choice": "pg" }), json!({ "choice": "lite" }));
+    let (a, b) = tokio::join!(
+        put_choice(&addr, &key, &run, 1, "decision_1", &for_pg),
+        put_choice(&addr, &key, &run, 1, "decision_1", &for_lite),
+    );
+    let mut statuses = [a.0, b.0];
+    statuses.sort();
+    assert_eq!(
+        statuses,
+        [StatusCode::OK, StatusCode::CONFLICT],
+        "{a:?} {b:?}"
+    );
+    let (won, lost) = if a.0 == StatusCode::OK {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    assert_eq!(lost.1["error"]["code"], "already_answered");
+    assert_eq!(lost.1["error"]["answer"], won.1["answer"]);
+    let kept = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases/1")).await;
+    assert_eq!(kept["answers"]["decision_1"], won.1["answer"]);
+
+    // A person stops the run: the answer already made wakes no one, the
+    // same answer is still the first, and the second canvas is closed.
+    let stopped = http()
+        .post(format!("{addr}/v1/runs/{run}/stop"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), StatusCode::OK);
+    let (status, closed) = put_choice(
+        &addr,
+        &key,
+        &run,
+        2,
+        "decision_1",
+        &json!({ "choice": "pg" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{closed}");
+    assert_eq!(closed["error"]["code"], "stopped");
+    let (status, same) = put_choice(&addr, &key, &run, 1, "decision_1", &won.1["answer"]).await;
+    assert_eq!((status, &same["already"]), (StatusCode::OK, &json!(true)));
+    let none = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases/2")).await;
+    assert_eq!(none["answers"], json!({}), "the closed canvas kept nothing");
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        choice_wakes(&addr, &key).await.is_empty(),
+        "a stopped run is not woken"
+    );
+}
+
+/// RFC 0074 section 9: `runs:answer` is its own scope. A key with it alone
+/// answers and reads nothing else; a key without it is refused.
+#[tokio::test]
+async fn the_scope_runs_answer_answers_and_nothing_else() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let run = ask_run(&addr, &key, &agent, "hang on a plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+    gateway.show(&one_question()).await;
+    gateway.show(&one_question()).await;
+
+    let (answers_only, _) = key_with(&addr, &key, "page backend", &["runs:answer"]).await;
+    let (everything_else, _) = key_with(
+        &addr,
+        &key,
+        "reader",
+        &["runs:read", "runs:start", "runs:stop"],
+    )
+    .await;
+    let choice = json!({ "choice": "pg" });
+    let (status, refused) =
+        put_choice(&addr, &everything_else, &run, 1, "decision_1", &choice).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("runs:answer")
+    );
+    let nobody = http()
+        .put(format!(
+            "{addr}/v1/runs/{run}/canvases/1/answers/decision_1"
+        ))
+        .json(&choice)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(nobody.status(), StatusCode::UNAUTHORIZED);
+
+    let (status, said) = put_choice(&addr, &answers_only, &run, 1, "decision_1", &choice).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    // It answers, and it cannot read the run, its canvases or its events.
+    for path in [
+        format!("/v1/runs/{run}"),
+        format!("/v1/runs/{run}/canvases"),
+        format!("/v1/runs/{run}/canvases/1"),
+        format!("/v1/runs/{run}/ag-ui"),
+    ] {
+        let read = http()
+            .get(format!("{addr}{path}"))
+            .bearer_auth(&answers_only)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(read.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    // The audit chain names the key that answered.
+    let audit = get_json(&addr, &key, "/v1/audit?limit=100").await;
+    assert!(
+        audit["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["action"] == "canvas.answered" && e["actor"]["kind"] == "key"),
+        "{audit}"
+    );
+    // A run of another project is not found, nor a canvas that is not there.
+    let (status, _) = put_choice(&addr, &answers_only, &run, 9, "decision_1", &choice).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = put_choice(
+        &addr,
+        &answers_only,
+        "0196f6a2-0000-7000-8000-000000000001",
+        1,
+        "decision_1",
+        &choice,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// RFC 0074 section 8: a choice the canvas did not offer is refused with
+/// the code of agent-canvas's check, and nothing is kept or woken.
+#[tokio::test]
+async fn a_choice_the_canvas_did_not_offer_is_refused_with_its_code() {
+    let fake = common::Fake::start().await;
+    let (addr, key) = start().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let run = ask_run(&addr, &key, &agent, "linger over the plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+    gateway.show(&one_question()).await;
+    gateway.show(&one_confirm()).await;
+    wait_run(&addr, &key, &run, |r| r["status"] == "ended").await;
+
+    // The block of the Text on the first canvas, which is no question.
+    let first = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases/1")).await;
+    let text_block = first["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|m| {
+            m["updateComponents"]["components"]
+                .as_array()
+                .into_iter()
+                .flatten()
+        })
+        .find(|c| c["component"] == "Text")
+        .and_then(|c| c["id"].as_str())
+        .unwrap()
+        .to_string();
+
+    let cases = [
+        (
+            1,
+            "decision_1",
+            json!({ "choice": "mysql" }),
+            422,
+            "unknown_option",
+        ),
+        (
+            1,
+            "decision_1",
+            json!({ "choice": "pg", "extra": 1 }),
+            400,
+            "bad_action",
+        ),
+        (
+            1,
+            "decision_1",
+            json!({ "choice": null }),
+            400,
+            "bad_action",
+        ),
+        (1, "decision_1", json!("pg"), 400, "bad_action"),
+        (
+            1,
+            "decision_9",
+            json!({ "choice": "pg" }),
+            422,
+            "unknown_block",
+        ),
+        (
+            1,
+            text_block.as_str(),
+            json!({ "choice": "pg" }),
+            422,
+            "wrong_block_kind",
+        ),
+        (
+            2,
+            "root",
+            json!({ "choice": null, "declined": true }),
+            422,
+            "decline_not_offered",
+        ),
+        (2, "root", json!({ "choice": "pg" }), 422, "unknown_option"),
+    ];
+    for (n, block, body, want, code) in cases {
+        let (status, refused) = put_choice(&addr, &key, &run, n, block, &body).await;
+        assert_eq!(status.as_u16(), want, "{block} {body}: {refused}");
+        assert_eq!(refused["error"]["code"], code, "{block} {body}: {refused}");
+    }
+    // A body too large is refused as it is.
+    let (status, big) = put_choice(
+        &addr,
+        &key,
+        &run,
+        1,
+        "decision_1",
+        &json!({ "choice": "pg", "note": "y".repeat(5_000) }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{big}");
+
+    let all = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases")).await;
+    assert!(
+        all["canvases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["answers"] == json!({})),
+        "nothing was kept: {all}"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(choice_wakes(&addr, &key).await.is_empty());
 }
