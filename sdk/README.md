@@ -66,6 +66,49 @@ await orThrow(fella.POST("/v1/runs", { body, headers: idempotent(key) }));
 
 The client doesn't retry on its own.
 
+## Answers on a canvas
+
+An agent with `canvas` turned on can show a decision, a plan or a table, and a person answers on your page. Your backend reads the canvases and puts the person's choice back. The page never holds a key, and the key that answers needs only the scope `runs:answer`. The guide page [Show answers on a canvas](../docs/guide/src/canvas.md) tells the whole story.
+
+```ts
+// Everything the run showed, each canvas with the answers given so far.
+const { canvases } = await orThrow(
+  fella.GET("/v1/runs/{id}/canvases", { params: { path: { id: runId } } }),
+);
+// canvases[0].messages goes to <agent-canvas>, and canvases[0].text is Markdown for anything else.
+
+// The person chose. `choice` is what the canvas's own `canvas-action` event carries.
+const kept = await orThrow(
+  fella.PUT("/v1/runs/{id}/canvases/{n}/answers/{block}", {
+    params: { path: { id: runId, n: 1, block: "decision_1" } },
+    body: { choice: "pg", note: "Only if we can export later." },
+    headers: idempotent(idempotencyKey()),
+  }),
+);
+console.log(kept.status, kept.woken); // "answered", and whether the agent was woken now
+```
+
+`GET /v1/runs/{id}/canvases/{n}` reads one canvas. Sending the same answer again is safe: it answers `already: true` and wakes the agent once. A different answer to a question that was answered is refused with `409` and the code `already_answered`.
+
+The AG-UI stream of `GET /v1/runs/{id}/ag-ui` carries each canvas as a `CUSTOM` event named `canvas`, and each answer as one named `canvas_answer`. The API description leaves their values open, so type them yourself:
+
+```ts
+type CanvasEvent = {
+  type: "CUSTOM";
+  name: "canvas";
+  value: {
+    id: string; n: number; surfaceId: string; catalogId: string;
+    messages: object[]; text: string; fallback: boolean; outside: boolean;
+    answers: Record<string, { choice: string | null; declined?: boolean; note?: string }>;
+  };
+};
+type CanvasAnswerEvent = {
+  type: "CUSTOM";
+  name: "canvas_answer";
+  value: { id: string; n: number; block: string; answer: { choice: string | null; declined?: boolean; note?: string } };
+};
+```
+
 ## Webhook calls
 
 The server signs each call it makes to one of your webhook tools, and each batch of events it delivers, with the project's webhook secret, in the `Fella-Signature` header. Please check it with **`verifyWebhook(secret, header, body)`** before acting on the call, passing the body exactly as it arrived:
