@@ -95,9 +95,9 @@ function status(status, going) {
     return badge(status);
   }
   if (going > 0) {
-    return h("span", { class: "status running" }, h("i", { class: "dot", "aria-hidden": "true" }), going === 1 ? "running" : `running ${going}`);
+    return h("span", { class: "status running" }, going === 1 ? "running" : `running ${going}`);
   }
-  return h("span", { class: "status" }, h("i", { class: "dot", "aria-hidden": "true" }), "idle");
+  return h("span", { class: "status" }, "idle");
 }
 
 /**

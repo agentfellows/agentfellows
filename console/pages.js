@@ -14,7 +14,7 @@ import { runTable } from "./runs.js";
  * @param {...import("./dom.js").Child} children
  */
 function card(...children) {
-  return h("div", { class: "auth" }, h("img", { class: "auth-mark", src: "/mark.svg", alt: "", width: "40", height: "40" }), ...children);
+  return h("div", { class: "auth" }, h("img", { class: "auth-mark", src: "/logo.svg", alt: "", width: "40", height: "40" }), ...children);
 }
 
 

@@ -110,11 +110,11 @@ export function pill(run) {
 }
 
 /**
- * A state as a word with a colored dot: runs', agents' and approvals'.
+ * A state as a colored word: runs', agents' and approvals'.
  * @param {string} state
  */
 export function badge(state) {
-  return h("span", { class: `status ${state}` }, h("i", { class: "dot", "aria-hidden": "true" }), state);
+  return h("span", { class: `status ${state}` }, state);
 }
 
 /**

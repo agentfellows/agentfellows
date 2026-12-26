@@ -152,7 +152,7 @@ function serverState(s) {
     : s.signed_in && !s.sign_in_lapsed
       ? [keyed ? "keys given" : "signed in", "active"]
       : [keyed ? (s.sign_in_lapsed ? "key refused" : "keys missing") : s.sign_in_lapsed ? "sign-in stopped" : "not signed in", "paused"];
-  return h("span", { class: `status ${kind}` }, h("i", { class: "dot", "aria-hidden": "true" }), word);
+  return h("span", { class: `status ${kind}` }, word);
 }
 
 /**
