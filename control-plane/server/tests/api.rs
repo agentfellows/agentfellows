@@ -19837,7 +19837,16 @@ async fn a_run_may_have_its_own_model() {
 #[tokio::test]
 async fn the_server_serves_the_console() {
     let (addr, _) = start().await;
-    for path in ["/", "/runs", "/sign-in", "/app.js", "/style.css"] {
+    for path in [
+        "/",
+        "/runs",
+        "/sign-in",
+        "/app.js",
+        "/style.css",
+        "/canvases.js",
+        "/canvas/canvas.js",
+        "/canvas/blocks/choice.js",
+    ] {
         let resp = http().get(format!("{addr}{path}")).send().await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK, "{path}");
         let policy = resp.headers()["content-security-policy"].to_str().unwrap();

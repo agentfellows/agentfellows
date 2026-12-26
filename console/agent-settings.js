@@ -59,7 +59,7 @@ function select(name, options, chosen) {
  * @param {string} id the control's id
  * @param {string} label
  * @param {HTMLElement} control
- * @param {string} [help]
+ * @param {string | HTMLElement} [help]
  */
 function field(id, label, control, help) {
   return h(
@@ -280,6 +280,17 @@ export async function agentSettings(main, { signal, go, params }) {
   warm.addEventListener("input", showWarm);
   showWarm();
 
+  // Whether its agent may show answers on a canvas (RFC 0074). A catalog
+  // this page does not know, saved by an application, is kept as it is.
+  const canvasChoices = [
+    ["", "Off: it answers in text"],
+    ["results/v2", "On: choices, plans and tables"],
+  ];
+  if (s.canvas && !canvasChoices.some(([value]) => value === s.canvas)) {
+    canvasChoices.push([s.canvas, `On (${s.canvas})`]);
+  }
+  const canvas = select("canvas", canvasChoices, s.canvas ?? "");
+
   const instructions = /** @type {HTMLTextAreaElement} */ (
     h("textarea", { name: "instructions", id: "instructions", rows: "14", required: "", spellcheck: "true" })
   );
@@ -449,6 +460,26 @@ export async function agentSettings(main, { signal, go, params }) {
             ),
           ),
           panel(
+            "Answers on a canvas",
+            {},
+            h(
+              "div",
+              { class: "fields" },
+              field(
+                "canvas",
+                "Canvas",
+                canvas,
+                h(
+                  "span",
+                  {},
+                  "With it on, the agent can show a decision with its recommendation, a plan or a table, and your application's page draws it and sends the person's choice back. ",
+                  h("a", { href: "https://agentfellows.dev/docs/canvas.html", target: "_blank", rel: "noopener" }, "How to show answers on a canvas"),
+                  ".",
+                ),
+              ),
+            ),
+          ),
+          panel(
             "Limits",
             {},
             h(
@@ -491,8 +522,7 @@ export async function agentSettings(main, { signal, go, params }) {
       helpers: subagents.value === "server" ? ticked("helpers") : [],
       warm: Number(warm.value),
       warm_for: ticked("warm_for"),
-      // Not edited here yet: kept as it is, so saving never turns canvases off.
-      canvas: s.canvas ?? null,
+      canvas: canvas.value || null,
       daily_budget_usd: Number(budget.value),
       run_minutes: Number(minutes.value),
       runs_per_day: Number(perDay.value),

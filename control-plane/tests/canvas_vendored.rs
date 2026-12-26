@@ -53,3 +53,33 @@ fn source_names_the_commit() {
         .expect("SOURCE has a commit line");
     assert_eq!(commit.len(), 40);
 }
+
+/// The renderer the console draws canvases with, copied by the same script
+/// into `console/canvas`, at the same commit.
+#[test]
+fn the_console_renderer_matches_its_checksums() {
+    let view = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../console/canvas");
+    let sums = std::fs::read_to_string(view.join("SHA256SUMS")).unwrap();
+    assert!(sums.lines().count() > 20, "SHA256SUMS lists the renderer");
+    for line in sums.lines() {
+        let (want, name) = line.split_once("  ").expect("a hash and a file name");
+        let bytes = std::fs::read(view.join(name)).unwrap();
+        assert_eq!(
+            sha256_hex(&bytes),
+            want,
+            "console/canvas/{name} differs from SHA256SUMS: do not edit it here, run scripts/vendor-agent-canvas.sh"
+        );
+    }
+    let commit = |dir: &PathBuf| {
+        std::fs::read_to_string(dir.join("SOURCE"))
+            .unwrap()
+            .lines()
+            .find_map(|l| l.strip_prefix("commit: ").map(str::to_string))
+            .unwrap()
+    };
+    assert_eq!(
+        commit(&view),
+        commit(&dir()),
+        "both copies come from one commit"
+    );
+}

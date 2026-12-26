@@ -18,6 +18,128 @@ struct File {
 /// `include_str!` reads a file at compile time, from a path relative to
 /// this source file.
 const FILES: &[File] = &[
+    // agent-canvas's renderer, copied by scripts/vendor-agent-canvas.sh and
+    // never edited here: it draws a run's canvases (RFC 0074).
+    File {
+        path: "/canvas/canvas.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/canvas.js"),
+    },
+    File {
+        path: "/canvas/choice-context.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/choice-context.js"),
+    },
+    File {
+        path: "/canvas/dom.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/dom.js"),
+    },
+    File {
+        path: "/canvas/format.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/format.js"),
+    },
+    File {
+        path: "/canvas/icons.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/icons.js"),
+    },
+    File {
+        path: "/canvas/index.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/index.js"),
+    },
+    File {
+        path: "/canvas/markdown.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/markdown.js"),
+    },
+    File {
+        path: "/canvas/styles.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/styles.js"),
+    },
+    File {
+        path: "/canvas/surface.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/surface.js"),
+    },
+    File {
+        path: "/canvas/text.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/text.js"),
+    },
+    File {
+        path: "/canvas/theme.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/theme.js"),
+    },
+    File {
+        path: "/canvas/types.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/types.js"),
+    },
+    File {
+        path: "/canvas/blocks/chart-data.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/chart-data.js"),
+    },
+    File {
+        path: "/canvas/blocks/chart-svg.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/chart-svg.js"),
+    },
+    File {
+        path: "/canvas/blocks/chart.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/chart.js"),
+    },
+    File {
+        path: "/canvas/blocks/choice.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/choice.js"),
+    },
+    File {
+        path: "/canvas/blocks/facts.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/facts.js"),
+    },
+    File {
+        path: "/canvas/blocks/index.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/index.js"),
+    },
+    File {
+        path: "/canvas/blocks/prose.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/prose.js"),
+    },
+    File {
+        path: "/canvas/blocks/section.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/section.js"),
+    },
+    File {
+        path: "/canvas/blocks/shared.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/shared.js"),
+    },
+    File {
+        path: "/canvas/blocks/steps.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/steps.js"),
+    },
+    File {
+        path: "/canvas/blocks/table.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/table.js"),
+    },
+    File {
+        path: "/canvas/blocks/timeline.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvas/blocks/timeline.js"),
+    },
     File {
         path: "/index.html",
         kind: "text/html; charset=utf-8",
@@ -102,6 +224,11 @@ const FILES: &[File] = &[
         path: "/logos.js",
         kind: "text/javascript; charset=utf-8",
         body: include_str!("../../../console/logos.js"),
+    },
+    File {
+        path: "/canvases.js",
+        kind: "text/javascript; charset=utf-8",
+        body: include_str!("../../../console/canvases.js"),
     },
     File {
         path: "/runs.js",
@@ -263,6 +390,28 @@ mod tests {
                 "text/html; charset=utf-8"
             );
         }
+    }
+
+    #[test]
+    fn the_canvas_renderer_is_served_whole() {
+        // Each module imports its neighbours by relative path, so one left
+        // out would break the page that loads the first.
+        let on_disk = std::fs::read_dir(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../console/canvas/blocks"
+        ))
+        .unwrap()
+        .count();
+        let served = FILES
+            .iter()
+            .filter(|f| f.path.starts_with("/canvas/blocks/"))
+            .count();
+        assert_eq!(served, on_disk);
+        let resp = answer("/canvas/canvas.js");
+        assert_eq!(
+            resp.headers()[header::CONTENT_TYPE],
+            "text/javascript; charset=utf-8"
+        );
     }
 
     #[test]

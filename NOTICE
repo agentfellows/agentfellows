@@ -44,6 +44,11 @@ In the console
   console/logos.js draws the services' logos from it. Each logo is its
   owner's trademark, and is there only to name the service.
 
+  agent-canvas (https://github.com/agentfellows/agent-canvas)
+  Copyright 2026 The AgentFellows Authors. Apache License 2.0.
+  console/canvas is a copy of its renderer, which draws the canvases on a
+  run's page.
+
 
 In the documentation
 
