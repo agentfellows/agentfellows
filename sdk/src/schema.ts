@@ -3127,9 +3127,49 @@ export interface paths {
     };
     /**
      * Get a run's events as AG-UI
-     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
+     * @description Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, except `show`, whose canvas takes its place as a `CUSTOM` event named `canvas` (its `value` the canvas as `GET /v1/runs/{id}/canvases` gives it, without `answer` and `created_at`; its key `canvas.{id}`), `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
      */
     get: operations["runAgUi"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/runs/{id}/canvases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a run's canvases
+     * @description Needs the scope `runs:read`, or a person's session. The canvases the run's agent showed with the tool `show` (RFC 0074), in the order it showed them, each with the answers people gave to its questions: what a backend reads to hand the answer to its page, when it wants the state now and not the stream. Each is kept as it passed the check, with the A2UI `messages` and the `text` form made that day, so an old canvas still draws as it did. A viewer's session is rejected, as it is for the run's output.
+     */
+    get: operations["listRunCanvases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/runs/{id}/canvases/{n}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get one canvas of a run
+     * @description Needs the scope `runs:read`, or a person's session. The run's canvas number `n`, as `GET /v1/runs/{id}/canvases` gives it. A viewer's session is rejected.
+     */
+    get: operations["getRunCanvas"];
     put?: never;
     post?: never;
     delete?: never;
@@ -4464,6 +4504,11 @@ export interface components {
       warm?: number;
       /** @description Which threads `warm` applies to: a conversation's runs (the same `thread:` label), a tree's (a lead's runs on its lane, woken with its children's answers), or both. Absent is `["conversations"]`. */
       warm_for?: ("conversations" | "trees")[];
+      /**
+       * @description The canvas catalog its runs show answers on, with the tool `show` (RFC 0074): a decision with a recommendation, a plan in milestones, a table, a warning, drawn by the application's page. `on` is saved as the newest catalog the server has, today `results/v2`; absent or `off` is off. It is saved with the revision, so a server that learns a newer catalog never changes the one an agent already uses. A subagent is not given `show`.
+       * @enum {string}
+       */
+      canvas?: "on" | "off" | "results/v2";
     };
     Agent: {
       member: components["schemas"]["Member"];
@@ -6093,6 +6138,33 @@ export interface components {
       output: string | null;
       /** @description Whether it ended with an error, once reported. */
       failed: boolean | null;
+      /** Format: date-time */
+      created_at: string;
+    };
+    /** @description What an agent showed a person with `show` (RFC 0074), kept with its run. */
+    Canvas: {
+      /** Format: uuid */
+      id: string;
+      /** @description Its place in the run, from 1. */
+      n: number;
+      /** @description `canvas_{n}`: the A2UI surface its messages build, so two canvases of one run have two surfaces. */
+      surfaceId: string;
+      /** @description The full id of the catalog it was made on, its version included, such as `https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json`. A page that does not know it shows `text`. */
+      catalogId: string;
+      /** @description The nested answer as it passed the check, `{ "blocks": [...] }`: what agent-canvas's React component takes. */
+      answer: Record<string, never>;
+      /** @description A2UI messages, made when the canvas was kept: what the `<agent-canvas>` web component takes. */
+      messages: Record<string, never>[];
+      /** @description The canvas as Markdown, for a page or message that cannot draw the rest. */
+      text: string;
+      /** @description The agent's `show` call failed the check twice in a row, so its words were kept as plain text. */
+      fallback: boolean;
+      /** @description The run had read outside content when the canvas was kept (RFC 0050), so its words may be a stranger's. A page may warn, or refuse to draw it. */
+      outside: boolean;
+      /** @description What people answered to its questions, by the question's block id, such as `decision_1`: `{ choice, declined?, note? }`. */
+      answers: {
+        [key: string]: Record<string, never>;
+      };
       /** Format: date-time */
       created_at: string;
     };
@@ -12271,6 +12343,62 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  listRunCanvases: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The run. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The canvases. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            canvases: components["schemas"]["Canvas"][];
+          };
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  getRunCanvas: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The run. */
+        id: string;
+        /** @description The canvas's place in the run, from 1. */
+        n: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The canvas. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Canvas"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
     };
   };

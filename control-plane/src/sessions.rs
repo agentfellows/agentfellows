@@ -178,8 +178,9 @@ pub fn manifest(
     m.to_string()
 }
 
-/// The prompt: the agent's instructions, its notes, its memory pack when
-/// it has one, its task, and how to call its tools when it has any. pi has
+/// The prompt: the agent's instructions, the catalog's instructions when it
+/// shows canvases, its notes, its memory pack when it has one, its task, and
+/// how to call its tools when it has any. pi has
 /// no MCP client of its own: it calls them with agent-workspace's
 /// `aw-tool`, and its prompt lists them (RFC 0026 step 4), after the
 /// instructions and notes and before memory, so the list is part of what
@@ -193,6 +194,21 @@ pub fn prompt(
     tools: &[agents::Tool],
 ) -> String {
     let mut p = settings.instructions.clone();
+    // The catalog's instructions come straight after the agent's own
+    // (RFC 0074 section 3): the same text for every run on the catalog, so
+    // a model provider can cache it. A run not given `show`, a subagent or
+    // one with its own tools, is not told how to use it.
+    let shows = tools
+        .iter()
+        .any(|t| t.kind == "library" && t.name == crate::canvas::TOOL);
+    if shows
+        && let Some(text) = settings
+            .canvas
+            .as_deref()
+            .and_then(crate::canvas::instructions)
+    {
+        p.push_str(&format!("\n\n{}", text.trim_end()));
+    }
     if !notes.is_empty() {
         p.push_str(&format!("\n\n{}", notes.trim_end()));
     }

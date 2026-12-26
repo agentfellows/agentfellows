@@ -830,6 +830,10 @@ pub struct Settings {
     /// none is conversations alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warm_for: Option<Vec<String>>,
+    /// The canvas catalog its runs show answers on, such as `results/v2`
+    /// (RFC 0074); `on` is saved as the newest. None, or `off`, is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<String>,
 }
 
 /// An agent: its member and its current settings.

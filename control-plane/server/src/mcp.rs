@@ -14,6 +14,8 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use runtime::gateway;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use crate::Api;
@@ -80,8 +82,28 @@ pub async fn handle(State(api): State<Api>, headers: HeaderMap, body: Bytes) -> 
     let (Some(id), Some(method)) = (message.get("id"), message["method"].as_str()) else {
         return StatusCode::ACCEPTED.into_response();
     };
-    let answer = dispatch(&api, &run, method, &message["params"]).await;
+    let raw = raw_arguments(&body);
+    let answer = dispatch(&api, &run, method, &message["params"], raw.as_deref()).await;
     reply(id, answer).into_response()
+}
+
+/// Just the text of a `tools/call`'s `params.arguments`, as the agent wrote
+/// it. A `serde_json::Value` keeps an object's keys sorted, so a tool that
+/// reads their order (`show`, when it keeps a failed canvas as text) is
+/// given this beside the value.
+fn raw_arguments(body: &[u8]) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Message<'a> {
+        #[serde(borrow)]
+        params: Option<Params<'a>>,
+    }
+    #[derive(Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow)]
+        arguments: Option<&'a RawValue>,
+    }
+    let message: Message = serde_json::from_slice(body).ok()?;
+    Some(message.params?.arguments?.get().to_string())
 }
 
 async fn dispatch(
@@ -89,6 +111,7 @@ async fn dispatch(
     run: &runtime::runs::Run,
     method: &str,
     params: &Value,
+    raw: Option<&str>,
 ) -> Result<Value, RpcError> {
     let internal = |e: runtime::Error| {
         eprintln!("fella-server: tool gateway: run {}: {e}", run.id);
@@ -132,6 +155,7 @@ async fn dispatch(
                 run,
                 name,
                 params["arguments"].clone(),
+                raw,
             )
             .await
             .map_err(internal)?;

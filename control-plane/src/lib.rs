@@ -17,6 +17,7 @@ pub mod briefs;
 pub mod broker;
 pub mod budgets;
 pub mod canvas;
+pub mod canvases;
 pub mod connection_events;
 pub mod connectors;
 pub mod conversation;

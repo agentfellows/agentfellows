@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Added
+
+- **An agent can answer on a canvas** (control-plane RFC 0074): with `canvas` set to `on` in its settings, the agent is given a tool, `show`, and shows a decision with a recommendation, a plan in milestones, a table or a warning instead of long text. The server checks each call against the catalog and, when it is wrong, tells the agent what to fix once; a second failure in a row is kept as the agent's own words in plain text, so nobody sees a broken canvas. Each canvas is kept with its run, with the text form made that day, and a conversation's next run is told what its agent showed. A run's AG-UI events carry each as a `canvas` event, and `GET /v1/runs/{id}/canvases` and `GET /v1/runs/{id}/canvases/{n}` read them with `runs:read`. A run keeps at most 20 canvases and 1 MB of them, each call at most 256 KB, and a subagent is not given `show`. The setting is saved with the agent's revision, so a newer catalog never changes an agent already running. A database is migrated to schema version 71. Answering a question on a canvas comes next.
+
 ### Changed
 
 - **The console is black, white and grey, and opens in dark:** it no longer follows the device's setting. The switch at the foot of the menu picks light or dark, and the browser remembers it. Gold marks what waits for a person, and a state is a colored word.

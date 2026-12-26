@@ -745,6 +745,7 @@ class Client(SyncBase):
         helpers: list[str] | Omit = OMIT,
         warm: int | Omit = OMIT,
         warm_for: list[Literal["conversations", "trees"]] | Omit = OMIT,
+        canvas: Literal["on", "off", "results/v2"] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Agent:
         """Update an agent's settings as a new revision.
@@ -776,6 +777,7 @@ class Client(SyncBase):
                 "helpers": helpers,
                 "warm": warm,
                 "warm_for": warm_for,
+                "canvas": canvas,
             },
             idempotency_key=idempotency_key,
         )
@@ -2709,11 +2711,29 @@ class Client(SyncBase):
 
         `GET /v1/runs/{id}/ag-ui`
 
-        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
+        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, except `show`, whose canvas takes its place as a `CUSTOM` event named `canvas` (its `value` the canvas as `GET /v1/runs/{id}/canvases` gives it, without `answer` and `created_at`; its key `canvas.{id}`), `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
         """
         return self._request(
             "GET", f"/v1/runs/{segment(id)}/ag-ui", query={"known": known, "wait": wait}, wait=wait
         )
+
+    def list_run_canvases(self, id: str) -> t.ListRunCanvasesAnswer:
+        """List a run's canvases.
+
+        `GET /v1/runs/{id}/canvases`
+
+        Needs the scope `runs:read`, or a person's session. The canvases the run's agent showed with the tool `show` (RFC 0074), in the order it showed them, each with the answers people gave to its questions: what a backend reads to hand the answer to its page, when it wants the state now and not the stream. Each is kept as it passed the check, with the A2UI `messages` and the `text` form made that day, so an old canvas still draws as it did. A viewer's session is rejected, as it is for the run's output.
+        """
+        return self._request("GET", f"/v1/runs/{segment(id)}/canvases")
+
+    def get_run_canvas(self, id: str, n: int) -> t.Canvas:
+        """Get one canvas of a run.
+
+        `GET /v1/runs/{id}/canvases/{n}`
+
+        Needs the scope `runs:read`, or a person's session. The run's canvas number `n`, as `GET /v1/runs/{id}/canvases` gives it. A viewer's session is rejected.
+        """
+        return self._request("GET", f"/v1/runs/{segment(id)}/canvases/{segment(n)}")
 
     def get_connection_limits(self, name: str) -> t.ConnectionLimits:
         """Get a connection's call limits.
@@ -4071,6 +4091,7 @@ class AsyncClient(AsyncBase):
         helpers: list[str] | Omit = OMIT,
         warm: int | Omit = OMIT,
         warm_for: list[Literal["conversations", "trees"]] | Omit = OMIT,
+        canvas: Literal["on", "off", "results/v2"] | Omit = OMIT,
         idempotency_key: str | Omit = OMIT,
     ) -> t.Agent:
         """Update an agent's settings as a new revision.
@@ -4102,6 +4123,7 @@ class AsyncClient(AsyncBase):
                 "helpers": helpers,
                 "warm": warm,
                 "warm_for": warm_for,
+                "canvas": canvas,
             },
             idempotency_key=idempotency_key,
         )
@@ -6059,11 +6081,29 @@ class AsyncClient(AsyncBase):
 
         `GET /v1/runs/{id}/ag-ui`
 
-        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
+        Needs the scope `runs:read`, or a person's session. The run's events so far in AG-UI's shapes: `RUN_STARTED`; each tool call as the gateway recorded it, except `show`, whose canvas takes its place as a `CUSTOM` event named `canvas` (its `value` the canvas as `GET /v1/runs/{id}/canvases` gives it, without `answer` and `created_at`; its key `canvas.{id}`), `TOOL_CALL_START`, `TOOL_CALL_ARGS` (the arguments as JSON text), `TOOL_CALL_END` and, once it returns, `TOOL_CALL_RESULT` (at most 4,000 characters, or why it was refused); each text the harness wrote, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `TEXT_MESSAGE_END`; each approval request's status as a `CUSTOM` event named `approval`; and once ended a `CUSTOM` event named `cost`, then `RUN_FINISHED` or `RUN_ERROR`. A run that ended with approval requests waiting for a person has `RUN_FINISHED` with the `outcome` `interrupt`, one interrupt for each, its `id` the approval request's; deciding one wakes the agent in the same thread when the run has a `thread:` label. Each event comes under a key that never changes, so a client shows each once. Asked with `known`, how many it has, the request waits up to `wait` seconds for more. A viewer's session is rejected.
         """
         return await self._request(
             "GET", f"/v1/runs/{segment(id)}/ag-ui", query={"known": known, "wait": wait}, wait=wait
         )
+
+    async def list_run_canvases(self, id: str) -> t.ListRunCanvasesAnswer:
+        """List a run's canvases.
+
+        `GET /v1/runs/{id}/canvases`
+
+        Needs the scope `runs:read`, or a person's session. The canvases the run's agent showed with the tool `show` (RFC 0074), in the order it showed them, each with the answers people gave to its questions: what a backend reads to hand the answer to its page, when it wants the state now and not the stream. Each is kept as it passed the check, with the A2UI `messages` and the `text` form made that day, so an old canvas still draws as it did. A viewer's session is rejected, as it is for the run's output.
+        """
+        return await self._request("GET", f"/v1/runs/{segment(id)}/canvases")
+
+    async def get_run_canvas(self, id: str, n: int) -> t.Canvas:
+        """Get one canvas of a run.
+
+        `GET /v1/runs/{id}/canvases/{n}`
+
+        Needs the scope `runs:read`, or a person's session. The run's canvas number `n`, as `GET /v1/runs/{id}/canvases` gives it. A viewer's session is rejected.
+        """
+        return await self._request("GET", f"/v1/runs/{segment(id)}/canvases/{segment(n)}")
 
     async def get_connection_limits(self, name: str) -> t.ConnectionLimits:
         """Get a connection's call limits.

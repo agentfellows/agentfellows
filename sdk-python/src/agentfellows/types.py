@@ -254,6 +254,7 @@ class Settings(TypedDict):
     helpers: NotRequired[list[str]]
     warm: NotRequired[int]
     warm_for: NotRequired[list[Literal["conversations", "trees"]]]
+    canvas: NotRequired[Literal["on", "off", "results/v2"]]
 
 
 class Agent(TypedDict):
@@ -1478,6 +1479,22 @@ class RunCommandScriptsItem(TypedDict):
     sha256: NotRequired[str]
 
 
+class Canvas(TypedDict):
+    """What an agent showed a person with `show` (RFC 0074), kept with its run."""
+
+    id: str
+    n: int
+    surfaceId: str
+    catalogId: str
+    answer: dict[str, Any]
+    messages: list[dict[str, Any]]
+    text: str
+    fallback: bool
+    outside: bool
+    answers: dict[str, dict[str, Any]]
+    created_at: str
+
+
 class CommandRule(TypedDict):
     """A command rule, as agent-guard writes it, with `default`."""
 
@@ -2085,6 +2102,10 @@ class RunAgUiAnswer(TypedDict):
 class RunAgUiAnswerEventsItem(TypedDict):
     key: str
     event: dict[str, Any]
+
+
+class ListRunCanvasesAnswer(TypedDict):
+    canvases: list[Canvas]
 
 
 class ListRoomsAnswer(TypedDict):

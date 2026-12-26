@@ -187,6 +187,13 @@ pub async fn tools_of<C: GenericClient>(c: &C, run: &Run) -> Result<Vec<Tool>, E
         let helpers = crate::subagents::helpers_of(c, &run.project_id, &settings).await?;
         tools.push(crate::subagents::tool_with(&helpers));
     }
+    // An agent with `canvas` on shows answers with `show` (RFC 0074), a
+    // tool the server serves itself. Not a project's own tool of that name.
+    if crate::canvases::offered(&settings, run)
+        && !tools.iter().any(|t| t.name == crate::canvases::TOOL)
+    {
+        tools.push(crate::canvases::tool());
+    }
     Ok(tools)
 }
 
@@ -336,6 +343,9 @@ pub struct Answer {
 }
 
 /// One call by a run: checked, done when allowed, and recorded.
+/// `raw_arguments` is the arguments as the agent wrote them, when the
+/// caller has their text, for the one tool that reads their key order
+/// (`show`, RFC 0074).
 #[allow(clippy::too_many_arguments)]
 pub async fn call(
     pool: &Pool,
@@ -345,6 +355,7 @@ pub async fn call(
     run: &Run,
     name: &str,
     arguments: Value,
+    raw_arguments: Option<&str>,
 ) -> Result<Answer, Error> {
     // Absent arguments are no arguments.
     let arguments = if arguments.is_null() {
@@ -443,7 +454,11 @@ pub async fn call(
             tool.needs_approval = true;
         }
     }
-    if let Err(why) = conforms(&tool.input_schema, &arguments) {
+    // `show` is checked whole by the catalog, whose answers a model can
+    // repair from, and a call that is not even the right shape is a first
+    // try like any other (RFC 0074 section 4).
+    let is_show = tool.kind == "library" && tool.name == crate::canvases::TOOL;
+    if !is_show && let Err(why) = conforms(&tool.input_schema, &arguments) {
         let answer = refuse(format!("the arguments do not fit {name}'s schema: {why}"));
         return record(pool, run, name, &arguments, answer, None).await;
     }
@@ -532,6 +547,11 @@ pub async fn call(
                     result: Err(why),
                     stopped: false,
                 },
+                // A canvas is checked, kept or sent back for repair here,
+                // with the run's earlier `show` calls in hand.
+                None if is_show => {
+                    crate::canvases::show(pool, run, &history, &arguments, raw_arguments).await?
+                }
                 None => {
                     let result = done(
                         pool, http, broker, scheduler, run, &tool, &arguments, &sources,

@@ -104,6 +104,8 @@ pub const OPERATIONS: &[&str] = &[
     "getConnectionLimits",
     "setConnectionLimits",
     "runAgUi",
+    "listRunCanvases",
+    "getRunCanvas",
     "listMcpServers",
     "addMcpServer",
     "addMcpProgram",
@@ -2242,6 +2244,20 @@ impl Client {
     pub async fn run_ag_ui(&self, id: &str, known: usize, wait: u64) -> Result<Value, Error> {
         self.get(&format!("/v1/runs/{id}/ag-ui?known={known}&wait={wait}"))
             .await
+    }
+
+    /// The canvases a run's agent showed (RFC 0074), in the order it showed
+    /// them, each with the answers people gave to its questions.
+    pub async fn run_canvases(&self, id: &str) -> Result<Vec<Value>, Error> {
+        field(
+            self.get(&format!("/v1/runs/{id}/canvases")).await?,
+            "canvases",
+        )
+    }
+
+    /// One canvas of a run, by its number from 1.
+    pub async fn run_canvas(&self, id: &str, n: u32) -> Result<Value, Error> {
+        self.get(&format!("/v1/runs/{id}/canvases/{n}")).await
     }
 
     // MCP servers (RFC 0013 step 4): a server added by its address, signed

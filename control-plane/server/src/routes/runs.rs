@@ -534,6 +534,36 @@ pub(crate) async fn run_ag_ui(
     }
 }
 
+/// The canvases a run's agent showed (RFC 0074), each with the answers
+/// people gave to its questions. They hold the run's words, so a viewer's
+/// session does not read them.
+pub(crate) async fn run_canvases(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Answer {
+    caller.needs("runs:read")?;
+    reads_run_content(&caller)?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let run = runs::get(&**conn, caller.project_id(), &id).await?;
+    let canvases = runtime::canvases::of_run(&**conn, &run.id).await?;
+    Ok(Json(json!({ "canvases": canvases })).into_response())
+}
+
+/// One canvas of a run, by its number.
+pub(crate) async fn run_canvas(
+    State(api): State<Api>,
+    caller: Caller,
+    Path((id, n)): Path<(String, i32)>,
+) -> Answer {
+    caller.needs("runs:read")?;
+    reads_run_content(&caller)?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let run = runs::get(&**conn, caller.project_id(), &id).await?;
+    let canvas = runtime::canvases::get(&**conn, &run.id, n).await?;
+    Ok(Json(canvas).into_response())
+}
+
 pub(crate) async fn run_output(
     State(api): State<Api>,
     caller: Caller,
