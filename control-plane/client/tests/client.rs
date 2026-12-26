@@ -9,14 +9,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use agentfellows_client::{
-    ApprovalStatus, AuditQuery, Client, Decision, Error, EscalationLimits, EscalationStatus,
-    GradeInput, GroupInput, MemberStatus, MemoryKind, MemoryQuery, NOT_HERE, NewAuditEvent,
-    NewBudget, NewEventEndpoint, NewEventSubscription, NewHold, NewMember, NewMemoryRecord,
-    NewNotification, NewRun, NewSchedule, NewTimer, NewWait, NewWake, NotificationSettings,
-    OPERATIONS, Outcome, PartStatus, PastLedgerEntry, PastMemoryRecord, PastRun, PastToolCall,
-    Period, Place, Profile, RoleInput, RunStatus, RunsQuery, Scope, Settings, Severity, ShareTo,
-    Shift, ShiftGate, ShiftStatus, StepOutcome, Stuck, Target, Tier, Tool, Trust, WaitStatus,
-    webhook,
+    ApprovalStatus, AuditQuery, CanvasSettings, Client, Decision, Error, EscalationLimits,
+    EscalationStatus, GradeInput, GroupInput, MemberStatus, MemoryKind, MemoryQuery, NOT_HERE,
+    NewAuditEvent, NewBudget, NewEventEndpoint, NewEventSubscription, NewHold, NewMember,
+    NewMemoryRecord, NewNotification, NewRun, NewSchedule, NewTimer, NewWait, NewWake,
+    NotificationSettings, OPERATIONS, Outcome, PartStatus, PastLedgerEntry, PastMemoryRecord,
+    PastRun, PastToolCall, Period, Place, Profile, RoleInput, RunStatus, RunsQuery, Scope,
+    Settings, Severity, ShareTo, Shift, ShiftGate, ShiftStatus, StepOutcome, Stuck, Target, Tier,
+    Tool, Trust, WaitStatus, webhook,
 };
 use agentfellows_server::{Api, OPENAPI, pool, router};
 use runtime::audit::Actor;
@@ -1493,5 +1493,35 @@ async fn a_projects_connector_is_saved_read_and_listed() {
     assert!(
         matches!(refused, Err(Error::Api { status: 403, .. })),
         "{refused:?}"
+    );
+}
+
+/// RFC 0074 steps 4 and 6: how long canvases are kept is set and read back,
+/// a number out of range is refused, and the questions list is empty and
+/// has its figures before any agent has asked one.
+#[tokio::test]
+async fn how_long_canvases_are_kept_and_the_questions_listed() {
+    let (addr, key) = start().await;
+    let fella = Client::new(&addr, &key).unwrap();
+    assert_eq!(fella.canvas_settings().await.unwrap().canvas_days, None);
+    let kept = fella
+        .set_canvas_settings(&CanvasSettings {
+            canvas_days: Some(30),
+        })
+        .await
+        .unwrap();
+    assert_eq!(kept.canvas_days, Some(30));
+    assert_eq!(fella.canvas_settings().await.unwrap(), kept);
+    let bad = CanvasSettings {
+        canvas_days: Some(0),
+    };
+    assert_eq!(code(fella.set_canvas_settings(&bad).await), "invalid");
+
+    let none = fella.questions(&[("state", "open")]).await.unwrap();
+    assert_eq!(none["questions"], json!([]));
+    assert_eq!(none["summary"]["asked"], 0);
+    assert_eq!(
+        code(fella.questions(&[("state", "maybe")]).await),
+        "invalid"
     );
 }

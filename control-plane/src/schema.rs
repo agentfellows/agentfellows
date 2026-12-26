@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 71;
+pub const SCHEMA_VERSION: i32 = 72;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -33,7 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
     V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
-    V60, V61, V62, V63, V64, V65, V66, V67, V68, V69, V70, V71,
+    V60, V61, V62, V63, V64, V65, V66, V67, V68, V69, V70, V71, V72,
 ];
 
 /// Version 1: projects, API keys and the audit chain (RFC 0001, step 1).
@@ -942,6 +942,23 @@ CREATE INDEX IF NOT EXISTS canvas_questions_by_project
     ON agent_runtime.canvas_questions (project_id, created_at DESC);
 "#;
 
+/// Version 72: how long canvases are kept (RFC 0074 section 16). A project
+/// may set `canvas_days`; a canvas older than that is deleted with its
+/// questions and answers. `canvases_pruned` is the highest canvas number of
+/// a run that was deleted, so a read or an answer for one is told it is
+/// gone (410) and not that it never was, and a run's next canvas never
+/// takes a number a deleted one had. It only adds.
+const V72: &str = r#"
+CREATE TABLE IF NOT EXISTS agent_runtime.canvas_settings (
+    project_id  uuid PRIMARY KEY REFERENCES agent_runtime.projects (id),
+    -- Absent or null keeps canvases as long as their run.
+    canvas_days integer CHECK (canvas_days IS NULL OR canvas_days BETWEEN 1 AND 3650),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE agent_runtime.runs
+    ADD COLUMN IF NOT EXISTS canvases_pruned integer NOT NULL DEFAULT 0;
+"#;
+
 /// Version 69: the hosts whose addresses an agent may be told after a
 /// person approves a call of an MCP server's tool (RFC 0073). A server
 /// added before starts with the host of its own address, as one added now
@@ -1729,7 +1746,7 @@ pub fn migration_sql() -> String {
 /// change the organisation's records and a member's status, set and
 /// remove compute tiers and budgets, and only add to the audit chain. It
 /// deletes nothing else but a removed connection's or MCP server's rows
-/// and tools, and
+/// and tools, and the canvases a project's `canvas_days` has outlived, and
 /// never changes the schema's records. Run it
 /// as the owning role, after [`migrate`].
 pub fn grant_sql(role: &str) -> String {
@@ -1781,6 +1798,10 @@ pub fn grant_sql(role: &str) -> String {
          GRANT UPDATE (goal) ON agent_runtime.runs TO {role};
          GRANT INSERT ON agent_runtime.canvases, agent_runtime.canvas_answers,
              agent_runtime.canvas_questions TO {role};
+         GRANT DELETE ON agent_runtime.canvases, agent_runtime.canvas_answers,
+             agent_runtime.canvas_questions TO {role};
+         GRANT INSERT, UPDATE ON agent_runtime.canvas_settings TO {role};
+         GRANT UPDATE (canvases_pruned) ON agent_runtime.runs TO {role};
          GRANT UPDATE (prompt) ON agent_runtime.runs TO {role};
          GRANT INSERT, UPDATE, DELETE ON agent_runtime.event_endpoints TO {role};
          GRANT UPDATE (description, outside, input_schema, url, needs_approval, approval_hours,

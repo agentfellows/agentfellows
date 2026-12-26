@@ -107,6 +107,9 @@ pub const OPERATIONS: &[&str] = &[
     "listRunCanvases",
     "getRunCanvas",
     "answerRunCanvas",
+    "listQuestions",
+    "getCanvasSettings",
+    "setCanvasSettings",
     "listMcpServers",
     "addMcpServer",
     "addMcpProgram",
@@ -2278,6 +2281,27 @@ impl Client {
             choice,
         )
         .await
+    }
+
+    /// The questions agents asked on canvases across runs, newest first
+    /// (RFC 0074): `query` is the filters as pairs, from `since`, `until`,
+    /// `agent`, `state`, `outcome`, `limit` and `cursor`. The answer holds
+    /// `questions`, `summary` and the `cursor` of the next page.
+    pub async fn questions(&self, query: &[(&str, &str)]) -> Result<Value, Error> {
+        self.send(self.request(Method::GET, "/v1/questions").query(query))
+            .await
+    }
+
+    /// How long canvases are kept (RFC 0074).
+    pub async fn canvas_settings(&self) -> Result<CanvasSettings, Error> {
+        self.get("/v1/canvases/settings").await
+    }
+
+    /// Sets how long canvases are kept; older ones are deleted by the
+    /// next daily prune. Needs `policy:write`.
+    pub async fn set_canvas_settings(&self, s: &CanvasSettings) -> Result<CanvasSettings, Error> {
+        self.with_body(Method::PUT, "/v1/canvases/settings", s)
+            .await
     }
 
     // MCP servers (RFC 0013 step 4): a server added by its address, signed

@@ -564,6 +564,96 @@ pub(crate) async fn run_canvas(
     Ok(Json(canvas).into_response())
 }
 
+#[derive(Deserialize)]
+pub(crate) struct QuestionsQuery {
+    /// Asked at or after this time (RFC 3339).
+    since: Option<String>,
+    /// Asked before this time (RFC 3339).
+    until: Option<String>,
+    agent: Option<String>,
+    /// `open` or `answered`.
+    state: Option<String>,
+    /// `recommended`, `other` or `declined`.
+    outcome: Option<String>,
+    limit: Option<i64>,
+    cursor: Option<String>,
+}
+
+/// Reads a time a caller gave, as RFC 3339.
+fn time_of(
+    name: &str,
+    text: Option<&str>,
+) -> Result<Option<chrono::DateTime<chrono::Utc>>, ApiError> {
+    text.map(|t| {
+        chrono::DateTime::parse_from_rfc3339(t)
+            .map(|at| at.with_timezone(&chrono::Utc))
+            .map_err(|_| {
+                Error::Invalid(format!("{name} is a time such as 2026-12-01T00:00:00Z")).into()
+            })
+    })
+    .transpose()
+}
+
+/// The project's questions across runs, newest first, with their answers
+/// and three figures for the period (RFC 0074 section 15). They hold the
+/// runs' words, so a viewer's session does not read them.
+pub(crate) async fn list_questions(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(q): Query<QuestionsQuery>,
+) -> Answer {
+    caller.needs("runs:read")?;
+    reads_run_content(&caller)?;
+    let filter = runtime::canvases::QuestionFilter {
+        since: time_of("since", q.since.as_deref())?,
+        until: time_of("until", q.until.as_deref())?,
+        agent: q.agent,
+        state: q.state,
+        outcome: q.outcome,
+    };
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    let page = runtime::canvases::questions(
+        &**conn,
+        caller.project_id(),
+        &filter,
+        limit,
+        q.cursor.as_deref(),
+    )
+    .await?;
+    Ok(Json(json!({
+        "questions": page.questions,
+        "summary": page.summary,
+        "cursor": page.cursor,
+    }))
+    .into_response())
+}
+
+/// How long canvases are kept (RFC 0074 section 16).
+pub(crate) async fn get_canvas_settings(State(api): State<Api>, caller: Caller) -> Answer {
+    caller.needs("runs:read")?;
+    let conn = api.pool.get().await.map_err(Error::from)?;
+    let settings = runtime::canvases::settings(&**conn, caller.project_id()).await?;
+    Ok(Json(settings).into_response())
+}
+
+/// Sets how long canvases are kept, recorded as `canvas_settings.set`. It
+/// deletes what it outlives, so it needs `policy:write`, which an admin
+/// holds and an operator does not.
+pub(crate) async fn set_canvas_settings(
+    State(api): State<Api>,
+    caller: Caller,
+    Json(req): Json<runtime::canvases::CanvasSettings>,
+) -> Answer {
+    caller.needs("policy:write")?;
+    let mut conn = api.pool.get().await.map_err(Error::from)?;
+    let tx = conn.transaction().await.map_err(Error::from)?;
+    let settings =
+        runtime::canvases::set_settings(&tx, &caller.actor(), caller.project_id(), &req).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(settings).into_response())
+}
+
 /// A person's answer to a question on a run's canvas (RFC 0074 section 8).
 /// The body is what the drawer's `canvas-action` event carries as its
 /// context. A choice is not an approval: any key with `runs:answer`, or a

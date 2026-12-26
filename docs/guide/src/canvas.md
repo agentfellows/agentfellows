@@ -195,11 +195,48 @@ fella.create_key(name="Plan answers", scopes=["runs:answer"])
 | `200` with `already: true` | The same choice was sent before. Nothing is done a second time, and a wake that failed is tried again |
 | `409` with `already_answered` | Another choice was kept first. The body holds it. The agent can ask again in a new canvas, which is a new question |
 | `409` with `stopped` | The run was stopped by a person or the kill switch. The canvas is closed |
+| `410` with `gone` | The canvas was deleted because the project keeps canvases for a number of days. See [How long canvases are kept](#how-long-canvases-are-kept) |
 | `422`, or `400` for a body of the wrong shape | The choice isn't one the canvas offered. The code in `error.code` says why |
 
 When the run is still going, the choice is kept at once and the agent is woken when the run ends, so `woken` is `false` until then. A person can answer minutes or days later, because a question has no expiry. A key with an `Idempotency-Key` header works as for other requests that create something.
 
 A choice is not an approval. It releases no action, and the tools' own rules still hold after the wake. If the agent asks "may I send this email?" and the person says yes, the sending tool still waits for [an approval](approvals.md) when it needs one, and it is still held back after the run read outside content.
+
+## Look back over every question
+
+A run's canvases show one run. To see what agents have asked this week, which questions still wait, and how often people took the recommendation, read the project's questions. Newest first, each with its answer, who gave it and when:
+
+```ts
+const { questions, summary, cursor } = await orThrow(
+  fella.GET("/v1/questions", { params: { query: { state: "open", limit: 20 } } }),
+);
+```
+
+```python
+page = fella.list_questions(state="open", limit=20)
+```
+
+The filters are `since` and `until` (times), `agent` (an agent's id), `state` (`open` or `answered`) and `outcome` (`recommended`, `other` or `declined`). Each question names its run, canvas number and block, its options and the recommended one, and an `answer` with `choice`, `declined`, `note`, `answered_by` and `answered_at`. Its `outcome` says what the answer came to, and is `null` while the question waits.
+
+`summary` gives three plain figures for the period and agent you asked about, whatever the state: `asked`, `answered`, `recommended` (answers that took the recommendation) and `declined`. The share of answers that took the recommendation is `recommended` over `answered`. When `cursor` is not `null`, pass it back as `cursor` to read the next page.
+
+The list needs `runs:read`. It holds what agents and people wrote, so a viewer's session is refused, as it is for a run's output. An answer's note stays in the list. The audit log keeps only that an answer was given and how long its note was.
+
+## How long canvases are kept
+
+A canvas is kept as long as its run. If you must keep less, for privacy law or your own rules, set `canvas_days`. A canvas older than that many days is deleted with its questions and answers, once a day:
+
+```ts
+await orThrow(fella.PUT("/v1/canvases/settings", { body: { canvas_days: 90 } }));
+```
+
+```python
+fella.set_canvas_settings(canvas_days=90)
+```
+
+A number from 1 to 3650 sets it. `null` turns it off again. Changing it needs the scope `policy:write`, which an admin holds, and it is also the section `canvas` of the project's [settings document](settings.md). Each day's prune writes one `canvas.pruned` entry to the audit log with how many canvases, answers and questions it deleted, and none of their words.
+
+After the prune the run keeps its own record: its task, output and events, and the `show` call among its tool calls. Delete the run itself if that must go too. Reading a deleted canvas, or answering one, gives `410` with the code `gone`. Your page keeps the text it already has. A run's next canvas never takes the number of one that was deleted.
 
 ## Limits
 
@@ -212,7 +249,7 @@ A choice is not an approval. It releases no action, and the tools' own rules sti
 
 ## In the console
 
-A run's page shows what it showed on canvases, read only. Each answered question appears settled with its note, and a canvas that still waits for an answer is shown as text and says so. The console never answers for a person: the answer comes from your own page.
+A run's page shows what it showed on canvases, read only. Each answered question appears settled with its note, and a canvas that still waits for an answer is shown as text and says so. The console never answers for a person: the answer comes from your own page. The Questions page, beside Approvals, lists every question across runs with the three figures above, read only. A viewer does not see it.
 
 ## Next steps
 

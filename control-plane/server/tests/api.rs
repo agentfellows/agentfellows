@@ -288,7 +288,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 253);
+    assert_eq!(operations, 256);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -19844,6 +19844,8 @@ async fn the_server_serves_the_console() {
         "/app.js",
         "/style.css",
         "/canvases.js",
+        "/questions.js",
+        "/questions",
         "/canvas/canvas.js",
         "/canvas/blocks/choice.js",
     ] {
@@ -23634,4 +23636,423 @@ async fn a_repeated_answer_makes_a_lost_wake_again_and_never_a_second() {
     let (_, last) = put_choice(&addr, &key, &run, 1, "decision_1", &choice).await;
     assert_eq!(last["woken"], true);
     assert_eq!(wakes().await.len(), 1, "and no more after that");
+}
+
+/// A viewer's session: made, given the viewer role and signed in.
+async fn viewer_session(addr: &str, key: &str) -> String {
+    use webauthn_authenticator_rs::WebauthnAuthenticator;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    let admin = signed_in_person(addr, key, "Rosa").await;
+    let mut phone = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let val = person_with_passkey(addr, &admin, "Val", &mut phone).await;
+    let role = http()
+        .put(format!("{addr}/v1/people/{val}/role"))
+        .bearer_auth(&admin)
+        .json(&json!({ "role": "viewer" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(role.status(), StatusCode::OK);
+    sign_in(addr, &val, &mut phone).await
+}
+
+/// RFC 0074 section 15: the project's questions across runs, newest first,
+/// each with its answer, who gave it and when, and what it came to; the
+/// three figures for the period; every filter; paging by a cursor; and a
+/// viewer's session, which does not read runs' words, is refused.
+#[tokio::test]
+async fn questions_are_listed_across_runs_with_filters_and_pages() {
+    let fake = common::Fake::start().await;
+    let (addr, key, db_url) = start_on_db().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+
+    // Run one asks a decision and a confirm; run two asks a decision, twice.
+    let one = ask_run(&addr, &key, &agent, "hang on the first plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &one).await;
+    gateway.show(&one_question()).await;
+    gateway.show(&one_confirm()).await;
+    let two = ask_run(&addr, &key, &agent, "hang on the second plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &two).await;
+    gateway.show(&one_question()).await;
+    gateway.show(&one_question()).await;
+
+    // Taken the recommendation, took another option, declined with a note,
+    // and one left open.
+    let answers = [
+        (&one, 1, "decision_1", json!({ "choice": "pg" })),
+        (&one, 2, "root", json!({ "choice": "proceed" })),
+        (
+            &two,
+            1,
+            "decision_1",
+            json!({ "choice": null, "declined": true, "note": "None of these." }),
+        ),
+    ];
+    for (run, n, block, body) in &answers {
+        let (status, said) = put_choice(&addr, &key, run, *n, block, body).await;
+        assert_eq!(status, StatusCode::OK, "{said}");
+    }
+
+    // The first run's questions were asked three days ago.
+    connect(&db_url)
+        .await
+        .execute(
+            "UPDATE agent_runtime.canvas_questions SET created_at = now() - interval '3 days'
+             WHERE canvas_id IN (SELECT id FROM agent_runtime.canvases WHERE run_id::text = $1)",
+            &[&one],
+        )
+        .await
+        .unwrap();
+
+    let all = get_json(&addr, &key, "/v1/questions").await;
+    let list = all["questions"].as_array().unwrap();
+    assert_eq!(list.len(), 4, "{all}");
+    assert_eq!(
+        all["summary"],
+        json!({ "asked": 4, "answered": 3, "recommended": 1, "declined": 1 }),
+        "{all}"
+    );
+    assert!(all["cursor"].is_null(), "{all}");
+    // Newest first: run two's, then run one's.
+    let order: Vec<(&str, i64)> = list
+        .iter()
+        .map(|q| (q["run_id"].as_str().unwrap(), q["n"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(order[..2], [(two.as_str(), 2), (two.as_str(), 1)], "{all}");
+    assert_eq!(order[2].0, one, "{all}");
+
+    let first_of_two = &list[1];
+    assert_eq!(first_of_two["agent_id"], agent.as_str());
+    assert_eq!(first_of_two["question"], "Which database should we use?");
+    assert_eq!(first_of_two["recommended"], "pg");
+    assert_eq!(first_of_two["kind"], "decide");
+    assert_eq!(
+        first_of_two["options"][1],
+        json!({ "id": "lite", "title": "SQLite" })
+    );
+    assert_eq!(first_of_two["outcome"], "declined");
+    let answer = &first_of_two["answer"];
+    assert_eq!(answer["declined"], true);
+    assert_eq!(answer["note"], "None of these.");
+    assert!(
+        answer["answered_by"].as_str().unwrap().starts_with("key:"),
+        "{answer}"
+    );
+    assert!(answer["answered_at"].is_string(), "{answer}");
+    // An open question has no answer and no outcome.
+    assert!(
+        list[0]["answer"].is_null() && list[0]["outcome"].is_null(),
+        "{all}"
+    );
+
+    // Each filter.
+    let count = |q: Value| q["questions"].as_array().unwrap().len();
+    for (query, wanted) in [
+        ("state=open", 1),
+        ("state=answered", 3),
+        ("outcome=recommended", 1),
+        ("outcome=other", 1),
+        ("outcome=declined", 1),
+        ("state=open&outcome=declined", 0),
+        (&format!("agent={agent}"), 4),
+        ("agent=0196f6a2-0000-7000-8000-000000000001", 0),
+        ("since=2999-01-01T00:00:00Z", 0),
+        ("until=2000-01-01T00:00:00Z", 0),
+    ] {
+        let got = get_json(&addr, &key, &format!("/v1/questions?{query}")).await;
+        assert_eq!(count(got.clone()), wanted, "{query}: {got}");
+    }
+    // The period: two were asked now, two three days ago. The figures are
+    // those of the period, whatever the state asked for.
+    let day_ago = (chrono::Utc::now() - chrono::Duration::days(1))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let recent = get_json(&addr, &key, &format!("/v1/questions?since={day_ago}")).await;
+    assert_eq!(count(recent.clone()), 2, "{recent}");
+    assert_eq!(
+        recent["summary"],
+        json!({ "asked": 2, "answered": 1, "recommended": 0, "declined": 1 }),
+        "{recent}"
+    );
+    let older = get_json(
+        &addr,
+        &key,
+        &format!("/v1/questions?until={day_ago}&state=open"),
+    )
+    .await;
+    assert_eq!(count(older.clone()), 0, "{older}");
+    assert_eq!(older["summary"]["asked"], 2, "{older}");
+
+    // Pages of two, each starting where the last stopped.
+    let page_one = get_json(&addr, &key, "/v1/questions?limit=2").await;
+    assert_eq!(count(page_one.clone()), 2, "{page_one}");
+    let cursor = page_one["cursor"].as_str().unwrap().to_string();
+    let page_two: Value = http()
+        .get(format!("{addr}/v1/questions"))
+        .query(&[("limit", "2"), ("cursor", cursor.as_str())])
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(count(page_two.clone()), 2, "{page_two}");
+    assert!(page_two["cursor"].is_null(), "{page_two}");
+    let paged: Vec<Value> = page_one["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(page_two["questions"].as_array().unwrap())
+        .cloned()
+        .collect();
+    assert_eq!(&paged, list, "pages put together are the whole list");
+
+    // What cannot be read.
+    for query in [
+        "state=maybe",
+        "outcome=best",
+        "since=yesterday",
+        "cursor=nonsense",
+    ] {
+        let r = http()
+            .get(format!("{addr}/v1/questions?{query}"))
+            .bearer_auth(&key)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{query}");
+    }
+    let keyed: Value = http()
+        .post(format!("{addr}/v1/keys"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "no runs", "scopes": ["project:read"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let viewer = viewer_session(&addr, &key).await;
+    for (who, token, status) in [
+        (
+            "a key without runs:read",
+            keyed["secret"].as_str().unwrap(),
+            StatusCode::FORBIDDEN,
+        ),
+        ("a viewer's session", viewer.as_str(), StatusCode::FORBIDDEN),
+    ] {
+        let r = http()
+            .get(format!("{addr}/v1/questions"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), status, "{who}");
+    }
+    let nobody = http()
+        .get(format!("{addr}/v1/questions"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(nobody.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// RFC 0074 section 16: `canvas_days` is checked, kept in the project's
+/// settings and read back, and its change needs an admin's scope. The daily
+/// prune deletes only the canvases older than it, with their questions and
+/// answers, and says so in the audit chain with counts and no words. A
+/// deleted canvas is gone (410) to a read and to an answer, never found
+/// again as new, and its number is not taken by the run's next canvas.
+#[tokio::test]
+async fn old_canvases_are_pruned_and_are_gone_after() {
+    let fake = common::Fake::start().await;
+    let (addr, key, db_url) = start_on_db().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+
+    // The setting: a number from 1 to ten years, or none.
+    let put = |body: Value, token: String| {
+        let addr = addr.clone();
+        async move {
+            let r = http()
+                .put(format!("{addr}/v1/canvases/settings"))
+                .bearer_auth(token)
+                .json(&body)
+                .send()
+                .await
+                .unwrap();
+            (r.status(), r.json::<Value>().await.unwrap())
+        }
+    };
+    assert_eq!(
+        get_json(&addr, &key, "/v1/canvases/settings").await,
+        json!({ "canvas_days": null })
+    );
+    for bad in [
+        json!({ "canvas_days": 0 }),
+        json!({ "canvas_days": 3651 }),
+        json!({ "canvas_days": 30, "more": 1 }),
+    ] {
+        let (status, said) = put(bad.clone(), key.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {said}");
+    }
+    let runs_only: Value = http()
+        .post(format!("{addr}/v1/keys"))
+        .bearer_auth(&key)
+        .json(&json!({ "name": "reads", "scopes": ["runs:read", "runs:answer"] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let reads = runs_only["secret"].as_str().unwrap().to_string();
+    let (status, _) = put(json!({ "canvas_days": 30 }), reads.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        get_json(&addr, &reads, "/v1/canvases/settings").await["canvas_days"],
+        json!(null),
+        "reading needs runs:read only"
+    );
+
+    // A run with a question, answered, and a note, both shown at once.
+    let run = ask_run(&addr, &key, &agent, "hang on the old plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+    gateway.show(&one_question()).await;
+    gateway.show(&one_text("A second canvas.")).await;
+    let (status, said) = put_choice(
+        &addr,
+        &key,
+        &run,
+        1,
+        "decision_1",
+        &json!({ "choice": "pg" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+
+    let owner = connect(&db_url).await;
+    let backdate = |n: i32, days: i32| {
+        let (owner, run) = (&owner, run.clone());
+        async move {
+            owner
+                .execute(
+                    "UPDATE agent_runtime.canvases SET created_at = now() - make_interval(days => $2)
+                     WHERE run_id::text = $1 AND n = $3",
+                    &[&run, &days, &n],
+                )
+                .await
+                .unwrap();
+        }
+    };
+    backdate(1, 40).await;
+
+    let app = runtime::canvases::prune;
+    let pool = pool(&as_app(&db_url).await).unwrap();
+    // Nothing is set: nothing is deleted, however old.
+    assert_eq!(app(&pool).await.unwrap(), 0);
+    let (status, said) = put(json!({ "canvas_days": 30 }), key.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    assert_eq!(said["canvas_days"], 30);
+    // The setting is a section of the project's settings document.
+    let document = get_json(&addr, &key, "/v1/settings").await;
+    assert_eq!(
+        document["sections"]["canvas"]["canvas_days"], 30,
+        "{document}"
+    );
+
+    // Run as the server's own role, which may delete only what it is given
+    // the right to. Only the 40-day-old canvas is older than 30 days.
+    assert_eq!(app(&pool).await.unwrap(), 1);
+    assert_eq!(app(&pool).await.unwrap(), 0, "a second pass finds nothing");
+    let rows = |table: &'static str| {
+        let owner = &owner;
+        async move {
+            owner
+                .query_one(&format!("SELECT count(*) FROM agent_runtime.{table}"), &[])
+                .await
+                .unwrap()
+                .get::<_, i64>(0)
+        }
+    };
+    assert_eq!(rows("canvases").await, 1);
+    assert_eq!(rows("canvas_answers").await, 0, "its answer went with it");
+    assert_eq!(rows("canvas_questions").await, 0, "and its question");
+
+    // The kept canvas is read as before; the deleted one is gone.
+    let kept = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases")).await;
+    let numbers: Vec<i64> = kept["canvases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["n"].as_i64().unwrap())
+        .collect();
+    assert_eq!(numbers, [2], "{kept}");
+    let read = |n: i32| {
+        http()
+            .get(format!("{addr}/v1/runs/{run}/canvases/{n}"))
+            .bearer_auth(&key)
+            .send()
+    };
+    assert_eq!(read(2).await.unwrap().status(), StatusCode::OK);
+    let gone = read(1).await.unwrap();
+    assert_eq!(gone.status(), StatusCode::GONE);
+    assert_eq!(gone.json::<Value>().await.unwrap()["error"]["code"], "gone");
+    assert_eq!(
+        read(9).await.unwrap().status(),
+        StatusCode::NOT_FOUND,
+        "a canvas that never was is not found"
+    );
+    // An answer to it is refused the same way, a repeat of it too.
+    for _ in 0..2 {
+        let (status, said) = put_choice(
+            &addr,
+            &key,
+            &run,
+            1,
+            "decision_1",
+            &json!({ "choice": "pg" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::GONE, "{said}");
+        assert_eq!(said["error"]["code"], "gone", "{said}");
+    }
+
+    // The chain has what was deleted, as counts.
+    let audit = get_json(&addr, &key, "/v1/audit?limit=100").await;
+    let pruned: Vec<&Value> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "canvas.pruned")
+        .collect();
+    assert_eq!(pruned.len(), 1, "{audit}");
+    assert_eq!(
+        pruned[0]["data"],
+        json!({ "canvases": 1, "answers": 1, "questions": 1, "canvas_days": 30 })
+    );
+    assert_eq!(pruned[0]["actor"]["id"], "canvas-prune");
+    assert!(!pruned[0].to_string().contains("database"), "no words");
+    assert!(
+        audit["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["action"] == "canvas_settings.set"),
+        "the change of the setting is in the chain"
+    );
+
+    // Every canvas of the run deleted: its next one still takes a new number.
+    backdate(2, 40).await;
+    assert_eq!(app(&pool).await.unwrap(), 1);
+    assert_eq!(rows("canvases").await, 0);
+    let next = gateway.show(&one_text("A third canvas.")).await;
+    assert_eq!(next["structuredContent"]["canvas"], 3, "{next}");
+    assert_eq!(read(2).await.unwrap().status(), StatusCode::GONE);
+    assert_eq!(read(3).await.unwrap().status(), StatusCode::OK);
+
+    // Turned off, nothing more is deleted.
+    let (status, said) = put(json!({ "canvas_days": null }), key.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    backdate(3, 4000).await;
+    assert_eq!(app(&pool).await.unwrap(), 0);
 }

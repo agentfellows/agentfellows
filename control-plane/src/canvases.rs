@@ -10,7 +10,7 @@
 //! text form stored with it are those of that day, whatever the server
 //! becomes, so an old canvas still draws as it did.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use agent_guard::Call;
 use deadpool_postgres::Pool;
@@ -121,11 +121,13 @@ pub async fn show(
     let tx = conn.transaction().await?;
     // The run's row, locked, so calls made at once count each other and
     // each takes a number of its own.
-    tx.execute(
-        "SELECT 1 FROM agent_runtime.runs WHERE id::text = $1 FOR UPDATE",
-        &[&run.id],
-    )
-    .await?;
+    let pruned: i32 = tx
+        .query_one(
+            "SELECT canvases_pruned FROM agent_runtime.runs WHERE id::text = $1 FOR UPDATE",
+            &[&run.id],
+        )
+        .await?
+        .get(0);
     let kept = tx
         .query_one(
             "SELECT count(*), coalesce(max(n), 0), coalesce(sum(octet_length(answer::text)), 0)
@@ -168,7 +170,8 @@ pub async fn show(
         )));
     };
 
-    let n = last + 1;
+    // Past the numbers of canvases the prune deleted, so none is used twice.
+    let n = last.max(pruned) + 1;
     let surface_id = format!("canvas_{n}");
     let (answer, messages, text, fallback) = match canvas::check(arguments) {
         Ok(()) => {
@@ -444,13 +447,36 @@ pub async fn of_run<C: GenericClient>(c: &C, run_id: &str) -> Result<Vec<Canvas>
     Ok(canvases)
 }
 
-/// The run's canvas number `n`.
+/// The run's canvas number `n`: not found when the run never showed one,
+/// gone when it did and the prune of `canvas_days` deleted it.
 pub async fn get<C: GenericClient>(c: &C, run_id: &str, n: i32) -> Result<Canvas, Error> {
-    of_run(c, run_id)
+    match of_run(c, run_id)
         .await?
         .into_iter()
         .find(|canvas| canvas.n == n)
-        .ok_or_else(|| Error::NotFound(format!("canvas {n} of this run")))
+    {
+        Some(canvas) => Ok(canvas),
+        None => Err(missing(c, run_id, n).await?),
+    }
+}
+
+/// The error for a canvas that is not there: gone when the prune deleted
+/// it (its number is no more than the run's high-water mark), else not found.
+async fn missing<C: GenericClient>(c: &C, run_id: &str, n: i32) -> Result<Error, Error> {
+    let pruned: i32 = c
+        .query_one(
+            "SELECT canvases_pruned FROM agent_runtime.runs WHERE id::text = $1",
+            &[&run_id],
+        )
+        .await?
+        .get(0);
+    Ok(if n >= 1 && n <= pruned {
+        Error::Gone(format!(
+            "canvas {n} of this run was deleted, as the project's canvas_days asks"
+        ))
+    } else {
+        Error::NotFound(format!("canvas {n} of this run"))
+    })
 }
 
 /// The source of the wake a person's answer sends the agent that asked.
@@ -523,14 +549,16 @@ pub async fn answer(
         return Err(Error::NotFound(format!("run {run_id}")).into());
     }
     let run = crate::runs::get(tx, project_id, run_id).await?;
-    let row = tx
+    let Some(row) = tx
         .query_opt(
             "SELECT id::text, messages, outside FROM agent_runtime.canvases
              WHERE run_id::text = $1 AND n = $2",
             &[&run_id, &n],
         )
         .await?
-        .ok_or_else(|| Error::NotFound(format!("canvas {n} of this run")))?;
+    else {
+        return Err(missing(tx, run_id, n).await?.into());
+    };
     let (canvas_id, messages, outside): (String, Value, bool) =
         (row.get(0), row.get(1), row.get(2));
     let messages: Vec<Value> = messages.as_array().cloned().unwrap_or_default();
@@ -722,6 +750,387 @@ pub async fn texts<C: GenericClient>(c: &C, run_id: &str) -> Result<Vec<String>,
         )
         .await?;
     Ok(rows.iter().map(|r| r.get(0)).collect())
+}
+
+/// The most days a project may ask canvases to be kept for: ten years.
+pub const MAX_CANVAS_DAYS: i32 = 3650;
+
+/// The canvases deleted in one go by the prune, so a project with a great
+/// many does not hold a long lock.
+const PRUNE_BATCH: i64 = 500;
+
+/// Who deletes the canvases a project's `canvas_days` has outlived.
+pub fn pruner() -> Actor {
+    Actor {
+        kind: "system".into(),
+        id: "canvas-prune".into(),
+    }
+}
+
+/// A project's setting for how long canvases are kept (RFC 0074 section 16).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanvasSettings {
+    /// A canvas older than this many days is deleted, with its questions
+    /// and answers. Absent keeps a canvas as long as its run.
+    #[serde(default)]
+    pub canvas_days: Option<i32>,
+}
+
+/// A project's setting, the default (keep) when it set none.
+pub async fn settings<C: GenericClient>(c: &C, project_id: &str) -> Result<CanvasSettings, Error> {
+    let row = c
+        .query_opt(
+            "SELECT canvas_days FROM agent_runtime.canvas_settings
+             WHERE project_id = $1::text::uuid",
+            &[&project_id],
+        )
+        .await?;
+    Ok(CanvasSettings {
+        canvas_days: row.and_then(|r| r.get(0)),
+    })
+}
+
+/// Sets a project's setting, recorded as `canvas_settings.set`. The prune
+/// acts on it at its next run, so a lower number deletes what it now outlives.
+pub async fn set_settings(
+    tx: &Transaction<'_>,
+    actor: &Actor,
+    project_id: &str,
+    s: &CanvasSettings,
+) -> Result<CanvasSettings, Error> {
+    if let Some(days) = s.canvas_days
+        && !(1..=MAX_CANVAS_DAYS).contains(&days)
+    {
+        return Err(Error::Invalid(format!(
+            "canvas_days is 1 to {MAX_CANVAS_DAYS}, or absent to keep canvases as long as their run"
+        )));
+    }
+    tx.execute(
+        "INSERT INTO agent_runtime.canvas_settings (project_id, canvas_days, updated_at)
+         VALUES ($1::text::uuid, $2, now())
+         ON CONFLICT (project_id) DO UPDATE SET canvas_days = $2, updated_at = now()",
+        &[&project_id, &s.canvas_days],
+    )
+    .await?;
+    audit::append(
+        tx,
+        project_id,
+        Entry {
+            actor: actor.clone(),
+            action: "canvas_settings.set".into(),
+            target_kind: "project".into(),
+            target_id: project_id.into(),
+            data: audit::data(s),
+        },
+    )
+    .await?;
+    settings(tx, project_id).await
+}
+
+/// What one project lost in one batch of the prune.
+#[derive(Default)]
+struct Lost {
+    canvases: i64,
+    answers: i64,
+    questions: i64,
+    days: i32,
+}
+
+/// Deletes every canvas older than its project's `canvas_days`, with its
+/// questions and answers (the tables' `ON DELETE CASCADE`), a batch at a
+/// time. Each batch is one transaction that also raises the high-water mark
+/// of each run it touched and writes `canvas.pruned` for each project, with
+/// counts and no words. Answers the number deleted.
+pub async fn prune(pool: &Pool) -> Result<u64, Error> {
+    let mut conn = pool.get().await?;
+    let mut total = 0;
+    loop {
+        let tx = conn.transaction().await?;
+        let batch = prune_batch(&tx).await?;
+        tx.commit().await?;
+        total += batch;
+        // A short batch was the last.
+        if batch < PRUNE_BATCH as u64 {
+            return Ok(total);
+        }
+    }
+}
+
+async fn prune_batch(tx: &Transaction<'_>) -> Result<u64, Error> {
+    let rows = tx
+        .query(
+            "SELECT c.id::text, c.project_id::text, c.run_id::text, c.n, s.canvas_days,
+                    (SELECT count(*) FROM agent_runtime.canvas_answers a WHERE a.canvas_id = c.id),
+                    (SELECT count(*) FROM agent_runtime.canvas_questions q WHERE q.canvas_id = c.id)
+             FROM agent_runtime.canvases c
+             JOIN agent_runtime.canvas_settings s ON s.project_id = c.project_id
+             WHERE s.canvas_days IS NOT NULL
+               AND c.created_at < now() - make_interval(days => s.canvas_days)
+             ORDER BY c.created_at LIMIT $1",
+            &[&PRUNE_BATCH],
+        )
+        .await?;
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let mut ids: Vec<String> = Vec::new();
+    // The highest number deleted from each run, and what each project lost.
+    let mut runs: BTreeMap<String, i32> = BTreeMap::new();
+    let mut lost: BTreeMap<String, Lost> = BTreeMap::new();
+    for r in &rows {
+        ids.push(r.get(0));
+        let (project, run, n): (String, String, i32) = (r.get(1), r.get(2), r.get(3));
+        let high = runs.entry(run).or_insert(0);
+        *high = (*high).max(n);
+        let l = lost.entry(project).or_default();
+        l.canvases += 1;
+        l.days = r.get(4);
+        l.answers += r.get::<_, i64>(5);
+        l.questions += r.get::<_, i64>(6);
+    }
+    tx.execute(
+        "DELETE FROM agent_runtime.canvases WHERE id::text = ANY($1)",
+        &[&ids],
+    )
+    .await?;
+    for (run, high) in &runs {
+        tx.execute(
+            "UPDATE agent_runtime.runs SET canvases_pruned = greatest(canvases_pruned, $2)
+             WHERE id::text = $1",
+            &[run, high],
+        )
+        .await?;
+    }
+    for (project, l) in &lost {
+        audit::append(
+            tx,
+            project,
+            Entry {
+                actor: pruner(),
+                action: "canvas.pruned".into(),
+                target_kind: "project".into(),
+                target_id: project.clone(),
+                data: audit::data(&json!({
+                    "canvases": l.canvases,
+                    "answers": l.answers,
+                    "questions": l.questions,
+                    "canvas_days": l.days,
+                })),
+            },
+        )
+        .await?;
+    }
+    Ok(ids.len() as u64)
+}
+
+/// What `GET /v1/questions` may be narrowed by (RFC 0074 section 15).
+#[derive(Default)]
+pub struct QuestionFilter {
+    /// Asked at or after this time.
+    pub since: Option<chrono::DateTime<chrono::Utc>>,
+    /// Asked before this time.
+    pub until: Option<chrono::DateTime<chrono::Utc>>,
+    /// The agent whose run asked.
+    pub agent: Option<String>,
+    /// `open` or `answered`.
+    pub state: Option<String>,
+    /// `recommended`, `other` or `declined`: an answered question, by what was chosen.
+    pub outcome: Option<String>,
+}
+
+/// The figures above the list, for the period and agent asked for whatever
+/// the state and outcome.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct QuestionSummary {
+    pub asked: i64,
+    pub answered: i64,
+    /// Answered with the option the agent recommended.
+    pub recommended: i64,
+    pub declined: i64,
+}
+
+/// One question and its answer, if it has one.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct QuestionItem {
+    pub run_id: String,
+    pub agent_id: String,
+    pub canvas_id: String,
+    /// The canvas's number in its run.
+    pub n: i32,
+    pub block: String,
+    pub kind: String,
+    pub question: String,
+    pub options: Value,
+    pub recommended: Option<String>,
+    /// The run had read outside content when it showed the question.
+    pub outside: bool,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub asked_at: chrono::DateTime<chrono::Utc>,
+    /// `recommended`, `other` or `declined`; none while it is open.
+    pub outcome: Option<String>,
+    /// `{ choice, declined?, note?, answered_by, answered_at }`, or none.
+    pub answer: Option<Value>,
+}
+
+/// A page of questions, newest first.
+pub struct QuestionPage {
+    pub questions: Vec<QuestionItem>,
+    /// Where the next page starts; none on the last page.
+    pub cursor: Option<String>,
+    pub summary: QuestionSummary,
+}
+
+/// The `FROM` and the filters of the questions' two queries. `$2` to `$6`
+/// are the filter's; the project is `$1`.
+const QUESTIONS_FROM: &str = "
+    FROM agent_runtime.canvas_questions q
+    JOIN agent_runtime.canvases c ON c.id = q.canvas_id
+    JOIN agent_runtime.runs r ON r.id = c.run_id
+    LEFT JOIN agent_runtime.canvas_answers a ON a.canvas_id = q.canvas_id AND a.block = q.block
+    WHERE q.project_id = $1::text::uuid
+      AND ($2::timestamptz IS NULL OR q.created_at >= $2)
+      AND ($3::timestamptz IS NULL OR q.created_at < $3)
+      AND ($4::text IS NULL OR r.member_id::text = $4)";
+
+/// SQL for a question's outcome, once it is answered: declined, the
+/// recommended option, or another.
+const OUTCOME: &str = "CASE
+        WHEN a.block IS NULL THEN NULL
+        WHEN a.context->>'declined' = 'true' THEN 'declined'
+        WHEN a.context->>'choice' = q.recommended THEN 'recommended'
+        ELSE 'other' END";
+
+/// The project's questions, newest first, narrowed by `filter`, `limit` at
+/// a time from `cursor` (what an earlier page gave).
+pub async fn questions<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    filter: &QuestionFilter,
+    limit: i64,
+    cursor: Option<&str>,
+) -> Result<QuestionPage, Error> {
+    if let Some(s) = filter.state.as_deref()
+        && !matches!(s, "open" | "answered")
+    {
+        return Err(Error::Invalid("state is open or answered".into()));
+    }
+    if let Some(o) = filter.outcome.as_deref()
+        && !matches!(o, "recommended" | "other" | "declined")
+    {
+        return Err(Error::Invalid(
+            "outcome is recommended, other or declined".into(),
+        ));
+    }
+    let (at, canvas, block) = match cursor {
+        Some(text) => {
+            let bad = || Error::Invalid("cursor is one an earlier answer gave".into());
+            let mut parts = text.splitn(3, '|');
+            let (Some(at), Some(canvas), Some(block)) = (parts.next(), parts.next(), parts.next())
+            else {
+                return Err(bad());
+            };
+            let at = chrono::DateTime::parse_from_rfc3339(at)
+                .map_err(|_| bad())?
+                .with_timezone(&chrono::Utc);
+            (Some(at), Some(canvas.to_string()), Some(block.to_string()))
+        }
+        None => (None, None, None),
+    };
+
+    let rows = c
+        .query(
+            &format!(
+                "SELECT q.canvas_id::text, c.n, c.run_id::text, r.member_id::text, q.block, q.kind,
+                        q.question, q.options, q.recommended, q.created_at, c.outside,
+                        a.context, a.answered_by, a.answered_at, {OUTCOME}
+                 {QUESTIONS_FROM}
+                   AND ($5::text IS NULL OR ($5 = 'open') = (a.block IS NULL))
+                   AND ($6::text IS NULL OR ({OUTCOME}) = $6)
+                   AND ($7::timestamptz IS NULL
+                        OR (q.created_at, q.canvas_id::text, q.block) < ($7, $8::text, $9::text))
+                 ORDER BY q.created_at DESC, q.canvas_id::text DESC, q.block DESC
+                 LIMIT $10"
+            ),
+            &[
+                &project_id,
+                &filter.since,
+                &filter.until,
+                &filter.agent,
+                &filter.state,
+                &filter.outcome,
+                &at,
+                &canvas,
+                &block,
+                &(limit + 1),
+            ],
+        )
+        .await?;
+    let mut questions: Vec<QuestionItem> = rows
+        .iter()
+        .map(|r| {
+            let context: Option<Value> = r.get(11);
+            let answer = context.map(|mut answer| {
+                let by: String = r.get(12);
+                let when: chrono::DateTime<chrono::Utc> = r.get(13);
+                answer["answered_by"] = json!(by);
+                answer["answered_at"] = json!(crate::gojson::time(&when));
+                answer
+            });
+            QuestionItem {
+                canvas_id: r.get(0),
+                n: r.get(1),
+                run_id: r.get(2),
+                agent_id: r.get(3),
+                block: r.get(4),
+                kind: r.get(5),
+                question: r.get(6),
+                options: r.get(7),
+                recommended: r.get(8),
+                asked_at: r.get(9),
+                outside: r.get(10),
+                outcome: r.get(14),
+                answer,
+            }
+        })
+        .collect();
+    // One more than asked for was read, to know whether a page follows.
+    let cursor = if questions.len() as i64 > limit {
+        questions.truncate(limit as usize);
+        questions.last().map(|q| {
+            format!(
+                "{}|{}|{}",
+                q.asked_at
+                    .to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+                q.canvas_id,
+                q.block
+            )
+        })
+    } else {
+        None
+    };
+
+    let totals = c
+        .query_one(
+            &format!(
+                "SELECT count(*), count(a.block),
+                        count(*) FILTER (WHERE {OUTCOME} = 'recommended'),
+                        count(*) FILTER (WHERE {OUTCOME} = 'declined')
+                 {QUESTIONS_FROM}"
+            ),
+            &[&project_id, &filter.since, &filter.until, &filter.agent],
+        )
+        .await?;
+    Ok(QuestionPage {
+        questions,
+        cursor,
+        summary: QuestionSummary {
+            asked: totals.get(0),
+            answered: totals.get(1),
+            recommended: totals.get(2),
+            declined: totals.get(3),
+        },
+    })
 }
 
 #[cfg(test)]

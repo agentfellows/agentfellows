@@ -1103,6 +1103,27 @@ a.stat:hover {
   font-size: 0.8rem;
 }
 
+.stats.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* The Questions page: its filters sit above the list, and an answer has room. */
+.answer-cell {
+  min-width: 20rem;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+
+.filters .tabs {
+  margin: 0;
+}
+
 /* Waiting for a person: a gold dot by its label. */
 .stat.attention .stat-label::before {
   content: "";
