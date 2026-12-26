@@ -3307,3 +3307,35 @@ details.edit > form {
 .key-again {
   margin-top: 0.5rem;
 }
+
+/* A run's canvases, read only (RFC 0074). The canvas takes the page's own
+   font and colours. */
+.canvas-item {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.canvas-item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.canvas-item:last-child {
+  padding-bottom: 0;
+}
+
+.canvas-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-bottom: 0.6rem;
+}
+
+.canvas-head .tag + .tag {
+  margin-left: 0;
+}
+
+.canvas-draw {
+  max-width: 44rem;
+}

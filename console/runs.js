@@ -4,6 +4,7 @@
 // more than a moment behind.
 
 import { access, api, fresh } from "./api.js";
+import { runCanvases } from "./canvases.js";
 import { runCommands } from "./commands.js";
 import { agentLink, ago, dollars, failure, h, icon, names, pageHead, panel, pill, quiet, when } from "./dom.js";
 import { markdown } from "./markdown.js";
@@ -189,6 +190,7 @@ export async function run(main, { signal, params }) {
   const feed = h("ol", { class: "feed" });
   const answer = h("div");
   const commands = h("div");
+  const canvases = h("div");
   const started = h("div");
   const why = h("div");
   const title = h("h1", { class: "task" }, "…");
@@ -205,7 +207,7 @@ export async function run(main, { signal, params }) {
     h(
       "div",
       { class: "detail" },
-      h("div", { class: "stack" }, answer, started, commands, panel("What it does", {}, feed)),
+      h("div", { class: "stack" }, answer, canvases, started, commands, panel("What it does", {}, feed)),
       panel("Details", {}, facts),
     ),
   );
@@ -292,13 +294,23 @@ export async function run(main, { signal, params }) {
   const showCommands = async () => commands.replaceChildren((await runCommands(id, signal)) ?? "");
   await showCommands();
 
+  // What it showed on canvases (RFC 0074), read again when a canvas or an
+  // answer to one arrives.
+  const showCanvases = async () => canvases.replaceChildren((await runCanvases(id, signal)) ?? "");
+  await showCanvases();
+
   // Each event is drawn once; text and tool calls grow as their parts come.
   const draw = feedDrawer(feed);
   let known = 0;
   for (;;) {
     const page = await api("GET", `/v1/runs/${id}/ag-ui?known=${known}&wait=20`, undefined, signal);
+    let canvasChanged = false;
     for (const { event } of page.events.slice(known)) {
       draw(event);
+      canvasChanged ||= event.type === "CUSTOM" && (event.name === "canvas" || event.name === "canvas_answer");
+    }
+    if (canvasChanged) {
+      await showCanvases();
     }
     const changed = page.events.length !== known;
     known = page.events.length;
