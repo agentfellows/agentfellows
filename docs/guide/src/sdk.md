@@ -35,6 +35,7 @@ This table points to the page for each thing you are likely to want to do.
 | Start a run | [Start a run](agents.md#start-a-run) |
 | Wait for a run to end and read its answer | [Wait for a run to end](agents.md#wait-for-a-run-to-end) |
 | Show a run's progress on a page | [Show a run's progress](show-runs.md) |
+| Let an agent show choices and plans, and hear the answer | [Show answers on a canvas](canvas.md) |
 | Stop a run | [Stop a run](agents.md#stop-a-run) |
 | Let a person approve or decline a tool call | [Approve or decline with a passkey](approvals.md#approve-or-decline-with-a-passkey) |
 | Start an agent from an event or on a schedule | [Schedule and trigger runs](durable-runs.md) |
