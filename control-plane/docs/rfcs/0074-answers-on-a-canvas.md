@@ -1,6 +1,6 @@
 # RFC 0074: Answers on a canvas
 
-**Status:** Draft, 2026-12-26. Builds on [RFC 0015](0015-runs-as-ag-ui-events.md) (runs as AG-UI events), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools), [RFC 0050](0050-no-send-after-outside-content.md) (a run that read outside content), [RFC 0067](0067-subagents.md) (`subagent_run`, a tool the server itself serves), [RFC 0073](0073-the-plain-facts-of-an-approved-call.md) (what a decision wakes an agent with) and the approvals of RFC 0001. It uses [agent-canvas](https://github.com/agentfellows/agent-canvas) and its [RFC 0001](https://github.com/agentfellows/agent-canvas/blob/main/docs/rfcs/0001-agent-results-on-a-canvas.md) (agent results on a canvas).
+**Status:** Accepted, 2026-12-26. Builds on [RFC 0015](0015-runs-as-ag-ui-events.md) (runs as AG-UI events), [RFC 0043](0043-a-runs-own-tools-and-skills.md) (a run's own tools), [RFC 0050](0050-no-send-after-outside-content.md) (a run that read outside content), [RFC 0067](0067-subagents.md) (`subagent_run`, a tool the server itself serves), [RFC 0073](0073-the-plain-facts-of-an-approved-call.md) (what a decision wakes an agent with) and the approvals of RFC 0001. It uses [agent-canvas](https://github.com/agentfellows/agent-canvas) and its [RFC 0001](https://github.com/agentfellows/agent-canvas/blob/main/docs/rfcs/0001-agent-results-on-a-canvas.md) (agent results on a canvas).
 
 ## Summary
 
