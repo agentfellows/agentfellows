@@ -5,15 +5,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root {
-    /* The landing page's lime palette. */
-    --bg: #09080F; --panel: #121019; --well: #050409; --line: #28243A;
-    --fg: #F0EEF7; --muted: #B8B3CC; --dim: #8F8AA6;
-    --hot: #C6F432; --on-hot: #1A2300; --purple: #8B5CF6; --purple-deep: #6B2BD9;
-    --str: #F2C3A0; --ok: #8FD9A8;
-    --sans: "Geist", system-ui, sans-serif; --mono: "DM Mono", ui-monospace, monospace;
+    /* The landing page's dark palette. */
+    --bg: #0C0C0C; --panel: #1A1A1A; --well: #0C0C0C; --line: #303030;
+    --fg: #F6F6F6; --muted: #B4B4B4; --dim: #929292;
+    --hot: #F6F6F6; --on-hot: #111111; --blue: #79B8DE; --shadow: #3A3A3A;
+    --str: #E8956A; --ok: #7CC9A0;
+    --sans: "Figtree", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
   }
   * { box-sizing: border-box; margin: 0; }
   body { width: 1280px; height: 720px; background: var(--bg); color: var(--fg); font-family: var(--sans); -webkit-font-smoothing: antialiased; position: relative; overflow: hidden; }
@@ -25,9 +25,8 @@
   .box h3 { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
   .box p { font-size: 14px; color: var(--muted); line-height: 1.45; margin-top: 8px; }
   .tag { position: absolute; font: 11.5px var(--mono); color: var(--dim); }
-  .af { position: absolute; left: 470px; top: 118px; width: 560px; height: 440px; border: 1px solid var(--hot); box-shadow: 8px 8px 0 var(--purple-deep);
-        background-color: #000; background-image: radial-gradient(#fff .7px, transparent 1px), radial-gradient(var(--hot) 1px, transparent 1.4px), radial-gradient(var(--purple-deep) 1.2px, transparent 1.6px);
-        background-size: 37px 31px, 61px 47px, 89px 71px; background-position: 5px 7px, 23px 19px, 41px 11px; }
+  .af { position: absolute; left: 470px; top: 118px; width: 560px; height: 440px; border: 1px solid var(--hot); box-shadow: 8px 8px 0 var(--shadow);
+        background: #131313; }
   .af > .tag { left: 20px; top: 16px; color: var(--hot); }
   .inner { background: var(--panel); }
   .sandbox { border: 1px dashed var(--str); background: var(--well); }
@@ -36,7 +35,7 @@
   .sandbox .harness div { font: 13px var(--mono); color: var(--str); margin-top: 6px; }
   .key { color: var(--ok); }
   .lbl { position: absolute; font: 12px var(--mono); color: var(--muted); background: var(--bg); padding: 2px 6px; white-space: nowrap; }
-  .af .lbl { background: #000; }
+  .af .lbl { background: #131313; }
   svg.wires { position: absolute; inset: 0; pointer-events: none; }
   .facts { position: absolute; left: 56px; right: 56px; bottom: 44px; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); padding-top: 20px; gap: 24px; }
   .facts div { font-size: 14px; color: var(--muted); line-height: 1.4; }
@@ -46,7 +45,7 @@
 </head>
 <body>
   <div class="head">
-    <svg viewBox="11.20 8.50 50.00 50.00" aria-hidden="true"><g transform="translate(6.8 0) skewX(-12)"><path d="M17 11H47V28H17ZM22 33H35V53H22ZM39 33H47V41H39Z" fill="#8B5CF6" stroke="#8B5CF6" stroke-width="3" stroke-linejoin="round" transform="translate(4 3)"/><path d="M17 11H47V28H17ZM22 33H35V53H22ZM39 33H47V41H39Z" fill="#C6F432" stroke="#C6F432" stroke-width="3" stroke-linejoin="round"/><rect x="31" y="14" width="5" height="10" rx="1" fill="#1A0F4A"/><rect x="39" y="14" width="5" height="10" rx="1" fill="#1A0F4A"/></g></svg>
+    <svg viewBox="11.20 8.50 50.00 50.00" aria-hidden="true"><g transform="translate(6.8 0) skewX(-12)"><path d="M17 11H47V28H17ZM22 33H35V53H22ZM39 33H47V41H39Z" fill="#777777" stroke="#777777" stroke-width="3" stroke-linejoin="round" transform="translate(4 3)"/><path d="M17 11H47V28H17ZM22 33H35V53H22ZM39 33H47V41H39Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/><rect x="31" y="14" width="5" height="10" rx="1" fill="#111111"/><rect x="39" y="14" width="5" height="10" rx="1" fill="#111111"/></g></svg>
     <b>AgentFellows</b><span>how an agent runs</span>
   </div>
 
@@ -93,22 +92,22 @@
 
   <svg class="wires" viewBox="0 0 1280 720" aria-hidden="true">
     <defs>
-      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#B8B3CC"/></marker>
-      <marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#C6F432"/></marker>
-      <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8FD9A8"/></marker>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#B4B4B4"/></marker>
+      <marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#79B8DE"/></marker>
+      <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7CC9A0"/></marker>
     </defs>
     <g fill="none" stroke-width="1.6">
       <!-- app to SDK -->
-      <path d="M141 325 V376" stroke="#B8B3CC" marker-end="url(#a)"/>
+      <path d="M141 325 V376" stroke="#B4B4B4" marker-end="url(#a)"/>
       <!-- SDK to server -->
-      <path d="M227 443 H350 V250 H488" stroke="#C6F432" marker-end="url(#h)"/>
+      <path d="M227 443 H350 V250 H488" stroke="#79B8DE" marker-end="url(#h)"/>
       <!-- server to sandbox, sandbox to server -->
-      <path d="M560 315 V366" stroke="#B8B3CC" marker-end="url(#a)"/>
-      <path d="M720 366 V317" stroke="#B8B3CC" marker-end="url(#a)"/>
+      <path d="M560 315 V366" stroke="#B4B4B4" marker-end="url(#a)"/>
+      <path d="M720 366 V317" stroke="#B4B4B4" marker-end="url(#a)"/>
       <!-- broker adds the key on the way to the model -->
-      <path d="M905 366 V317" stroke="#8FD9A8" stroke-dasharray="4 4"/>
+      <path d="M905 366 V317" stroke="#7CC9A0" stroke-dasharray="4 4"/>
       <!-- sandbox to the model -->
-      <path d="M1011 455 H1072" stroke="#8FD9A8" marker-end="url(#g)"/>
+      <path d="M1011 455 H1072" stroke="#7CC9A0" marker-end="url(#g)"/>
     </g>
   </svg>
   <div class="lbl" style="left:244px; top:418px">tasks, tools</div>
