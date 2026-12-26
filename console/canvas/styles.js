@@ -313,6 +313,8 @@ button.button:disabled { cursor: not-allowed; opacity: 0.55; }
 .settled .option { cursor: default; }
 .settled .option:hover { background: var(--canvas-surface); }
 .settled .option.chosen:hover { background: var(--canvas-accent-soft); }
+/* After a choice only the chosen option keeps the ring; the recommendation keeps its badge. */
+.settled .option.recommended:not(.chosen) { box-shadow: none; border-color: var(--canvas-border); }
 `;
 
 /**
