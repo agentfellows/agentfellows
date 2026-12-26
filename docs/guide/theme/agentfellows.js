@@ -5,13 +5,14 @@
   const $ = (q) => document.querySelector(q);
   document.documentElement.classList.add("af");
 
-  // The mark: a lime figure leaning forward, its purple shadow behind it.
+  // The mark: a figure leaning forward, its grey shadow behind it, in the
+  // page's own black and white.
   const figure = "M17 11H47V28H17ZM22 33H35V53H22ZM39 33H47V41H39Z";
   const logo =
     '<svg viewBox="11.2 8.5 50 50" aria-hidden="true"><g transform="translate(6.8 0) skewX(-12)">' +
-    `<path d="${figure}" fill="#8B5CF6" stroke="#8B5CF6" stroke-width="3" stroke-linejoin="round" transform="translate(4 3)"/>` +
-    `<path d="${figure}" fill="#C6F432" stroke="#C6F432" stroke-width="3" stroke-linejoin="round"/>` +
-    '<rect x="31" y="14" width="5" height="10" rx="1" fill="#1A0F4A"/><rect x="39" y="14" width="5" height="10" rx="1" fill="#1A0F4A"/></g></svg>';
+    `<path d="${figure}" fill="var(--mark-shadow)" stroke="var(--mark-shadow)" stroke-width="3" stroke-linejoin="round" transform="translate(4 3)"/>` +
+    `<path d="${figure}" fill="var(--fg)" stroke="var(--fg)" stroke-width="3" stroke-linejoin="round"/>` +
+    '<rect x="31" y="14" width="5" height="10" rx="1" fill="var(--bg)"/><rect x="39" y="14" width="5" height="10" rx="1" fill="var(--bg)"/></g></svg>';
   // The mark and the name go to the site's home; the word "docs" beside them
   // goes to the guide's first page.
   $(".menu-title").innerHTML =
