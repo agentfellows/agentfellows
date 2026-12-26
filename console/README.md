@@ -56,12 +56,12 @@ Once signed in, a person can invite others from the People page.
 
 ## The look
 
-The console has a sidebar of the pages, and each page is a title over panels. Titles and large figures are set in a serif. It is light, or near black at night, as the person picks at the foot of the sidebar or as their device is set, and the browser remembers the choice. On a narrow screen the sidebar becomes a bar of icons across the top, and tables scroll sideways.
+The console has a sidebar of the pages, and each page is a title over panels. Titles and large figures are set in a serif. It is near black, whatever the device's setting, until the person picks light at the foot of the sidebar, and the browser remembers the choice. On a narrow screen the sidebar becomes a bar of icons across the top, and tables scroll sideways.
 
 The console uses few colors, each with one job, all muted so nothing on a page shouts:
 
 - **Black, white and grey** for the pages, the main button and the page you are on.
-- **Blue** `#22698F`, lighter in dark mode, for links and what is chosen. The count beside Notifications is a soft blue, as it tells and asks nothing.
+- **Blue** `#22698F`, `#79B8DE` in dark mode, for links and what is chosen. The count beside Notifications is a soft blue, as it tells and asks nothing.
 - **Gold** `#E0B04A`, only for what waits for a person: the count beside Approvals and Escalations, the dot by the Overview's waiting figures.
 - **Teal** `#3A9CAB`, then indigo, for the data in charts, such as the spend of each agent, and for a budget's meter until it is past 80%.
 - **The usual colors for a state,** muted: blue for running and queued, green for done and approved, red for failed and declined, amber for a warning, such as a budget past 80%.
