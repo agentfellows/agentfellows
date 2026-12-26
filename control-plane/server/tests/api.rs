@@ -23555,3 +23555,74 @@ async fn a_choice_the_canvas_did_not_offer_is_refused_with_its_code() {
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert!(choice_wakes(&addr, &key).await.is_empty());
 }
+
+/// RFC 0074 section 8: a repeat of an answer is the first answer again and
+/// makes no second wake, but a wake that was lost is made again, once, with
+/// the same message: the wake's key names one event, so the repeat is
+/// harmless when the first wake happened and a retry when it did not.
+#[tokio::test]
+async fn a_repeated_answer_makes_a_lost_wake_again_and_never_a_second() {
+    let fake = common::Fake::start().await;
+    let (addr, key, db_url) = start_on_db().await;
+    let agent = canvas_agent(&addr, &key, &fake).await;
+    let run = ask_run(&addr, &key, &agent, "linger over the plan").await;
+    let gateway = Gateway::of(&addr, &key, &fake, &run).await;
+    gateway.show(&one_question()).await;
+    wait_run(&addr, &key, &run, |r| r["status"] == "ended").await;
+    let canvas = get_json(&addr, &key, &format!("/v1/runs/{run}/canvases/1")).await;
+    let wake_key = format!(
+        "canvas:{}:decision_1:answered",
+        canvas["id"].as_str().unwrap()
+    );
+    let db = connect(&db_url).await;
+    let wakes = || async {
+        db.query(
+            "SELECT reason FROM agent_shift.wakes WHERE dedup_key = $1",
+            &[&wake_key],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get::<_, Value>(0))
+        .collect::<Vec<Value>>()
+    };
+    let message = "You asked: Which database should we use? The person chose: Postgres [pg] \
+                   (your recommendation).";
+    let choice = json!({ "choice": "pg" });
+
+    let (status, first) = put_choice(&addr, &key, &run, 1, "decision_1", &choice).await;
+    assert_eq!(
+        (status, &first["woken"]),
+        (StatusCode::OK, &json!(true)),
+        "{first}"
+    );
+    assert_eq!(wakes().await.len(), 1);
+
+    // A plain repeat: the wake is there, so nothing more is made.
+    let (_, repeat) = put_choice(&addr, &key, &run, 1, "decision_1", &choice).await;
+    assert_eq!(
+        (&repeat["already"], &repeat["woken"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(wakes().await.len(), 1, "one answer, one wake");
+
+    // The wake is lost, as when it failed: a repeat makes it again, once.
+    db.execute(
+        "DELETE FROM agent_shift.wakes WHERE dedup_key = $1",
+        &[&wake_key],
+    )
+    .await
+    .unwrap();
+    assert!(wakes().await.is_empty());
+    let (_, retried) = put_choice(&addr, &key, &run, 1, "decision_1", &choice).await;
+    assert_eq!(
+        (&retried["already"], &retried["woken"]),
+        (&json!(true), &json!(true))
+    );
+    let made = wakes().await;
+    assert_eq!(made.len(), 1, "{made:?}");
+    assert_eq!(made[0]["task"], message);
+    let (_, last) = put_choice(&addr, &key, &run, 1, "decision_1", &choice).await;
+    assert_eq!(last["woken"], true);
+    assert_eq!(wakes().await.len(), 1, "and no more after that");
+}
