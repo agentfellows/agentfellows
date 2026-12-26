@@ -49,6 +49,12 @@ agent-armory = { path = "../armory" }
 # Waiting between calls, and looking up a page's address before reading it.
 tokio = { version = "1", features = ["time", "net", "sync", "process", "fs"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# The canvas catalog's JSON Schema is checked with boon (RFC 0074), which
+# reads no files and fetches nothing unless asked.
+boon.workspace = true
+# Links in a canvas's text are kept only as the URL standard reads them;
+# already in the build through reqwest.
+url = "2"
 # A project's plugins (RFC 0053): Tuff plans, applies and locks packs,
 # without its command line, registry or signing features.
 tuff-packs = { version = "0.20", default-features = false }
@@ -58,4 +64,7 @@ flate2 = "1"
 tar = { version = "0.4", default-features = false }
 
 [dev-dependencies]
+# The conformance test reads each salvage case's input as the text it was
+# written in, which keeps its keys in order.
+serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net"] }
