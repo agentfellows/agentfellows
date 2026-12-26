@@ -14,6 +14,9 @@ pub enum Error {
     Conflict(String),
     /// The thing asked for does not exist.
     NotFound(String),
+    /// The thing existed and was deleted on purpose, such as a canvas kept
+    /// for fewer days than it is old; the text says what is gone.
+    Gone(String),
     /// The caller may not do this; the text says why.
     Forbidden(String),
     /// The database's schema is missing, or too new for this release.
@@ -31,6 +34,7 @@ impl fmt::Display for Error {
             Error::Exists(what) => write!(f, "already exists: {what}"),
             Error::Conflict(why) => write!(f, "conflict: {why}"),
             Error::NotFound(what) => write!(f, "not found: {what}"),
+            Error::Gone(what) => write!(f, "gone: {what}"),
             Error::Forbidden(why) => write!(f, "forbidden: {why}"),
             Error::Schema(why) => write!(f, "schema: {why}"),
             Error::Pool(e) => write!(f, "connection pool: {e}"),

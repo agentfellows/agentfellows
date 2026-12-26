@@ -1157,6 +1157,14 @@ pub struct WarmSettings {
     pub max_warm: i32,
 }
 
+/// How long canvases are kept (RFC 0074).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct CanvasSettings {
+    /// A canvas older than this many days is deleted with its questions
+    /// and answers; none keeps it as long as its run.
+    pub canvas_days: Option<i32>,
+}
+
 /// A sandbox kept after a run for the next run of the same agent and
 /// thread (RFC 0069).
 #[derive(Clone, Debug, Deserialize, PartialEq)]

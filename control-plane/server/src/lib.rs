@@ -107,9 +107,10 @@ use routes::rooms::{
     stop_brief,
 };
 use routes::runs::{
-    answer_canvas, clear_hold, get_run, import_memory, import_run, list_holds, list_runs,
-    request_run, run_ag_ui, run_canvas, run_canvases, run_commands, run_events, run_input,
-    run_memory, run_output, run_prompt, run_skill, set_hold, stop_run,
+    answer_canvas, clear_hold, get_canvas_settings, get_run, import_memory, import_run, list_holds,
+    list_questions, list_runs, request_run, run_ag_ui, run_canvas, run_canvases, run_commands,
+    run_events, run_input, run_memory, run_output, run_prompt, run_skill, set_canvas_settings,
+    set_hold, stop_run,
 };
 use routes::scheduling::{
     end_warm_sandbox, get_schedule, get_shift_hook, get_timer, get_wait, get_wake_settings,
@@ -439,6 +440,11 @@ pub fn router(api: Api) -> Router {
         .route("/v1/runs/{id}/events", get(run_events))
         .route("/v1/runs/{id}/output", get(run_output))
         .route("/v1/runs/{id}/ag-ui", get(run_ag_ui))
+        .route("/v1/questions", get(list_questions))
+        .route(
+            "/v1/canvases/settings",
+            get(get_canvas_settings).put(set_canvas_settings),
+        )
         .route("/v1/runs/{id}/canvases", get(run_canvases))
         .route("/v1/runs/{id}/canvases/{n}", get(run_canvas))
         .route(
@@ -865,6 +871,7 @@ impl From<Error> for ApiError {
             Error::Invalid(_) => (StatusCode::BAD_REQUEST, "invalid"),
             Error::Exists(_) | Error::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             Error::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
+            Error::Gone(_) => (StatusCode::GONE, "gone"),
             Error::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
             _ => {
                 eprintln!("fella-server: {e}");

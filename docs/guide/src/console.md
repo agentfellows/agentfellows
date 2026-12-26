@@ -6,13 +6,14 @@ The server has pages for your project's people at its own address, such as `http
 
 ## Find your way around
 
-The menu groups the pages under four headings. **Operate** is for running the system day to day (Overview, Approvals, Runs, Escalations, Scheduled work, Notifications). **Maintain** is for what the system is made of (Agents, Memory, Files, Tools, Skills, Connections, Models, Budgets). **Govern** is for who can act (People, API keys, Audit log, Events out). **Server** is for the server itself (Health). A heading appears when your access opens one of its pages.
+The menu groups the pages under four headings. **Operate** is for running the system day to day (Overview, Approvals, Questions, Runs, Escalations, Scheduled work, Notifications). **Maintain** is for what the system is made of (Agents, Memory, Files, Tools, Skills, Connections, Models, Budgets). **Govern** is for who can act (People, API keys, Audit log, Events out). **Server** is for the server itself (Health). A heading appears when your access opens one of its pages.
 
 ## What each page shows
 
 | Page | What it shows |
 |---|---|
 | Overview | What needs a person now: runs going, approvals waiting and open escalations. Below that, how things went over the last 7 or 30 days: spend by agent, runs by outcome, decisions and how long they waited, and run time by agent. A short sentence points out what stands out, such as an agent, a connection or a tool failing more than the week before, a budget nearly spent, approvals left waiting for a day or expiring undecided, or calls turned away by a guardrail or a connection's limits more often than before. Recent runs, budgets and the server's parts follow |
+| Questions | What agents asked people on [canvases](canvas.md), across runs: each question with its options, the recommendation and the answer, who gave it and when, filtered by period, agent and what was chosen. Three figures above it: questions asked, and the share of answers that took the recommendation and that declined every option. Read only, and not shown to viewers |
 | Runs | The runs, newest first, grouped by state |
 | A run | What the agent does as it happens: its text, its tool calls with their results, and its approvals. You also see what it showed on [canvases](canvas.md), read only, with the answers people gave, its cost and its answer, and a button to stop it |
 | Approvals | What waits for a person's decision, with the tool's arguments in full and a warning when the run had read outside content. Each one is approved or declined with a passkey, or with the session when the tool allows it |

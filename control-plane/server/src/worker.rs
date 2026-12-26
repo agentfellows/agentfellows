@@ -81,6 +81,7 @@ pub async fn run_worker(api: Api, every: Duration) {
     }
     let mut cycle: u64 = 0;
     let mut tidied: Option<Instant> = None;
+    let mut canvases_pruned: Option<Instant> = None;
     let mut moved: Option<Instant> = None;
     let mut passed: Option<Instant> = None;
     let mut summed: Option<Instant> = None;
@@ -207,6 +208,14 @@ pub async fn run_worker(api: Api, every: Duration) {
             && let Err(e) = connection_events::prune(&api.pool).await
         {
             eprintln!("fella-server: worker: deleting old connection events: {e}");
+        }
+        // Canvases older than a project's `canvas_days` (RFC 0074), with
+        // the same daily rhythm as memory's tidying.
+        if canvases_pruned.is_none_or(|t| t.elapsed() >= TIDY_EVERY) {
+            canvases_pruned = Some(Instant::now());
+            if let Err(e) = runtime::canvases::prune(&api.pool).await {
+                eprintln!("fella-server: worker: deleting old canvases: {e}");
+            }
         }
         // Warm sandboxes (RFC 0069): those whose time is up or whose
         // agent changed end, and agent-workspace is told of every one

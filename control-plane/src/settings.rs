@@ -29,6 +29,7 @@ pub const VERSION: u64 = 1;
 pub const SECTIONS: &[&str] = &[
     "wake",
     "warm",
+    "canvas",
     "escalation",
     "policy",
     "memory",
@@ -75,6 +76,7 @@ async fn read_section<C: GenericClient>(
     let v = match name {
         "wake" => to_json(&wake_settings::get(c, p).await?)?,
         "warm" => to_json(&crate::warm::settings(c, p).await?)?,
+        "canvas" => to_json(&crate::canvases::settings(c, p).await?)?,
         "escalation" => {
             let (policies, limits) = escalations::settings(c, p).await?;
             to_json(&EscalationDoc { limits, policies })?
@@ -436,6 +438,7 @@ fn normalised(name: &str, v: &Value) -> Result<Value, Error> {
     match name {
         "wake" => to_json(&normal::<WakeSettings>(name, v)?),
         "warm" => to_json(&normal::<crate::warm::WarmSettings>(name, v)?),
+        "canvas" => to_json(&normal::<crate::canvases::CanvasSettings>(name, v)?),
         "escalation" => to_json(&normal::<EscalationDoc>(name, v)?),
         "memory" => to_json(&normal::<MemoryDoc>(name, v)?),
         "you" => to_json(&normal::<notices::Settings>(name, v)?),
@@ -667,6 +670,9 @@ pub async fn apply(
             }
             "warm" => {
                 crate::warm::set_settings(tx, &actor, p, &from_json(name, v)?).await?;
+            }
+            "canvas" => {
+                crate::canvases::set_settings(tx, &actor, p, &from_json(name, v)?).await?;
             }
             "escalation" => {
                 let e: EscalationDoc = from_json(name, v)?;

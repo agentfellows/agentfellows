@@ -7,6 +7,7 @@ import { agent, agents, newAgent } from "./agents.js";
 import { agentSettings } from "./agent-settings.js";
 import { access, api, onSessionEnded, session } from "./api.js";
 import { approvals } from "./approvals.js";
+import { questions } from "./questions.js";
 import { budgets } from "./budgets.js";
 import { commandRules } from "./commands.js";
 import { file, files } from "./files.js";
@@ -65,14 +66,16 @@ const GROUPS = ["Operate", "Maintain", "Govern", "Server"];
 /**
  * The pages a signed-in person can open: a path, whose `(...)` parts are
  * handed to the page, the label and icon of its menu item, if it has one,
- * the scope a role needs to open it, if any, and whether it sets the system
- * up, which only an admin changes (RFC 0061). A menu item's group is its
+ * the scope a role needs to open it, if any, whether it holds a run's words,
+ * which a viewer is not shown, and whether it sets the system up, which only
+ * an admin changes (RFC 0061). A menu item's group is its
  * heading in the menu, in the order of GROUPS.
- * @type {{ path: RegExp, label?: string, href?: string, icon?: string, group?: string, needs?: string, setup?: boolean, also?: string, draw: Draw }[]}
+ * @type {{ path: RegExp, label?: string, href?: string, icon?: string, group?: string, needs?: string, content?: boolean, setup?: boolean, also?: string, draw: Draw }[]}
  */
 const PAGES = [
   { path: /^\/$/, label: "Overview", href: "/", group: "Operate", icon: "overview", draw: overview },
   { path: /^\/approvals$/, label: "Approvals", href: "/approvals", group: "Operate", icon: "approvals", draw: approvals },
+  { path: /^\/questions$/, label: "Questions", href: "/questions", group: "Operate", icon: "chat", needs: "runs:read", content: true, draw: questions },
   { path: /^\/runs$/, label: "Runs", href: "/runs", group: "Operate", icon: "runs", draw: runs },
   { path: /^\/runs\/([0-9a-f-]+)$/, draw: run },
   { path: /^\/escalations$/, label: "Escalations", href: "/escalations", group: "Operate", icon: "alert", needs: "escalations:read", draw: escalations },
@@ -178,7 +181,7 @@ function draw() {
             roleNote.textContent = `Your role, ${access.role()}, reads this page. An admin changes it.`;
             roleNote.hidden = false;
           }
-          if (page.needs && !access.can(page.needs)) {
+          if ((page.needs && !access.can(page.needs)) || (page.content && access.role() === "viewer")) {
             main.replaceChildren(
               h("h1", {}, "Not for your role"),
               h("p", { class: "quiet" }, `Your role, ${access.role()}, does not open this page. An admin can change your role on the People page.`),
@@ -226,7 +229,7 @@ function header(signedIn) {
       href === "/approvals" ? waiting : href === "/escalations" ? stuck : href === "/notifications" ? unseen : null,
     );
   };
-  const listed = PAGES.filter((p) => p.label && p.href && (!p.needs || access.can(p.needs)));
+  const listed = PAGES.filter((p) => p.label && p.href && (!p.needs || access.can(p.needs)) && !(p.content && access.role() === "viewer"));
   // Each heading with the pages under it that the role opens; a heading
   // with none is left out.
   nav.replaceChildren(
