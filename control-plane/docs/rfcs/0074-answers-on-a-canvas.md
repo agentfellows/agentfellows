@@ -21,7 +21,7 @@ The page never holds an AgentFellows key.
 
 - **Canvas:** one answer an agent showed, kept with its run. In A2UI terms, a surface.
 - **Block:** one element of the catalog, such as a `Decision` or a `Timeline`.
-- **Catalog:** agent-canvas's list of blocks as JSON Schema, with its instructions for agents. Its id is an address that ends in a version, such as `.../results/v1/catalog.json`.
+- **Catalog:** agent-canvas's list of blocks as JSON Schema, with its instructions for agents. Its id is an address that ends in a version: today `https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json`. The id is a name; nothing fetches it.
 - **Question:** a `Decision` or a `Confirm` block, which waits for a person.
 - **Choice:** a person's answer to a question: `{ choice, declined?, note? }`. `choice` is an option's id, or `null` when the person declined every option; `note` is words the person wrote with it.
 - **The backend:** the application's own server, which holds the AgentFellows key.
@@ -78,10 +78,10 @@ The gateway's own `conforms` check (`src/gateway.rs`) runs before any tool and l
 `Settings` in `src/agents.rs` gains one optional field:
 
 ```
-canvas: "results/v1"        # the catalog's short name; absent or "off" is off
+canvas: "results/v2"        # the catalog's short name; absent or "off" is off
 ```
 
-- **`canvas: on`** is accepted when settings are saved and stored as the short name of the server's newest catalog. The setting is versioned with the rest: each save is a new revision, and a run reads the settings at its own revision (`tools_of` reads `agent_revisions` by `run.revision`). So a server upgrade never changes the catalog an existing agent uses, and an application whose page can draw only `v1` stays on `v1`.
+- **`canvas: on`** is accepted when settings are saved and stored as the short name of the server's newest catalog. The setting is versioned with the rest: each save is a new revision, and a run reads the settings at its own revision (`tools_of` reads `agent_revisions` by `run.revision`). So a server upgrade never changes the catalog an existing agent uses, and an application whose page can draw only `v2` stays on `v2` when a `v3` comes.
 - **Validation** is with the other settings checks in `agents.rs`: the name must be one the server has.
 - **Where the instructions go.** The catalog's instructions (about 6 KB) are added to the run's prompt in `sessions::prompt`, straight after the agent's own instructions and before its notes, memory and task. They are the same text for every run of every agent on that catalog, so a model provider can cache them. The `show` tool's schema reaches the harness through the tool list as every tool's does, and for a harness without an MCP client, `shell_tools` lists it with the rest.
 - **The kit's rules for writing answers** (one question at a time, no "None of these" option because the canvas adds it, and the others agent-canvas is writing) are part of those instructions. The server does not paraphrase them; it vendors the file.
@@ -94,7 +94,7 @@ The call is checked in Rust, inside the server, against the catalog's JSON Schem
 
 **Recommended:**
 
-1. **Vendor the catalog's files as data.** `control-plane/canvas/results-v1/` holds `show.json`, `results.json`, `instructions.md` and a file of conformance cases (section 12), copied from a tagged release of agent-canvas by `scripts/vendor-agent-canvas.sh`, with the tag and a checksum kept beside them, the way `vendor/agent-workspace` is. They are never edited here. This respects "products stay separate": the server uses the catalog's published files, as any application would, and none of agent-canvas's code.
+1. **Vendor the catalog's files as data.** `control-plane/canvas/results-v2/` holds `show.json`, `results.json`, `instructions.md` and a file of conformance cases (section 12), copied from a tagged release of agent-canvas by `scripts/vendor-agent-canvas.sh`, with the tag and a checksum kept beside them, the way `vendor/agent-workspace` is. They are never edited here. This respects "products stay separate": the server uses the catalog's published files, as any application would, and none of agent-canvas's code.
 2. **Validate with a crate, with its features cut to the least.** The server's own `conforms` says plainly that it does not check "anything else in a schema", and the catalog uses `oneOf`, `$ref`, `enum`, `const`, `maxLength`, `minItems`, `maxItems`, `pattern` and `additionalProperties`. A checker that skips a keyword it does not know would let a bad call through without a sound, which is the wrong failure for a check that protects a page. So a crate that implements JSON Schema 2020-12 is worth its cost. Two candidates exist: `jsonschema` (with `default-features = false`, which drops its HTTP and file loading, and its TLS) and `boon`. Neither is in `Cargo.lock` today. I did not measure what either adds to the build, and the first step does: it records the crate's name, version, the crates it brings in and the build time, and the choice is made on that. Either is used only to compile the vendored schema once, with remote references off.
 3. **Port the code-only rules by hand,** about 100 lines of plain Rust (`canvas::rules`), written from agent-canvas's own list of them and tested against the same conformance cases.
 4. **Write the errors for a model.** The crate's messages are for programmers. `canvas.rs` turns each into "where (`blocks[1] (Decision).options[0].id`), what is wrong, what is allowed", capped at 12, as the kit's are, so a model can repair from them.
@@ -114,7 +114,7 @@ The call is checked in Rust, inside the server, against the catalog's JSON Schem
 
 ### 5. What the server keeps
 
-Schema version 71 (the version is now 70 in `src/schema.rs`) adds two tables:
+Schema version 71 (the version is now 70 in `src/schema.rs`) adds three tables:
 
 ```
 agent_runtime.canvases
@@ -138,7 +138,20 @@ agent_runtime.canvas_answers
   answered_by  text           -- the actor: the key's or the person's
   answered_at  timestamptz
   primary key (canvas_id, block)
+
+agent_runtime.canvas_questions
+  canvas_id    uuid
+  block        text           -- the question block's id
+  kind         text           -- decide or confirm
+  question     text
+  options      jsonb          -- [{ id, title }], as shown
+  recommended  text           -- the option the agent recommended
+  project_id   uuid           -- with created_at, indexed for section 15
+  created_at   timestamptz
+  primary key (canvas_id, block)
 ```
+
+`canvas_questions` repeats, for each question on a canvas, what section 15 needs to list questions across runs without opening every canvas. It is written in the same transaction as the canvas, from the checked answer.
 
 Everything is made once, at the moment the call is kept, and never made again. That is what lets old answers draw (section 7): the messages, text and catalog id stored with a canvas are the ones of that day, whatever the server has become since. The nested `answer` is kept as well because the React component takes it and because it is the checked input, the thing a later `flatten` fix would start from.
 
@@ -151,7 +164,7 @@ A canvas is a `CUSTOM` event named `canvas`, in `agui::events`, as an approval i
 ```json
 { "type": "CUSTOM", "name": "canvas",
   "value": { "id": "c0b1…", "n": 1, "surfaceId": "canvas_1",
-             "catalogId": "https://…/results/v1/catalog.json",
+             "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
              "messages": [ …A2UI createSurface and updateComponents… ],
              "text": "…", "fallback": false, "outside": false,
              "answers": { "decision_1": { "choice": "pg" } } } }
@@ -166,9 +179,9 @@ A canvas is a `CUSTOM` event named `canvas`, in `agui::events`, as an approval i
 
 ### 7. Old answers still draw
 
-- **The id carries a version.** A catalog is `…/results/v1/catalog.json`; a changed catalog that an older drawer cannot draw is `v2`, a new id.
-- **Compatible growth only inside a version.** agent-canvas keeps to this rule for `v1`: it may add an optional property, which an older drawer ignores. It does not add a block, make a property required, or remove or rename anything. Any of those is `v2`. The server asks agent-canvas to say this in its own RFC; this RFC depends on it.
-- **The server keeps the catalog files of every version it has shipped,** side by side, so a canvas made on `v1` is still checked, drawn and answered by `v1` rules when `v2` exists. Only new calls use an agent's current catalog.
+- **The id carries a version.** The catalog is `https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json` (agent-canvas settled the address in its RFC 0001; it is a name on the project's own domain, and the site may also serve the file there for people to read). A changed catalog that an older drawer cannot draw takes the next number, `v3`, a new id.
+- **Compatible growth only inside a version.** agent-canvas keeps to this rule for `v2`: it may add an optional property, which an older drawer ignores. It does not add a block, make a property required, or remove or rename anything. Any of those is `v3`. The server asks agent-canvas to say this in its own RFC; this RFC depends on it.
+- **The server keeps the catalog files of every version it has shipped,** side by side, so a canvas made on `v2` is still checked, drawn and answered by `v2` rules when `v3` exists. Only new calls use an agent's current catalog.
 - **A canvas carries its catalog id,** so the page can tell whether its drawer knows it. When it does not, the page shows `text`, which every canvas has. The text form is how an old page, an email, a push notification, a mobile client and a log all read an answer.
 - **The setting is pinned** (section 3), so an application upgrades its page first and its agent's `canvas` second, in its own time.
 
@@ -238,7 +251,7 @@ Approvals are decided by "a signed-in person, never an API key" (`decide_proposa
 - **Per call:** the catalog's own limits (200 blocks, 500 rows to a table, 1,000 points to a chart, 10,000 characters to a string) are in the schema and the code-only rules, and the call's JSON is at most 256 KB. A call over the limit is refused with the reason, which a repair may fix.
 - **Per run:** at most 20 canvases, and 1 MB of canvases in all. The next `show` is refused with the reason, and the agent is told to answer in text. These are the server's settings, and an agent cannot change them.
 - **Per choice:** the note at most 1,000 characters; the body at most 4 KB.
-- **How long canvases are kept:** as long as the run is. Whatever is done with old runs applies to their canvases, and a deleted run's canvases go with it.
+- **How long canvases are kept:** see section 16.
 
 ### 12. The text form, and not everyone using React
 
@@ -261,6 +274,24 @@ The example is the planner in [agent-examples](https://github.com/agentfellows/a
 - **The backend** holds the key (in its environment, as `news-desk` does) and has three routes: `POST /api/plans` starts a run of the planner agent (`canvas` on, a `thread:` label per visitor) and answers the run's id; `GET /api/plans/{run}/events` follows `/v1/runs/{id}/ag-ui` with `known` and `wait` and passes only the `canvas`, `canvas_answer` and `RUN_FINISHED` events to the page as server-sent events; `POST /api/plans/{run}/choice` takes the page's `canvas-action` detail and puts it to the answer endpoint, after checking that the run is one this visitor started.
 - **The page** loads `<agent-canvas>`, feeds it each canvas's messages, and on `canvas-action` posts the detail to the backend. It holds no key and calls no AgentFellows address; its network panel shows only the app's own routes.
 - **What it proves,** each as a test or a recorded run: a plan arrives as milestones; a question arrives as a decision with the recommendation marked; choosing wakes the agent and the next canvas builds on the choice; a visitor who closes the page and returns the next day finds the question still open and answers it; "None of these" with a note reaches the agent; an answer posted twice wakes once; a run that read a web page shows its mark; a bad call from a small local model falls back to text; and the page works with the text form alone.
+
+### 15. Every question and its answer, across runs
+
+A run's canvases show one run. An operator also wants to look back over many: which questions agents asked this week, which are still waiting, and how often people took the agent's recommendation, declined every option, or added a note.
+
+- **`GET /v1/questions`** lists the project's questions, newest first, from `canvas_questions` joined with `canvas_answers`. Filters: `since`, `until`, `agent`, `state` (`open` or `answered`), `outcome` (`recommended`, `other`, `declined`), and a `cursor` for paging, as the run list pages. Each item carries the run's id, the canvas's `n`, the block, the question, its options, the recommended option, and the answer if there is one: the context, who answered and when.
+- **Who may read it:** a key with `runs:read`, or a person's session, and like the run's output it is refused to a viewer's session (`reads_run_content`), since questions and notes are the run's words.
+- **The console's Questions page** shows the same list with those filters, and above it three plain figures for the chosen period: questions asked, the share answered with the recommendation, and the share declined. It has no buttons, as the run page has none. It sits beside the approvals page, whose decisions are a different thing: an approval releases an effect, and a question only informs the agent.
+- **Notes stay where they are.** The list shows a note's words, read from the answer itself. The audit chain keeps only that an answer was given and the note's length (section 8), so people's own words are not copied into the audit log.
+
+### 16. How long canvases are kept
+
+Runs are kept until someone deletes them, and a deleted run's canvases, questions and answers go with it. Some owners must keep less, for privacy law or their own rules, so canvases get a limit of their own.
+
+- **A project setting, `canvas_days`,** set by an admin: absent means canvases are kept as long as their run, as today. A number from 1 upward means a canvas older than that many days is deleted, with its questions and answers.
+- **A daily prune** deletes them, as `connection_events::prune` does for connection events, in batches so a large project does not hold a long lock. Each prune writes one `canvas.pruned` entry to the audit chain with the count.
+- **After the prune,** the run keeps its own record (its task, output and events). The `show` call stays in the tool-call record, as every call does; an owner who must remove that too deletes the run. An answer posted for a pruned canvas is refused with 410 `gone`, and the page shows the text it already has.
+- **The question of expiry** (Open questions) is separate: an expired question would stay on view as closed, and a pruned canvas is gone.
 
 ## Alternatives considered
 
@@ -289,7 +320,7 @@ The example is the planner in [agent-examples](https://github.com/agentfellows/a
 
 - **The check's crate.** `jsonschema` or `boon`, from the measurement in step 1.
 - **One question to a canvas.** The kit's instructions ask for one at a time. If agent-canvas makes it a rule of its checks, the server inherits it and "wake on each answer" is exact. If it does not, a canvas with two questions wakes the agent twice.
-- **The outline schema** for small models: a setting such as `canvas: results/v1 outline`, or the server chooses by the model.
+- **The outline schema** for small models: a setting such as `canvas: results/v2 outline`, or the server chooses by the model.
 - **Expiry.** Questions never expire here. An application that wants one can ask in its own page. A setting for a number of days, after which the canvas shows as closed, is easy to add.
 - **Canvases with a replace.** An agent that corrects a canvas could replace one by `n`. The first version only adds.
 - **AG-UI's own mapping for A2UI,** which step 1 reads before anything is built.
@@ -297,12 +328,13 @@ The example is the planner in [agent-examples](https://github.com/agentfellows/a
 
 ## Steps
 
-1. **Read, vendor, measure.** Read AG-UI's specification on events for interface state and write down what it says. Add `scripts/vendor-agent-canvas.sh` and the vendored `v1` files. Measure `jsonschema` and `boon` (crates added, build time) and pick. Exit: the choice and the numbers written in this RFC, and the vendored files checked by a test that fails when the checksum differs.
+1. **Read, vendor, measure.** Read AG-UI's specification on events for interface state and write down what it says. Add `scripts/vendor-agent-canvas.sh` and the vendored `v2` files. Measure `jsonschema` and `boon` (crates added, build time) and pick. Exit: the choice and the numbers written in this RFC, and the vendored files checked by a test that fails when the checksum differs.
 2. **The check.** `src/canvas.rs`: the schema check, the code-only rules, the errors for a model, `flatten`, the text form and `salvage`, all passing agent-canvas's conformance cases. Exit: the cases pass, including a stranger's sentence in a `title`, a table of 501 rows refused, and a recommendation that names no option.
-3. **The tool, the setting and the record.** `canvas` in `Settings`; `show` in `tools_of` and `done`; the instructions in the prompt; schema 71 with the two tables; the repair-once rule from `gateway::history`; the limits; `canvas.shown` in the audit chain; the canvas events in `agui::events`; `GET /v1/runs/{id}/canvases`. Exit: a server test where a fake harness calls `show` badly, is repaired, and calls it well; another where it fails twice and a fallback canvas is kept; the events listed in order and each key stable; a subagent has no `show`; and a conversation's next run is given the canvas's text.
+3. **The tool, the setting and the record.** `canvas` in `Settings`; `show` in `tools_of` and `done`; the instructions in the prompt; schema 71 with the three tables; the repair-once rule from `gateway::history`; the limits; `canvas.shown` in the audit chain; the canvas events in `agui::events`; `GET /v1/runs/{id}/canvases`. Exit: a server test where a fake harness calls `show` badly, is repaired, and calls it well; another where it fails twice and a fallback canvas is kept; the events listed in order and each key stable; a subagent has no `show`; and a conversation's next run is given the canvas's text.
 4. **Choices.** `PUT …/answers/{block}`, the scope `runs:answer`, the wake with the port of `choiceMessage`, the run-state table, idempotency and the 409s. Exit: tests for each row of the table, an answer posted twice (woken once), a different second answer (409), a note cut at 1,000 characters, and a key without the scope refused.
 5. **The SDKs, the console and the guide.** Regenerate both SDKs from `openapi.json`; the console's read-only canvas; a guide page, "Showing answers on a canvas", with the backend's three routes. Exit: both SDKs call the new routes in their tests; the console draws a recorded run's canvas and its answer.
-6. **The example and a live run.** The planner in agent-examples, with Claude Code and with a small local model, against a real server. Exit: the list in section 14, recorded as a run in `bench/` with its raw results, as measurements are kept.
+6. **Looking back and keeping less.** `GET /v1/questions` with its filters and paging; the console's Questions page; the project setting `canvas_days` and the daily prune with its audit entry; 410 `gone` for a pruned canvas. Exit: tests for each filter and the page's three figures on recorded data, a viewer's session refused, and a prune that deletes only what is older than the setting.
+7. **The example and a live run.** The planner in agent-examples, with Claude Code and with a small local model, against a real server. Exit: the list in section 14, recorded as a run in `bench/` with its raw results, as measurements are kept.
 
 ## Implementation status
 
