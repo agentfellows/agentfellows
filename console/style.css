@@ -3339,3 +3339,28 @@ details.edit > form {
 .canvas-draw {
   max-width: 44rem;
 }
+
+/* The canvas takes its tones from the console's own muted ones, so a
+   canvas never brings a brighter colour than the page. Set here, on the
+   element, so the copied renderer stays as it is. */
+.canvas-draw agent-canvas {
+  --canvas-accent: var(--muted);
+  --canvas-accent-text: var(--canvas);
+  --canvas-accent-ink: var(--ink);
+  --canvas-accent-soft: var(--hover);
+  --canvas-focus: var(--accent);
+  --canvas-info: var(--busy);
+  --canvas-info-text: var(--busy);
+  --canvas-success: var(--good);
+  --canvas-success-text: var(--good);
+  --canvas-warning: var(--warn);
+  --canvas-warning-text: var(--warn);
+  --canvas-danger: var(--bad);
+  --canvas-danger-text: var(--bad);
+  --canvas-series-1: var(--data-1);
+  --canvas-series-2: var(--data-2);
+  --canvas-series-3: var(--data-3);
+  --canvas-series-4: var(--data-4);
+  --canvas-series-5: var(--data-5);
+  --canvas-series-6: var(--data-6);
+}
