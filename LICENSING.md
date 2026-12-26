@@ -39,7 +39,7 @@ Enterprise licensing does not alter the rights granted under Apache-2.0 for open
 
 Third-party software, including vendored dependencies, retains its original license and copyright notices. `vendor/agent-workspace`, a copy of agent-workspace's Rust SDK, is under Apache-2.0 with its own [LICENSE](vendor/agent-workspace/LICENSE).
 
-See [NOTICE](NOTICE) for additional attribution information.
+See [NOTICE](NOTICE) for additional attribution information. Each release package and image also holds a `THIRD-PARTY-LICENSES` file with the license of every library its programs are built from, collected by `scripts/third-party-licenses.py`.
 
 ## Contributions
 

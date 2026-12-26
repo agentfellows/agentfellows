@@ -39,6 +39,7 @@ $(package x86_64-unknown-linux-gnu)
 
   def install
     bin.install "fella", "fella-server", "fella-broker", "fella-fs", "aw"
+    doc.install "LICENSE", "NOTICE", "THIRD-PARTY-LICENSES"
   end
 
   def caveats
