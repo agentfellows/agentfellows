@@ -1,6 +1,87 @@
 AgentFellows
 Copyright 2026 The AgentFellows Authors
 
-vendor/agent-workspace is a copy of agent-workspace's Rust SDK
-(https://github.com/agentfellows/agent-workspace), under the Apache
-License 2.0.
+This product includes work by others, named below. Each keeps its own
+license and copyright.
+
+
+In the programs
+
+  Tuff (https://github.com/kannandreams/tuff)
+  Copyright (c) 2026 Kannan Kalidasan. MIT License, in full below.
+  fella-server plans, installs and locks plugins with Tuff's libraries.
+
+  agent-workspace (https://github.com/agentfellows/agent-workspace)
+  Copyright 2026 The Agent Workspace Authors. Apache License 2.0.
+  vendor/agent-workspace is a copy of its Rust SDK, and a release holds
+  its program, aw.
+
+  agent-top (https://github.com/kannandreams/agent-top)
+  Copyright (c) 2026 Kannan Kalidasan. MIT License, in full below.
+  aw holds a copy of its table of model prices.
+
+  webauthn-rs (https://github.com/kanidm/webauthn-rs)
+  By the webauthn-rs authors. Mozilla Public License 2.0
+  (https://mozilla.org/MPL/2.0/). fella-server checks passkeys with it,
+  unchanged. Its source is at the address above and on
+  https://crates.io/crates/webauthn-rs.
+
+  OpenSSL (https://www.openssl.org)
+  Copyright The OpenSSL Project Authors. Apache License 2.0.
+  Built into fella-server.
+
+  yaml for Go (https://github.com/go-yaml/yaml)
+  Copyright 2011-2016 Canonical Ltd. Apache License 2.0, and MIT for the
+  parts that come from libyaml. Built into aw.
+
+The programs also use other Rust crates and Go modules. Cargo.lock here
+and go.sum in agent-workspace name each one with its version.
+
+
+In the console
+
+  Simple Icons (https://simpleicons.org), CC0 1.0.
+  console/logos.js draws the services' logos from it. Each logo is its
+  owner's trademark, and is there only to name the service.
+
+
+In the documentation
+
+  Figtree, Copyright 2022 The Figtree Project Authors
+  (https://github.com/erikdkennedy/figtree), and
+  JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono).
+  SIL Open Font License 1.1, in full in docs/guide/theme/fonts/.
+
+  Contributor Covenant 2.1 (https://www.contributor-covenant.org),
+  CC BY 4.0. CODE_OF_CONDUCT.md is adapted from it.
+
+
+In the fella-judge image
+
+  llama.cpp (https://github.com/ggml-org/llama.cpp), MIT License. The
+  image is built on llama.cpp's own. It holds no model: it downloads one
+  when it first starts.
+
+
+The MIT License, for Tuff and agent-top
+
+  Copyright (c) 2026 Kannan Kalidasan
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
