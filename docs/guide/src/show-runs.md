@@ -134,6 +134,7 @@ The Python route uses `AsyncClient`, as [the SDK](sdk.md#use-async-in-python) sh
 ## Next steps
 
 - Let a person approve a waiting call with [Require approval](approvals.md).
+- Let an agent show a choice, a plan or a table, and hear the person's answer, with [Show answers on a canvas](canvas.md).
 - See a complete page that shows runs in the [news desk](https://github.com/agentfellows/agentfellows/tree/main/examples/news-desk) example.
 
 Reference: [Sandboxed agents API](api/agents.md).

@@ -191,5 +191,6 @@ print(finished["outcome"], finished["answer"])
 - Give it [skills](skills.md): folders of instructions for one kind of task.
 - Start runs from events, schedules and signals with [durable runs](durable-runs.md).
 - Show a run on your page as it happens with [run events](show-runs.md).
+- Let the agent show a choice, a plan or a table, and hear the person's answer, with [canvases](canvas.md).
 
 Reference: [Sandboxed agents API](api/agents.md).

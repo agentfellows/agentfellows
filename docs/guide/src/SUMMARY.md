@@ -44,6 +44,7 @@
 - [How your application fits](your-application.md)
 - [The SDK](sdk.md)
 - [Show a run's progress](show-runs.md)
+- [Show answers on a canvas](canvas.md)
 
 # Deploy and operate
 
