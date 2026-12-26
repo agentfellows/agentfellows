@@ -93,64 +93,59 @@ struct Welcome<'a> {
     foreground: bool,
 }
 
-// ANSI escape codes: a lime badge, dim and bold text, and a reset.
-const BADGE: &str = "\x1b[48;2;198;244;50m\x1b[38;2;26;35;0m";
-const DIM: &str = "\x1b[38;2;143;138;166m";
+// ANSI escape codes: the terminal's own two colours swapped, grey for the
+// lesser text, bold, and a reset. The mark's shadow is the same grey, as
+// its background: `48` sets the background where `38` sets the text.
+const SWAPPED: &str = "\x1b[7m";
+const GREY: &str = "\x1b[38;2;128;128;128m";
+const ON_GREY: &str = "\x1b[48;2;128;128;128m";
 const BOLD: &str = "\x1b[1m";
 const RESET: &str = "\x1b[0m";
 
-/// The AgentFellows mark, one character a pixel: `L` lime, `p` its purple
-/// shadow, `e` the eyes, `.` nothing. Two rows make one line of text.
+/// The AgentFellows mark, one character a pixel: `#` its ink, `s` its
+/// shadow, `.` nothing, as the eyes are. Two rows make one line of text.
 const MARK: [&str; 16] = [
-    "LLLLLLLLLL.",
-    "LLLLLeLLeLp",
-    "LLLLLeLLeLp",
-    "LLLLLeLLeLp",
-    "LLLLLeLLeLp",
-    "LLLLLLLLLLp",
-    ".pppppppppp",
-    "..LLLL.LLL.",
-    "..LLLLpLLLp",
-    "..LLLLpLLLp",
-    "..LLLLp.ppp",
-    "..LLLLp....",
-    "..LLLLp....",
-    "..LLLLp....",
-    "...pppp....",
+    "##########.",
+    "#####.##.#s",
+    "#####.##.#s",
+    "#####.##.#s",
+    "#####.##.#s",
+    "##########s",
+    ".ssssssssss",
+    "..####.###.",
+    "..####s###s",
+    "..####s###s",
+    "..####s.sss",
+    "..####s....",
+    "..####s....",
+    "..####s....",
+    "...ssss....",
     "...........",
 ];
 
-/// The 24-bit red, green and blue of a pixel of the mark, or `None` where
-/// there is nothing and the terminal's own background shows.
-fn rgb(pixel: u8) -> Option<(u8, u8, u8)> {
-    match pixel {
-        b'L' => Some((198, 244, 50)),
-        b'p' => Some((139, 92, 246)),
-        b'e' => Some((26, 15, 74)),
-        _ => None,
-    }
-}
-
 /// The mark as lines of text. Each character is two pixels, one above the
-/// other: `▀` is the upper half of a cell, drawn in the foreground colour,
-/// with the lower half in the background colour.
+/// other: `▀` is the upper half of a cell and `▄` the lower, and a whole cell
+/// is a space with its background filled, so no gap shows between lines. The
+/// ink is the terminal's own text colour, so the mark is light on a dark
+/// terminal and dark on a light one.
 fn mark_lines() -> Vec<String> {
     MARK.chunks(2)
         .map(|pair| {
-            let (top, bottom) = (pair[0].as_bytes(), pair[1].as_bytes());
-            let mut line = String::new();
-            for (t, b) in top.iter().zip(bottom) {
-                line += &match (rgb(*t), rgb(*b)) {
-                    (None, None) => " ".to_string(),
-                    (Some((r, g, bl)), None) => format!("\x1b[38;2;{r};{g};{bl}m▀{RESET}"),
-                    (None, Some((r, g, bl))) => format!("\x1b[38;2;{r};{g};{bl}m▄{RESET}"),
-                    (Some(t), Some(b)) => format!(
-                        "\x1b[38;2;{};{};{}m\x1b[48;2;{};{};{}m▀{RESET}",
-                        t.0, t.1, t.2, b.0, b.1, b.2
-                    ),
-                };
-            }
-            line
+            pair[0]
+                .chars()
+                .zip(pair[1].chars())
+                .map(|cell| match cell {
+                    ('#', '#') => format!("{SWAPPED} {RESET}"),
+                    ('#', 's') => format!("{ON_GREY}▀{RESET}"),
+                    ('#', _) => "▀".to_string(),
+                    ('s', '#') => format!("{ON_GREY}▄{RESET}"),
+                    ('s', 's') => format!("{ON_GREY} {RESET}"),
+                    ('s', _) => format!("{GREY}▀{RESET}"),
+                    (_, '#') => "▄".to_string(),
+                    (_, 's') => format!("{GREY}▄{RESET}"),
+                    _ => " ".to_string(),
+                })
+                .collect()
         })
         .collect()
 }
@@ -205,7 +200,7 @@ impl Welcome<'_> {
         for (n, (what, how)) in steps.iter().enumerate() {
             out += &format!(
                 "  {}  {what}  {how}\n",
-                paint(BADGE, &format!(" {} ", n + 1))
+                paint(SWAPPED, &format!(" {} ", n + 1))
             );
         }
         // The console at `localhost`, the address its passkeys belong to:
@@ -222,7 +217,7 @@ impl Welcome<'_> {
             )
         };
         out += &paint(
-            DIM,
+            GREY,
             &format!(
                 "\n  The console: http://localhost:{} once you have joined.\n  Needs Docker running. {model}\n  Docs: https://agentfellows.dev/docs, and to build with a coding agent,\n  https://agentfellows.dev/docs/coding-agents.html",
                 self.port
@@ -601,9 +596,12 @@ mod tests {
     }
 
     #[test]
-    fn the_welcome_in_a_terminal_has_the_mark_in_colour() {
+    fn the_welcome_in_a_terminal_has_the_mark_in_its_own_text_colour() {
         let text = welcome(false).text(true);
-        assert!(text.contains("198;244;50") && text.contains("139;92;246") && text.contains('▀'));
+        assert!(text.contains('▀') && text.contains(ON_GREY), "{text:?}");
+        // Grey is the only colour named, so the mark shows on any terminal.
+        let named = text.matches("8;2;").count();
+        assert_eq!(named, text.matches("8;2;128;128;128m").count(), "{text:?}");
         // Every colour is reset, so the shell's prompt is left as it was.
         let last = text.rfind(RESET).unwrap();
         assert!(!text[last + RESET.len()..].contains('\x1b'), "{text:?}");
