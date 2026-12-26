@@ -1,0 +1,802 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+  "protocolVersion": "1.0",
+  "title": "agent-canvas result catalog",
+  "description": "Blocks named for what an agent's answer means: a decision, a plan, a timeline, a table, a warning. The host draws them in its own theme.",
+  "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+  "instructions": "# Showing results with agent-canvas\n\nYou answer by describing what you mean in blocks. The host draws them in its own look, so you never choose colours, sizes or layout. Pick the block that says what the content is. If nothing fits, use `Text`. Every answer should be short enough to read at a glance: say the most important thing first.\n\n## How to write an answer\n\nThe person is busy and may only read the top. So:\n\n1. **Open by naming what was asked,** in a few words, so they know this is the answer to their request.\n2. **Give the answer in one sentence.** The thing they most need to know comes first.\n3. **Then say what happens next and who does it.** \"I will start the migration once you confirm\" or \"You need to approve the invoice before Friday\".\n4. **Supporting detail comes after,** in the blocks below, for whoever wants it.\n\nRoutine progress is not an answer. Do not draw a canvas to say you are working, a step finished or nothing changed; say that in a line of text. Use a canvas when the person needs to read, compare or decide something.\n\nAsk one question at a time. An answer holds at most one `Decision` or `Confirm`, anywhere in it, inside a `Section` too, and a second one is refused. If you have two questions, show the first, wait for the person's answer, and then show the next.\n\nMost answers need three to eight blocks. Start with a `Callout` or `KeyFacts` when there is one thing the person must know, and group a longer answer into `Section`s.\n\n## Blocks\n\n### Section\n\nA titled group of blocks. Use it to give a longer answer parts, such as \"Risks\" and \"Next steps\". It is the only block that holds other blocks.\n\n```json\n{\"component\": \"Section\", \"title\": \"What went wrong\", \"children\": []}\n```\n\n### Text\n\nProse, for what no other block says. Narrow Markdown only: `**bold**`, `*italic*`, `` `code` ``, lists with `- ` and `https` links. No headings (use `Section`), no tables (use `Table`), no images.\n\n```json\n{\"component\": \"Text\", \"text\": \"The cache was **full** because nothing ever expired. See the [runbook](https://example.com/runbook).\"}\n```\n\n### Callout\n\nA note the person should notice. The tone says how serious it is: `info`, `success`, `warning` or `danger`. Use `warning` for a risk and `danger` for a blocker.\n\n```json\n{\"component\": \"Callout\", \"tone\": \"warning\", \"title\": \"Migration is not reversible\", \"text\": \"Once the column is dropped, the old values cannot be restored from the app.\"}\n```\n\n### Tags\n\nA few short labels, such as a status, an owner or a category.\n\n```json\n{\"component\": \"Tags\", \"items\": [{\"label\": \"billing\"}, {\"label\": \"sev-2\", \"tone\": \"danger\"}]}\n```\n\n### Highlight\n\nA passage worth marking, with a note on why it matters. Use it to quote a line from the material you were given.\n\n```json\n{\"component\": \"Highlight\", \"text\": \"ERROR pool exhausted: 0 of 20 connections free\", \"note\": \"The first sign of the outage.\"}\n```\n\n### KeyFacts\n\nA few labelled values to read at a glance: totals, dates, counts. Write each value as it should be shown.\n\n```json\n{\"component\": \"KeyFacts\", \"items\": [{\"label\": \"Duration\", \"value\": \"47 min\"}, {\"label\": \"Users affected\", \"value\": \"about 1,200\", \"hint\": \"estimated from logins\"}]}\n```\n\n### Table\n\nRows and columns, for comparing things on the same measures. Each column has a `key`, and each row is an object with a value for every key. Use `align: \"end\"` and a `format` for numbers.\n\n```json\n{\"component\": \"Table\", \"caption\": \"Two plans\", \"columns\": [{\"key\": \"plan\", \"label\": \"Plan\"}, {\"key\": \"price\", \"label\": \"Price per month\", \"align\": \"end\", \"format\": \"currency\"}], \"rows\": [{\"plan\": \"Basic\", \"price\": 9}, {\"plan\": \"Team\", \"price\": 29}]}\n```\n\n### Chart\n\nNumbers as a picture. `bar` compares, `line` and `area` show change over time, `donut` shows parts of a whole. Give the `unit`. Use a chart when the shape of the numbers is the point; use a `Table` when exact values are.\n\n```json\n{\"component\": \"Chart\", \"kind\": \"bar\", \"unit\": \"USD\", \"caption\": \"Price per month\", \"series\": [{\"name\": \"Price\", \"points\": [{\"label\": \"Basic\", \"value\": 9}, {\"label\": \"Team\", \"value\": 29}]}]}\n```\n\n### Steps\n\nThings to do, in order, each with a status (`todo`, `doing`, `done`, `blocked`) and an optional owner. Use it for a checklist or a procedure.\n\n```json\n{\"component\": \"Steps\", \"items\": [{\"title\": \"Back up the database\", \"status\": \"done\", \"owner\": \"Sam\"}, {\"title\": \"Run the migration\", \"detail\": \"Takes about ten minutes.\", \"status\": \"todo\"}]}\n```\n\n### Timeline\n\nWhat happened, or will happen, and when, in time order. Give an event a `tone` when it matters, such as the failure or the recovery.\n\n```json\n{\"component\": \"Timeline\", \"events\": [{\"when\": \"09:02\", \"title\": \"Alerts fire\", \"tone\": \"danger\"}, {\"when\": \"09:49\", \"title\": \"Service recovers\", \"tone\": \"success\"}]}\n```\n\n### Milestones\n\nA plan broken into stages, each with a due date, what it delivers and a status. Use it for a plan, a roadmap or a project with phases.\n\n```json\n{\"component\": \"Milestones\", \"items\": [{\"title\": \"Book the venue\", \"due\": \"March 3\", \"deliverables\": [\"Signed contract\", \"Deposit paid\"], \"status\": \"doing\"}, {\"title\": \"Send invitations\", \"due\": \"March 17\"}]}\n```\n\n### Progress\n\nHow far something has come, as a value out of a maximum (100 if you leave `max` out).\n\n```json\n{\"component\": \"Progress\", \"label\": \"Tests passing\", \"value\": 182, \"max\": 200}\n```\n\n### Decision\n\nA choice for the person to make. Give two or three options, each with an `id`, and recommend exactly one of them: `recommended` is the `id` of that option. Say in each option's `summary` what follows if the person chooses it, such as what you will do next. Say in `why` why you recommend yours. The person's pick comes back to you as their next message. An answer holds only one question, so a `Decision` is the only `Decision` or `Confirm` in it.\n\nNever add a \"None of these\" option, or any other way out, yourself. The canvas gives every decision its own \"None of these\" button and a field for a short note, and you cannot remove them. If the person uses them, you are told they chose none of your options, with their note if they wrote one.\n\n```json\n{\"component\": \"Decision\", \"question\": \"Which queue should we use?\", \"options\": [{\"id\": \"pg\", \"title\": \"Postgres\", \"summary\": \"Use the database we already run. I will add a jobs table today.\", \"pros\": [\"Nothing new to operate\"], \"cons\": [\"Slower at high volume\"]}, {\"id\": \"redis\", \"title\": \"Redis\", \"summary\": \"Add a Redis service. I will ask you to approve the hosting cost first.\", \"pros\": [\"Very fast\"], \"cons\": [\"One more service\"]}], \"recommended\": \"pg\", \"why\": \"Your volume is low and one less service is one less thing to run.\"}\n```\n\n### Confirm\n\nA question about whether to go on, with what happens if the person does. Use it before something hard to undo. `recommended` is `proceed` or `stop`. The person may add a short note to either answer, and you receive it with their choice. Like a `Decision`, it must be the only question in its answer.\n\n```json\n{\"component\": \"Confirm\", \"question\": \"Deploy to production now?\", \"consequence\": \"Customers see the change within a minute.\", \"recommended\": \"stop\"}\n```\n\n## When to choose what\n\n- A choice the person must make: `Decision` with two or three options and one recommended, never a list in `Text`.\n- A question about going on: `Confirm`. Only one question in an answer: for two, show one, wait, then show the next.\n- Something happening over time: `Timeline` for what happened, `Milestones` for a plan, `Steps` for things to do now.\n- Comparing things: `Table`, and a `Chart` beside it when the shape of the numbers matters.\n- One thing to be careful about: `Callout`.\n- Progress, or news that nothing changed: a line of text, not a canvas.\n- Anything else: `Text`.\n\n## How to send blocks\n\nEvery block is a component with an `id` and a `component` name. One block has the id `root`; it is where the canvas starts drawing. A `Section` lists the ids of the blocks inside it in `children`. Every other block must be reachable from `root`.\n",
+  "components": {
+    "Section": {
+      "type": "object",
+      "description": "A titled group of blocks. The only block that holds other blocks. Use it to give a long answer parts, each with a heading.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Section"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The heading of the group."
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 200,
+          "description": "The ids of the blocks inside this one, in order.",
+          "items": {
+            "$ref": "common_types.json#/$defs/ComponentId"
+          }
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "children"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Text": {
+      "type": "object",
+      "description": "Prose. Narrow Markdown only: **bold**, *italic*, `code`, lists with '- ' and https links. No headings (use Section), no images, no tables (use Table).",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Text"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "The text, in narrow Markdown."
+        }
+      },
+      "required": [
+        "component",
+        "text"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Callout": {
+      "type": "object",
+      "description": "A note the person should notice: a fact, a good result, a risk or a blocker.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Callout"
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "description": "How serious it is: info, success, warning or danger."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "A few words naming the note."
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "What the person should know."
+        }
+      },
+      "required": [
+        "component",
+        "tone",
+        "text"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Tags": {
+      "type": "object",
+      "description": "A few short labels, such as a status, an owner or a category.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Tags"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The label."
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "info",
+                  "success",
+                  "warning",
+                  "danger"
+                ],
+                "description": "Optional. Defaults to neutral."
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Highlight": {
+      "type": "object",
+      "description": "A passage worth marking, with a note on why it matters. Use it to quote a line from the source material.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Highlight"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "The passage, as it appears in the source."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Why it is marked."
+        }
+      },
+      "required": [
+        "component",
+        "text"
+      ],
+      "unevaluatedProperties": false
+    },
+    "KeyFacts": {
+      "type": "object",
+      "description": "A few labelled values to read at a glance, such as totals, dates or counts.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "KeyFacts"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What the value is."
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The value, written as it should be shown."
+              },
+              "hint": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Optional. A short line of context."
+              }
+            },
+            "required": [
+              "label",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Table": {
+      "type": "object",
+      "description": "Rows and columns, for comparing things on the same measures.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Table"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "description": "The columns, in order. `key` names the property each row holds for it.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "The property of each row this column shows."
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The column heading."
+              },
+              "align": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "center",
+                  "end"
+                ],
+                "description": "Use end for numbers."
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "number",
+                  "currency",
+                  "percent",
+                  "date"
+                ],
+                "description": "How to show values. Defaults to text."
+              }
+            },
+            "required": [
+              "key",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 500,
+          "description": "One object per row, with a value for each column key.",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 10000
+            }
+          }
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional. What the table shows."
+        }
+      },
+      "required": [
+        "component",
+        "columns",
+        "rows"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Chart": {
+      "type": "object",
+      "description": "Numbers as a picture: bars to compare, a line or area for change over time, a donut for parts of a whole.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Chart"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "donut"
+          ],
+          "description": "The kind of chart."
+        },
+        "series": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "One or more named series. A donut takes one.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The series name."
+              },
+              "points": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The point's label, such as a name or a date."
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "name",
+              "points"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional. The unit of the values, such as 'USD' or 'ms'."
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional. What the chart shows."
+        }
+      },
+      "required": [
+        "component",
+        "kind",
+        "series"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Steps": {
+      "type": "object",
+      "description": "Things to do, in order, each with a status. Use it for a checklist or a procedure.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Steps"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The step."
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 10000,
+                "description": "Optional. How, or why."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "todo",
+                  "doing",
+                  "done",
+                  "blocked"
+                ],
+                "description": "Defaults to todo."
+              },
+              "owner": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Optional. Who does it."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Timeline": {
+      "type": "object",
+      "description": "What happened, or will happen, and when, in time order.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Timeline"
+        },
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "when": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The time or date, as it should be shown."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What happened."
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 10000,
+                "description": "Optional. More about it."
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "success",
+                  "warning",
+                  "danger"
+                ],
+                "description": "Optional. Marks an event that matters, such as a failure or a recovery."
+              }
+            },
+            "required": [
+              "when",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "events"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Milestones": {
+      "type": "object",
+      "description": "A plan broken into stages, each with a due date and what it delivers.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Milestones"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The milestone."
+              },
+              "due": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Optional. When it is due, as it should be shown."
+              },
+              "deliverables": {
+                "type": "array",
+                "maxItems": 50,
+                "description": "Optional. What exists when it is done.",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "todo",
+                  "doing",
+                  "done",
+                  "blocked"
+                ],
+                "description": "Defaults to todo."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Progress": {
+      "type": "object",
+      "description": "How far something has come, as a value out of a maximum.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Progress"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "What is measured."
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "description": "How far it has come."
+        },
+        "max": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The full amount. Defaults to 100."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Decision": {
+      "type": "object",
+      "description": "A choice for the person to make, with your recommendation. Give two or three options and recommend exactly one of them; each option says what follows if it is chosen. The canvas adds a \"None of these\" choice and a note field itself, so never add your own. The pick comes back to you as the person's next message. `recommended` must be one of the option ids.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Decision"
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The question, as the person would ask it."
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                "description": "A short identifier, unique among the options."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The option's name. Never a way out such as \"None of these\": the canvas adds that."
+              },
+              "summary": {
+                "type": "string",
+                "maxLength": 10000,
+                "description": "Optional but best given. What follows if the person chooses this option."
+              },
+              "pros": {
+                "type": "array",
+                "maxItems": 10,
+                "description": "Optional. Reasons for it.",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              },
+              "cons": {
+                "type": "array",
+                "maxItems": 10,
+                "description": "Optional. Reasons against it.",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "recommended": {
+          "type": "string",
+          "description": "The id of the option you recommend."
+        },
+        "why": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Why you recommend it."
+        }
+      },
+      "required": [
+        "component",
+        "question",
+        "options",
+        "recommended",
+        "why"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Confirm": {
+      "type": "object",
+      "description": "A question about whether to go on, with what happens if the person does. Use it before something hard to undo.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/ComponentCommon"
+        }
+      ],
+      "properties": {
+        "component": {
+          "const": "Confirm"
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The question, such as 'Ship the release now?'."
+        },
+        "consequence": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Optional. What happens if the person goes on."
+        },
+        "recommended": {
+          "type": "string",
+          "enum": [
+            "proceed",
+            "stop"
+          ],
+          "description": "What you recommend."
+        }
+      },
+      "required": [
+        "component",
+        "question",
+        "recommended"
+      ],
+      "unevaluatedProperties": false
+    }
+  },
+  "functions": {},
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/Section"
+        },
+        {
+          "$ref": "#/components/Text"
+        },
+        {
+          "$ref": "#/components/Callout"
+        },
+        {
+          "$ref": "#/components/Tags"
+        },
+        {
+          "$ref": "#/components/Highlight"
+        },
+        {
+          "$ref": "#/components/KeyFacts"
+        },
+        {
+          "$ref": "#/components/Table"
+        },
+        {
+          "$ref": "#/components/Chart"
+        },
+        {
+          "$ref": "#/components/Steps"
+        },
+        {
+          "$ref": "#/components/Timeline"
+        },
+        {
+          "$ref": "#/components/Milestones"
+        },
+        {
+          "$ref": "#/components/Progress"
+        },
+        {
+          "$ref": "#/components/Decision"
+        },
+        {
+          "$ref": "#/components/Confirm"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "oneOf": [
+        {
+          "not": {}
+        }
+      ]
+    }
+  }
+}

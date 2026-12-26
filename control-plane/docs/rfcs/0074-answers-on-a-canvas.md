@@ -84,7 +84,7 @@ canvas: "results/v2"        # the catalog's short name; absent or "off" is off
 - **`canvas: on`** is accepted when settings are saved and stored as the short name of the server's newest catalog. The setting is versioned with the rest: each save is a new revision, and a run reads the settings at its own revision (`tools_of` reads `agent_revisions` by `run.revision`). So a server upgrade never changes the catalog an existing agent uses, and an application whose page can draw only `v2` stays on `v2` when a `v3` comes.
 - **Validation** is with the other settings checks in `agents.rs`: the name must be one the server has.
 - **Where the instructions go.** The catalog's instructions (about 6 KB) are added to the run's prompt in `sessions::prompt`, straight after the agent's own instructions and before its notes, memory and task. They are the same text for every run of every agent on that catalog, so a model provider can cache them. The `show` tool's schema reaches the harness through the tool list as every tool's does, and for a harness without an MCP client, `shell_tools` lists it with the rest.
-- **The kit's rules for writing answers** (one question at a time, no "None of these" option because the canvas adds it, and the others agent-canvas is writing) are part of those instructions. The server does not paraphrase them; it vendors the file.
+- **The kit's rules for writing answers** (one question to a canvas, which agent-canvas now also checks as a rule, so the server inherits it and one answer means one wake; no "None of these" option because the canvas adds it, and the others agent-canvas is writing) are part of those instructions. The server does not paraphrase them; it vendors the file.
 
 ### 4. Where the check runs
 
@@ -95,7 +95,17 @@ The call is checked in Rust, inside the server, against the catalog's JSON Schem
 **Recommended:**
 
 1. **Vendor the catalog's files as data.** `control-plane/canvas/results-v2/` holds `show.json`, `results.json`, `instructions.md` and a file of conformance cases (section 12), copied from a tagged release of agent-canvas by `scripts/vendor-agent-canvas.sh`, with the tag and a checksum kept beside them, the way `vendor/agent-workspace` is. They are never edited here. This respects "products stay separate": the server uses the catalog's published files, as any application would, and none of agent-canvas's code.
-2. **Validate with a crate, with its features cut to the least.** The server's own `conforms` says plainly that it does not check "anything else in a schema", and the catalog uses `oneOf`, `$ref`, `enum`, `const`, `maxLength`, `minItems`, `maxItems`, `pattern` and `additionalProperties`. A checker that skips a keyword it does not know would let a bad call through without a sound, which is the wrong failure for a check that protects a page. So a crate that implements JSON Schema 2020-12 is worth its cost. Two candidates exist: `jsonschema` (with `default-features = false`, which drops its HTTP and file loading, and its TLS) and `boon`. Neither is in `Cargo.lock` today. I did not measure what either adds to the build, and the first step does: it records the crate's name, version, the crates it brings in and the build time, and the choice is made on that. Either is used only to compile the vendored schema once, with remote references off.
+2. **Validate with `boon`.** The server's own `conforms` says plainly that it does not check "anything else in a schema", and the catalog uses `oneOf`, `$ref`, `enum`, `const`, `maxLength`, `minItems`, `maxItems`, `pattern` and `additionalProperties`. A checker that skips a keyword it does not know would let a bad call through without a sound, which is the wrong failure for a check that protects a page. So a crate that implements JSON Schema 2020-12 is worth its cost. Step 1 measured the two candidates against the catalog's `show.json` with nine good and bad inputs (unknown component, extra property, `maxLength`, empty and oversized `blocks`, a nested bad option count and `enum`, a bad `pattern`). Both got every case right. Clean release builds used 4 jobs, and the crates counted are those not already in `Cargo.lock`:
+
+| | `jsonschema` 0.67.0 (default features off) | `boon` 0.6.1 |
+|---|---|---|
+| Crates added | 24 | 8 |
+| Clean release build | 23.4 s | 8.7 s |
+| Licence | MIT | MIT OR Apache-2.0 |
+| Network | none with default features off | none; reads local files only, and the schema is added by hand |
+| Errors | one flat list of every `oneOf` branch | a tree of causes, one per branch |
+
+   `boon` is chosen: a third of the crates, under half the build time, no features to cut, and a licence like the repository's. It compiles the vendored schema once, with no remote references. For a bad block inside `oneOf` both crates report the failure of all 14 branches, so the server keeps only the errors under the branch named by the block's `component` (or says which components are allowed when it is missing or unknown) before it writes the model's errors in point 4.
 3. **Port the code-only rules by hand,** about 100 lines of plain Rust (`canvas::rules`), written from agent-canvas's own list of them and tested against the same conformance cases.
 4. **Write the errors for a model.** The crate's messages are for programmers. `canvas.rs` turns each into "where (`blocks[1] (Decision).options[0].id`), what is wrong, what is allowed", capped at 12, as the kit's are, so a model can repair from them.
 
@@ -174,7 +184,7 @@ A canvas is a `CUSTOM` event named `canvas`, in `agui::events`, as an approval i
 - **Instead of the tool call.** For a `show` call the three tool-call events are left out and the canvas event takes their place, so a page that draws tool calls as cards does not draw the same answer twice, and the arguments (which can be large) are not sent twice. The call stays visible in the audit trail and the run page.
 - **An answer** is a second event, `CUSTOM` named `canvas_answer`, with the canvas id, the block and the choice, key `canvas.{id}.answered.{block}`, so a page that streams marks the question settled. The canvas event is not rewritten.
 - **`surfaceId`** is `canvas_{n}`, so two canvases of one run have two surfaces, and block ids such as `decision_1` need to be unique only within one.
-- **What AG-UI and A2UI say about each other.** The A2UI files that agent-canvas keeps under `bench/catalog-trial/a2ui/` describe the messages and the basic catalog, and say nothing about AG-UI, and I did not read AG-UI's specification for this draft. AG-UI is known to have event kinds besides the ones RFC 0015 uses, among them activity events that clients may use for interface state, but I have not checked their shape, so this RFC does not rely on them. A `CUSTOM` event is the safest choice: it is valid AG-UI whatever else the protocol grows, and it is how the server already carries approvals. If AG-UI's own mapping for A2UI is settled by the time this is built, the server can send it as well, under another key, without changing the `canvas` event. Step 1 reads the specification first and writes down what it found.
+- **What AG-UI and A2UI say about each other** (read in step 1). AG-UI defines [`CUSTOM`](https://docs.ag-ui.com/concepts/events) (`name`, `value`) as the extension point for application-specific events and asks teams to document them. It also defines `STATE_SNAPSHOT` and `STATE_DELTA` (one shared state per run) and `ACTIVITY_SNAPSHOT` and `ACTIVITY_DELTA` (`messageId`, `activityType`, `content`, `replace`; deltas are JSON Patch). Its page on [generative UI specs](https://docs.ag-ui.com/concepts/generative-ui-specs) says AG-UI "is not a generative UI specification" and "natively supports" A2UI, and names no event or field for it. A2UI's [specification](https://a2ui.org/specification/v1.0-a2ui/) lists AG-UI as a transport binding and leaves the location and format to that binding, and defines no AG-UI message. I found no AG-UI page that defines carrying A2UI. What exists is a convention in AG-UI's own repository, the package [`@ag-ui/a2ui-middleware`](https://github.com/ag-ui-protocol/ag-ui/tree/main/middlewares/a2ui-middleware): an `ACTIVITY_SNAPSHOT` with `activityType: "a2ui-surface"` and `content.a2ui_operations`, and a user's action returned in the next run's `forwardedProps.a2uiAction`. That return path does not suit this RFC, where the answer reaches the backend and the run wakes later, and the middleware's events belong to a live tool call. So the `canvas` event is a `CUSTOM` event whose `value.messages` holds the A2UI messages, valid AG-UI whatever else the protocol grows and the way the server already carries approvals. An activity event is an open question below.
 - **Also on a plain read:** `GET /v1/runs/{id}/canvases` answers the run's canvases, each as above with its `answers`, for a backend that wants the state now and not the stream. It needs `runs:read` and, like the run's output, is refused to a viewer's session (`reads_run_content`), because it holds the run's words. A single canvas is `GET /v1/runs/{id}/canvases/{n}`.
 
 ### 7. Old answers still draw
@@ -318,12 +328,10 @@ Runs are kept until someone deletes them, and a deleted run's canvases, question
 
 ## Open questions
 
-- **The check's crate.** `jsonschema` or `boon`, from the measurement in step 1.
-- **One question to a canvas.** The kit's instructions ask for one at a time. If agent-canvas makes it a rule of its checks, the server inherits it and "wake on each answer" is exact. If it does not, a canvas with two questions wakes the agent twice.
 - **The outline schema** for small models: a setting such as `canvas: results/v2 outline`, or the server chooses by the model.
 - **Expiry.** Questions never expire here. An application that wants one can ask in its own page. A setting for a number of days, after which the canvas shows as closed, is easy to add.
 - **Canvases with a replace.** An agent that corrects a canvas could replace one by `n`. The first version only adds.
-- **AG-UI's own mapping for A2UI,** which step 1 reads before anything is built.
+- **An activity event for A2UI clients.** Also sending each canvas as an optional `ACTIVITY_SNAPSHOT` (`activityType: "a2ui-surface"`, `messageId: "a2ui-surface-{id}"`, `content: { a2ui_operations: messages }`) would let clients built on `@ag-ui/a2ui-middleware` draw it with no work. That is the convention of that middleware, not the AG-UI specification, so it is left out for now and could be a setting later.
 - **A catalog of a project's own.** A project with its own blocks would need its own catalog ids. Nothing here prevents it, and nothing here offers it.
 
 ## Steps
@@ -338,4 +346,4 @@ Runs are kept until someone deletes them, and a deleted run's canvases, question
 
 ## Implementation status
 
-Nothing is built.
+Step 1 is built: the catalog is vendored from agent-canvas commit `00c66ad` into `control-plane/canvas/results-v2/` (with `conformance.json`, version 1) by `scripts/vendor-agent-canvas.sh`, `tests/canvas_vendored.rs` fails when a file differs from `SHA256SUMS` or the catalog is not the v2 address, and the crate is chosen (`boon`, section 4). Its exit is met. `boon` is added to `Cargo.toml` in step 2. Nothing else is built.

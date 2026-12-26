@@ -1,0 +1,736 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentfellows.dev/canvas/catalogs/results/v2/show.json",
+  "title": "agent-canvas show tool input",
+  "description": "The input of the `show` tool: the answer's blocks, nested.",
+  "type": "object",
+  "properties": {
+    "blocks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "description": "The blocks of the answer, top to bottom.",
+      "items": {
+        "$ref": "#/$defs/block"
+      }
+    }
+  },
+  "required": [
+    "blocks"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "block": {
+      "type": "object",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Section"
+        },
+        {
+          "$ref": "#/$defs/Text"
+        },
+        {
+          "$ref": "#/$defs/Callout"
+        },
+        {
+          "$ref": "#/$defs/Tags"
+        },
+        {
+          "$ref": "#/$defs/Highlight"
+        },
+        {
+          "$ref": "#/$defs/KeyFacts"
+        },
+        {
+          "$ref": "#/$defs/Table"
+        },
+        {
+          "$ref": "#/$defs/Chart"
+        },
+        {
+          "$ref": "#/$defs/Steps"
+        },
+        {
+          "$ref": "#/$defs/Timeline"
+        },
+        {
+          "$ref": "#/$defs/Milestones"
+        },
+        {
+          "$ref": "#/$defs/Progress"
+        },
+        {
+          "$ref": "#/$defs/Decision"
+        },
+        {
+          "$ref": "#/$defs/Confirm"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "Section": {
+      "type": "object",
+      "description": "A titled group of blocks. The only block that holds other blocks. Use it to give a long answer parts, each with a heading.",
+      "properties": {
+        "component": {
+          "const": "Section"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The heading of the group."
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 200,
+          "description": "The blocks inside this one, in order.",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "Text": {
+      "type": "object",
+      "description": "Prose. Narrow Markdown only: **bold**, *italic*, `code`, lists with '- ' and https links. No headings (use Section), no images, no tables (use Table).",
+      "properties": {
+        "component": {
+          "const": "Text"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "The text, in narrow Markdown."
+        }
+      },
+      "required": [
+        "component",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "Callout": {
+      "type": "object",
+      "description": "A note the person should notice: a fact, a good result, a risk or a blocker.",
+      "properties": {
+        "component": {
+          "const": "Callout"
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "description": "How serious it is: info, success, warning or danger."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "A few words naming the note."
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "What the person should know."
+        }
+      },
+      "required": [
+        "component",
+        "tone",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "Tags": {
+      "type": "object",
+      "description": "A few short labels, such as a status, an owner or a category.",
+      "properties": {
+        "component": {
+          "const": "Tags"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The label."
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "info",
+                  "success",
+                  "warning",
+                  "danger"
+                ],
+                "description": "Optional. Defaults to neutral."
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "Highlight": {
+      "type": "object",
+      "description": "A passage worth marking, with a note on why it matters. Use it to quote a line from the source material.",
+      "properties": {
+        "component": {
+          "const": "Highlight"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "The passage, as it appears in the source."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Why it is marked."
+        }
+      },
+      "required": [
+        "component",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "KeyFacts": {
+      "type": "object",
+      "description": "A few labelled values to read at a glance, such as totals, dates or counts.",
+      "properties": {
+        "component": {
+          "const": "KeyFacts"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What the value is."
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The value, written as it should be shown."
+              },
+              "hint": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Optional. A short line of context."
+              }
+            },
+            "required": [
+              "label",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "Table": {
+      "type": "object",
+      "description": "Rows and columns, for comparing things on the same measures.",
+      "properties": {
+        "component": {
+          "const": "Table"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "description": "The columns, in order. `key` names the property each row holds for it.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "The property of each row this column shows."
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The column heading."
+              },
+              "align": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "center",
+                  "end"
+                ],
+                "description": "Use end for numbers."
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "number",
+                  "currency",
+                  "percent",
+                  "date"
+                ],
+                "description": "How to show values. Defaults to text."
+              }
+            },
+            "required": [
+              "key",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 500,
+          "description": "One object per row, with a value for each column key.",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 10000
+            }
+          }
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional. What the table shows."
+        }
+      },
+      "required": [
+        "component",
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "Chart": {
+      "type": "object",
+      "description": "Numbers as a picture: bars to compare, a line or area for change over time, a donut for parts of a whole.",
+      "properties": {
+        "component": {
+          "const": "Chart"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "donut"
+          ],
+          "description": "The kind of chart."
+        },
+        "series": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "One or more named series. A donut takes one.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The series name."
+              },
+              "points": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The point's label, such as a name or a date."
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "name",
+              "points"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional. The unit of the values, such as 'USD' or 'ms'."
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional. What the chart shows."
+        }
+      },
+      "required": [
+        "component",
+        "kind",
+        "series"
+      ],
+      "additionalProperties": false
+    },
+    "Steps": {
+      "type": "object",
+      "description": "Things to do, in order, each with a status. Use it for a checklist or a procedure.",
+      "properties": {
+        "component": {
+          "const": "Steps"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The step."
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 10000,
+                "description": "Optional. How, or why."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "todo",
+                  "doing",
+                  "done",
+                  "blocked"
+                ],
+                "description": "Defaults to todo."
+              },
+              "owner": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Optional. Who does it."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "Timeline": {
+      "type": "object",
+      "description": "What happened, or will happen, and when, in time order.",
+      "properties": {
+        "component": {
+          "const": "Timeline"
+        },
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "when": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The time or date, as it should be shown."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What happened."
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 10000,
+                "description": "Optional. More about it."
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "success",
+                  "warning",
+                  "danger"
+                ],
+                "description": "Optional. Marks an event that matters, such as a failure or a recovery."
+              }
+            },
+            "required": [
+              "when",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "events"
+      ],
+      "additionalProperties": false
+    },
+    "Milestones": {
+      "type": "object",
+      "description": "A plan broken into stages, each with a due date and what it delivers.",
+      "properties": {
+        "component": {
+          "const": "Milestones"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The milestone."
+              },
+              "due": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Optional. When it is due, as it should be shown."
+              },
+              "deliverables": {
+                "type": "array",
+                "maxItems": 50,
+                "description": "Optional. What exists when it is done.",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "todo",
+                  "doing",
+                  "done",
+                  "blocked"
+                ],
+                "description": "Defaults to todo."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "Progress": {
+      "type": "object",
+      "description": "How far something has come, as a value out of a maximum.",
+      "properties": {
+        "component": {
+          "const": "Progress"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "What is measured."
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "description": "How far it has come."
+        },
+        "max": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The full amount. Defaults to 100."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "Decision": {
+      "type": "object",
+      "description": "A choice for the person to make, with your recommendation. Give two or three options and recommend exactly one of them; each option says what follows if it is chosen. The canvas adds a \"None of these\" choice and a note field itself, so never add your own. The pick comes back to you as the person's next message. `recommended` must be one of the option ids.",
+      "properties": {
+        "component": {
+          "const": "Decision"
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The question, as the person would ask it."
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                "description": "A short identifier, unique among the options."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The option's name. Never a way out such as \"None of these\": the canvas adds that."
+              },
+              "summary": {
+                "type": "string",
+                "maxLength": 10000,
+                "description": "Optional but best given. What follows if the person chooses this option."
+              },
+              "pros": {
+                "type": "array",
+                "maxItems": 10,
+                "description": "Optional. Reasons for it.",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              },
+              "cons": {
+                "type": "array",
+                "maxItems": 10,
+                "description": "Optional. Reasons against it.",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "recommended": {
+          "type": "string",
+          "description": "The id of the option you recommend."
+        },
+        "why": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Why you recommend it."
+        }
+      },
+      "required": [
+        "component",
+        "question",
+        "options",
+        "recommended",
+        "why"
+      ],
+      "additionalProperties": false
+    },
+    "Confirm": {
+      "type": "object",
+      "description": "A question about whether to go on, with what happens if the person does. Use it before something hard to undo.",
+      "properties": {
+        "component": {
+          "const": "Confirm"
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The question, such as 'Ship the release now?'."
+        },
+        "consequence": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Optional. What happens if the person goes on."
+        },
+        "recommended": {
+          "type": "string",
+          "enum": [
+            "proceed",
+            "stop"
+          ],
+          "description": "What you recommend."
+        }
+      },
+      "required": [
+        "component",
+        "question",
+        "recommended"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
