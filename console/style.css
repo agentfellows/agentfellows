@@ -1,6 +1,6 @@
 /* The console's look, the landing page's: a sidebar and pages of panels in
-   black, white and grey, light by day and near black at night, as the person
-   chooses, or as their device is set. Titles and large figures in a serif.
+   black, white and grey, near black unless the person chooses light. Titles
+   and large figures in a serif.
 
    Few colors, each with one job, all muted so nothing shouts:
    - the ink itself, black or white, for the main buttons;
@@ -11,7 +11,7 @@
      green done, red failed, amber a warning. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --canvas: #fafafa;
   --side: #ffffff;
   --surface: #ffffff;
@@ -65,9 +65,9 @@
   --button-hover: #333333;
 }
 
-/* Dark: chosen, or the device's setting when nothing is chosen. The same
-   values twice, since a media query cannot name a block it shares. */
-:root[data-theme="dark"] {
+/* Dark is the default, whatever the device's setting: it shows until the
+   person chooses light. */
+:root:not([data-theme="light"]) {
   color-scheme: dark;
   --canvas: #0c0c0c;
   --side: #101010;
@@ -106,52 +106,6 @@
   --data-bad: #b5636c;
   --data-warn: #b08c4f;
   --data-busy: #5a7fb8;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --canvas: #0c0c0c;
-    --side: #101010;
-    --surface: #151515;
-    --sunken: #1e1e1e;
-    --hover: #1c1c1c;
-    --line: #262626;
-    --line-strong: #3a3a3a;
-    --ink: #f6f6f6;
-    --ink-2: #bdbdbd;
-    --muted: #929292;
-    --accent: #79b8de;
-    --accent-fill: #79b8de;
-    --accent-soft: #16242d;
-    --good: #6dbf8b;
-    --good-soft: #142319;
-    --bad: #e0848e;
-    --bad-soft: #2a1619;
-    --warn: #d9a55a;
-    --warn-soft: #2a2114;
-    --busy: #7da2e0;
-    --busy-soft: #162036;
-    --shadow: none;
-    --data-none: #383838;
-    --data-quiet: #787878;
-    --button: #f6f6f6;
-    --button-ink: #111111;
-    --button-hover: #d9d9d9;
-    --data-1: #2f8794;
-    --data-2: #42469f;
-    --data-3: #1e5960;
-    --data-4: #6f73cf;
-    --data-5: #5fb3bf;
-    --data-6: #33357a;
-    --data-good: #4f9d6d;
-    --data-bad: #b5636c;
-    --data-warn: #b08c4f;
-    --data-busy: #5a7fb8;
-  }
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
 }
 
 * {
@@ -405,14 +359,8 @@ pre {
 }
 
 /* The logo is drawn in black, for light; in dark its shades are swapped. */
-:root[data-theme="dark"] img[src$="/logo.svg"] {
+:root:not([data-theme="light"]) img[src$="/logo.svg"] {
   filter: invert(1);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) img[src$="/logo.svg"] {
-    filter: invert(1);
-  }
 }
 
 /* A heading over a group of the menu's pages (RFC 0061). */

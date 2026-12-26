@@ -282,35 +282,34 @@ async function signOut() {
 }
 
 /**
- * Light, dark, or as the device is set. The choice is kept in this
- * browser: it is not secret, and should outlast the session.
+ * Dark unless light is chosen, whatever the device's setting. The choice is
+ * kept in this browser: it is not secret, and should outlast the session.
  */
 const THEMES = [
-  ["system", "As the device is set"],
   ["light", "Light"],
   ["dark", "Dark"],
 ];
 
 /** @param {string} chosen */
 function useTheme(chosen) {
-  if (chosen === "light" || chosen === "dark") {
-    document.documentElement.dataset.theme = chosen;
-    localStorage.setItem("theme", chosen);
-  } else {
-    delete document.documentElement.dataset.theme;
-    localStorage.removeItem("theme");
-  }
+  document.documentElement.dataset.theme = chosen;
   for (const b of theme.querySelectorAll("button")) {
-    b.setAttribute("aria-pressed", String(b.getAttribute("value") === (chosen || "system")));
+    b.setAttribute("aria-pressed", String(b.getAttribute("value") === chosen));
   }
+}
+
+/** @param {string} chosen */
+function chooseTheme(chosen) {
+  localStorage.setItem("theme", chosen);
+  useTheme(chosen);
 }
 
 theme.replaceChildren(
   ...THEMES.map(([value, label]) =>
-    h("button", { type: "button", class: "icon-button", value, title: label, "aria-label": label, onclick: () => useTheme(value) }, icon(value)),
+    h("button", { type: "button", class: "icon-button", value, title: label, "aria-label": label, onclick: () => chooseTheme(value) }, icon(value)),
   ),
 );
-useTheme(localStorage.getItem("theme") ?? "system");
+useTheme(localStorage.getItem("theme") === "light" ? "light" : "dark");
 
 // A link to another page of the console opens it here.
 document.addEventListener("click", (e) => {
