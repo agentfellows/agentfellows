@@ -488,9 +488,10 @@ pub struct Replied {
     pub context: Value,
     /// This request was a repeat of the answer already kept.
     pub already: bool,
-    /// The agent was woken by this request. Always false for a repeat,
-    /// whose first request did the waking, and false while the run is
-    /// still going: its end wakes the agent.
+    /// The agent has been woken for this answer: by this request, or, for
+    /// a repeat, by the first, whose wake is tried again if it failed.
+    /// False while the run is still going (its end wakes the agent), for
+    /// a stopped run, and when a wake failed.
     pub woken: bool,
 }
 
@@ -539,6 +540,8 @@ pub async fn answer(
     let context = canvas::kept_context(body).map_err(Refused::Choice)?;
     let told = choice_text(tx, &canvas_id, n, block, &messages, &context).await?;
 
+    let cancelled =
+        run.status == "ended" && run.outcome.as_deref() == Some(crate::runs::outcome::CANCELLED);
     let first = tx
         .query_opt(
             "SELECT context FROM agent_runtime.canvas_answers
@@ -548,18 +551,23 @@ pub async fn answer(
         .await?;
     if let Some(first) = first {
         let first: Value = first.get(0);
-        return if first == context {
-            Ok(Replied {
-                context: first,
-                already: true,
-                woken: false,
-            })
+        if first != context {
+            return Err(Refused::AlreadyAnswered(first));
+        }
+        // The same answer again. The wake's key names one event, so when
+        // the first request woke the agent this changes nothing, and when
+        // that wake failed it is tried once more.
+        let woken = if run.status == "ended" && !cancelled {
+            wake(tx, &run, &canvas_id, block, told, outside).await
         } else {
-            Err(Refused::AlreadyAnswered(first))
+            false
         };
+        return Ok(Replied {
+            context: first,
+            already: true,
+            woken,
+        });
     }
-    let cancelled =
-        run.status == "ended" && run.outcome.as_deref() == Some(crate::runs::outcome::CANCELLED);
     if cancelled {
         return Err(Refused::Stopped);
     }

@@ -606,10 +606,9 @@ pub(crate) async fn answer_canvas(
         "status": "answered",
         "answer": replied.context,
     });
+    reply["woken"] = json!(replied.woken);
     if replied.already {
         reply["already"] = json!(true);
-    } else {
-        reply["woken"] = json!(replied.woken);
     }
     let answered = once
         .keep(&tx, caller.project_id(), StatusCode::OK, &reply)
