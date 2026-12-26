@@ -76,6 +76,31 @@ af.request_run(agent_id=writer["id"], task="Announce release v2.4", idempotency_
 
 The client doesn't retry on its own; an `httpx.Client` of your own, passed in as `http_client=`, can.
 
+## Answers on a canvas
+
+An agent with `canvas` turned on can show a decision, a plan or a table, and a person answers on your page. Your backend reads the canvases and puts the person's choice back. The page never holds a key, and the key that answers needs only the scope `runs:answer`. The guide page [Show answers on a canvas](../docs/guide/src/canvas.md) tells the whole story.
+
+```python
+# Everything the run showed, each canvas with the answers given so far.
+canvases = af.list_run_canvases(run_id)["canvases"]
+# canvases[0]["messages"] goes to <agent-canvas>, and canvases[0]["text"] is Markdown for anything else.
+
+# The person chose. `choice` is what the canvas's own `canvas-action` event carries.
+kept = af.answer_run_canvas(
+    run_id,
+    1,
+    "decision_1",
+    choice="pg",
+    note="Only if we can export later.",
+    idempotency_key=idempotency_key(),
+)
+print(kept["status"], kept.get("woken"))  # "answered", and whether the agent was woken now
+```
+
+`get_run_canvas(run_id, n)` reads one canvas. Sending the same answer again is safe: it answers `already: true` and wakes the agent once. A different answer to a question that was answered is refused with `409` and the code `already_answered`.
+
+The AG-UI stream of `run_ag_ui` carries each canvas as a `CUSTOM` event named `canvas`, and each answer as one named `canvas_answer`. Their values are plain dicts: `canvas` has `id`, `n`, `surfaceId`, `catalogId`, `messages`, `text`, `fallback`, `outside` and `answers`, and `canvas_answer` has `id`, `n`, `block` and `answer`.
+
 ## Webhook calls
 
 The server signs each call it makes to one of your webhook tools, and each batch of events it delivers, with the project's webhook secret, in the `Fella-Signature` header. Please check it before acting on the call, using the body exactly as it arrived:
