@@ -6,7 +6,7 @@ The agent sends only data. It never writes HTML or scripts, and your page decide
 
 ## Before you start
 
-You'll need the [SDK](sdk.md)'s client, `fella`, an agent as [Create and run agents](agents.md) shows, and a run's id, `runId`. The pictures are drawn by [agent-canvas](https://github.com/agentfellows/agent-canvas), a small open-source library for the page. It isn't published as a package yet, so for now you add it from a clone of its repository, as its README explains.
+You'll need the [SDK](sdk.md)'s client, `fella`, an agent as [Create and run agents](agents.md) shows, and a run's id, `runId`. The pictures are drawn by [agent-canvas](https://github.com/agentfellows/agent-canvas), a small open-source library for the page. Add it to your page with `npm install @agentfellows/canvas`.
 
 ## Turn on canvases
 
@@ -105,7 +105,7 @@ Their keys are `canvas.{id}` and `canvas.{id}.answered.{block}`, which never cha
 Your page draws the canvas with agent-canvas. In a React app, give the canvas's `messages` to `AgentCanvas`, and pass the answers already given as `settled`, so a question that was answered shows as settled:
 
 ```tsx
-import { AgentCanvas } from "agent-canvas/react";
+import { AgentCanvas } from "@agentfellows/canvas/react";
 
 type Canvas = {
   n: number;
