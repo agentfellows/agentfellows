@@ -1,6 +1,6 @@
 # Canvases with a real model
 
-A check of [RFC 0074](../../docs/rfcs/0074-answers-on-a-canvas.md) step 7: the planner example from [agent-examples](https://github.com/agentfellows/agent-examples) (its `planner/` folder, pull request branch `feat/planner`), run against a real server with a real agent, on Claude Code with DeepSeek and on a small local model. It goes through the list in section 14, "What it proves".
+A check of [RFC 0074](../../docs/rfcs/0074-answers-on-a-canvas.md) step 7: the planner example from [agent-examples](https://github.com/agentfellows/agent-examples) (its `planner/` folder, pull request 12), run against a real server with a real agent, on Claude Code with DeepSeek and on a small local model. It goes through the list in section 14, "What it proves".
 
 ## How it was run
 
